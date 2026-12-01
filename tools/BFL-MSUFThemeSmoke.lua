@@ -437,7 +437,9 @@ scope.SkinMenuDescription = function(_, description, options)
 	styledCount = styledCount + 1
 	return true, "registered"
 end
+local seenMixin
 MenuUtil = { CreateContextMenu = function(owner, generator)
+	seenMixin = owner.menuMixin
 	generator(owner, menuRoot, "payload")
 	return menuRoot
 end }
@@ -484,12 +486,6 @@ MenuVariants = {
 scope.CreateMenuMixin = function(_, base)
 	assert(not combat and not base.base)
 	return { base = base }
-end
-local seenMixin
-MenuUtil.CreateContextMenu = function(owner, generator)
-	seenMixin = owner.menuMixin
-	generator(owner, menuRoot, "payload")
-	return menuRoot
 end
 assert(BFL.CreateContextMenu(window, PopulateMenu) == menuRoot)
 assert(seenMixin.base == defaultContext and window.menuMixin == nil)

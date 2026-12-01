@@ -157,7 +157,7 @@ Node.SetAtlas = function(self, atlas) self.atlas = atlas end
 BFL.HasAtlas = function(atlas) return atlas == "classicon-MAGE" end
 BFL.SetTextureOrAtlas = function(texture, atlas, _, _, options)
 	if BFL.HasAtlas(atlas) then
-		texture:SetAtlas(atlas)
+		texture.atlas = atlas
 		if options and options.resetTexCoords then texture:SetTexCoord(0, 1, 0, 1) end
 		return true
 	end
