@@ -50,11 +50,11 @@ end
 execute(read(repo, "Locales/enUS.lua"), "English locale")
 execute(read(repo, "Utils/ClassicCompat.lua"), "ClassicCompat")
 execute(read(forever, "Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"), "native Camelot NameUtil")
-local function location(info, fallback, text, kind, message, noRealmEvidence)
+local function location(info, fallback, text, kind, message, withoutRealmEvidence)
 	local actual, actualKind, evidence = BFL.GetWoWAccountLocation(info, fallback)
 	equal(actual, text, message)
 	equal(actualKind, kind, message .. " kind")
-	if kind == "ruleset" and text ~= "" and not noRealmEvidence then
+	if kind == "ruleset" and text ~= "" and not withoutRealmEvidence then
 		equal(type(evidence), "string", message .. " has readable target realm evidence")
 	else
 		equal(evidence, nil, message .. " has no unverified realm evidence")
@@ -150,11 +150,11 @@ for _, separator in ipairs({ " - ", " · " }) do
 		{ "Ролевая игра, PvP", "RP-PvP" }, { "역할극-전쟁", "RP-PvP" },
 		{ "普通", "Normal" }, { "角色扮演-PvP", "RP-PvP" } }) do
 		local account = game(18)
-		account.realmName, account.realmDisplayName = nil, nil
+		account.realmID, account.realmName, account.realmDisplayName = 0, "", ""
 		account.richPresence = "Forever" .. separator .. variant[1] .. separator .. "Ashenvale"
 		location(account, "CAMWOW EU5 Realm 6 PvP", variant[2], "ruleset", "Structured ruleset: " .. variant[1], true)
 		equal(select(4, BFL.GetWoWAccountLocation(account)), "Ashenvale", "Presence area is separate from ruleset evidence")
-		equal(account.realmName, nil, "Presence parsing never invents a realm name")
+		equal(account.realmName, "", "Presence parsing preserves the redacted realm name")
 	end
 end
 for _, presence in ipairs({ "Forever · Unknown activity", "Forever · Unknown · ", "WoW · PvP · Ashenvale",
@@ -169,8 +169,13 @@ local statusAccount = game(18)
 statusAccount.realmName, statusAccount.realmDisplayName = nil, nil
 statusAccount.richPresence = "Forever · Normal · PvP Arena"
 location(statusAccount, nil, "Normal", "ruleset", "PvP in the zone cannot override the explicit Normal segment", true)
+statusAccount.realmName = "CAMWOW EU5 Realm 6 PvP"
+location(statusAccount, nil, "Normal", "ruleset", "The display prefers the explicit status over cached realm metadata", true)
+statusAccount.realmName = ""
 statusAccount.richPresence = "Forever - RP-PvP - Lune-d’Argent"
 equal(select(4, BFL.GetWoWAccountLocation(statusAccount)), "Lune-d’Argent", "Zone hyphens and glyphs are preserved")
+equal(select(5, BFL.GetWoWAccountLocation(statusAccount)), "RULESET_TYPE_RPPVP", "The stable ruleset locale key is available to stored snapshots")
+equal(select(6, BFL.GetWoWAccountLocation(statusAccount)), "RPPVP", "The canonical ruleset token is available to search and filters")
 statusAccount.richPresence = "WoW: Forever · Roleplay PvP · A - B"
 location(statusAccount, nil, "RP-PvP", "ruleset", "A recognized product variant keeps the combined ruleset", true)
 equal(select(4, BFL.GetWoWAccountLocation(statusAccount)), "A - B", "Zone text after the ruleset retains a spaced hyphen")
@@ -185,13 +190,14 @@ end
 statusAccount.richPresence = "Forever - Unfamiliar Ruleset - Ashenvale"
 location(statusAccount, nil, "Unfamiliar Ruleset", "ruleset", "A structured unfamiliar ruleset keeps its original label", true)
 equal(select(4, BFL.GetWoWAccountLocation(statusAccount)), "Ashenvale", "An unfamiliar ruleset does not replace a real zone")
-equal(select(5, BFL.GetWoWAccountLocation(statusAccount)), nil, "A display-only label has no recognized ruleset token")
+equal(select(5, BFL.GetWoWAccountLocation(statusAccount)), nil, "A display-only label has no ruleset locale key")
+equal(select(6, BFL.GetWoWAccountLocation(statusAccount)), nil, "A display-only label has no recognized ruleset token")
 statusAccount.realmDisplayName = "Normal"
 location(statusAccount, nil, "Normal", "ruleset", "An established label takes precedence over display-only text")
 statusAccount.realmDisplayName, statusAccount.richPresence = "Normal", "Forever - Roleplay PvP - Ashenvale"
 location(statusAccount, nil, "RP-PvP", "ruleset", "Explicit presence wins over a generic display label", true)
 statusAccount.realmName = "CAMWOWEU5Realm10RP"
-location(statusAccount, nil, "RP", "ruleset", "A readable shard wins when presence and shard disagree")
+location(statusAccount, nil, "RP-PvP", "ruleset", "The current explicit ruleset wins over a cached roleplay shard", true)
 statusAccount.realmName, statusAccount.realmDisplayName = nil, nil
 for _, account in ipairs({
 	{ clientProgram = "WoW", wowProjectID = 0, richPresence = "Forever · Roleplay PvP · Ashenvale" },
@@ -291,6 +297,8 @@ equal(presetReads, 0, "The shared preset value cannot classify any friend's rule
 equal(BFL.NormalizePlayerIdentityName("Ada-Lovelace"), "Ada Lovelace", "Manual hyphen alias uses native spelling")
 equal(BFL.NormalizePlayerIdentityName("Ada Lovelace", "Wrong Realm"), "Ada Lovelace", "A full regional name never appends a realm")
 equal(BFL.NormalizePlayerIdentityName("Ada", "Lovelace"), "Ada Lovelace", "Separate surname follows native NameUtil")
+equal(BFL.GetUnitPopupCharacterName({ name = "Ada", surname = "Lovelace", server = "Home" }),
+	"Ada Lovelace", "Forever menu surnames remain part of the name")
 local fullName, realm = BFL.SplitPlayerName("Ada-Lovelace")
 equal(fullName, "Ada Lovelace", "Regional split retains the full character identity")
 equal(realm, nil, "Regional split does not invent a realm")
@@ -312,6 +320,28 @@ local character, actualRealm = BFL.SplitPlayerName("Ada-OtherRealm")
 equal(character, "Ada", "Traditional split keeps the character")
 equal(actualRealm, "OtherRealm", "Traditional split keeps the actual realm")
 equal(BFL.NormalizePlayerIdentityName(secret), nil, "Secret identity inputs are rejected")
+equal(BFL.GetUnitPopupCharacterName({ name = "Ada", surname = "Other Realm" }),
+	"Ada-OtherRealm", "12.1.7 menu names restore the realm")
+equal(BFL.GetUnitPopupCharacterName({ name = "Ada", server = "Other Realm" }),
+	"Ada-OtherRealm", "legacy menu names restore the realm")
+equal(BFL.GetUnitPopupCharacterName({ name = "Ada", surname = secret }), nil, "secret realm never resolves to the local friend")
+local sentContext
+env.UnitPopup_OpenMenu = function(_, data) sentContext = data end
+local legacyContext = { name = "Ada", server = "OtherRealm" }
+BFL.Compat.OpenNativeUnitPopupMenu("FRIEND", legacyContext)
+equal(sentContext.name, "Ada-OtherRealm", "native menu input retains the realm for the Blizzard parser")
+equal(legacyContext.name, "Ada", "the native fallback keeps the caller's context")
+env.UnitPopup_OpenMenu = nil
+
+local talebound = { clientProgram = "WoW", wowProjectID = 1, classID = 15, isOnline = true }
+equal(BFL.GetTaleboundActivity(talebound), "Talebound", "readable Retail mode presence shows Talebound")
+talebound.wowProjectID = 18
+equal(BFL.GetTaleboundActivity(talebound), nil, "the class ID is scoped to Retail accounts")
+talebound.wowProjectID, talebound.classID = 1, secret
+equal(BFL.GetTaleboundActivity(talebound), nil, "secret class information leaves activity unknown")
+talebound.classID, talebound.isOnline = 15, false
+equal(BFL.GetTaleboundActivity(talebound), nil, "offline accounts have no current mode")
+equal(BFL.GetTaleboundActivity(restricted), nil, "restricted presence records are skipped")
 
 local identity = execute(read(repo, "Modules/ContactIdentity.lua"), "ContactIdentity")
 equal(identity:ResolveContactKeyFromFriend(restricted), nil, "Restricted friend containers are rejected before indexing")
@@ -344,6 +374,9 @@ for _, locale in ipairs({ "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR"
 		account.realmName, account.realmDisplayName = example[1], nil
 		assert(type(BFL.L[example[2]]) == "string" and BFL.L[example[2]] ~= "", locale .. " ruleset label is missing")
 		location(account, "Fallback", BFL.L[example[2]], "ruleset", locale .. " labels work without Glue globals")
+		account.realmID, account.realmName, account.realmDisplayName = 0, "", ""
+		account.richPresence = "Forever · " .. BFL.L[example[2]] .. " · Ashenvale"
+		location(account, "Fallback", BFL.L[example[2]], "ruleset", locale .. " structured presence works with blank realm fields", true)
 	end
 end
 io.write("Ruleset/location smoke: " .. assertions .. " assertions passed\n")

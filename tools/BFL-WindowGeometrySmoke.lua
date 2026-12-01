@@ -97,6 +97,51 @@ for _, ratio in ipairs({ 0.5, 1, 1.5 }) do
 end
 local module = BFL.modules.FrameSettings
 do
+	local previousDB, previousUI = module.db, BFL.modules.FriendsUI
+	local size = { width = 1120, height = 800 }
+	module.db = { settingsWindowSize = size }
+	local panel = Window(0, 0, size.width, size.height)
+	function panel:SetSize(width, height) self.width, self.height = width, height end
+	local friends = Window(18, 107, 350, 780)
+	local function Dock(preferred)
+		local ok, side = module:DockSettingsWindow(panel, friends, 68, 0, 5, preferred)
+		assert(ok)
+		return side
+	end
+	assert(Dock("right") == "right")
+	equal(panel.width, 1120, "Modern keeps the full Settings width")
+	friends.width = 750
+	assert(Dock("right") == "right")
+	equal(panel.width, 760, "Table temporarily narrows the attached Settings")
+	equal(geometry:GetRect(panel), 836, "Table and its side tabs remain clear")
+	equal(size.width, 1120, "Docking does not save the temporary width")
+	friends.width = 350
+	Dock("right")
+	equal(panel.width, 1120, "Switching back restores the preferred width")
+
+	friends.left, friends.width = 1150, 430
+	assert(Dock("right") == "left")
+	equal(panel.width, 1120, "The opposite side gets priority over shrinking")
+	friends.left, friends.bottom, friends.width, friends.height = 100, 640, 1350, 200
+	assert(Dock("right") == "below")
+	local _, panelBottom, _, panelHeight = geometry:GetRect(panel)
+	equal(panelBottom + panelHeight, 635, "Settings fit below a wide window")
+	friends.bottom, friends.height = 10, 240
+	assert(Dock("right") == "above")
+	_, panelBottom = geometry:GetRect(panel)
+	equal(panelBottom, 255, "Settings fit above a wide window")
+
+	friends.bottom, friends.height = 107, 780
+	BFL.modules.FriendsUI = { root = { BattleNetBar = Window(100, 810, 1350, 48) } }
+	assert(Dock("right") == "overlay")
+	local panelLeft
+	panelLeft, panelBottom, _, panelHeight = geometry:GetRect(panel)
+	equal(panelLeft, 476, "The overlay uses the screen edge to cover less of the Friends list")
+	equal(panelBottom + panelHeight, 805, "In the last resort Settings sit below the main toolbar")
+	equal(size.height, 800, "The requested height survives a vertical fit")
+	module.db, BFL.modules.FriendsUI = previousDB, previousUI
+end
+do
 	local previousMain, previousDB, previousUI = BFL.MainFrame, module.db, BFL.modules.FriendsUI
 	for _, ratio in ipairs({ 0.5, 1, 1.5 }) do
 		for _, railWidth in ipairs({ 30, 40, 64 }) do
@@ -370,5 +415,100 @@ do
 	assert(reopened:GetFrameStrata() == "HIGH", "Reattaching loses the Settings strata")
 	equal(reopened:GetFrameLevel(), 3, "Reattaching loses the Settings frame level")
 	assert(module.db.settingsWindowPosition == saved, "Reattaching overwrites the last independent position")
+end
+do
+	local frame = Window(10, 5, 800, 675)
+	local layout, resizes, refreshes = "RetailTable", 0, 0
+	local largeScreen = env.UIParent
+	function frame:GetFrameLevel() return 1 end
+	local function Button()
+		return {
+			scripts = {}, SetScript = function(self, key, script) self.scripts[key] = script end,
+			SetSize = function() end, SetPoint = function() end, SetFrameLevel = function() end,
+			SetNormalTexture = function() end, SetHighlightTexture = function() end, SetPushedTexture = function() end,
+			SetShown = function(self, shown) self.shown = shown end,
+		}
+	end
+	env.CreateFrame = function() return Button() end
+	function BFL:GetThemeAccentColor() return 1, 1, 1 end
+	function frame:SetSize(width, height) self.width, self.height = width, height end
+	function frame:SetResizeBounds(...) self.bounds = { ... } end
+	function frame:SetMovable(value) self.movable = value end
+	function frame:SetResizable(value) self.resizable = value end
+	function frame:RegisterForDrag(button) self.dragButton = button end
+	function frame:StartSizing(edge) assert(edge == "BOTTOMRIGHT"); resizes = resizes + 1 end
+	function frame:StopMovingOrSizing() end
+	function frame:GetScale() return self.ratio end
+	function frame:SetScale(value) self.ratio = value end
+	frame.WindowLockButton = Button()
+	frame.WindowLockButton.Icon = {
+		SetTexture = function(self, path) self.path = path end, SetVertexColor = function() end,
+	}
+	BFL.MainFrame = frame
+	BFL.modules.FriendsUI = { GetLayoutKey = function() return layout end }
+	BFL.modules.Settings = { RefreshMainFrameControls = function() refreshes = refreshes + 1 end }
+	module.db = { mainFrameSize = {}, mainFramePosition = {}, windowScale = 1, lockWindow = false }
+	module:InitializeMainWindowControls(frame)
+	module:ApplySize()
+	module:ApplyLock()
+	local grip = frame.BFL_MainResizeGrip
+	assert(grip.shown and frame.resizable and frame.movable)
+	equal(frame.bounds[3], 1600, "Table width can reach 1600")
+	equal(frame.bounds[4], 1600, "Table height can reach 1600")
+	local lock = frame.WindowLockButton
+	BFL.L = { SETTINGS_LOCK_WINDOW = "Lock Window", configCenterUnlockWindow = "Unlock Window" }
+	env.BFL_Tooltip = {
+		SetOwner = function(self, owner) self.owner = owner end,
+		GetOwner = function(self) return self.owner end,
+		SetText = function(self, text) self.text = text end,
+		Show = function(self) self.shown = true end,
+		Hide = function(self) self.shown = false end,
+		IsShown = function(self) return self.shown end,
+	}
+	lock.scripts.OnEnter(lock)
+	assert(env.BFL_Tooltip.text == "Lock Window", "The unlocked button offers Lock Window")
+	lock.scripts.OnClick(lock)
+	assert(env.BFL_Tooltip.text == "Unlock Window", "Click updates the visible tooltip immediately")
+	assert(module.db.lockWindow and not grip.shown and not frame.resizable and not frame.movable)
+	assert(lock.Icon.path:match("\\Textures\\window%-locked%.tga$"))
+	grip.scripts.OnMouseDown(grip, "LeftButton")
+	equal(resizes, 0, "Locked frame cannot start resizing")
+	lock.scripts.OnClick(lock)
+	assert(env.BFL_Tooltip.text == "Lock Window", "A second click updates the visible tooltip again")
+	lock.scripts.OnLeave(lock)
+	assert(not env.BFL_Tooltip.shown)
+	assert(not module.db.lockWindow and grip.shown and frame.resizable and frame.movable)
+	assert(frame.WindowLockButton.Icon.path:match("\\Textures\\window%-unlocked%.tga$"))
+	assert(lock.shown, "Existing profiles default to a visible lock button")
+	module.db.showWindowLockButton = false
+	module:ApplyLock()
+	assert(not lock.shown and not module.db.lockWindow and grip.shown and frame.movable)
+	module:ApplyLock(true)
+	assert(not lock.shown and module.db.lockWindow and not grip.shown and not frame.movable)
+	module.db.showWindowLockButton = true
+	module:ApplyLock()
+	assert(lock.shown and module.db.lockWindow, "Showing the button preserves the lock")
+	module:ApplyLock(false)
+	grip.scripts.OnMouseDown(grip, "RightButton")
+	equal(resizes, 0, "Only left-click starts resizing")
+	grip.scripts.OnMouseDown(grip, "LeftButton")
+	equal(resizes, 1, "The unlocked grip starts native resizing")
+	frame:SetSize(1380.15, 1499.9)
+	grip.scripts.OnMouseUp(grip, "LeftButton")
+	equal(module.db.mainFrameSize.RetailTable.width, 1380, "Drag saves the Table width")
+	equal(module.db.mainFrameSize.RetailTable.height, 1500, "Drag saves the Table height")
+	assert(refreshes >= 3, "Header edits and dragging refresh open settings controls")
+	module:ApplySize(1700, 1700)
+	equal(module.db.mainFrameSize.RetailTable.width, 1600, "Table settings clamp at 1600")
+	module:ApplyScale(3.5)
+	equal(module.db.windowScale, 3, "Scale preference clamps at 3")
+	assert(frame:GetHeight() * frame:GetScale() <= largeScreen:GetHeight(), "Resize grip remains on screen at high scale")
+	for _, style in ipairs({ "RetailModern", "Default" }) do
+		layout = style
+		module:ApplySize()
+		equal(frame.bounds[3], 800, "The other styles retain their width limit")
+		equal(frame.bounds[4], 1200, "The other styles retain their height limit")
+	end
+	equal(module.db.mainFrameSize.RetailTable.width, 1600, "Each style keeps its own dimensions")
 end
 io.write(string.format("PASS: window docking, position persistence and fonts (%d checks)\n", checks))

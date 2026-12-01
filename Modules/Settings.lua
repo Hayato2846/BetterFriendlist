@@ -1153,8 +1153,8 @@ function Settings:GetLegacyTabAvailability(tabID)
 	return false, "client"
 end
 
-function Settings:ShowLegacyReview()
-	self:ShowLegacy()
+function Settings:ShowLegacyReview(anchor)
+	self:ShowLegacy(nil, anchor)
 end
 
 function Settings:RefreshCategories()
@@ -1413,9 +1413,10 @@ function Settings:SelectCategory(categoryID)
 			content.WhoTab:Hide()
 		end
 
+		local tablePage
 		if categoryID == 1 and content.GeneralTab then
 			content.GeneralTab:Show()
-			self:RefreshGeneralTab()
+			tablePage = self:RefreshGeneralTab()
 		elseif categoryID == 15 and content.FriendTabsTab then
 			content.FriendTabsTab:Show()
 			self:RefreshFriendTabsTab()
@@ -1460,8 +1461,8 @@ function Settings:SelectCategory(categoryID)
 			self:RefreshWhoTab()
 		end
 
-		-- Adjust content height dynamically after tab is shown
-		self:AdjustContentHeight(categoryID)
+		-- Review:OnBuilt already lays out the Table page and measures its current rows.
+		if not tablePage then self:AdjustContentHeight(categoryID) end
 
 		-- Reset scroll position to top (User Request: Fix scroll staying down when switching tabs)
 		if settingsFrame.ContentScrollFrame then
@@ -3633,7 +3634,7 @@ end
 
 -- Theme setting callbacks
 local function IsDarkSkinThemeValue(theme)
-	return theme == "dark" or theme == "custom"
+	return theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf"
 end
 
 local function ApplyThemeSettingsChanged(reason)
@@ -3671,6 +3672,7 @@ function Settings:OnThemeChanged(theme)
 	-- They remain selectable even when Beta Features are disabled.
 	-- Only unavailable addon-backed themes fall back to Blizzard.
 	if ThemeManager and ThemeManager.IsThemeAvailable and not ThemeManager:IsThemeAvailable(theme) then
+		if theme == "msuf" then return end
 		theme = "blizzard"
 	end
 	if
@@ -3680,10 +3682,23 @@ function Settings:OnThemeChanged(theme)
 		theme = "blizzard"
 	end
 
-	local oldStoredTheme = DB:Get("theme", "blizzard")
-	local oldEffectiveTheme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or oldStoredTheme
-	DB:Set("theme", theme)
-	DB:Set("enableElvUISkin", theme == "elvui")
+	local oldPreferredTheme = ThemeManager and ThemeManager:GetPreferredTheme() or DB:Get("theme", "blizzard")
+	local oldEffectiveTheme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or oldPreferredTheme
+	if ThemeManager and (theme == "msuf" or oldPreferredTheme == "msuf") then
+		if theme ~= oldPreferredTheme then
+			ThemeManager:ShowReloadDialog({
+				onReloadAccepted = function() ThemeManager:StoreTheme(theme) end,
+			})
+		end
+		return
+	end
+	if ThemeManager then
+		ThemeManager:StoreTheme(theme)
+	else
+		DB:Set("theme", theme)
+		DB:Set("enableElvUISkin", theme == "elvui")
+		DB:Set("themeManuallySelected", true)
+	end
 
 	local requiresReload = ThemeManager
 		and ThemeManager.ThemeSelectionRequiresReload
@@ -3718,6 +3733,7 @@ function Settings:OnLegacyElvUISkinChanged(checked)
 	local enabled = checked == true
 	DB:Set("enableElvUISkin", enabled)
 	DB:Set("theme", enabled and "elvui" or "blizzard")
+	DB:Set("themeManuallySelected", true)
 
 	local ThemeManager = BFL:GetModule("ThemeManager")
 	if oldEffectiveTheme == "elvui" or enabled then
@@ -3791,20 +3807,25 @@ function Settings:RefreshThemeTab()
 			self:OnThemeChanged(value)
 		end
 	)
-	themeDropdown:SetTooltip(
-		L.SETTINGS_THEME_DROPDOWN or "Theme",
-		L.SETTINGS_THEME_DROPDOWN_DESC
-			or "Choose the visual style for BetterFriendlist. ElvUI and EllesmereUI require a UI reload."
-	)
+	local themeHelp = L.SETTINGS_THEME_DROPDOWN_DESC
+		or "Choose the visual style for BetterFriendlist. ElvUI, EllesmereUI and MSUF require a UI reload."
+	themeDropdown:SetTooltip(L.SETTINGS_THEME_DROPDOWN or "Theme", themeHelp)
 	if IsLegacyReviewActive() then
 		themeDropdown.BFL_Comparison = { { "theme", theme = true } }
 	end
 	table.insert(allFrames, themeDropdown)
+
+	local AtrocitySkin = BFL:GetModule("AtrocitySkin")
+	local noticeKey = AtrocitySkin and AtrocitySkin:GetThemeNoticeKey(currentTheme)
+	if noticeKey then
+		table.insert(allFrames, Components:CreateInstructionNotice(tab, L[noticeKey], L.SETTINGS_THEME_ATROCITY_STEPS))
+	end
+
 	local inputDialogs = Components:CreateCheckbox(tab, L.SETTINGS_BFL_INPUT_DIALOGS,
 		DB:Get("useThemedDialogs", true), function(value) DB:Set("useThemedDialogs", value) end)
 	inputDialogs:SetTooltip(L.SETTINGS_BFL_INPUT_DIALOGS, L.SETTINGS_BFL_INPUT_DIALOGS_DESC)
 	table.insert(allFrames, inputDialogs)
-	if currentTheme == "dark" or currentTheme == "custom" or currentTheme == "elvui" or currentTheme == "ellesmereui" then
+	if IsDarkSkinThemeValue(currentTheme) or currentTheme == "elvui" or currentTheme == "ellesmereui" then
 		local hideAvatar = Components:CreateCheckbox(tab, L.SETTINGS_THEME_HIDE_AVATAR,
 			DB:Get("hideThemeAvatar", true), function(value) self:OnHideThemeAvatarChanged(value) end)
 		hideAvatar:SetTooltip(L.SETTINGS_THEME_HIDE_AVATAR, L.SETTINGS_THEME_HIDE_AVATAR_DESC)
@@ -3899,7 +3920,7 @@ function Settings:RefreshThemeTab()
 		end
 		AddThemeSlider(
 			theme,
-			L.SETTINGS_THEME_ARTWORK_VISIBILITY or "BFL Avatar",
+			L.SETTINGS_THEME_ARTWORK_VISIBILITY or "BetterFriendlist Avatar",
 			"avatarVisibility",
 			L.SETTINGS_THEME_ARTWORK_VISIBILITY_DESC,
 			0
@@ -4551,12 +4572,14 @@ local function AddFormatColorControls(settings, tab, frames, db, input, isInfo, 
 		RefreshSwatch()
 	end)
 	field.BFL_SettingHelpKey = "SETTINGS_FORMAT_COLOR_FIELD"
+	field.BFL_FriendRowSection = isInfo and "info" or "names"
 	frames[#frames + 1] = field
 	picker = Components:CreateColorPicker(tab, L.SETTINGS_FORMAT_FIELD_COLOR, GetColor(selected), nil, {
 		opaque = true,
 		tooltipTitle = L.SETTINGS_FORMAT_FIELD_COLOR,
 		tooltipDesc = L.SETTINGS_FORMAT_FIELD_COLOR_DESC,
 		automaticText = L.SETTINGS_FORMAT_FIELD_COLOR_AUTOMATIC,
+		actionText = L.MENU_CHANGE_COLOR,
 		resetText = L.FRIEND_TAGS_EDITOR_RESET,
 		resetTooltip = L.SETTINGS_FORMAT_FIELD_COLOR_RESET,
 		resetCallback = function()
@@ -4577,12 +4600,53 @@ local function AddFormatColorControls(settings, tab, frames, db, input, isInfo, 
 		end,
 	})
 	picker.BFL_SettingHelpKey = "SETTINGS_FORMAT_FIELD_COLOR"
+	picker.BFL_FriendRowSection = isInfo and "info" or "names"
 	frames[#frames + 1] = picker
 	swatches[#swatches + 1] = RefreshSwatch
 	return { input, field, picker }
 end
 
+function Settings:RefreshTablePage(tab, editor)
+	if not tab.BFL_ShowingTablePage then
+		for _, component in ipairs(tab.components or {}) do
+			if component.Hide then component:Hide() end
+		end
+	end
+
+	local rows = {}
+	editor:Build(tab, rows, function() NotifyLegacyReviewTabBuilt(tab) end)
+	tab.components = rows
+	tab.BFL_ShowingTablePage = true
+	NotifyLegacyReviewTabBuilt(tab)
+end
+
+function Settings:RefreshMainFrameControls()
+	if not (settingsFrame and settingsFrame:IsShown()) then return end
+	local content = settingsFrame.ContentScrollFrame and settingsFrame.ContentScrollFrame.Content
+	local tab = content and content.GeneralTab
+	local controls = tab and tab.BFL_MainFrameControls
+	local frameSettings = BFL:GetModule("FrameSettings")
+	if not (controls and frameSettings and frameSettings.db) then return end
+	local layoutKey = frameSettings:GetLayoutKey()
+	frameSettings:EnsureLayout(layoutKey)
+	local size = frameSettings.db.mainFrameSize[layoutKey]
+	local minWidth, maxWidth, minHeight, maxHeight = frameSettings:GetSizeLimits(layoutKey)
+	local minScale, maxScale = frameSettings:GetScaleLimits()
+	local function UpdateInput(control, label, value, low, high, isFloat)
+		control.Label:SetText(("%s (%s-%s)"):format(label, low, high))
+		control.BFL_GeometryInputRange = { low, high, isFloat }
+		if not control.Input:HasFocus() then control:SetValue(tostring(value)) end
+	end
+	UpdateInput(controls.width, L.SETTINGS_FRAME_WIDTH, size.width, minWidth, maxWidth)
+	UpdateInput(controls.height, L.SETTINGS_FRAME_HEIGHT, size.height, minHeight, maxHeight)
+	UpdateInput(controls.scale, L.SETTINGS_FRAME_SCALE, frameSettings.db.windowScale, minScale, maxScale, true)
+	controls.lock:SetValue(frameSettings.db.lockWindow == true)
+	controls.showLockButton:SetValue(frameSettings.db.showWindowLockButton ~= false)
+end
+
 function Settings:RefreshGeneralTab()
+	local tableView = BFL:GetModule("TableView")
+	local tableMode = tableView and tableView:IsActive() or false
 	if not settingsFrame or not Components then
 		return
 	end
@@ -4593,9 +4657,17 @@ function Settings:RefreshGeneralTab()
 	end
 
 	local tab = content.GeneralTab
+	tab.BFL_MainFrameControls = nil
 	local DB = GetDB()
 	if not DB then
 		return
+	end
+
+	local review = BFL:GetModule("LegacySettingsReview")
+	local editor = tableMode and review and review.active and review.route == "table" and BFL:GetModule("TableSettings")
+	if editor then
+		self:RefreshTablePage(tab, editor)
+		return true
 	end
 
 	-- Clear existing content (but keep the tab frame itself)
@@ -4607,6 +4679,7 @@ function Settings:RefreshGeneralTab()
 		end
 	end
 	tab.components = {}
+	tab.BFL_ShowingTablePage = nil
 
 	local allFrames = {}
 
@@ -4620,11 +4693,13 @@ function Settings:RefreshGeneralTab()
 			{
 				labels = {
 					L.SETTINGS_FRIENDS_UI_STYLE_MODERN or "Modern",
+					L.TABLE_STYLE,
 					L.SETTINGS_FRIENDS_UI_STYLE_LEGACY or "Legacy",
 				},
-				values = { "modern", "legacy" },
+				values = { "modern", "table", "legacy" },
 				isOptionEnabled = function(value)
-					return value ~= "modern" or (FriendsUI and FriendsUI:IsModernStyleSelectable())
+					if value == "table" then return FriendsUI and FriendsUI:IsTableStyleSelectable() end
+			return value ~= "modern" or (FriendsUI and FriendsUI:IsModernStyleSelectable())
 				end,
 				getOptionTooltip = function(value)
 					if value == "modern" and FriendsUI then
@@ -4648,6 +4723,15 @@ function Settings:RefreshGeneralTab()
 			L.SETTINGS_FRIENDS_UI_STYLE_DESC or "Choose the Modern layout or the previous BetterFriendlist layout."
 		)
 		table.insert(allFrames, styleDropdown)
+		if FriendsUI and FriendsUI:IsTableStyleSelectable() then
+			local styleSwitch = Components:CreateCheckbox(tab, L.TABLE_SHOW_STYLE_SWITCH,
+				DB:Get("showInterfaceStyleSwitch", false), function(value)
+					DB:Set("showInterfaceStyleSwitch", value == true)
+					FriendsUI:RefreshModernConfigurationLayout("style-switch-setting")
+				end)
+			styleSwitch:SetTooltip(L.TABLE_SHOW_STYLE_SWITCH, L.TABLE_SHOW_STYLE_SWITCH_DESC)
+			table.insert(allFrames, styleSwitch)
+		end
 		if BFL.IsMainline then
 			local smoothScroll = Components:CreateCheckbox(tab, L.SETTINGS_SMOOTH_SCROLLING,
 				DB:Get("enableSmoothScrolling", false), function(value) self:OnSmoothScrollingChanged(value) end)
@@ -4740,6 +4824,7 @@ function Settings:RefreshGeneralTab()
 	-- Row 2c: Show Multi-Account Info
 	local row2c = Components:CreateCheckbox(tab, {
 		label = L.SETTINGS_SHOW_MULTI_ACCOUNT_INFO or "Show Multi-Account Info",
+		disabled = tableMode,
 		initialValue = DB:Get("showMultiAccountInfo", true),
 		callback = function(val)
 			DB:Set("showMultiAccountInfo", val)
@@ -4826,6 +4911,39 @@ function Settings:RefreshGeneralTab()
 		gameIcon.BFL_FriendRowSection = "status"
 		difficultyColor.BFL_FriendRowSection = "details"
 	end
+	local packs = BFL:GetModule("ClassIconPacks")
+	if packs and packs:HasChoices() then
+		local labels, values = packs:GetChoices()
+		local entries = { labels = {}, values = values }
+		for index, id in ipairs(values) do entries.labels[index] = labels[id] end
+		local iconStyle = Components:CreateDropdown(tab, L.TABLE_CLASS_ICON_STYLE, entries,
+			function(style) return packs:GetSelection() == style end,
+			function(style)
+				packs:SetSelection(style)
+				local tableSettings = BFL:GetModule("TableSettings")
+				if tableSettings then tableSettings:RequestRefresh() end
+			end, 230)
+		iconStyle:SetTooltip(L.TABLE_CLASS_ICON_STYLE, L.TABLE_CLASS_ICON_STYLE_DESC)
+		iconStyle.BFL_FriendRowSection = "identity"
+		iconStyle.BFL_SettingHelpKey = "TABLE_CLASS_ICON_STYLE"
+		table.insert(allFrames, iconStyle)
+	end
+
+	if BFL.CanUseModernFriendTooltip and BFL:CanUseModernFriendTooltip() then
+		local legacyTooltip = Components:CreateCheckbox(tab, {
+			label = L.SETTINGS_LEGACY_FRIEND_TOOLTIP,
+			initialValue = DB:Get("useLegacyFriendTooltip", false),
+			callback = function(enabled)
+				DB:Set("useLegacyFriendTooltip", enabled)
+				if BetterFriendsList_Button_OnLeave then BetterFriendsList_Button_OnLeave() end
+			end,
+			tooltipTitle = L.SETTINGS_LEGACY_FRIEND_TOOLTIP,
+			tooltipDesc = L.SETTINGS_LEGACY_FRIEND_TOOLTIP_DESC,
+		})
+		legacyTooltip.BFL_FriendRowSection = "status"
+		table.insert(allFrames, legacyTooltip)
+	end
+
 	local friendLocalTime = Components:CreateCheckbox(tab, {
 		label = L.SETTINGS_SHOW_FRIEND_LOCAL_TIME,
 		initialValue = DB:Get("showFriendLocalTime", false),
@@ -4876,7 +4994,7 @@ function Settings:RefreshGeneralTab()
 
 	local favoriteEntries = {
 		labels = {
-			GetFavoriteIconMarkup("bfl", 17) .. " " .. (L.SETTINGS_FAVORITE_ICON_OPTION_BFL or "BFL Icon"),
+			GetFavoriteIconMarkup("bfl", 17) .. " " .. (L.SETTINGS_FAVORITE_ICON_OPTION_BFL or "BetterFriendlist Icon"),
 			blizzardIconTag .. " " .. (L.SETTINGS_FAVORITE_ICON_OPTION_BLIZZARD or "Blizzard Icon"),
 			GetFavoriteIconMarkup("modern", 17) .. " " .. L.SETTINGS_FRIENDS_UI_STYLE_MODERN,
 		},
@@ -5076,6 +5194,7 @@ function Settings:RefreshGeneralTab()
 			self:RefreshCategories()
 		end
 	)
+	if tableMode then infoPresetDropdown.DropDown:SetEnabled(false) end
 	table.insert(allFrames, infoPresetDropdown)
 
 	-- Custom Info Format Input (shown only when preset == "custom")
@@ -5098,6 +5217,7 @@ function Settings:RefreshGeneralTab()
 			GetFormatFieldDescription(true)
 		)
 	end
+	if tableMode then infoCustomInput.Input:Disable() end
 	table.insert(allFrames, infoCustomInput)
 	infoCustomRows = AddFormatColorControls(self, tab, allFrames, DB, infoCustomInput, true, formatColorSwatches)
 	SetCustomFormatVisibility(infoCustomRows, DB:Get("infoFormatPreset", "default") == "custom")
@@ -5121,6 +5241,7 @@ function Settings:RefreshGeneralTab()
 			or "Only allow one group to be expanded at a time, automatically collapsing others",
 	}
 	local compact = {
+		disabled = tableMode,
 		label = L.SETTINGS_COMPACT_MODE,
 		initialValue = DB:Get("compactMode", false),
 		callback = function(val)
@@ -5463,8 +5584,10 @@ function Settings:RefreshGeneralTab()
 
 	-- Frame Width Input
 	local FrameSettings = BFL:GetModule("FrameSettings")
-	local layoutKey = FrameSettings and FrameSettings.GetLayoutKey and FrameSettings:GetLayoutKey() or "Default"
-	local width = layoutKey == "RetailModern" and 410 or 415
+	local layoutKey = FrameSettings:GetLayoutKey()
+	local minWidth, maxWidth, minHeight, maxHeight = FrameSettings:GetSizeLimits(layoutKey)
+	local minScale, maxScale = FrameSettings:GetScaleLimits()
+	local width, height = FrameSettings:GetDefaultSize(layoutKey)
 	local dbSize = DB:Get("mainFrameSize")
 	if dbSize and dbSize[layoutKey] and dbSize[layoutKey].width then
 		width = dbSize[layoutKey].width
@@ -5472,55 +5595,46 @@ function Settings:RefreshGeneralTab()
 
 	local widthInput = Components:CreateInput(
 		tab,
-		(L.SETTINGS_FRAME_WIDTH or "Width:") .. " (380-800)",
+		("%s (%s-%s)"):format(L.SETTINGS_FRAME_WIDTH, minWidth, maxWidth),
 		tostring(width), -- Current Value
 		function(val, editBox)
-			ValidateAndApply(val, 380, 800, function(v)
-				local FrameSettings = BFL:GetModule("FrameSettings")
-				if FrameSettings then
-					FrameSettings:ApplySize(v, nil)
-					BFL:ForceRefreshFriendsList()
-				end
-			end, editBox, false)
+			local low, high = FrameSettings:GetSizeLimits()
+			ValidateAndApply(val, low, high, function(v) FrameSettings:ApplySize(v, nil) end, editBox, false)
 		end,
 		72
 	)
 	CenterNumericInput(widthInput.Input)
+	widthInput.BFL_GeometryInputRange = { minWidth, maxWidth }
 	table.insert(widthInput.BFL_SearchLabels, L.SETTINGS_FRAME_WIDTH)
 	table.insert(allFrames, widthInput)
 
 	-- Frame Height Input
-	local height = layoutKey == "RetailModern" and 675 or 570
 	if dbSize and dbSize[layoutKey] and dbSize[layoutKey].height then
 		height = dbSize[layoutKey].height
 	end
 
 	local heightInput = Components:CreateInput(
 		tab,
-		(L.SETTINGS_FRAME_HEIGHT or "Height:") .. " (400-1200)",
+		("%s (%s-%s)"):format(L.SETTINGS_FRAME_HEIGHT, minHeight, maxHeight),
 		tostring(height), -- Current Value
 		function(val, editBox)
-			ValidateAndApply(val, 400, 1200, function(v)
-				local FrameSettings = BFL:GetModule("FrameSettings")
-				if FrameSettings then
-					FrameSettings:ApplySize(nil, v)
-					BFL:ForceRefreshFriendsList()
-				end
-			end, editBox, false)
+			local _, _, low, high = FrameSettings:GetSizeLimits()
+			ValidateAndApply(val, low, high, function(v) FrameSettings:ApplySize(nil, v) end, editBox, false)
 		end,
 		72
 	)
 	CenterNumericInput(heightInput.Input)
+	heightInput.BFL_GeometryInputRange = { minHeight, maxHeight }
 	table.insert(heightInput.BFL_SearchLabels, L.SETTINGS_FRAME_HEIGHT)
 	table.insert(allFrames, heightInput)
 
 	-- Frame Scale Input
 	local scaleInput = Components:CreateInput(
 		tab,
-		(L.SETTINGS_FRAME_SCALE or "Scale:") .. " (0.5-2.0)",
+		("%s (%s-%s)"):format(L.SETTINGS_FRAME_SCALE, minScale, maxScale),
 		tostring(DB:Get("windowScale", 1.0)), -- Current Value
 		function(val, editBox)
-			ValidateAndApply(val, 0.5, 2.0, function(v)
+			ValidateAndApply(val, minScale, maxScale, function(v)
 				local FrameSettings = BFL:GetModule("FrameSettings")
 				if FrameSettings then
 					FrameSettings:ApplyScale(v)
@@ -5532,6 +5646,7 @@ function Settings:RefreshGeneralTab()
 		72
 	)
 	CenterNumericInput(scaleInput.Input)
+	scaleInput.BFL_GeometryInputRange = { minScale, maxScale, true }
 	table.insert(scaleInput.BFL_SearchLabels, L.SETTINGS_FRAME_SCALE)
 	table.insert(allFrames, scaleInput)
 
@@ -5549,9 +5664,19 @@ function Settings:RefreshGeneralTab()
 	)
 	lockCheckbox:SetTooltip(
 		L.SETTINGS_LOCK_WINDOW or "Lock Window",
-		L.SETTINGS_LOCK_WINDOW_DESC or "Prevent the main window from being moved."
+		L.SETTINGS_LOCK_WINDOW_DESC
 	)
+	local showLockButton = Components:CreateCheckbox(tab, L.SETTINGS_SHOW_WINDOW_LOCK_BUTTON,
+		DB:Get("showWindowLockButton", true), function(checked)
+			DB:Set("showWindowLockButton", checked == true)
+			BFL:GetModule("FrameSettings"):ApplyLock()
+		end)
+	showLockButton:SetTooltip(L.SETTINGS_SHOW_WINDOW_LOCK_BUTTON, L.SETTINGS_SHOW_WINDOW_LOCK_BUTTON_DESC)
+	tab.BFL_MainFrameControls = {
+		width = widthInput, height = heightInput, scale = scaleInput, lock = lockCheckbox, showLockButton = showLockButton,
+	}
 	table.insert(allFrames, lockCheckbox)
+	table.insert(allFrames, showLockButton)
 	table.insert(allFrames, Components:CreateHeader(tab, L.SETTINGS_SETTINGS_WINDOW_SIZE, "SETTINGS_SETTINGS_WINDOW_SIZE"))
 	local settingsScroll = Components:CreateCheckbox(tab, L.SETTINGS_WINDOW_SMOOTH_SCROLLING,
 		DB:Get("enableSettingsSmoothScrolling", false), function(value) self:OnSettingsSmoothScrollingChanged(value) end)
@@ -6020,6 +6145,7 @@ function Settings:RefreshFriendTagsTab()
 	table.insert(allFrames, Components:CreateDoubleCheckbox(tab, {
 		label = L.FRIEND_TAGS_PRIORITIZE_DYNAMIC_GROUPS,
 		initialValue = FriendTags:GetSetting("prioritizeDynamicTagGroups", false) == true,
+		disabled = DB:Get("highestGroupOnly", false),
 		callback = function(val)
 			FriendTags:SetSetting("prioritizeDynamicTagGroups", val == true, RefreshFriendTagsSettings)
 		end,
@@ -6248,13 +6374,13 @@ function Settings:RefreshGuildTab()
 		tooltipDesc = L.SETTINGS_GUILD_SHOW_CLASS_ICONS_DESC
 			or "Display class icons in Guild roster rows.",
 	}, {
-		label = L.SETTINGS_GUILD_USE_NICKNAMES or "Use BFL Guild Nicknames",
+		label = L.SETTINGS_GUILD_USE_NICKNAMES or "Use BetterFriendlist Guild Nicknames",
 		initialValue = DB:Get("guildTabUseNicknames", true),
 		callback = function(val)
 			DB:Set("guildTabUseNicknames", val and true or false)
 			RefreshGuildFrame()
 		end,
-		tooltipTitle = L.SETTINGS_GUILD_USE_NICKNAMES or "Use BFL Guild Nicknames",
+		tooltipTitle = L.SETTINGS_GUILD_USE_NICKNAMES or "Use BetterFriendlist Guild Nicknames",
 		tooltipDesc = L.SETTINGS_GUILD_USE_NICKNAMES_DESC
 			or "Use local BetterFriendlist guild nicknames in the Guild tab.",
 	})
@@ -6857,6 +6983,9 @@ function Settings:RefreshGroupsTab()
 	-- Spacer
 	table.insert(allFrames, Components:CreateSpacer(tab))
 
+	local headerFrames = allFrames
+	allFrames = {}
+
 	-- Header: Group Order
 	local orderHeader = Components:CreateHeader(tab, L.SETTINGS_GROUP_ORDER or "Group Order", "SETTINGS_GROUP_ORDER")
 	table.insert(allFrames, orderHeader)
@@ -6870,264 +6999,261 @@ function Settings:RefreshGroupsTab()
 		return
 	end
 
-	local function GetBuiltinDefaultName(groupId)
-		if groupId == "favorites" then
-			return L.GROUP_FAVORITES or "Favorites"
-		end
-		if groupId == "ingame" then
-			return L.GROUP_INGAME or "In-Game"
-		end
-		if groupId == "recentlyadded" then
-			return L.GROUP_RECENTLY_ADDED or "Recently Added"
-		end
-		if groupId == "nogroup" then
-			return L.GROUP_NO_GROUP or "No Group"
-		end
-		return nil
-	end
-
-	local allGroups = Groups:GetAll()
-	local groupOrder = DB:Get("groupOrder") or {}
-	local orderedGroups = {}
-
-	-- Build ordered list
-	if #groupOrder > 0 then
-		for i, groupId in ipairs(groupOrder) do
-			local group = allGroups[groupId]
-			if group then
-				table.insert(orderedGroups, { id = groupId, name = group.name, order = i, builtin = group.builtin })
-			end
-		end
-		-- Add any groups not in order
-		for groupId, group in pairs(allGroups) do
-			local found = false
-			for _, ordered in ipairs(orderedGroups) do
-				if ordered.id == groupId then
-					found = true
-					break
-				end
-			end
-			if not found then
-				table.insert(
-					orderedGroups,
-					{ id = groupId, name = group.name, order = #orderedGroups + 1, builtin = group.builtin }
-				)
-			end
-		end
-	else
-		-- Default order: favorites, custom groups (sorted), nogroup
-		if allGroups["favorites"] then
-			table.insert(
-				orderedGroups,
-				{ id = "favorites", name = allGroups["favorites"].name, order = 1, builtin = true }
-			)
-		end
-
-		local customGroups = {}
-		for groupId, group in pairs(allGroups) do
-			if groupId ~= "favorites" and groupId ~= "nogroup" then
-				table.insert(customGroups, { id = groupId, name = group.name, builtin = group.builtin == true })
-			end
-		end
-		table.sort(customGroups, function(a, b)
-			return a.name < b.name
+	local function AddGroupToggle(key, label, description, refreshPage)
+		local row = Components:CreateCheckbox(tab, label, DB:Get(key, false), function(value)
+			DB:Set(key, value == true)
+			BFL:ForceRefreshFriendsList()
+			if refreshPage then self:RefreshGroupsTab() end
 		end)
+		row:SetTooltip(label, description)
+		table.insert(allFrames, row)
+	end
 
-		for _, group in ipairs(customGroups) do
-			table.insert(
-				orderedGroups,
-				{ id = group.id, name = group.name, order = #orderedGroups + 1, builtin = false }
-			)
-		end
+	AddGroupToggle("highestGroupOnly", L.SETTINGS_HIGHEST_GROUP_ONLY, L.SETTINGS_HIGHEST_GROUP_ONLY_DESC)
+	if BFL.IsForever then
+		AddGroupToggle("enableRulesetGroups", L.SETTINGS_RULESET_GROUPS, L.SETTINGS_RULESET_GROUPS_DESC, true)
+	end
 
-		if allGroups["nogroup"] then
-			table.insert(
-				orderedGroups,
-				{ id = "nogroup", name = allGroups["nogroup"].name, order = #orderedGroups + 1, builtin = true }
-			)
+	local orderedGroups, _, orderRows = Groups:GetDisplayOrder(Groups:GetDisplayGroups())
+	local positions, groupNames, groupIndices = { labels = {}, values = {} }, {}, {}
+	for index, group in ipairs(orderedGroups) do
+		positions.labels[index], positions.values[index] = tostring(index), index
+		groupNames[index] = group.name
+		groupIndices[group.id] = index
+	end
+
+	local review = BFL:GetModule("LegacySettingsReview")
+	local scroll = review and review.active and review.scroll or settingsFrame.ScrollFrame
+	-- Use a frame above the row buttons so the indicator cannot disappear under
+	-- an adjacent row's art, while the scroll child still clips it.
+	local marker = tab.BFL_GroupOrderMarker
+	if not marker then
+		marker = CreateFrame("Frame", nil, tab)
+		marker:SetFrameLevel(tab:GetFrameLevel() + 8)
+		marker:SetHeight(2)
+		marker.line = marker:CreateTexture(nil, "OVERLAY")
+		marker.line:SetAllPoints()
+		tab.BFL_GroupOrderMarker = marker
+	end
+	marker:Hide()
+
+	local spans, displayRows = {}, {}
+	for _, node in ipairs(orderRows) do
+		displayRows[#displayRows + 1] = { node = node, siblings = orderRows }
+		for _, member in ipairs(node.members or {}) do
+			displayRows[#displayRows + 1] = { node = member, siblings = node.members, parent = node }
 		end
 	end
 
-	-- Create list items for each group
-	local listItems = {}
-
-	for i, groupData in ipairs(orderedGroups) do
-		local isBuiltin = groupData.builtin
-		local displayName = groupData.name
-		if isBuiltin then
-			local defaultName = GetBuiltinDefaultName(groupData.id)
-			if defaultName and groupData.name and groupData.name ~= defaultName then
-				displayName = string.format("%s (%s)", groupData.name, defaultName)
+	local function FindDropTarget(source, elapsed)
+		if not (scroll and BFL:IsRegionMouseOver(scroll)) then return end
+		local _, y = GetCursorPosition()
+		y = y / scroll:GetEffectiveScale()
+		local scrollTop, scrollBottom = scroll:GetTop(), scroll:GetBottom()
+		if not (scrollTop and scrollBottom) then return end
+		local direction = y > scrollTop - 22 and -1 or (y < scrollBottom + 22 and 1 or 0)
+		if elapsed and direction ~= 0 then
+			scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(),
+				scroll:GetVerticalScroll() + direction * elapsed * 270)))
+		end
+		local first, last = spans[source.siblings[1]], spans[source.siblings[#source.siblings]]
+		if not (first and last) or y > first.first:GetTop() + 5 or y < last.last:GetBottom() - 5 then return end
+		for index, node in ipairs(source.siblings) do
+			local span = spans[node]
+			local top, bottom = span.first:GetTop(), span.last:GetBottom()
+			local nextSpan = spans[source.siblings[index + 1]]
+			local boundary = nextSpan and (bottom + nextSpan.first:GetTop()) / 2 or bottom - 5
+			if y >= boundary then
+				local after = y < (top + bottom) / 2
+				if source.node.members and node.members and node.tagSection.id == "" then after = false end
+				if source.node ~= node then return node, span, after end
+				return
 			end
 		end
+	end
 
-		local onDragStart = function(btn)
-			-- Only update background highlights in OnUpdate to be efficient
-			btn:SetScript("OnUpdate", function(self)
-				for _, otherItem in ipairs(listItems) do
-					if otherItem ~= self and otherItem:IsVisible() then
-						otherItem:SetGroupOrderHighlight(BFL:IsRegionMouseOver(otherItem))
-					end
-				end
+	local function CancelDrag(row)
+		row:SetScript("OnUpdate", nil)
+		marker:Hide()
+	end
+
+	local function DragHandlers(source)
+		local function Start(row)
+			marker.line:SetColorTexture(GetAccentColor(1, 0.82, 0, 1))
+			BFL_Tooltip:Hide()
+			row:SetScript("OnUpdate", function(_, elapsed)
+				local _, span, after = FindDropTarget(source, elapsed)
+				marker:Hide()
+				if not span then return end
+				local target, edge = after and span.last or span.first, after and "BOTTOM" or "TOP"
+				local offset = after and -2 or 2
+				marker:ClearAllPoints()
+				marker:SetPoint("LEFT", target, edge .. "LEFT", 0, offset)
+				marker:SetPoint("RIGHT", target, edge .. "RIGHT", 0, offset)
+				marker:Show()
 			end)
 		end
-
-		local onDragStop = function(btn)
-			btn:SetScript("OnUpdate", nil)
-
-			local targetIndex = nil
-
-			for _, otherItem in ipairs(listItems) do
-				otherItem:SetGroupOrderHighlight(false)
-				if otherItem ~= btn and otherItem:IsVisible() then
-					if BFL:IsRegionMouseOver(otherItem) then
-						targetIndex = otherItem.orderIndex
-					end
-				end
-			end
-
-			if targetIndex and targetIndex ~= btn.orderIndex then
-				-- Perform Move
-				local itemToMove = table.remove(orderedGroups, btn.orderIndex)
-				table.insert(orderedGroups, targetIndex, itemToMove)
-
-				-- Save
-				local newOrder = {}
-				for _, g in ipairs(orderedGroups) do
-					table.insert(newOrder, g.id)
-				end
-				DB:Set("groupOrder", newOrder)
-
-				-- Refresh
-				Groups:Initialize()
-				self:RefreshGroupsTab()
-				BFL:ForceRefreshFriendsList()
-			end
+		local function Stop(row)
+			CancelDrag(row)
+			local target, _, after = FindDropTarget(source)
+			if not target or not Groups:MoveOrderEntry(source.siblings, source.node, target, after) then return end
+			local offset = scroll:GetVerticalScroll()
+			Groups:SaveOrderRows(orderRows)
+			self:RefreshGroupsTab()
+			scroll:SetVerticalScroll(math.min(offset, scroll:GetVerticalScrollRange()))
+			BFL:ForceRefreshFriendsList()
 		end
+		return Start, Stop
+	end
 
-		local listItem = Components:CreateListItem(
-			tab,
-			displayName,
-			i,
-			onDragStart,
-			onDragStop,
-			-- Rename callback (allow for all groups)
-			function()
-				self:RenameGroup(groupData.id, groupData.name)
-			end,
-			-- Color callback (allow for all groups)
-			function(colorSwatch)
-				self:ShowColorPicker(groupData.id, groupData.name, colorSwatch)
-			end,
-				-- Delete callback (only for non-builtin groups)
-			not isBuiltin and function()
-					self:DeleteGroup(groupData.id, groupData.name)
+	for _, record in ipairs(displayRows) do
+		local groupData = record.node
+		if groupData.members then
+			local onDragStart, onDragStop
+			if groupData.tagSection.id ~= "" then onDragStart, onDragStop = DragHandlers(record) end
+			local sectionRow = Components:CreateListItem(tab, groupData.tagSection.name, nil,
+				onDragStart, onDragStop, nil, nil, nil, nil, nil, nil, { section = true, cancel = CancelDrag })
+			spans[groupData] = { first = sectionRow, last = sectionRow }
+			table.insert(allFrames, sectionRow)
+		else
+			local i = groupIndices[groupData.id]
+			local isBuiltin = groupData.builtin
+			local displayName = groupData.name
+			local defaultName = isBuiltin and Groups:GetBuiltinDefaultName(groupData.id)
+			if defaultName and displayName ~= defaultName then
+				displayName = string.format("%s (%s)", displayName, defaultName)
+			end
+			local onDragStart, onDragStop = DragHandlers(record)
+			local isTag = groupData.virtualTagGroup
+			local function EditGroup()
+				if isTag then
+					BFL:GetModule("FriendTags"):OpenSettings(groupData.tagId)
+				else
+					self:RenameGroup(groupData.id, groupData.name)
+				end
+			end
+			local listItem = Components:CreateListItem(
+				tab,
+				displayName,
+				i,
+				onDragStart,
+				onDragStop,
+				EditGroup,
+				not isTag and function(colorSwatch)
+					self:ShowColorPicker(groupData.id, groupData.name, colorSwatch)
 				end or nil,
-			-- Count Color Callback (New)
-			function(colorSwatch, isReset)
-				self:ShowGroupCountColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
-			end,
-			-- Arrow Color Callback (New)
-			function(colorSwatch, isReset)
-				self:ShowGroupArrowColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
-			end,
-			-- Initial Colors (New)
-			{
-				count = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
-				arrow = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
-				countSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
-				arrowSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
-				fallback = { r = 1, g = 1, b = 1 },
-			}
-		)
+					-- Delete callback (only for non-builtin groups)
+				not isBuiltin and function()
+						self:DeleteGroup(groupData.id, groupData.name)
+					end or nil,
+				not isTag and function(colorSwatch, isReset)
+					self:ShowGroupCountColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
+				end or nil,
+				not isTag and function(colorSwatch, isReset)
+					self:ShowGroupArrowColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
+				end or nil,
+				-- Initial Colors (New)
+				{
+					count = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
+					arrow = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
+					countSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
+					arrowSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
+					fallback = { r = 1, g = 1, b = 1 },
+				},
+				{
+					cancel = CancelDrag, tagProfile = groupData.tagProfile, ruleset = groupData.ruleset,
+					typeLabel = isTag and L.SETTINGS_GROUP_TYPE_TAG or groupData.ruleset and L.BROKER_COLUMN_RULESET
+						or isBuiltin and L.SETTINGS_GROUP_TYPE_BUILTIN or L.SETTINGS_GROUP_TYPE_CUSTOM,
+				}
+			)
 
-		-- Set initial color for all groups
-		if listItem.colorSwatch then
-			local group = Groups:Get(groupData.id)
-			if group and group.color then
-				local alpha = group.color.a
-				if alpha == nil then
-					alpha = 1
+			-- Set initial color for all groups
+			if listItem.colorSwatch then
+				local group = Groups:Get(groupData.id)
+				if group and group.color then
+					local alpha = group.color.a
+					if alpha == nil then
+						alpha = 1
+					end
+					listItem.colorSwatch:SetColorTexture(group.color.r, group.color.g, group.color.b, alpha)
+				else
+					listItem.colorSwatch:SetColorTexture(1, 0.82, 0, 1)
 				end
-				listItem.colorSwatch:SetColorTexture(group.color.r, group.color.g, group.color.b, alpha)
-			else
-				listItem.colorSwatch:SetColorTexture(1, 0.82, 0, 1)
 			end
-		end
 
-		-- Update tooltips properties for new component structure
-		if listItem.renameButton then
-			listItem.renameButton:SetScript("OnEnter", function(self)
-				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-				BFL_Tooltip:SetText(L.SETTINGS_RENAME_GROUP, 1, 1, 1)
-				BFL_Tooltip:AddLine(L.TOOLTIP_RENAME_DESC, 1, 1, 1, true)
-				BFL_Tooltip:Show()
-			end)
-		end
-
-		if listItem.colorButton then
-			listItem.colorButton:SetScript("OnEnter", function(self)
-				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-				BFL_Tooltip:SetText(L.SETTINGS_GROUP_COLOR, GetAccentColor(1, 0.82, 0, 1))
-				BFL_Tooltip:AddLine(L.TOOLTIP_GROUP_COLOR_DESC, 1, 1, 1, true)
-				BFL_Tooltip:Show()
-			end)
-		end
-
-		if listItem.deleteButton then
-			listItem.deleteButton:SetScript("OnEnter", function(self)
-				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-				BFL_Tooltip:SetText(L.SETTINGS_DELETE_GROUP, 1, 1, 1)
-				BFL_Tooltip:AddLine(L.TOOLTIP_DELETE_DESC, 1, 1, 1, true)
-				BFL_Tooltip:Show()
-			end)
-		end
-
-		if IsLegacyReviewActive() then
-			local groupID = groupData.id
-			local labels, rects, descriptions, comparisons = {}, {}, {}, {}
-			local function AddSlot(label, rect, description, guide)
-				if not rect then return end
-				local slot = #labels + 1
-				labels[slot], rects[slot], descriptions[slot], comparisons[slot] = label, rect, description, guide
+			local editLabel = isTag and L.FRIEND_TAGS_EDITOR_EDIT or L.SETTINGS_RENAME_GROUP
+			local editDescription = isTag and L.FRIEND_TAGS_DYNAMIC_GROUP_TOOLTIP or L.TOOLTIP_RENAME_DESC
+			if listItem.renameButton then
+				listItem.renameButton:SetScript("OnEnter", function(self)
+					BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
+					BFL_Tooltip:SetText(editLabel, 1, 1, 1)
+					BFL_Tooltip:AddLine(editDescription, 1, 1, 1, true)
+					BFL_Tooltip:Show()
+				end)
 			end
-			local positions = { labels = {}, values = {} }
-			local groupNames = {}
-			for index, group in ipairs(orderedGroups) do
-				positions.labels[index], positions.values[index] = tostring(index), index
-				groupNames[index] = group.name
+
+			if listItem.colorButton then
+				listItem.colorButton:SetScript("OnEnter", function(self)
+					BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
+					BFL_Tooltip:SetText(L.SETTINGS_GROUP_COLOR, GetAccentColor(1, 0.82, 0, 1))
+					BFL_Tooltip:AddLine(L.TOOLTIP_GROUP_COLOR_DESC, 1, 1, 1, true)
+					BFL_Tooltip:Show()
+				end)
 			end
-			local live = Groups:Get(groupID) or groupData
-			local groupColor = live.color or { r = 1, g = 0.82, b = 0, a = 1 }
-			AddSlot(displayName, listItem.nameText, L.SETTINGS_GUIDE_GROUP_ORDER, {
-				"groupOrder", identity = groupID .. "/order", groupOrder = groupNames, read = function() return i end,
-				control = { BFL_ComparisonChoices = positions },
-			})
-			local function AddColor(label, button, key, color, description)
-				AddSlot(label, button, description, {
-					key, identity = groupID .. "/" .. key, groupEditorName = displayName,
-					groupEditorColors = { color = groupColor, countColor = live.countColor or groupColor,
-						arrowColor = live.arrowColor or groupColor },
-					control = { colorButton = button, currentColor = color or groupColor },
+
+			if listItem.deleteButton then
+				listItem.deleteButton:SetScript("OnEnter", function(self)
+					BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
+					BFL_Tooltip:SetText(L.SETTINGS_DELETE_GROUP, 1, 1, 1)
+					BFL_Tooltip:AddLine(L.TOOLTIP_DELETE_DESC, 1, 1, 1, true)
+					BFL_Tooltip:Show()
+				end)
+			end
+
+			if IsLegacyReviewActive() then
+				local groupID = groupData.id
+				local labels, rects, descriptions, comparisons = {}, {}, {}, {}
+				local function AddSlot(label, rect, description, guide)
+					if not rect then return end
+					local slot = #labels + 1
+					labels[slot], rects[slot], descriptions[slot], comparisons[slot] = label, rect, description, guide
+				end
+				local live = Groups:Get(groupID) or groupData
+				local groupColor = live.color or { r = 1, g = 0.82, b = 0, a = 1 }
+				AddSlot(displayName, listItem.nameText, L.SETTINGS_GUIDE_GROUP_ORDER, {
+					"groupOrder", identity = groupID .. "/order", groupOrder = groupNames, read = function() return i end,
+					control = { BFL_ComparisonChoices = positions },
 				})
+				local function AddColor(label, button, key, color, description)
+					AddSlot(label, button, description, {
+						key, identity = groupID .. "/" .. key, groupEditorName = displayName,
+						groupEditorColors = { color = groupColor, countColor = live.countColor or groupColor,
+							arrowColor = live.arrowColor or groupColor },
+						control = { colorButton = button, currentColor = color or groupColor },
+					})
+				end
+				AddColor(L.SETTINGS_GROUP_COLOR, listItem.colorButton, "color", groupColor, L.TOOLTIP_GROUP_COLOR_DESC)
+				AddColor(L.SETTINGS_GROUP_COUNT_COLOR, listItem.countColorButton, "countColor", live.countColor, L.SETTINGS_GROUP_COUNT_COLOR_DESC)
+				AddColor(L.SETTINGS_GROUP_ARROW_COLOR, listItem.arrowColorButton, "arrowColor", live.arrowColor, L.SETTINGS_GROUP_ARROW_COLOR_DESC)
+				AddSlot(editLabel, listItem.renameButton, editDescription)
+				AddSlot(L.SETTINGS_DELETE_GROUP, listItem.deleteButton, L.TOOLTIP_DELETE_DESC)
+				listItem.BFL_SearchLabels = labels
+				listItem.BFL_SettingDescriptions = descriptions
+				listItem.BFL_SettingSlotRects = rects
+				listItem.BFL_SettingSlotCount = #labels
+				listItem.BFL_SettingsExactSlots = true
+				listItem.BFL_SettingIdentity = groupID
+				listItem.BFL_Comparison = comparisons
 			end
-			AddColor(L.SETTINGS_GROUP_COLOR, listItem.colorButton, "color", groupColor, L.TOOLTIP_GROUP_COLOR_DESC)
-			AddColor(L.SETTINGS_GROUP_COUNT_COLOR, listItem.countColorButton, "countColor", live.countColor, L.SETTINGS_GROUP_COUNT_COLOR_DESC)
-			AddColor(L.SETTINGS_GROUP_ARROW_COLOR, listItem.arrowColorButton, "arrowColor", live.arrowColor, L.SETTINGS_GROUP_ARROW_COLOR_DESC)
-			AddSlot(L.SETTINGS_RENAME_GROUP, listItem.renameButton, L.TOOLTIP_RENAME_DESC)
-			AddSlot(L.SETTINGS_DELETE_GROUP, listItem.deleteButton, L.TOOLTIP_DELETE_DESC)
-			listItem.BFL_SearchLabels = labels
-			listItem.BFL_SettingDescriptions = descriptions
-			listItem.BFL_SettingSlotRects = rects
-			listItem.BFL_SettingSlotCount = #labels
-			listItem.BFL_SettingsExactSlots = true
-			listItem.BFL_SettingIdentity = groupID
-			listItem.BFL_Comparison = comparisons
-		end
 
-		table.insert(listItems, listItem)
-		table.insert(allFrames, listItem)
+			spans[groupData] = { first = listItem, last = listItem }
+			if record.parent then spans[record.parent].last = listItem end
+			table.insert(allFrames, listItem)
+		end
 	end
+
+	table.insert(allFrames, Components:CreateSpacer(tab))
+	for _, component in ipairs(headerFrames) do table.insert(allFrames, component) end
 
 	-- Anchor all frames vertically
 	Components:AnchorChain(allFrames, -5)

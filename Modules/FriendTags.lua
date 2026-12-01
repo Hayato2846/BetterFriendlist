@@ -1794,6 +1794,14 @@ function FriendTags:CreateTagSection(name, refreshCallback)
 	return name
 end
 
+local function WriteTagSectionOrder(sections, ids)
+	for order, id in ipairs(ids) do
+		local record = type(sections[id]) == "table" and sections[id] or {}
+		record.order = order
+		sections[id] = record
+	end
+end
+
 function FriendTags:SetTagSectionOrder(ids, refreshCallback)
 	if type(ids) ~= "table" then return false end
 	local sections = self:GetSettings().sections
@@ -1806,11 +1814,7 @@ function FriendTags:SetTagSectionOrder(ids, refreshCallback)
 		if not available[id] then return false end
 		available[id] = nil
 	end
-	for order, id in ipairs(ids) do
-		local record = type(sections[id]) == "table" and sections[id] or {}
-		record.order = order
-		sections[id] = record
-	end
+	WriteTagSectionOrder(sections, ids)
 	RefreshSurfaces(refreshCallback)
 	return true
 end
@@ -2346,6 +2350,14 @@ function FriendTags:SetChipProfiles(patches, refreshCallback)
 	return true
 end
 
+local function WriteTagOrder(tags, db, tagIds)
+	for index, tagId in ipairs(tagIds) do
+		local profile = CopyProfile(db.friendTagProfiles[tagId])
+		profile.order = index * 10
+		db.friendTagProfiles[tagId] = tags:PruneChipProfileOverride(tagId, profile)
+	end
+end
+
 function FriendTags:SetTagOrder(tagIds, refreshCallback)
 	if type(tagIds) ~= "table" or #tagIds == 0 then
 		return false
@@ -2359,15 +2371,58 @@ function FriendTags:SetTagOrder(tagIds, refreshCallback)
 		seen[tagId] = true
 	end
 
-	local db = self:NormalizeDB()
-	for index, tagId in ipairs(tagIds) do
-		local profile = CopyProfile(db.friendTagProfiles[tagId])
-		profile.order = index * 10
-		db.friendTagProfiles[tagId] = self:PruneChipProfileOverride(tagId, profile)
-	end
-
+	WriteTagOrder(self, self:NormalizeDB(), tagIds)
 	RefreshSurfaces(refreshCallback)
 	return true
+end
+
+-- Merge a reorder of visible groups into the editor's complete order. Hidden
+-- sections and tags keep their slots, and moving a section never changes membership.
+function FriendTags:SaveDynamicGroupOrder(rows)
+	local sectionOrder, usedSections, memberBlocks = {}, {}, {}
+	for _, row in ipairs(rows) do
+		local section = row.tagSection
+		if section then
+			if section.id ~= "" then
+				sectionOrder[#sectionOrder + 1] = section.id
+				usedSections[section.id] = true
+			end
+			local block = { index = 0, members = row.members }
+			for _, group in ipairs(row.members) do memberBlocks[group.tagId] = block end
+		end
+	end
+	if not next(memberBlocks) then return end
+
+	local sections, sectionIndex, sectionsChanged = {}, 0, false
+	for _, section in ipairs(self:GetTagSections()) do
+		local id = section.id
+		if usedSections[id] then
+			sectionIndex = sectionIndex + 1
+			id = sectionOrder[sectionIndex]
+		end
+		sections[#sections + 1] = id
+		sectionsChanged = sectionsChanged or id ~= section.id
+	end
+
+	local tagIds, tagsChanged = {}, false
+	for _, tag in ipairs(self:GetAllTagDefinitions()) do
+		local id = tag.id
+		local block = memberBlocks[id]
+		if block then
+			block.index = block.index + 1
+			id = block.members[block.index].tagId
+		end
+		tagIds[#tagIds + 1] = id
+		tagsChanged = tagsChanged or id ~= tag.id
+	end
+	if not sectionsChanged and not tagsChanged then return end
+
+	local db = self:NormalizeDB()
+	if sectionsChanged then WriteTagSectionOrder(db.friendTagSettings.sections, sections) end
+	if tagsChanged then WriteTagOrder(self, db, tagIds) end
+	RefreshSurfaces()
+	local editor = BFL:GetModule("FriendTagEditor")
+	if editor and editor.frame and editor.frame:IsShown() then editor:RefreshList() end
 end
 
 function FriendTags:ResetChipProfile(tagId, refreshCallback)
@@ -2972,6 +3027,12 @@ function FriendTags:GetDynamicGroups(surface)
 		return groups, byTagId
 	end
 	local states = BetterFriendlistDB and BetterFriendlistDB.groupStates or EMPTY_TABLE
+	local onlineOnly = self:GetSetting("dynamicTagGroupFilter") == "same_flavor_online"
+	local sections = {}
+	for index, section in ipairs(self:GetTagSections()) do
+		sections[section.id] = { id = section.id, name = section.name, rank = index }
+	end
+	local unassigned = { id = "", name = T("FRIEND_TAGS_EDITOR_NO_SECTION", "No Section"), rank = math.huge }
 	for _, tag in ipairs(self:GetAllTagDefinitions()) do
 		if self:ShouldIncludeTagOnSurface(tag, "group") and (not surface or self:ShouldIncludeTagOnSurface(tag, surface)) then
 			local groupId = "tag:" .. tag.id
@@ -2979,8 +3040,9 @@ function FriendTags:GetDynamicGroups(surface)
 			local label = self:GetChipLabel(tag)
 			groups[#groups + 1] = {
 				id = groupId, tagId = tag.id, tagProfile = profile, tagRank = #groups + 1,
+				tagSection = sections[profile.section] or unassigned,
 				name = label and label ~= "" and label or tag.name or tag.id,
-				builtin = true, virtualTagGroup = true, collapsed = states[groupId] == true,
+				builtin = true, virtualTagGroup = true, onlineOnly = onlineOnly, collapsed = states[groupId] == true,
 				order = 900 + ((tonumber(profile.order) or tonumber(tag.order) or 0) / 1000),
 			}
 			byTagId[tag.id] = groupId
@@ -3286,6 +3348,10 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 			type = "checkbox",
 			text = def.name,
 			iconProfile = def.chipProfile,
+			getIconProfile = function()
+				-- Blizzard can initialize this row more than once for the same menu description.
+				return self:GetChipProfile(tagId)
+			end,
 			checked = function() return workingSet[tagId] == true end,
 			func = function()
 				workingSet[tagId] = not workingSet[tagId] or nil

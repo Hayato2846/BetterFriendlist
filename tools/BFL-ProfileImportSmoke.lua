@@ -95,6 +95,13 @@ codec.MAX_NODES = maxNodes
 check(Settings:DeserializeTable(string.rep("{x=", 42) .. "0" .. string.rep("}", 42)) == nil, "bound input nesting")
 
 local db = reset()
+check(DB:Get("foreverGamepadEnabled") == nil, "A new database does not add the internal Gamepad preference")
+for _, enabled in ipairs({ true, false }) do
+	DB:Set("foreverGamepadEnabled", enabled)
+	DB:Initialize()
+	check(DB:Get("foreverGamepadEnabled") == enabled, "Database initialization preserves an existing Gamepad preference")
+end
+db = reset()
 check(db.enableSmoothScrolling == false, "upgrading a profile defaults to immediate scrolling")
 local scrollDefaults = exportedData()
 scrollDefaults.enableSmoothScrolling = nil
@@ -117,7 +124,15 @@ check(exported.noteBackup["Smoke#1234"].accountName == "Real Name", "full backup
 check(exported.GlobalFriends.Alliance["Friend-SmokeRealm"].notes == "global note", "full backup retains global friend notes")
 local locals = {}; for key in pairs(codec.LOCAL_KEYS) do locals[key] = db[key]; exported[key] = "foreign local state" end
 exported.unknownFutureSetting = { value = "preserve future settings" }
+exported.groupOrder = { "favorites", "old", "ruleset:INVALID", "tag:custom:empty", "ruleset:PVP", "ruleset:PVP", "nogroup", "missing" }
+exported.builtinGroupOverrides = { ["ruleset:PVP"] = { name = "My PvP group" } }
+exported.highestGroupOnly, exported.enableRulesetGroups = true, true
 check(importData(exported), "valid full backup imports")
+local imported = env.BetterFriendlistDB
+check(table.concat(imported.groupOrder, ",") == "favorites,old,tag:custom:empty,ruleset:PVP,nogroup",
+	"ranked dynamic groups round-trip without requiring a currently enabled group")
+check(imported.highestGroupOnly and imported.enableRulesetGroups
+	and imported.builtinGroupOverrides["ruleset:PVP"].name == "My PvP group", "group toggles and names round-trip")
 for key in pairs(codec.LOCAL_KEYS) do check(db[key] == locals[key], "preserve destination local reference " .. key) end
 check(db.unknownFutureSetting.value == "preserve future settings", "preserve unknown future data-only settings")
 check(Groups.groups.old.color.r == .1 and Groups.groups.old.color.a == .4 and Groups.groups.old.countColor.r == .2 and Groups.groups.old.arrowColor.r == .3, "preserve independent colors and alpha")
@@ -202,6 +217,8 @@ loadProduction("Modules/FrameSettings.lua")
 local frameSettings, measured, anchored = BFL.modules.FrameSettings, nil, nil
 frameSettings.db = env.BetterFriendlistDB
 BFL.MainFrame = {
+	GetWidth = function() return measured and measured[1] or 0 end,
+	GetHeight = function() return measured and measured[2] or 0 end,
 	SetSize = function(_, width, height) measured = { width, height } end,
 	ClearAllPoints = function() end,
 	SetPoint = function(_, point, _, relativePoint, x, y) anchored = { point, relativePoint, x, y } end,

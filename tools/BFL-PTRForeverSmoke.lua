@@ -147,7 +147,7 @@ do
 	env.BetterFriendsFrame = { IsShown = function() return shown end, RecentAlliesFrame = tab }
 	env.ScrollBoxConstants = {}
 	local function yes() return true end
-	local allies = { searchText = "", IsSystemEnabled = yes, IsDataReady = yes,
+	local allies = { searchText = "", tableStyle = false, view = {}, IsSystemEnabled = yes, IsDataReady = yes,
 		SetLoadingSpinnerShown = function() end, BuildDataProvider = function() return {} end }
 	local source = read("Modules/RecentAllies.lua")
 	assert(load("local RecentAllies = ...\n"
@@ -403,13 +403,23 @@ local preview = recent:NormalizeAlly({ _isMock = true, characterData = { name = 
 check(preview._isMock, "The normalizer preserves the inert preview marker")
 recent:OpenMenu({ elementData = preview })
 equal(menusOpened, 0, "Preview identities never reach native menus")
-local lastMenu, menuName
-BFL.OpenContextMenu = function(_, kind, context) lastMenu, menuName = kind, context.name end
+local lastMenu, menuName, menuNote
+BFL.OpenContextMenu = function(_, kind, context)
+	lastMenu, menuName = kind, context.name
+	menuNote = context.recentAllyData.interactionData.note
+end
 local savedStreamerMode = BFL.StreamerMode
-BFL.StreamerMode = { IsActive = function() return true end }
+local streamerActive = true
+BFL.StreamerMode = { IsActive = function() return streamerActive end }
 env.UnitPopupMenus = { RECENT_ALLY = {} }
+safe[1].interactionData.note = "Private note"
 recent:OpenMenu({ elementData = safe[1] })
-equal(lastMenu, "RECENT_ALLY", "Recent Ally menus keep their native note and pin actions in Streamer Mode")
+equal(lastMenu, "RECENT_ALLY", "Recent Ally character actions remain available while streaming")
+equal(menuNote, nil, "The menu receives no ordinary note while streaming")
+streamerActive = false
+recent:OpenMenu({ elementData = safe[1] })
+equal(lastMenu, "RECENT_ALLY", "Outside Streamer Mode, native note and pin actions remain available")
+equal(menuNote, "Private note", "Normal menu data is restored without modifying the roster")
 env.UnitPopupMenus.RECENT_ALLY = nil
 recent:OpenMenu({ elementData = safe[1] })
 equal(lastMenu, "FRIEND", "Missing Recent Ally menus retain the legacy fallback")
@@ -426,16 +436,27 @@ equal(#tooltip.rows, 3, "All readable short-history activities appear in the too
 equal(tooltip.rows[1][2], "100s", "Timeline age uses the sanitized timestamp")
 tooltip.rows = {}
 env.GameTooltip_AddNormalLine = env.GameTooltip_AddHighlightLine
+BFL.L.RECENT_ALLIES_NOTE = "Note: %s"
 env.C_CreatureInfo = {
 	GetRaceInfo = function() end,
 	GetClassInfo = function() end,
 	GetFactionInfo = function() end,
 }
 safe[1].stateData.currentLocation = "Ashenvale"
+streamerActive = true
 recent:BuildTooltip({ elementData = safe[1] }, tooltip)
-equal(tooltip.rows[1][1], "Ada-Realm", "The Recent Allies tooltip shows the name in Streamer Mode")
-equal(tooltip.rows[2][1], "Ashenvale", "The Recent Allies tooltip shows the location in Streamer Mode")
-equal(tooltip.rows[5][1], "Newest", "The Recent Allies tooltip shows the activity in Streamer Mode")
+equal(tooltip.rows[1][1], "Ada-Realm", "Streamer Mode keeps the public ally identity")
+equal(tooltip.rows[2][1], "Ashenvale", "Streamer Mode keeps the public location")
+equal(tooltip.rows[5][1], "Newest", "Streamer Mode keeps readable recent activity")
+for _, row in ipairs(tooltip.rows) do
+	check(not row[1]:find("Private note", 1, true), "An ordinary note stays out of the Streamer Mode tooltip")
+end
+streamerActive, tooltip.rows = false, {}
+recent:BuildTooltip({ elementData = safe[1] }, tooltip)
+equal(tooltip.rows[1][1], "Ada-Realm", "The visible tooltip shows the readable name")
+equal(tooltip.rows[2][1], "Ashenvale", "The visible tooltip shows the readable location")
+equal(tooltip.rows[3][1], "Note: Private note", "The normal tooltip restores the note")
+equal(tooltip.rows[6][1], "Newest", "The normal tooltip still shows the readable activity")
 
 local function widget()
 	local object = { scripts = {}, text = "" }
@@ -469,9 +490,9 @@ end
 env.date = os.date
 env.UIParent = { GetEffectiveScale = function() return 1 end }
 env.BetterFriendsFrame = { RecentAlliesFrame = {}, GetRight = function() error("Protected coordinates must not be read in combat") end }
-inCombat = true
+inCombat, streamerActive = true, true
 recent:ShowActivityHistory({ elementData = safe[1] })
-inCombat = false
+inCombat, streamerActive = false, false
 equal(recent.activityFrame.parent, env.UIParent, "The history display is outside the protected parent hierarchy")
 check(recent.activityFrame.visible, "A row opens the read-only activity window")
 check(recent.activityFrame.text.text:find("Newest", 1, true) and recent.activityFrame.text.text:find("Older", 1, true), "The scroll surface includes the complete history")

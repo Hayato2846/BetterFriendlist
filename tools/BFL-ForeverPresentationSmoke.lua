@@ -143,7 +143,7 @@ local friendSource = read(repo, "Modules/FriendsList.lua")
 execute(between(friendSource, "function FriendsList:GetDisplayLocation(", "local function GetGroups()")
 	.. between(friendSource, "local function FormatColorCode(", "local GROUP_HEADER_TEXT_GAP")
 	.. between(friendSource, "function FriendsList:ColorFormatField(", "-- Info Line Formatting (Phase 22)")
-	.. between(friendSource, "function FriendsList:GetDisplayName(", "-- Update \"Send Message\" button state"), "FriendsList display name")
+	.. between(friendSource, "function FriendsList:ResolveStreamerAccountName(", "-- Update \"Send Message\" button state"), "FriendsList display name")
 local list = env.FriendsList
 local friend = { uid = "title-42", type = "bnet", friendLevel = 3, accountName = "Ada Lovelace",
 	characterName = "Ada Lovelace", className = "Warrior", realmName = "Home" }

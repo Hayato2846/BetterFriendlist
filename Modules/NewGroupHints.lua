@@ -17,7 +17,9 @@ function NewGroupHints:OnCreated(friends, memberUID)
 	local hasTagFilter = activeTags and #activeTags > 0
 	local hasFilter = hasQuickFilter or hasTagFilter
 	local visibleMember = member and friends:PassesFilters(member)
-	local hiddenWithoutOnline = hideEmpty and not (member and member.connected)
+	local registry = BFL:GetModule("FilterSortRegistry")
+	local keepOffline = registry and registry:KeepsOfflineGroupMatches(friends.filterMode)
+	local hiddenWithoutOnline = hideEmpty and not keepOffline and not (member and member.connected)
 	-- Tag-only filters remove rows but keep empty headers unless Hide Empty Groups is active.
 	local hiddenByView = not visibleMember and (hasSearch or hasQuickFilter or (hideEmpty and member and hasTagFilter))
 	if not (hiddenWithoutOnline or hiddenByView) then return end

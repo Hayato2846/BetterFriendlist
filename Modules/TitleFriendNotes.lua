@@ -312,7 +312,7 @@ function TitleNotes:SetEnabled(enabled)
 	TellPlayer(enabled and "TITLE_FRIEND_NOTES_ENABLED" or "TITLE_FRIEND_NOTES_RETURNING")
 end
 
-function TitleNotes:ShowEditor(id, name, expectedKey)
+function TitleNotes:ShowEditor(id, name, expectedKey, usePrivateDialog)
 	if not self:IsEnabled() or BFL:IsSecret(id) or type(id) ~= "number" then return false end
 	local uid = "bnet_" .. id
 	local db = BFL:GetModule("DB")
@@ -350,9 +350,12 @@ function TitleNotes:ShowEditor(id, name, expectedKey)
 		hideOnEscape = true,
 		OnShow = function(dialog)
 			local box = dialog.GetEditBox and dialog:GetEditBox() or dialog.editBox
+			if usePrivateDialog then box:SetMaxLetters(127) end
 			box:SetText(GetLocalText(store, token) or original or "")
-			box:SetFocus()
-			box:HighlightText()
+			if not usePrivateDialog then
+				box:SetFocus()
+				box:HighlightText()
+			end
 		end,
 		OnAccept = Save,
 		EditBoxOnEnterPressed = function(box)
@@ -361,7 +364,11 @@ function TitleNotes:ShowEditor(id, name, expectedKey)
 			dialog:Hide()
 		end,
 	}
-	StaticPopup_Show("BFL_SET_TITLE_FRIEND_NOTE", name)
+	if usePrivateDialog then
+		BFL.ShowInputDialog("BFL_SET_TITLE_FRIEND_NOTE", name, nil, nil, true)
+	else
+		StaticPopup_Show("BFL_SET_TITLE_FRIEND_NOTE", name)
+	end
 	return true
 end
 

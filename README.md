@@ -156,3 +156,7 @@ BetterFriendlist has grown through real use, bug reports, and the little annoyan
 - Read the [changelog](CHANGELOG.md) for recent additions and fixes.
 
 BetterFriendlist is maintained by [Hayato2846](https://github.com/Hayato2846) and distributed under the terms in the [license](LICENSE).
+
+## Artwork credits
+
+Optional class icons are provided by [JiberishUI Icons](https://www.curseforge.com/wow/addons/jiberish-fabled-icons) from JiberishUI, LLC. Fabled Realm artwork is by Arthur Lorenz (Handclaw) and Fabled Pixels artwork is by Pedro Oliveira (Dragumagu). BetterFriendlist displays the original artwork from the separately installed addon. [JiberishUI Icons license](https://github.com/Repooc/ElvUI_JiberishIcons/blob/main/LICENSE.md)

@@ -9,6 +9,10 @@
     "classic_anniversary": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "68e0a2ec559d9761dfc4e7f864c3944f9d758a49", "version": "2.5.6.70577" }
   },
   "tests": [
+    { "file": "BFL-TableModernSmoke.lua", "arguments": ["{repo}"] },
+    { "file": "BFL-TableLoadingSmoke.lua", "arguments": ["{repo}", "{live}", "{forever}"] },
+    { "file": "BFL-TableViewSmoke.lua", "arguments": ["{repo}"] },
+    { "file": "BFL-AtrocitySkinSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-AutoRaidAssistSmoke.lua", "arguments": ["{repo}", "{forever}"] },
     { "file": "BFL-AuxiliaryDockingSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-BlizzardDiagnosticsSmoke.lua", "arguments": ["{repo}"] },
@@ -22,6 +26,7 @@
     { "file": "BFL-EncodingSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-FormatFieldsSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-ForeverFilterSmoke.lua", "arguments": ["{repo}"] },
+    { "file": "BFL-ForeverGamepadSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-ForeverLocationDisplaySmoke.lua", "arguments": ["{repo}", "{live}", "{forever}"] },
     { "file": "BFL-ForeverPresentationSmoke.lua", "arguments": ["{repo}", "{forever}", "{live}"] },
     { "file": "BFL-ForeverSocialActionsSmoke.lua", "arguments": ["{repo}", "{forever}", "{classic}"] },
@@ -35,6 +40,7 @@
     { "file": "BFL-LegacySettingsReviewSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-LegacySettingsStyleSmoke.lua", "arguments": ["{repo}", "{live}"] },
     { "file": "BFL-LocalizationRuntimeSmoke.lua", "arguments": ["{repo}"] },
+    { "file": "BFL-MSUFThemeSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-NativeFriendsSearchSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-NewFeatureBadgeMenuSmoke.lua", "arguments": ["{repo}", "{references}"] },
     { "file": "BFL-NicknameHintsSmoke.lua", "arguments": ["{repo}"] },

@@ -79,6 +79,13 @@ HookTooltipMethod("Show")
 tooltip:HookScript("OnShow", ApplyDefaultSlugToTooltipLines)
 tooltip:HookScript("OnShow", RaiseFriendTooltipLayer)
 
+tooltip:HookScript("OnTooltipCleared", function(self)
+	if self.bflFriendTooltipPreviousWidth ~= nil then
+		self:SetMinimumWidth(self.bflFriendTooltipPreviousWidth)
+		self.bflFriendTooltipPreviousWidth = nil
+	end
+end)
+
 -- Wrapper function for use as OnLeave script reference (replaces GameTooltip_Hide)
 function BFL_Tooltip_Hide()
 	BFL_Tooltip:Hide()

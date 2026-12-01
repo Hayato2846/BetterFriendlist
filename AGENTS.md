@@ -9,6 +9,7 @@
 
 ## Implementation contracts
 
+- The addon name is BetterFriendlist, one word with this capitalization. Use that spelling in UI text, translations, changelogs, documentation, and responses.
 - Logic in `Modules/`, helpers in `Utils/`, data in `Data/`; keep UI wiring thin.
 - No emojis in project files. Commits use `{type}: {description} ({context})` with existing BFL types.
 - Assess Retail and every supported Classic flavor for user-visible fixes/features; resolve affected regressions in the same task. Forever is Mainline-family. Verify changed native API/event/template contracts against relevant local sources. Prefer `BFL.Is*`, `BFL.Has*`, `BFL.Compat` over raw version checks.

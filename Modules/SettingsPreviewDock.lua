@@ -56,6 +56,11 @@ function Dock:RefreshToggleIcon()
 		button.Icon:SetVertexColor(BFL:GetThemeAccentColor())
 	end
 	button.Icon:Show()
+	local engine = BFL:GetModule("SkinEngine")
+	if engine and engine.activeTheme == "msuf"
+		and not engine:SkinMSUFControl(button, self.collapsed and "expand" or "collapse", nil, direction) then
+		BFL:GetModule("LegacySettingsStyle"):SkinActions({ button })
+	end
 end
 
 function Dock:CreateToggle(owner)
@@ -76,6 +81,7 @@ function Dock:RefreshAppearance()
 	style:SkinAuxiliaryWindow(frame, frame.Inset)
 	style:SkinTitleAction(self.toggle)
 	local theme, modern, palette = style:GetWindowStyle()
+	if theme ~= "msuf" then style:SkinActions({ self.toggle }) end
 	style:RefreshWindowBackground(frame, theme, modern, palette)
 	for _, key in ipairs({ "NineSlice", "Bg" }) do
 		local region = frame.Inset[key]

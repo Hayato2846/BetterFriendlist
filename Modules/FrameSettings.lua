@@ -7,11 +7,23 @@ local MAX_WIDTH = 800
 local MIN_HEIGHT = 400
 local MAX_HEIGHT = 1200
 local MIN_SCALE = 0.5
-local MAX_SCALE = 2.0
+local MAX_SCALE = 3.0
+local TABLE_MAX_SIZE = 1600
 
 local LEGACY_LAYOUT_KEY = "Default"
 local MODERN_LAYOUT_KEY = "RetailModern"
+local TABLE_LAYOUT_KEY = "RetailTable"
 local SHARED_POSITION_KEY = "Shared"
+
+local function IsMainWindowFitted(frame)
+	local msuf = BFL:GetModule("MSUFSkin")
+	return msuf and msuf:IsMainWindowFitted(frame)
+end
+
+function FrameSettings:PrepareMainWindowGeometry(frame)
+	local msuf = BFL:GetModule("MSUFSkin")
+	return not msuf or msuf:RestoreMainWindowGeometry(frame)
+end
 
 function FrameSettings:GetLayoutKey()
 	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
@@ -21,7 +33,19 @@ function FrameSettings:GetLayoutKey()
 	return LEGACY_LAYOUT_KEY
 end
 
+function FrameSettings:GetSizeLimits(layoutKey)
+	if (layoutKey or self:GetLayoutKey()) == TABLE_LAYOUT_KEY then
+		return MIN_WIDTH, TABLE_MAX_SIZE, MIN_HEIGHT, TABLE_MAX_SIZE
+	end
+	return MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT
+end
+
+function FrameSettings:GetScaleLimits()
+	return MIN_SCALE, MAX_SCALE
+end
+
 function FrameSettings:GetDefaultSize(layoutKey)
+	if layoutKey == TABLE_LAYOUT_KEY then return 800, 675 end
 	if layoutKey == MODERN_LAYOUT_KEY then
 		return 410, 675
 	end
@@ -61,6 +85,7 @@ function FrameSettings:MigrateSharedPosition()
 	end
 	positions[LEGACY_LAYOUT_KEY] = nil
 	positions[MODERN_LAYOUT_KEY] = nil
+	positions[TABLE_LAYOUT_KEY] = nil
 end
 
 function FrameSettings:GetPositionKey()
@@ -89,6 +114,7 @@ function FrameSettings:Initialize()
 	self:EnsureLayout(LEGACY_LAYOUT_KEY)
 	if BFL.IsRetail then
 		self:EnsureLayout(MODERN_LAYOUT_KEY)
+		self:EnsureLayout(TABLE_LAYOUT_KEY)
 	end
 	self:MigrateSharedPosition()
 
@@ -101,7 +127,7 @@ function FrameSettings:Initialize()
 	if BFL.MainFrame then
 		local frame = BFL.MainFrame
 
-		-- Apply initial settings
+		self:InitializeMainWindowControls(frame)
 		self:ApplySettings()
 
 		-- Hook for saving position after drag
@@ -120,6 +146,7 @@ function FrameSettings:Initialize()
 		-- Save position when frame is hidden (crash protection: ensures position is
 		-- persisted in SavedVariables before logout/reload writes them to disk)
 		frame:HookScript("OnHide", function()
+			self:StopMainWindowResize(frame)
 			self:SavePosition()
 		end)
 
@@ -129,6 +156,7 @@ function FrameSettings:Initialize()
 			if not (self.db.useUIPanelSystem and not InCombatLockdown()) then
 				self:ApplyPosition()
 			end
+			self:RefreshMainWindowControls(frame)
 			self:ApplyClamping()
 			BFL.FontManager:RefreshWindowFonts()
 		end)
@@ -152,8 +180,15 @@ function FrameSettings:OnPlayerLogin()
 		end
 	end)
 	BFL:RegisterEventCallback("PLAYER_REGEN_ENABLED", function()
+		if self.resizeStopAfterCombat then self:StopMainWindowResize(BFL.MainFrame) end
+		if self.sizeAfterCombat then
+			self:ApplySize()
+			self:ApplyScale()
+			self:RefreshMainWindowSettings()
+		end
 		if self.scaleRefreshAfterCombat or self.displayTextRefreshAfterCombat then self:QueueScaleRefresh(false, true) end
 		if self.positionAfterCombat then self:ApplyPosition() end
+		if self.lockAfterCombat then self:ApplyLock() end
 		self:ApplyClamping()
 	end)
 	self:QueueScaleRefresh(true)
@@ -218,11 +253,12 @@ function FrameSettings:ApplySettings()
 	self:ApplyPosition()
 	self:ApplyLock()
 	self:ApplyClamping()
+	self:RefreshMainWindowSettings()
 end
 
 function FrameSettings:ApplyClamping()
 	local frame = BFL.MainFrame
-	if not frame then
+	if not frame or IsMainWindowFitted(frame) then
 		return
 	end
 
@@ -274,6 +310,83 @@ function FrameSettings:ApplyClamping()
 	end
 end
 
+function FrameSettings:RefreshMainWindowSettings()
+	local settings = BFL:GetModule("Settings")
+	if settings and settings.RefreshMainFrameControls then settings:RefreshMainFrameControls() end
+end
+
+function FrameSettings:RefreshMainWindowControls(frame)
+	local button = frame.WindowLockButton
+	if button then
+		if not (InCombatLockdown() and frame:IsProtected()) then
+			button:SetShown(self.db.showWindowLockButton ~= false)
+		end
+		button.Icon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Textures\\"
+			.. (self.db.lockWindow and "window-locked.tga" or "window-unlocked.tga"))
+		button.Icon:SetVertexColor(BFL:GetThemeAccentColor())
+	end
+	local grip = frame.BFL_MainResizeGrip
+	if grip then grip:SetShown(not self.db.lockWindow) end
+end
+
+function FrameSettings:InitializeMainWindowControls(frame)
+	local button = frame.WindowLockButton
+	if button then
+		button.BFL_DarkNoButtonChrome = true
+		local function ShowLockTooltip(control)
+			BFL_Tooltip:SetOwner(control, "ANCHOR_TOP")
+			BFL_Tooltip:SetText(self.db.lockWindow and BFL.L.configCenterUnlockWindow or BFL.L.SETTINGS_LOCK_WINDOW)
+			BFL_Tooltip:Show()
+		end
+		button:SetScript("OnClick", function(control)
+			self:ApplyLock(not self.db.lockWindow)
+			if BFL_Tooltip and BFL_Tooltip:GetOwner() == control and BFL_Tooltip:IsShown() then
+				ShowLockTooltip(control)
+			end
+		end)
+		button:SetScript("OnEnter", ShowLockTooltip)
+		local function HideLockTooltip(control)
+			if BFL_Tooltip and BFL_Tooltip:GetOwner() == control then BFL_Tooltip:Hide() end
+		end
+		button:SetScript("OnLeave", HideLockTooltip)
+		button:SetScript("OnHide", HideLockTooltip)
+	end
+	if frame.BFL_MainResizeGrip or not (frame.SetResizeBounds and frame.StartSizing) then return end
+
+	local grip = CreateFrame("Button", nil, frame)
+	grip:SetSize(20, 20)
+	grip:SetPoint("BOTTOMRIGHT", -3, 3)
+	grip:SetFrameLevel(frame:GetFrameLevel() + 5)
+	grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+	grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+	grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+	grip.BFL_DarkManagedSubtree = true
+	grip.BFL_SkipSkin = true
+	grip:SetScript("OnMouseDown", function(_, mouseButton)
+		if mouseButton ~= "LeftButton" or self.db.lockWindow or (InCombatLockdown() and frame:IsProtected()) then return end
+		if not self:PrepareMainWindowGeometry(frame) then return end
+		frame.BFL_MainWindowResizing = true
+		frame:StartSizing("BOTTOMRIGHT")
+	end)
+	grip:SetScript("OnMouseUp", function(_, mouseButton)
+		if mouseButton == "LeftButton" then self:StopMainWindowResize(frame) end
+	end)
+	frame.BFL_MainResizeGrip = grip
+end
+
+function FrameSettings:StopMainWindowResize(frame)
+	if not frame or not frame.BFL_MainWindowResizing then return end
+	if InCombatLockdown() and frame:IsProtected() then
+		self.resizeStopAfterCombat = true
+		return
+	end
+	self.resizeStopAfterCombat = nil
+	frame.BFL_MainWindowResizing = nil
+	frame:StopMovingOrSizing()
+	self:ApplySize(math.floor(frame:GetWidth() + 0.5), math.floor(frame:GetHeight() + 0.5))
+	self:SavePosition()
+end
+
 function FrameSettings:ApplyLock(locked)
 	local frame = BFL.MainFrame
 	if not frame then
@@ -290,12 +403,23 @@ function FrameSettings:ApplyLock(locked)
 		self.db.lockWindow = locked
 	end
 
+	if InCombatLockdown() and frame:IsProtected() then
+		self.lockAfterCombat = true
+		self:RefreshMainWindowControls(frame)
+		if locked ~= nil then self:RefreshMainWindowSettings() end
+		return
+	end
+	self.lockAfterCombat = nil
+	if isLocked then self:StopMainWindowResize(frame) end
 	frame:SetMovable(not isLocked)
+	if frame.BFL_MainResizeGrip then frame:SetResizable(not isLocked) end
 	if isLocked then
 		frame:RegisterForDrag() -- Unregister drag events
 	else
 		frame:RegisterForDrag("LeftButton")
 	end
+	self:RefreshMainWindowControls(frame)
+	if locked ~= nil then self:RefreshMainWindowSettings() end
 end
 
 function FrameSettings:ApplySize(bgWidth, bgHeight)
@@ -315,18 +439,35 @@ function FrameSettings:ApplySize(bgWidth, bgHeight)
 	end
 
 	-- Clamp values
-	width = math.max(MIN_WIDTH, math.min(MAX_WIDTH, width))
-	height = math.max(MIN_HEIGHT, math.min(MAX_HEIGHT, height))
+	local minWidth, maxWidth, minHeight, maxHeight = self:GetSizeLimits(layoutKey)
+	width = math.max(minWidth, math.min(maxWidth, width))
+	height = math.max(minHeight, math.min(maxHeight, height))
 
 	-- Persist normalized Legacy dimensions as well as explicit setting changes.
 	-- This removes stale fractional values from SavedVariables permanently.
+	local sizeChanged = math.abs(currentSize.width - width) > 0.001 or math.abs(currentSize.height - height) > 0.001
 	if bgWidth or bgHeight or layoutKey == LEGACY_LAYOUT_KEY then
 		currentSize.width = width
 		currentSize.height = height
 	end
 
-	frame:SetSize(width, height)
-	if bgWidth and BFL.ApplyTabFonts then
+	if (InCombatLockdown() and frame:IsProtected()) or not self:PrepareMainWindowGeometry(frame) then
+		self.sizeAfterCombat = InCombatLockdown() or nil
+		return
+	end
+	self.sizeAfterCombat = nil
+	if frame.BFL_MainResizeGrip then frame:SetResizeBounds(minWidth, minHeight, maxWidth, maxHeight) end
+	if math.abs(frame:GetWidth() - width) > 0.001 or math.abs(frame:GetHeight() - height) > 0.001 then
+		frame:SetSize(width, height)
+	end
+	if sizeChanged and (bgWidth or bgHeight) then
+		self:ApplyScale()
+		self:ApplyClamping()
+		self:RefreshMainWindowSettings()
+		local list = BFL:GetModule("FriendsList")
+		if list and list.RenderDisplay and frame:IsShown() then list:RenderDisplay() end
+	end
+	if sizeChanged and bgWidth and BFL.ApplyTabFonts then
 		C_Timer.After(0, function()
 			BFL:ApplyTabFonts()
 		end)
@@ -349,8 +490,21 @@ function FrameSettings:ApplyScale(scale)
 		self.db.windowScale = newScale
 	end
 
+	if not self:PrepareMainWindowGeometry(frame) then
+		self.scaleRefreshAfterCombat = InCombatLockdown() or nil
+		return
+	end
 	local uiScale = UIParent:GetEffectiveScale()
 	local relativeScale = newScale * (self.referenceUIScale or uiScale) / uiScale
+	-- Preserve the selected scale while keeping the close button and resize grip accessible.
+	local width, height = frame:GetWidth(), frame:GetHeight()
+	local ui = BFL:GetModule("FriendsUI")
+	local railWidth = 0
+	for _, tab in ipairs(ui and ui.IsModernActive and ui:IsModernActive() and ui.sideTabs or {}) do
+		if tab:IsShown() then railWidth = math.max(railWidth, tab:GetWidth() + 8) end
+	end
+	relativeScale = math.min(relativeScale, UIParent:GetWidth() / math.max(1, width + railWidth),
+		UIParent:GetHeight() / math.max(1, height))
 	if frame:GetScale() ~= relativeScale then
 		if InCombatLockdown() and frame:IsProtected() then
 			self.scaleRefreshAfterCombat = true
@@ -372,6 +526,10 @@ function FrameSettings:ApplyScale(scale)
 		self:FitSettingsWindow(review.frame)
 		BFL:GetModule("Settings"):RefreshVisibleWindowAnchor()
 	end
+	if scale then
+		self:ApplyClamping()
+		self:RefreshMainWindowSettings()
+	end
 end
 
 function FrameSettings:ApplyAuxiliaryScale(window)
@@ -386,20 +544,88 @@ function FrameSettings:ApplyAuxiliaryScale(window)
 	window:SetScale(math.min(BFL.MainFrame:GetScale(), fit))
 end
 
+local SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT = 640, 520
+
+local function GetSettingsWindowSize(saved, maxWidth, maxHeight)
+	return math.min(maxWidth, math.max(SETTINGS_MIN_WIDTH, tonumber(saved.width) or 1170)),
+		math.min(maxHeight, math.max(SETTINGS_MIN_HEIGHT, tonumber(saved.height) or 800))
+end
+
 function FrameSettings:FitSettingsWindow(frame)
 	local parentRatio = frame:GetParent():GetEffectiveScale() / UIParent:GetEffectiveScale()
 	local preferredScale = frame.BFL_DockDisabled and BFL.MainFrame and BFL.WindowGeometry:GetRatio(BFL.MainFrame) or 1
-	frame:SetScale(math.min(preferredScale, (UIParent:GetWidth() - 24) / (640 * parentRatio),
-		(UIParent:GetHeight() - 42) / (520 * parentRatio)))
+	frame:SetScale(math.min(preferredScale, (UIParent:GetWidth() - 24) / (SETTINGS_MIN_WIDTH * parentRatio),
+		(UIParent:GetHeight() - 42) / (SETTINGS_MIN_HEIGHT * parentRatio)))
 	local ratio = BFL.WindowGeometry:GetRatio(frame)
 	local maxWidth = (UIParent:GetWidth() - 24) / ratio
 	local maxHeight = (UIParent:GetHeight() - 42) / ratio
-	local saved = self.db.settingsWindowSize or {}
-	local width = math.min(maxWidth, math.max(math.min(640, maxWidth), tonumber(saved.width) or 1170))
-	local height = math.min(maxHeight, math.max(math.min(520, maxHeight), tonumber(saved.height) or 800))
-	frame:SetResizeBounds(math.min(640, maxWidth), math.min(520, maxHeight), maxWidth, maxHeight)
+	local width, height = GetSettingsWindowSize(self.db.settingsWindowSize or {}, maxWidth, maxHeight)
+	frame:SetResizeBounds(math.min(SETTINGS_MIN_WIDTH, maxWidth), math.min(SETTINGS_MIN_HEIGHT, maxHeight), maxWidth, maxHeight)
 	frame:SetSize(width, height)
 	frame.CategoryList:SetWidth(width < 800 and 156 or 174)
+	local msuf = BFL:GetModule("MSUFSkin")
+	if msuf and msuf.LayoutSettingsCaption then msuf:LayoutSettingsCaption(frame) end
+end
+
+function FrameSettings:DockSettingsWindow(frame, owner, rightGap, topOffset, leftGap, preferredSide)
+	if frame.BFL_Resizing then return false end
+
+	local geometry = BFL.WindowGeometry
+	local left, bottom, ownerWidth, ownerHeight = geometry:GetRect(owner)
+	if not left then return false end
+
+	local ratio = geometry:GetRatio(frame)
+	local screenWidth, screenHeight = UIParent:GetSize()
+	local width, height = GetSettingsWindowSize(self.db.settingsWindowSize or {},
+		(screenWidth - 24) / ratio, (screenHeight - 42) / ratio)
+	local margin, verticalGap = 4, 5
+	local rightRoom = screenWidth - margin - left - ownerWidth - rightGap
+	local leftRoom = left - leftGap - margin
+	local side, room = "right", rightRoom
+	if (preferredSide == "left" and leftRoom >= width * ratio)
+		or (rightRoom < width * ratio and leftRoom > rightRoom) then
+		side, room = "left", leftRoom
+	end
+
+	local ownerTop = bottom + ownerHeight
+	local x, top = left
+	if room >= math.min(width, SETTINGS_MIN_WIDTH) * ratio then
+		width = math.min(width, room / ratio)
+	else
+		local below = bottom - verticalGap - margin
+		local above = screenHeight - margin - ownerTop - verticalGap
+		if math.max(below, above) >= math.min(height, SETTINGS_MIN_HEIGHT) * ratio then
+			if below >= above then
+				top = bottom - verticalGap
+				height = math.min(height, below / ratio)
+				side = "below"
+			else
+				height = math.min(height, above / ratio)
+				top = ownerTop + verticalGap + height * ratio
+				side = "above"
+			end
+		else
+			-- If neither direction fits, keep the Friends controls above the Settings overlay.
+			local friendsUI = BFL:GetModule("FriendsUI")
+			local header = friendsUI and friendsUI.root and friendsUI.root.BattleNetBar
+			local _, headerBottom
+			if header and header:IsShown() then _, headerBottom = geometry:GetRect(header) end
+			top = math.min(screenHeight - margin, (headerBottom or ownerTop - 48 * geometry:GetRatio(owner)) - verticalGap)
+			height = math.min(height, math.max(math.min(height, 320), (top - margin) / ratio))
+			x = left > screenWidth - left - ownerWidth and margin or screenWidth - margin - width * ratio
+			side = "overlay"
+		end
+	end
+
+	if frame:GetWidth() ~= width or frame:GetHeight() ~= height then frame:SetSize(width, height) end
+	if not top then
+		return geometry:Dock(frame, owner, rightGap, topOffset, leftGap, side)
+	end
+
+	x, top = geometry:Fit(x, top, width * ratio, height * ratio, margin)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", owner, "TOPLEFT", (x - left) / ratio, (top - ownerTop) / ratio)
+	return true, side
 end
 
 function FrameSettings:IsSettingsWindowDetached()
@@ -511,14 +737,24 @@ function FrameSettings:InitializeSettingsWindow(frame)
 	grip:SetScript("OnMouseDown", function(_, button)
 		if button ~= "LeftButton" then return end
 		frame.BFL_Resizing = true
+		frame.BFL_SettingsResizeStartWidth, frame.BFL_SettingsResizeStartHeight = frame:GetSize()
 		frame:StartSizing("BOTTOMRIGHT")
 	end)
 	local function StopSizing()
 		if not frame.BFL_Resizing then return end
 		frame.BFL_Resizing = nil
 		frame:StopMovingOrSizing()
-		local db = BFL:GetModule("DB")
-		db:Set("settingsWindowSize", { width = math.floor(frame:GetWidth() + 0.5), height = math.floor(frame:GetHeight() + 0.5) })
+		local width, height = math.floor(frame:GetWidth() + 0.5), math.floor(frame:GetHeight() + 0.5)
+		local widthChanged = width ~= math.floor(frame.BFL_SettingsResizeStartWidth + 0.5)
+		local heightChanged = height ~= math.floor(frame.BFL_SettingsResizeStartHeight + 0.5)
+		if widthChanged or heightChanged then
+			local db = BFL:GetModule("DB")
+			local saved = db:Get("settingsWindowSize") or {}
+			db:Set("settingsWindowSize", {
+				width = widthChanged and width or saved.width,
+				height = heightChanged and height or saved.height,
+			})
+		end
 		local settings = BFL:GetModule("Settings")
 		if settings then settings:RefreshVisibleWindowAnchor() end
 	end
@@ -595,7 +831,7 @@ function FrameSettings:ApplyPosition()
 	if not frame then
 		return
 	end
-	if self.db.useUIPanelSystem then return end
+	if self.db.useUIPanelSystem or IsMainWindowFitted(frame) then return end
 	if InCombatLockdown() and frame:IsProtected() then
 		self.positionAfterCombat = true
 		return
@@ -631,8 +867,8 @@ function FrameSettings:SavePosition()
 		return
 	end
 
-	-- UIPanel positions belong to Blizzard, not the user's floating-window layout.
-	if self.db.useUIPanelSystem then return end
+	-- Preserve the saved floating position while a window manager owns the geometry.
+	if self.db.useUIPanelSystem or IsMainWindowFitted(frame) then return end
 	local point, _, relativePoint, x, y = frame:GetPoint()
 	if frame.GetRect and BFL.WindowGeometry then
 		local geometry = BFL.WindowGeometry

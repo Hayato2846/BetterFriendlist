@@ -50,6 +50,7 @@ for _, flavor in ipairs({ "live", "forever", "classic" }) do
 	box.Update = function(self) bar:SetScrollPercentage(self:GetScrollPercentage(), true) end
 	bar.Update = function() end
 	bar.TriggerEvent = function(_, _, percentage) box:SetScrollPercentage(percentage, true) end
+	box.GetView = function(self) return self.view end
 	box.SetView = function(self, view) self.view = view end
 	context.env.BetterFriendsFrame.ScrollFrame = { ScrollBox = box }
 	context.env.BetterFriendsFrame.MinimalScrollBar = bar
@@ -98,7 +99,7 @@ for _, flavor in ipairs({ "live", "forever", "classic" }) do
 		context.list:ApplyScrollInterpolation()
 		local previousView = box.view
 		context.list:InitializeScrollBox()
-		check(box.view ~= previousView, flavor .. ": Modern/Legacy switch installs its new view")
+		equal(box.view, previousView, flavor .. ": Refreshing the layout reuses the installed view")
 		check(box:CanInterpolateScroll() and bar:CanInterpolateScroll(), flavor .. ": explicit opt-in survives layout switches")
 		equal(bindings, 1, flavor .. ": layout and live preference changes retain existing native links")
 		equal(context.list:ApplyScrollInterpolation({}, bar), false, flavor .. ": missing native capability is harmless")

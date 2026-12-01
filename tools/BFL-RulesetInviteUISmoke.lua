@@ -54,9 +54,10 @@ local nativeFriends = read(native, "Interface/AddOns/Blizzard_FriendsFrame/Camel
 local nativeWrapper = run(between(nativeFriends, "function FriendsFrame_InviteOrRequestToJoin(", "function FriendsFrame_BattlenetInviteByIndex(")
 	.. "\nreturn FriendsFrame_InviteOrRequestToJoin", "native invite versus Request Join dispatch")
 env.FriendsFrame_InviteOrRequestToJoin = nativeWrapper
-env.BFL_GetDisplayedInviteTypeSafe, env.BFL_GetInviteButtonText, env.BFL_InvokeBNetInviteOrRequest = run(
+env.BFL_GetDisplayedInviteTypeSafe, env.BFL_GetInviteButtonText, env.BFL_InvokeBNetInviteOrRequest, env.BFL_InvokeVerifiedMenuInvite = run(
 	between(main, "local function BFL_GetDisplayedInviteTypeSafe(", "-- Multi-Game-Account: Replace Blizzard")
-	.. "\nreturn BFL_GetDisplayedInviteTypeSafe, BFL_GetInviteButtonText, BFL_InvokeBNetInviteOrRequest", "production menu dispatch")
+	.. "\nreturn BFL_GetDisplayedInviteTypeSafe, BFL_GetInviteButtonText, BFL_InvokeBNetInviteOrRequest, BFL_InvokeVerifiedMenuInvite",
+	"production menu dispatch")
 local addInvite = run(between(main, "local function BFL_AddInviteButton(", "local function BFL_GetBNetAccountInfo(")
 	.. "\nreturn BFL_AddInviteButton", "production context invite button")
 env.BFL_GetContextFullName = function(data) return data.name end
@@ -335,6 +336,29 @@ for _, flavor in ipairs({ { 1, false }, { 2, true } }) do
 	equal(menu()[1].enabled, true, "Retail/Classic retain native eligibility without Forever Ruleset gating")
 	rowClick(); equal(#calls, 1, "Retail/Classic row behavior remains available")
 end
+
+BFL.IsClassic, BFL.IsRetail, BFL.HasSecretValues, env.WOW_PROJECT_ID = false, true, true, 1
+env.InCombatLockdown = function() return false end
+local ptrAccount = game(10, "PvE")
+ptrAccount.wowProjectID, ptrAccount.hasRealmInfo, ptrAccount.realmID, ptrAccount.playerGuid = 1, true, nil, nil
+setAccounts({ ptrAccount })
+check(currentFriend.canInvite, "PTR account with hasRealmInfo=true is eligible without a realm ID")
+check(FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "The verified menu can use the one PTR account without a GUID")
+local verifiedMenu = Menu()
+addInvite(verifiedMenu, { bnetIDAccount = 42, bflFriendAction = identity }, true, false, nil, currentFriend)
+local verifiedButton = leaves(verifiedMenu)[1]
+check(verifiedButton and verifiedButton.enabled, "PTR GUID-less menu invite is enabled")
+verifiedButton.callback()
+equal(#calls, 1, "Verified Retail menu issues one invite for the PTR account")
+
+local blockedAccount = game(10, "PvE")
+blockedAccount.wowProjectID, blockedAccount.hasRealmInfo, blockedAccount.playerGuid = 1, false, nil
+accounts[1] = blockedAccount
+noAction(verifiedButton.callback, "The single-account recheck rejects hasRealmInfo=false despite a positive realm ID")
+setAccounts({ blockedAccount })
+equal(currentFriend.canInvite, false, "PTR friend list blocks hasRealmInfo=false despite a positive realm ID")
+check(not FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "The single-account check preserves an explicit false")
+
 io.write(("Ruleset invite UI smoke: %d checks passed\n"):format(checks))
 ]=]
 assert(load(fixture:sub(1, boundary - 1) .. body, "@production Ruleset invite UI smoke", "t", _G))()

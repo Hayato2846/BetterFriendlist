@@ -3483,7 +3483,7 @@ local function RegisterFriendsPages()
 		label = T("SETTINGS_FAVORITE_ICON_STYLE", "Favorite Icon"),
 		desc = T("SETTINGS_FAVORITE_ICON_STYLE_DESC", "Choose which icon is used for favorites."),
 		list = {
-			bfl = T("SETTINGS_FAVORITE_ICON_OPTION_BFL", "BFL Icon"),
+			bfl = T("SETTINGS_FAVORITE_ICON_OPTION_BFL", "BetterFriendlist Icon"),
 			blizzard = T("SETTINGS_FAVORITE_ICON_OPTION_BLIZZARD", "Blizzard Icon"),
 			modern = T("SETTINGS_FRIENDS_UI_STYLE_MODERN", "Modern"),
 		},
@@ -4325,7 +4325,7 @@ local function RegisterSocialPages()
 	AddDropdown("social.guild", { key = "guildTabFilterMode", group = "guild", label = T("SETTINGS_GUILD_DEFAULT_FILTER", "Default Filter"), list = guildFilterList, orderList = guildFilterOrder, default = "online", order = 110, method = "OnGuildFilterModeChanged" })
 	AddDropdown("social.guild", { key = "guildTabSortMode", group = "guild", label = T("SETTINGS_GUILD_DEFAULT_SORT", "Default Sort"), list = guildSortList, orderList = guildSortOrder, default = "rank", order = 120, method = "OnGuildSortModeChanged" })
 	AddToggle("social.guild", { key = "guildTabShowClassIcons", group = "guild", label = T("SETTINGS_GUILD_SHOW_CLASS_ICONS", "Show Class Icons"), default = true, order = 130, after = RefreshGuild })
-	AddToggle("social.guild", { key = "guildTabUseNicknames", group = "guild", label = T("SETTINGS_GUILD_USE_NICKNAMES", "Use BFL Guild Nicknames"), default = true, order = 140, after = RefreshGuild })
+	AddToggle("social.guild", { key = "guildTabUseNicknames", group = "guild", label = T("SETTINGS_GUILD_USE_NICKNAMES", "Use BetterFriendlist Guild Nicknames"), default = true, order = 140, after = RefreshGuild })
 end
 
 local function RegisterBrokerPages()

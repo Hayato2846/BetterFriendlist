@@ -13,18 +13,23 @@ local last = assert(native:find("function ScrollUtil.EnableSnapToInterval(", fir
 assert(load(native:sub(first, last - 1), "@native ScrollUtil.InitScrollFrameWithScrollBar"))()
 local function float32(value) return (string.unpack("f", string.pack("f", value))) end
 unpack = table.unpack
-local theme, modern, hasAtlas = "blizzard", false, true
+local theme, modern, hasAtlas, legacyElvUISkin = "blizzard", false, true, false
 local modules, checks = {}, 0
 local function check(value, message) checks = checks + 1; assert(value, message) end
 local palettes = {
-	blizzard = { background = { .04, .04, .04, 1 }, border = { 1, 1, 1, 1 } },
+	blizzard = { background = { .04, .04, .04, 1 }, border = { 1, 1, 1, 1 },
+		surface = { .12, .09, .07, .34 }, accent = { 1, .82, 0, 1 }, text = { 1, 1, 1, 1 } },
 	dark = { background = { .07, .08, .09, .8 }, border = { .25, .26, .27, .6 } },
+	atrocity = { background = { .06, .06, .07, .9 }, border = { .2, .2, .2, .6 },
+		surface = { .15, .16, .17, .8 }, accent = { .5, .55, .9, .9 }, text = { .9, .9, .9, 1 } },
 	custom = { background = { .12, .10, .07, .9 }, border = { .6, .4, .2, .7 } },
 }
 local BFL = { IsMainline = true, HasModernScrollBox = true }
 function BFL:RegisterModule(name, module) modules[name] = module; return module end
 function BFL:GetModule(name) return modules[name] end
 function BFL:GetEffectiveTheme() return theme end
+function BFL:IsElvUISkinActive() return theme == "elvui" or legacyElvUISkin end
+function BFL:UsesDarkSkinTheme(value) return value == "dark" or value == "custom" or value == "msuf" end
 function BFL.HasAtlas() return hasAtlas end
 function BFL.SetTextureOrAtlas(texture, atlas) texture.atlas, texture.height = atlas, 180; return true end
 local function region(parent)
@@ -62,6 +67,11 @@ local function region(parent)
 	function r:SetSnapToPixelGrid() end
 	function r:SetText(value) self.textValue = value end
 	function r:SetJustifyH() end
+	function r:SetJustifyV() end
+	function r:SetWordWrap() end
+	function r:GetFont() return "Fonts/mock", 12 end
+	function r:GetStringHeight() return 12 end
+	function r:SetTextColor(...) self.textColor = { ... } end
 	function r:SetEnabled(value) self.enabled = value end
 	function r:Enable() self:SetEnabled(true) end
 	function r:Disable() self:SetEnabled(false) end
@@ -247,6 +257,61 @@ check(header2.BFL_SectionDivider.atlas == "perks-divider-short" and header2:GetH
 check(header2.BFL_SectionDivider.points.TOPLEFT[4] == 7, "divider stays in the gap above its heading")
 BFL.SettingsComponents:AnchorChain(sections, -5)
 check(#header2.textures == 1, "repeated layout reuses its divider")
+
+local noticePage = region(scroll.Content)
+local notice = BFL.SettingsComponents:CreateInstructionNotice(noticePage, "Notice", "Open /aes\nReload the UI")
+local art = notice.BFL_InstructionNotice
+BFL.SettingsComponents:AnchorChain({ notice }, -5)
+check(not notice.template and art.surface.allPoints == notice and art.accent.width == 2,
+	"the notice has a flat surface within the original row and no native inset template")
+check(art.surface.color[1] == palettes.blizzard.surface[1] and art.title.textColor[2] == palettes.blizzard.accent[2],
+	"the Blizzard notice uses its Settings palette")
+modern, theme = false, "atrocity"
+style:Refresh()
+check(art.surface.color[1] == palettes.atrocity.surface[1] and art.accent.color[3] == palettes.atrocity.accent[3]
+	and art.instructions.textColor[1] == palettes.atrocity.text[1],
+	"switching themes repaints the existing notice even in the Legacy interface style")
+notice:Hide()
+modern, theme = true, "blizzard"
+style:Refresh()
+
+local groupPage = region(scroll.Content)
+local groupRow = region(groupPage)
+groupRow.bg = groupRow:CreateTexture()
+groupRow.BFL_GroupOrderAtlas = "friends-card-default"
+groupRow:SetHeight(34)
+local tagSection = region(groupPage)
+tagSection.bg = tagSection:CreateTexture()
+tagSection.bg:Hide()
+tagSection.BFL_GroupOrderAtlas = "common-button-list-collapseExpand"
+tagSection:SetHeight(30)
+BFL.SettingsComponents:AnchorChain({ groupRow, tagSection }, -5)
+local groupArt, sectionArt = groupRow.BFL_GroupOrderArtwork, tagSection.BFL_GroupOrderArtwork
+check(groupArt.shown and sectionArt.shown and not groupRow.bg.shown and not tagSection.bg.shown,
+	"native art replaces only the two base surfaces")
+check(groupArt.atlas == groupRow.BFL_GroupOrderAtlas and sectionArt.atlas == tagSection.BFL_GroupOrderAtlas
+	and groupArt.allPoints == groupRow.bg and groupRow:GetHeight() == 34, "native art follows the existing row bounds")
+legacyElvUISkin = true
+style:Refresh()
+check(not groupArt.shown and not sectionArt.shown and groupRow.bg.shown and not tagSection.bg.shown,
+	"legacy ElvUI ownership restores the original background visibility")
+legacyElvUISkin = false
+theme = "custom"
+style:Refresh()
+check(not groupArt.shown and groupRow.bg.shown and not tagSection.bg.shown, "custom settings retain their original surfaces")
+theme = "blizzard"
+style:Refresh()
+check(groupArt.shown and sectionArt.shown and #groupRow.textures == 2, "returning to Blizzard reuses the native artwork")
+
+local noAtlasPage = region(scroll.Content)
+local noAtlasRow = region(noAtlasPage)
+noAtlasRow.bg = noAtlasRow:CreateTexture()
+noAtlasRow.BFL_GroupOrderAtlas = "friends-card-default"
+noAtlasRow:SetHeight(34)
+hasAtlas = false
+BFL.SettingsComponents:AnchorChain({ noAtlasRow }, -5)
+check(not noAtlasRow.BFL_GroupOrderArtwork and noAtlasRow.bg.shown, "missing atlases retain the original Settings background")
+hasAtlas = true
 local outside = region(region())
 local outside1 = BFL.SettingsComponents:CreateHeader(outside, "Outside first")
 local outside2 = BFL.SettingsComponents:CreateHeader(outside, "Outside second")
@@ -284,6 +349,16 @@ check(surfaces.navigationDivider.color[1] == palettes.dark.border[1], "navigatio
 theme = "custom"
 modules.ThemeManager:ApplyCurrentTheme()
 check(surfaces.body.color[1] == palettes.custom.background[1], "custom colors refresh immediately")
+palettes.msuf = palettes.custom
+theme = "msuf"
+frame.BFL_DarkBackdrop = { BFL_MSUFBackdrop = true }
+style:Refresh()
+check(not surfaces.body.shown, "MSUF's shell remains visible through the Settings window")
+theme = "blizzard"
+style:Refresh()
+check(surfaces.body.shown, "Blizzard's body comes back when MSUF is unavailable")
+frame.BFL_DarkBackdrop = nil
+frame.Bg:SetShown(false)
 theme = "elvui"
 modules.ThemeManager:ApplyCurrentTheme()
 check(not surfaces.body.shown and not frame.Bg.shown and not frame.ButtonSeparator.shown, "external skins retain ownership")

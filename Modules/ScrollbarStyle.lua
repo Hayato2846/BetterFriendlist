@@ -5,6 +5,8 @@ local ScrollbarStyle = BFL:RegisterModule("ScrollbarStyle", {
 	retired = setmetatable({}, { __mode = "k" }),
 })
 local TEXTURES = { "Begin", "Middle", "End", "Texture", "Overlay" }
+local VERTICAL_DIRECTIONS = { [2] = "up", [3] = "down" }
+local HORIZONTAL_DIRECTIONS = { [2] = "left", [3] = "right" }
 
 local function IsSecret(value)
 	return BFL.IsSecret and BFL:IsSecret(value) or issecretvalue and issecretvalue(value) or false
@@ -90,6 +92,19 @@ local function CheckWidget(entry)
 	return "ok"
 end
 
+local function RestoreThemeArtwork(entry)
+	if entry.artwork and CanRead(entry.artwork.layer, false) then entry.artwork.layer:Hide() end
+	entry.artwork = nil
+	entry.artworkPressed = nil
+	if CheckWidget(entry) ~= "ok" then return end
+	for _, item in ipairs(entry.textures) do
+		if item.artworkAlpha ~= nil then
+			if item.texture:GetAlpha() == 0 then item.texture:SetAlpha(item.artworkAlpha) end
+			item.artworkAlpha = nil
+		end
+	end
+end
+
 local function Restore(entry, onlyOurPaint)
 	if CheckChain(entry.widget) ~= "ok" then return end
 	local enabled = not entry.widget.IsEnabled or entry.widget:IsEnabled()
@@ -114,9 +129,12 @@ function ScrollbarStyle:Retire(state)
 	state.active = false
 	self.bars[state.bar] = nil
 	self.retired[state.bar] = true
+	local msuf = BFL:GetModule("MSUFSkin")
+	if msuf then msuf:ReleaseControl(state.bar, "scrollbar") end
 	for _, entry in ipairs(state.entries) do
 		self.widgets[entry.widget] = nil
 		-- Cleanup never writes to protected, inaccessible or shared Blizzard trees.
+		pcall(RestoreThemeArtwork, entry)
 		pcall(Restore, entry, true)
 	end
 end
@@ -130,9 +148,55 @@ function ScrollbarStyle:GetAccent()
 		local color = engine and engine.media and engine.media.rgbvaluecolor
 		if color then return color[1], color[2], color[3] end
 	end
-	if theme == "dark" or theme == "custom" or theme == "ellesmereui" or theme == "elvui" then
+	if theme == "dark" or theme == "custom" or theme == "ellesmereui" or theme == "elvui" or theme == "atrocity" or theme == "msuf" then
 		return BFL:GetThemeAccentColor()
 	end
+end
+
+function ScrollbarStyle:PrepareThemeArtwork(state, skin)
+	state.artworks = state.artworks or {}
+	local artwork = state.artworks[skin]
+	if artwork and artwork.ready then return artwork end
+	if InCombatLockdown and InCombatLockdown() then return end
+	for _, entry in ipairs(state.entries) do
+		local ok, status = pcall(CheckWidget, entry)
+		if not ok or status ~= "ok" then return end
+	end
+	-- Keep the track clear. Prepare every replacement before hiding native textures.
+	artwork = artwork or {}
+	state.artworks[skin] = artwork
+	local horizontal = state.bar.IsHorizontal and state.bar:IsHorizontal()
+	local directions = horizontal and HORIZONTAL_DIRECTIONS or VERTICAL_DIRECTIONS
+	for index = 2, #state.entries do
+		local entry = state.entries[index]
+		local widget = entry.widget
+		artwork[index] = artwork[index] or skin:CreateScrollbarArtwork(widget, directions[index])
+		if not artwork[index] then return end
+		if not entry.artworkHooks then
+			local function Refresh()
+				if entry.artwork then self:RefreshWidget(widget) end
+			end
+			widget:HookScript("OnEnter", Refresh)
+			widget:HookScript("OnLeave", Refresh)
+			if index == #state.entries then
+				widget:HookScript("OnMouseDown", function(_, button)
+					if button == "LeftButton" and entry.artwork then
+						entry.artworkPressed = true
+						Refresh()
+					end
+				end)
+				local function Release()
+					entry.artworkPressed = nil
+					Refresh()
+				end
+				widget:HookScript("OnMouseUp", Release)
+				widget:HookScript("OnHide", Release)
+			end
+			entry.artworkHooks = true
+		end
+	end
+	artwork.ready = true
+	return artwork
 end
 
 function ScrollbarStyle:Paint(entry)
@@ -140,8 +204,24 @@ function ScrollbarStyle:Paint(entry)
 	if not ok or status == "blocked" then return end
 	if status ~= "ok" then self:Retire(entry.state); return end
 	local widget = entry.widget
-	local r, g, b = self:GetAccent()
 	local enabled = not widget.IsEnabled or widget:IsEnabled()
+	local skin = entry.state.artworkSkin
+	if skin then
+		for _, item in ipairs(entry.textures) do
+			local alpha = item.texture:GetAlpha()
+			if item.artworkAlpha == nil or alpha ~= 0 then
+				item.artworkAlpha = alpha
+				item.texture:SetAlpha(0)
+			end
+		end
+		if entry.artwork then
+			local hot = entry.artworkPressed or (BFL.IsRegionMouseOver and BFL:IsRegionMouseOver(widget))
+			skin:PaintScrollbarArtwork(entry.artwork, enabled, hot)
+		end
+		return
+	end
+
+	local r, g, b = self:GetAccent()
 	if not r then Restore(entry, false) end
 	for _, item in ipairs(entry.textures) do
 		local texture = item.texture
@@ -158,6 +238,8 @@ function ScrollbarStyle:RefreshWidget(widget)
 	if IsSecret(widget) then return end
 	local entry = self.widgets[widget]
 	if not (entry and entry.state.active) then return end
+	local msuf = BFL:GetModule("MSUFSkin")
+	if msuf and msuf:OwnsControl(entry.state.bar, "scrollbar") then return end
 	local status = self:CheckState(entry.state)
 	if status == "lost" then self:Retire(entry.state)
 	elseif status == "ok" then self:Paint(entry) end
@@ -212,6 +294,36 @@ function ScrollbarStyle:Apply(bar)
 	local status = self:CheckState(state)
 	if status == "lost" then self:Retire(state); return false end
 	if status ~= "ok" then return false end
+	local theme = BFL:GetEffectiveTheme()
+	local skin
+	if theme == "atrocity" then
+		local atrocity = BFL:GetModule("AtrocitySkin")
+		if atrocity and atrocity:GetAPI() then skin = atrocity end
+	elseif theme == "elvui" and BFL.IsMainline and _G.BetterFriendsFrame then
+		local ui = BFL:GetModule("FriendsUI")
+		local ok, chain = pcall(CheckChain, bar, _G.BetterFriendsFrame)
+		if ui and ui:IsModernActive() and ok and chain == "ok" then
+			local elvui = BFL:GetModule("ElvUISkin")
+			if elvui and elvui.CreateScrollbarArtwork then skin = elvui end
+		end
+	end
+	local artwork = skin and self:PrepareThemeArtwork(state, skin)
+	if not artwork then skin = nil end
+	if state.artworkSkin ~= skin then
+		for index, entry in ipairs(state.entries) do
+			if state.artworkSkin then pcall(RestoreThemeArtwork, entry) end
+			entry.artwork = artwork and artwork[index]
+		end
+		state.artworkSkin = skin
+	end
+	local msuf = BFL:GetModule("MSUFSkin")
+	local engine = msuf and BFL:GetModule("SkinEngine")
+	if engine and engine.activeTheme == "msuf" then
+		if not msuf:OwnsControl(bar, "scrollbar") and not (InCombatLockdown and InCombatLockdown()) then
+			for _, entry in ipairs(state.entries) do Restore(entry, true) end
+		end
+		if engine:SkinMSUFControl(bar, "scrollbar") then return true end
+	end
 	for _, entry in ipairs(state.entries) do
 		if not state.active then return false end
 		self:Paint(entry)

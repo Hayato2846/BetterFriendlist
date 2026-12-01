@@ -136,8 +136,9 @@ Catalog.comparisons = {
 		SETTINGS_ENABLE_ELVUI_SKIN = { "enableElvUISkin", theme = true, themeToggle = true },
 		SETTINGS_FRAME_WIDTH = { "width", geometry = true, examples = { 410, 650 }, inputRange = { 380, 800 } },
 		SETTINGS_FRAME_HEIGHT = { "height", geometry = true, examples = { 675, 950 }, inputRange = { 400, 1200 } },
-		SETTINGS_FRAME_SCALE = { "windowScale", geometry = true, examples = { 1, 1.5 }, inputRange = { 0.5, 2, true } },
+		SETTINGS_FRAME_SCALE = { "windowScale", geometry = true, examples = { 1, 1.5 }, inputRange = { 0.5, 3, true } },
 		SETTINGS_LOCK_WINDOW = { "lockWindow", geometry = true },
+		SETTINGS_SHOW_WINDOW_LOCK_BUTTON = { "showWindowLockButton", helpOnly = true },
 		SETTINGS_USE_UI_PANEL_SYSTEM = { "useUIPanelSystem", geometry = true, binary = true },
 		SETTINGS_SMOOTH_SCROLLING = { "enableSmoothScrolling", geometry = true },
 		SETTINGS_WINDOW_SMOOTH_SCROLLING = { "enableSettingsSmoothScrolling", geometry = true, helpOnly = true },
@@ -632,6 +633,7 @@ Catalog.search = {
 			"SETTINGS_FRAME_HEIGHT",
 			"SETTINGS_FRAME_SCALE",
 			"SETTINGS_LOCK_WINDOW",
+			"SETTINGS_SHOW_WINDOW_LOCK_BUTTON",
 		},
 		SETTINGS_SETTINGS_WINDOW_SIZE = { "SETTINGS_SETTINGS_WINDOW_SIZE", "SETTINGS_WINDOW_SMOOTH_SCROLLING" },
 	},
@@ -640,6 +642,7 @@ Catalog.search = {
 		SETTINGS_LEGACY_ROWS_STATUS = {
 			"SETTINGS_LEGACY_ROWS_STATUS",
 			"SETTINGS_SHOW_FRIEND_LOCAL_TIME",
+			"SETTINGS_LEGACY_FRIEND_TOOLTIP",
 		},
 		SETTINGS_LEGACY_ROWS_FAVORITES = { "SETTINGS_LEGACY_ROWS_FAVORITES" },
 		SETTINGS_DISPLAY_OPTIONS = {
@@ -657,6 +660,7 @@ Catalog.search = {
 			"SETTINGS_SHOW_MOBILE_AS_AFK",
 			"SETTINGS_TREAT_MOBILE_OFFLINE",
 			"SETTINGS_SHOW_GAME_ICON",
+			"TABLE_CLASS_ICON_STYLE",
 			"SETTINGS_COLOR_LEVEL_BY_DIFFICULTY",
 			"SETTINGS_ENABLE_FAVORITE_ICON",
 			"SETTINGS_FAVORITE_ICON_STYLE",
@@ -821,6 +825,7 @@ Catalog.search = {
 		},
 		SETTINGS_GROUP_ORDER = {
 			"SETTINGS_GROUP_ORDER",
+			"SETTINGS_HIGHEST_GROUP_ONLY",
 		},
 	},
 	backups = {
@@ -1025,6 +1030,7 @@ Catalog.search = {
 }
 
 if BFL.IsForever then
+	table.insert(Catalog.search.headers.SETTINGS_GROUP_ORDER, "SETTINGS_RULESET_GROUPS")
 	table.insert(Catalog.search.who.WHO_SETTINGS_BEHAVIOR_HEADER, 3, "WHO_SETTINGS_OPEN_ON_CHAT_SHIFT_CLICK")
 end
 
@@ -1042,4 +1048,18 @@ for section in pairs(Catalog.themeSections) do
 	for _, key in ipairs(themeSliderKeys) do
 		table.insert(Catalog.search.theme[section], key)
 	end
+end
+
+-- Table settings are part of General storage, with their own active navigation page.
+if BFL.IsMainline then
+	Catalog.comparisons.layout.TABLE_SHOW_STYLE_SWITCH = { "showInterfaceStyleSwitch", helpOnly = true }
+	table.insert(Catalog.search.layout.SETTINGS_FRIENDS_UI_STYLE_HEADER, "TABLE_SHOW_STYLE_SWITCH")
+	Catalog.pages.table = { 1, "TABLE_STYLE" }
+	Catalog.links.table = "table"
+	table.insert(Catalog.categories[2], "table")
+	Catalog.sections.TABLE_COLUMNS = "table"
+	Catalog.sections.TABLE_EDIT_COLUMN = "table"
+	helpOnlyPages.table = true
+	Catalog.search.table = { TABLE_COLUMNS = { "TABLE_VIEW", "TABLE_SAVED_VIEWS", "TABLE_CLASS_ICON_STYLE", "TABLE_COLUMNS", "TABLE_NEW_COLUMN", "TABLE_RESET_WIDTHS", "TABLE_RESET_LAYOUT", "TABLE_EDIT_COLUMN", "TABLE_FORMAT", "TABLE_SORT_FIELD", "TABLE_TEXT_DISPLAY", "TABLE_TEXT_WRAP", "TABLE_TEXT_TRUNCATE", "TABLE_COLUMN_ALIGNMENT", "TABLE_TAG_LAYOUT", "TABLE_TAG_LAYOUT_SINGLE_LINE", "TABLE_TAG_LAYOUT_WRAP" } }
+	Catalog.guidePageContext.table = "TABLE_STYLE_DESC"
 end

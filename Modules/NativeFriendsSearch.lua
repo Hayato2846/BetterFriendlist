@@ -369,6 +369,8 @@ local function GetSearchTarget()
 	end
 	if ui:IsModernActive() then
 		if ui:GetSelectedSection() ~= "friends" then return nil, "BFL friends section is inactive" end
+		local gamepad = BFL:GetModule("ForeverGamepad")
+		if gamepad and gamepad:UsesLocalSearch() then return nil, "BFL gamepad navigation uses the local search" end
 	elseif (PanelTemplates_GetSelectedTab(frame) or 1) ~= 1
 		or (PanelTemplates_GetSelectedTab(header) or 1) ~= 1
 	then

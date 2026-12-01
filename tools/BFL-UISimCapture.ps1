@@ -1,7 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidatePattern('^[a-z_]+$')]
+    [ValidatePattern('^[a-z0-9_]+$')]
     [string]$Profile = 'friends_headers_i18n',
     [ValidateSet('friends', 'nickname_hint', 'tag_editor', 'settings_feedback')]
     [string]$Scenario = 'friends',
@@ -15,9 +15,12 @@ param(
     [switch]$RawTextAlignment,
     [ValidateSet('left', 'right')]
     [string]$SideTabPosition,
+    [ValidateSet('modern', 'legacy', 'table')]
+    [string]$InterfaceStyle,
     [ValidateSet('blizzard', 'dark', 'custom')]
     [string]$SideTabTheme,
     [switch]$ShowFriendTabSettings,
+    [switch]$ShowTableSettings,
     [switch]$ShowFriendDrag,
     [switch]$ShowBorrowedSearchSkin,
     [ValidateSet('blizzard', 'dark', 'custom', 'ellesmereui', 'elvui')]
@@ -52,7 +55,8 @@ $crop = '600x850+30+20'
 if ($Fade -and $Scenario -ne 'nickname_hint') {
     throw '-Fade requires the nickname_hint scenario.'
 }
-if ($ShowFriendTabSettings) { $crop = '1600x900+0+0' }
+if ($ShowFriendTabSettings -or $ShowTableSettings) { $crop = '1600x900+0+0' }
+if ($InterfaceStyle -eq 'table' -and -not $ShowTableSettings) { $crop = '1000x850+30+20' }
 if ($Scenario -eq 'nickname_hint') {
     $variants = @('modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded')
     $crop = '850x850+30+20'
@@ -142,7 +146,7 @@ foreach ($captureVariant in $variants) {
     $hintStyle = if ($Scenario -eq 'nickname_hint') { "'$($captureVariant.Split('-')[0])'" } else { 'nil' }
     $hintExpanded = $captureVariant.EndsWith('-expanded').ToString().ToLowerInvariant()
     $hintFade = $Fade.IsPresent.ToString().ToLowerInvariant()
-    $targetFrame = 'BetterFriendsFrame'
+    $targetFrame = if ($ShowTableSettings) { 'UIParent' } else { 'BetterFriendsFrame' }
     $tagScene = 'nil'
     $feedbackScene = 'nil'
     if ($Scenario -eq 'settings_feedback') {
@@ -180,6 +184,8 @@ foreach ($captureVariant in $variants) {
     $lua = Join-Path $run "$captureVariant.lua"
     $png = Join-Path $run "$captureVariant.png"
     $log = Join-Path $run "$captureVariant.log"
+    $configuration += "`nlocal interfaceStyle = " + $(if ($InterfaceStyle) { "'$InterfaceStyle'" } else { 'nil' })
+    $configuration += "`nlocal showTableSettings = $($ShowTableSettings.IsPresent.ToString().ToLowerInvariant())"
     $tabConfiguration = "local sideTabPosition, sideTabTheme, showFriendTabSettings, showFriendDrag, friendDragTheme, showBorrowedSearchSkin = '$SideTabPosition', '$SideTabTheme', $($ShowFriendTabSettings.IsPresent.ToString().ToLowerInvariant()), $($ShowFriendDrag.IsPresent.ToString().ToLowerInvariant()), '$FriendDragTheme', $($ShowBorrowedSearchSkin.IsPresent.ToString().ToLowerInvariant())"
     [IO.File]::WriteAllText($lua, "$configuration`n$tabConfiguration`n$scene")
 

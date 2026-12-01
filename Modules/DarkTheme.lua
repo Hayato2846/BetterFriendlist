@@ -43,6 +43,7 @@ local PALETTE_ONLY_REAPPLY_REASONS = {
 	["reset-dark-theme"] = true,
 	["reset-custom-theme"] = true,
 	["settings-designer"] = true,
+	["msuf-appearance"] = true,
 }
 
 local function IsPaletteOnlyReapply(reason)
@@ -312,7 +313,7 @@ end
 
 local function SkinButtonField(engine, parent, key)
 	if parent and parent[key] then
-		engine:SkinButton(parent[key])
+		engine:SkinButton(parent[key], { action = true })
 	end
 end
 
@@ -887,6 +888,8 @@ function DarkTheme:SkinKnownFrames(reason)
 	end
 
 	self:SkinMainFrame(engine)
+	local msuf = engine.activeTheme == "msuf" and BFL:GetModule("MSUFSkin")
+	if msuf and _G.BetterFriendsFrame then msuf:RefreshMainWindow(_G.BetterFriendsFrame) end
 	self:SkinSettingsFrame(engine)
 	local SettingsDesigner = BFL:GetModule("SettingsDesigner")
 	if SettingsDesigner and SettingsDesigner.ApplySkin then
@@ -1449,7 +1452,9 @@ function DarkTheme:LayoutMainTitleButtons(engine, frame)
 
 	local streamerButton = frame.StreamerModeButton
 	if closeButton then
-		engine:SetFrameSize(closeButton, 24, 24)
+		local msuf = engine.activeTheme == "msuf" and BFL:GetModule("MSUFSkin")
+		local size = msuf and msuf.GetCaptionButtonSize and msuf:GetCaptionButtonSize() or 24
+		engine:SetFrameSize(closeButton, size, size)
 		engine:SetFramePoints(closeButton, {
 			{ "TOPRIGHT", frame, "TOPRIGHT", -3, -2 },
 		})
@@ -1581,7 +1586,7 @@ local function SkinModernScrollBar(engine, scrollBar)
 	if engine and scrollBar then engine:SkinScrollBar(scrollBar) end
 end
 
-local function SkinModernButton(engine, button)
+local function SkinModernButton(engine, button, primary)
 	if not (engine and button) then
 		return
 	end
@@ -1589,7 +1594,8 @@ local function SkinModernButton(engine, button)
 	-- skin intentionally draws one pixel inside the top and bottom edges, which
 	-- makes a 29 px Refresh/header button look shorter than the adjacent 29 px
 	-- SearchBox or dropdown.  Use the full Modern control bounds instead.
-	engine:SkinButton(button, { insets = MODERN_BUTTON_INSETS })
+	engine:SkinButton(button, { insets = MODERN_BUTTON_INSETS, action = true, primary = primary })
+	if engine.IsMSUFControl and engine:IsMSUFControl(button) then return end
 	-- Retail's SharedButtonTemplate is a ThreeSlice button with Left, Center
 	-- and Right textures. The shared Legacy skinner also supports the older
 	-- Left/Middle/Right shape, but must not leave the Modern Center artwork
@@ -1599,9 +1605,9 @@ local function SkinModernButton(engine, button)
 	end
 end
 
-local function SkinModernButtonField(engine, parent, key)
+local function SkinModernButtonField(engine, parent, key, primary)
 	if parent and parent[key] then
-		SkinModernButton(engine, parent[key])
+		SkinModernButton(engine, parent[key], primary)
 	end
 end
 
@@ -1830,6 +1836,7 @@ function DarkTheme:SkinModernMainFrame(engine, frame)
 		root.FilterBar and root.FilterBar.SortButton,
 		root.BottomActionBar and root.BottomActionBar.AddFriendButton,
 		root.BattleNetBar and root.BattleNetBar.MenuButton,
+		root.BattleNetBar and root.BattleNetBar.StyleSwitchButton,
 		root.RequestsFrame and root.RequestsFrame.ScrollBar
 	)
 	if frame.BFL_DarkMainFrameStaticSkinKey ~= staticSkinKey or not frame.BFL_DarkBackdrop then
@@ -1849,8 +1856,9 @@ function DarkTheme:SkinModernMainFrame(engine, frame)
 		SkinDropdownField(engine, root.FilterBar, "FilterDropdown")
 		SkinDropdownField(engine, root.FilterBar, "RecentFilterDropdown")
 		SkinDropdownField(engine, root.FilterBar, "SortButton")
-		SkinModernButtonField(engine, root.BottomActionBar, "AddFriendButton")
+		SkinModernButtonField(engine, root.BottomActionBar, "AddFriendButton", true)
 		SkinModernButtonField(engine, root.BattleNetBar, "MenuButton")
+		SkinModernButtonField(engine, root.BattleNetBar, "StyleSwitchButton")
 		SkinModernButtonField(engine, root.RequestsFrame and root.RequestsFrame.RealIDWarning, "ContinueButton")
 	end
 
@@ -1959,7 +1967,9 @@ function DarkTheme:SkinRecentAlliesFrame(engine)
 	recent.BFL_DarkRecentAlliesSkinKey = staticSkinKey
 
 	SkinTabListSurface(engine, recent, recent.ScrollBox, recent.ScrollBar)
-	engine:SkinTree(recent, 5)
+	-- Modern Recent Allies owns the row actions and shares Table's headers.
+	-- The legacy scan treats their compact buttons as generic controls.
+	if not IsModernFriendsUIActive() then engine:SkinTree(recent, 5) end
 end
 
 function DarkTheme:SkinRAFFrame(engine)
@@ -2677,7 +2687,8 @@ function DarkTheme:WrapFriendsListRenderMethod(methodName)
 		local rowUpdateCounter = self.friendListRowUpdateCounter or 0
 		local r1, r2, r3, r4 = original(moduleSelf, ...)
 		local engine = GetEngine()
-		if engine and engine:IsActive() and (self.friendListRowUpdateCounter or 0) == rowUpdateCounter then
+		if engine and engine:IsActive() and (methodName ~= "RenderDisplay" or r1 ~= true)
+			and (self.friendListRowUpdateCounter or 0) == rowUpdateCounter then
 			self:RefreshFriendsListRows(engine)
 		end
 		return r1, r2, r3, r4
@@ -2871,8 +2882,8 @@ function DarkTheme:InstallHooks()
 	self:WrapModuleMethod("RecentAllies", "InitializeEntry", function(_, _, _, _, _, button)
 		local engine = GetEngine()
 		if engine then
-			engine:SkinRow(button)
-			engine:SkinTree(button, 2)
+			engine:RefreshRow(button)
+			if not IsModernFriendsUIActive() then engine:SkinTree(button, 2) end
 		end
 	end)
 

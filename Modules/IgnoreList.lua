@@ -33,7 +33,7 @@ function IgnoreList:ApplyTheme(frame)
 	end
 
 	local theme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or "blizzard"
-	if theme == "dark" or theme == "custom" then
+	if theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf" then
 		local engine = BFL:GetModule("SkinEngine")
 		local DarkTheme = BFL:GetModule("DarkTheme")
 		if engine and engine.IsActive and engine:IsActive() and DarkTheme and DarkTheme.SkinIgnoreList then

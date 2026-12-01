@@ -839,10 +839,14 @@ function RaidFrame:UpdateControlPanelLayout()
 	-- BFL:DebugPrint(string.format("  ControlPanel size: %.1f x %.1f", panelWidth, panelHeight))
 
 	-- Define layout constants
-	-- Retail Legacy aligns both control sequences to GroupsInset's outer edges:
-	-- its left edge is 4 px before ControlPanel and its right edge 12 px beyond it.
-	-- Classic retains its established portrait clearance and button geometry.
+	-- Keep the Legacy row clear of the portrait when it is visible.
 	local checkboxStartX = BFL.IsRetail and -4 or 35
+	local portrait = frame.PortraitButton
+	local portraitRight = portrait and portrait:IsShown() and portrait:GetRight()
+	local panelLeft = portraitRight and controlPanel:GetLeft()
+	if panelLeft then
+		checkboxStartX = math.max(checkboxStartX, portraitRight - panelLeft + 4)
+	end
 	local checkboxLabelGap = BFL.IsRetail and 0 or 2
 	local buttonRightInset = BFL.IsRetail and -12 or 3
 	local centerElementGap = 5 -- Gap between RoleSummary and MemberCount
@@ -856,7 +860,9 @@ function RaidFrame:UpdateControlPanelLayout()
 
 	-- Measure actual element sizes
 	local checkboxWidth = controlPanel.EveryoneAssistCheckbox and controlPanel.EveryoneAssistCheckbox:GetWidth() or 24
-	local labelTextWidth = controlPanel.EveryoneAssistLabel and controlPanel.EveryoneAssistLabel:GetStringWidth() or 100
+	local assistLabel = controlPanel.EveryoneAssistLabel
+	local labelTextWidth = assistLabel and (assistLabel.GetUnboundedStringWidth
+		and assistLabel:GetUnboundedStringWidth() or assistLabel:GetStringWidth()) or 100
 
 	-- Reduce button width if needed
 	local optimizedButtonWidth = 75
@@ -878,8 +884,19 @@ function RaidFrame:UpdateControlPanelLayout()
 	--     roleSummaryWidth, centerElementGap, memberCountWidth, centerSectionWidth))
 
 	-- Calculate section boundaries with actual positions
-	local leftSectionEnd = checkboxStartX + checkboxWidth + checkboxLabelGap + labelTextWidth
 	local rightSectionStart = panelWidth - rightReservedWidth - buttonRightInset
+	if BFL.IsRetail and assistLabel then
+		local roleSummary = controlPanel.RoleSummary
+		local iconRight = roleSummary and roleSummary.DamagerIcon and roleSummary.DamagerIcon:GetRight()
+		local roleLeft = iconRight and roleSummary:GetLeft()
+		local visibleRoles = roleLeft and iconRight - roleLeft or roleSummaryWidth
+		local labelSpace = rightSectionStart - checkboxStartX - checkboxWidth - checkboxLabelGap
+			- visibleRoles - memberCountGap - memberCountWidth - 9
+		labelTextWidth = math.min(labelTextWidth, math.max(1, labelSpace))
+		assistLabel:SetWordWrap(false)
+		assistLabel:SetWidth(labelTextWidth)
+	end
+	local leftSectionEnd = checkboxStartX + checkboxWidth + checkboxLabelGap + labelTextWidth
 	local availableCenter = rightSectionStart - leftSectionEnd
 
 	-- Auto-hide Assist Label if space is too tight (Classic fix)
@@ -2008,6 +2025,15 @@ function RaidFrame:UpdateRoleSummary()
 end
 
 --- Update a single member button with raid member data
+local function UpdateRaidClassIcon(button, memberData)
+	if button.ClassIcon then
+		local shown = memberData and BFL.ClassUtils:ApplyClassIcon(
+			button.ClassIcon, memberData.classFileName, nil, false, "Interface\\WorldStateFrame\\Icons-Classes"
+		)
+		button.ClassIcon:SetShown(not not shown)
+	end
+end
+
 -- @param button: The button frame to update
 -- @param memberData: Table with member info (name, class, level, rank, role, etc.) - can be nil for empty slot
 function RaidFrame:UpdateMemberButton(button, memberData, settingsSample)
@@ -2129,19 +2155,7 @@ function RaidFrame:UpdateMemberButton(button, memberData, settingsSample)
 	button.raidSlot = memberData.raidIndex
 	button.pendingName = memberData.pendingName
 
-	-- Update class icon
-	if button.ClassIcon and memberData.classFileName then
-		button.ClassIcon:SetTexture("Interface\\WorldStateFrame\\Icons-Classes")
-		local coords = CLASS_ICON_TCOORDS[memberData.classFileName]
-		if coords then
-			button.ClassIcon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-			button.ClassIcon:Show()
-		else
-			button.ClassIcon:Hide()
-		end
-	elseif button.ClassIcon then
-		button.ClassIcon:Hide()
-	end
+	UpdateRaidClassIcon(button, memberData)
 	self:UpdatePvPIndicator(button, memberData._isMock and nil or memberData.unit)
 
 	-- Update level
@@ -2654,6 +2668,8 @@ function RaidFrame:RunScheduledRosterRefresh()
 	if BetterRaidFrame_Update then
 		BetterRaidFrame_Update()
 	end
+	local gamepad = BFL.IsForever and BFL:GetModule("ForeverGamepad")
+	if gamepad then gamepad:OnRaidRowsUpdated() end
 end
 
 function RaidFrame:OnGroupJoined(...)
@@ -2765,6 +2781,19 @@ function RaidFrame:OnReadyCheckFinished(preempted)
 			needsRenderOnShow = true
 		end
 	end)
+end
+
+function RaidFrame:RefreshClassIcons()
+	local frame = BetterFriendsFrame and BetterFriendsFrame.RaidFrame
+	local groups = frame and frame.GroupsInset and frame.GroupsInset.GroupsContainer
+	if not groups then return end
+	for groupIndex = 1, 8 do
+		local group = groups["Group" .. groupIndex]
+		for slotIndex = 1, 5 do
+			local button = group and group["Slot" .. slotIndex]
+			if button and button.memberData then UpdateRaidClassIcon(button, button.memberData) end
+		end
+	end
 end
 
 --- Refresh all visible member buttons (for Ready Check updates)
@@ -3177,7 +3206,7 @@ function RaidFrame:CreateMockPreset_Standard(options)
 		self:StartMockDynamicUpdates()
 	end
 
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_MOCK_CREATED_25)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_MOCK_CREATED_25)
 	BFL:DebugPrint("  Tanks: 2, Healers: 5, DPS: 18")
 	BFL:DebugPrint("  Leader + 2 Assistants assigned")
 end
@@ -3194,7 +3223,7 @@ function RaidFrame:CreateMockPreset_Full()
 	self:ApplyMockData()
 	self:StartMockDynamicUpdates()
 
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_MOCK_CREATED_40)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_MOCK_CREATED_40)
 	BFL:DebugPrint("  Tanks: 2, Healers: 8, DPS: 30")
 	BFL:DebugPrint("  Full scrollbar test!")
 end
@@ -3211,7 +3240,7 @@ function RaidFrame:CreateMockPreset_Small()
 	self:ApplyMockData()
 	self:StartMockDynamicUpdates()
 
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_MOCK_CREATED_10)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_MOCK_CREATED_10)
 	BFL:DebugPrint("  Tanks: 2, Healers: 2, DPS: 6")
 end
 
@@ -3227,7 +3256,7 @@ function RaidFrame:CreateMockPreset_Mythic()
 	self:ApplyMockData()
 	self:StartMockDynamicUpdates()
 
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_MOCK_CREATED_MYTHIC)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_MOCK_CREATED_MYTHIC)
 	BFL:DebugPrint("  Tanks: 2, Healers: 4, DPS: 14")
 	BFL:DebugPrint("  Mythic composition!")
 end
@@ -3247,7 +3276,7 @@ function RaidFrame:CreateMockPreset_Stress()
 	self:ApplyMockData()
 	self:StartMockDynamicUpdates()
 
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_MOCK_STRESS)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_MOCK_STRESS)
 	BFL:DebugPrint(BFL.L.RAID_WARN_CPU)
 end
 
@@ -3564,7 +3593,7 @@ function RaidFrame:SimulateReadyCheck()
 		return
 	end
 
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_SIM_READY_CHECK)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_SIM_READY_CHECK)
 
 	-- Set all online members to "waiting"
 	for _, member in ipairs(self.raidMembers) do
@@ -3620,7 +3649,7 @@ function RaidFrame:SimulateReadyCheck()
 		end
 		self:RefreshMemberButtons()
 
-		BFL:DebugPrint(string.format("BFL RaidFrame: Ready Check finished: %d ready, %d not ready", ready, notReady))
+		BFL:DebugPrint(string.format("BetterFriendlist Raid: Ready Check finished: %d ready, %d not ready", ready, notReady))
 	end)
 end
 
@@ -3661,7 +3690,7 @@ function RaidFrame:SimulateRoleChanges()
 	self:FixMockButtonVisuals()
 	self:UpdateMockControlPanel()
 
-	BFL:DebugPrint(string.format("BFL RaidFrame: Simulated %d role changes", changed))
+	BFL:DebugPrint(string.format("BetterFriendlist Raid: Simulated %d role changes", changed))
 end
 
 --[[
@@ -3691,7 +3720,7 @@ function RaidFrame:SimulateGroupMoves()
 	self:UpdateMemberButtons()
 	self:FixMockButtonVisuals()
 
-	BFL:DebugPrint(string.format("BFL RaidFrame: Moved %d players to different groups", moved))
+	BFL:DebugPrint(string.format("BetterFriendlist Raid: Moved %d players to different groups", moved))
 end
 
 -- ============================================
@@ -3750,7 +3779,7 @@ function RaidFrame:ClearMockData()
 	end
 
 	-- BFL:DebugPrint("|cff00ff00RaidFrame Mock:|r Cleared all mock data")
-	BFL:DebugPrint("BFL RaidFrame: " .. BFL.L.RAID_MOCK_CLEARED)
+	BFL:DebugPrint("BetterFriendlist Raid: " .. BFL.L.RAID_MOCK_CLEARED)
 end
 
 -- ============================================
@@ -3776,7 +3805,7 @@ SlashCmdList["BFLRAIDFRAME"] = function(msg)
 		local FriendsUI = BFL:GetModule("FriendsUI")
 		if not (FriendsUI and FriendsUI.SetStoryRaidTabOverrideEnabled) then
 			if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-				DEFAULT_CHAT_FRAME:AddMessage("|cffff0000[BFL Internal]|r Story raid override is unavailable on this client.")
+				DEFAULT_CHAT_FRAME:AddMessage("|cffff0000[BetterFriendlist Internal]|r Story raid override is unavailable on this client.")
 			end
 			return
 		end
@@ -3784,7 +3813,7 @@ SlashCmdList["BFLRAIDFRAME"] = function(msg)
 		FriendsUI:SetStoryRaidTabOverrideEnabled(enabled)
 		if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
 			DEFAULT_CHAT_FRAME:AddMessage(
-				"|cff00ccff[BFL Internal]|r Story raid tab override "
+				"|cff00ccff[BetterFriendlist Internal]|r Story raid tab override "
 					.. (enabled and "|cff00ff00enabled|r" or "|cffff0000disabled|r")
 					.. " for this session."
 			)
@@ -3825,14 +3854,14 @@ SlashCmdList["BFLRAIDFRAME"] = function(msg)
 		if setting == "dynamic" then
 			RaidFrame.mockConfig.dynamicUpdates = (value == "on" or value == "true" or value == "1")
 			BFL:DebugPrint(
-				"|cff00ff00BFL RaidFrame:|r "
+				"|cff00ff00BetterFriendlist Raid:|r "
 					.. string.format(BFL.L.RAID_DYN_UPDATES, RaidFrame.mockConfig.dynamicUpdates and "ON" or "OFF")
 			)
 		elseif setting == "interval" then
 			local interval = tonumber(value) or 5.0
 			RaidFrame.mockConfig.updateInterval = math.max(1.0, interval)
 			BFL:DebugPrint(
-				"|cff00ff00BFL RaidFrame:|r "
+				"|cff00ff00BetterFriendlist Raid:|r "
 					.. string.format(BFL.L.RAID_UPDATE_INTERVAL, RaidFrame.mockConfig.updateInterval)
 			)
 		else
@@ -4060,24 +4089,46 @@ local function GetBlizzardRaidButton(unit, index, rosterName)
 	return target
 end
 
-function RaidFrame:ShowSecureProxyForButton(button)
-	if InCombatLockdown() or not RegisterStateDriver then
-		return false
-	end
-	if not button or (button.memberData and button.memberData._isMock)
-		or button.pendingName or BFL:IsSecret(button.name) or IsPendingRaidRosterName(button.name)
-	then
-		return false
-	end
+function RaidFrame:GetRaidMenuUnit(button)
+	if not button or BFL:IsSecret(button.pendingName) or button.pendingName or IsPendingRaidRosterName(button.name) then return end
+	local member = button.memberData
+	if BFL:IsSecret(member) or (member and (type(member) ~= "table" or (issecrettable and issecrettable(member))
+		or BFL:IsSecret(member._isMock) or member._isMock))
+	then return end
 	local unit = button.unit
 	local index = not BFL:IsSecret(unit) and type(unit) == "string" and tonumber(unit:match("^raid(%d+)$"))
-	if not index or index < 1 or index > RAID_MEMBERS_TO_DISPLAY then
-		return false
-	end
+	if not index or index < 1 or index > RAID_MEMBERS_TO_DISPLAY then return end
 	local exists = UnitExists(unit)
-	if BFL:IsSecret(exists) or not exists then return false end
+	if BFL:IsSecret(exists) or not exists then return end
 	local rosterName = ResolveRaidRosterName(unit, GetRaidRosterInfo(index))
-	if rosterName ~= button.name then return false end
+	if BFL:IsSecret(rosterName) or rosterName ~= button.name then return end
+	return unit, index, rosterName
+end
+
+function RaidFrame:FindGamepadRaidMember(name)
+	for _, group in pairs(self.memberButtons or {}) do
+		for _, button in pairs(group) do
+			if not BFL:IsSecret(button.name) and button.name == name and button:IsVisible()
+				and self:GetRaidMenuUnit(button)
+			then return button end
+		end
+	end
+	-- The roster can arrive before the rows have been rebound after a move.
+	-- Wait for that refresh while the player is still in the live roster.
+	for index = 1, RAID_MEMBERS_TO_DISPLAY do
+		local unit = "raid" .. index
+		local exists = UnitExists(unit)
+		if not BFL:IsSecret(exists) and exists then
+			local rosterName = ResolveRaidRosterName(unit, GetRaidRosterInfo(index))
+			if not BFL:IsSecret(rosterName) and rosterName == name then return nil, true end
+		end
+	end
+end
+
+function RaidFrame:ShowSecureProxyForButton(button)
+	if InCombatLockdown() or not RegisterStateDriver then return false end
+	local unit, index, rosterName = self:GetRaidMenuUnit(button)
+	if not unit then return false end
 	local target = GetBlizzardRaidButton(unit, index, rosterName)
 	if not target and not BFL.HasSecretValues then return false end
 

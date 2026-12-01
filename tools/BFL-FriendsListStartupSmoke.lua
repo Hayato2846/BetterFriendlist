@@ -400,9 +400,9 @@ do
 		equal(brokerFriends[2].id, "bnet_" .. expectedSecond, "Broker matches the order selected in the friend list")
 	end
 
-	check(SelectModern(1, "ruleset") and SelectModern(2, "nickname"), "Modern offers Ruleset primary and Nickname secondary")
+	check(SelectModern(1, "ruleset") and SelectModern(2, "nickname"), "Table offers Ruleset primary and Nickname secondary")
 	AssertOrder("Beta#1234", "PvP#1234")
-	check(SelectModern(1, "nickname") and SelectModern(2, "ruleset"), "Modern offers Nickname primary and Ruleset secondary")
+	check(SelectModern(1, "nickname") and SelectModern(2, "ruleset"), "Table offers Nickname primary and Ruleset secondary")
 	AssertOrder("PvP#1234", "Beta#1234")
 	check(SelectLegacy("primary", "ruleset") and SelectLegacy("secondary", "nickname"), "Legacy offers Ruleset primary and Nickname secondary")
 	AssertOrder("Beta#1234", "PvP#1234")
@@ -430,13 +430,83 @@ do
 	check(SelectModern(3, "ruleset") and SelectModern(1, "ruleset"), "A tertiary criterion can be moved to primary")
 	equal(BFL.modules.DB:Get("tertiarySort"), "none", "Moving a criterion to primary clears the conflicting tertiary selection")
 end
--- A layout switch replaces the view without rebinding the animated scroll pair.
+-- The real roster uses already requested game rows and revalidates the friend index.
+for _, modern in ipairs({ false, true }) do
+	local account = normal("History#1234")
+	account.gameAccountInfo.characterName = "Anchor Prime"
+	local context = setup({ account }, { modern = modern })
+	local BFL, env, list = context.BFL, context.env, context.list
+	local known = BFL:GetModule("KnownCharacters")
+	BFL.modules.DB.GetPreferredGameAccount = function() end
+	local secondary = game(true)
+	secondary.characterName, secondary.raceName, secondary.className = "Remembered Twink", "Human", "Mage"
+	secondary.characterLevel, secondary.areaName = 32, nil
+	secondary.richPresence = "Forever · PvP · Duskwood"
+	local unrelated = normal("Different#1234")
+	unrelated.bnetAccountID = 12
+	local moved, changeSeat, secondaryReads = false, false, 0
+	env.C_BattleNet.GetFriendAccountInfo = function(index)
+		return index == 1 and (moved and unrelated or account) or nil
+	end
+	env.C_BattleNet.GetFriendNumGameAccounts = function() return 2 end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(_, k)
+		if k == 1 then return account.gameAccountInfo end
+		secondaryReads = secondaryReads + 1
+		moved = changeSeat
+		return secondary
+	end
+	local streamer = false
+	BFL.StreamerMode = { IsActive = function() return streamer end }
+
+	list:UpdateFriendsList()
+	equal(#known:GetEntries(account), 0, "Startup does not observe without consent")
+	known:SetSetting("enabled", true)
+	known:SetSetting("observeBattleNet", true)
+	changeSeat = true
+	secondary.characterName = "Wrong Seat"
+	list:UpdateFriendsList()
+	equal(#known:GetEntries(account), 1, "A mid-batch index reassignment preserves only the atomic primary")
+	equal(secondaryReads, 2, "Additional tracking does not issue extra indexed game reads")
+	moved, changeSeat = false, false
+	secondary.characterName = "Remembered Twink"
+	list:UpdateFriendsList()
+	equal(#known:GetEntries(account), 2, "A validated second active character is remembered")
+	equal(secondaryReads, 3, "The roster observes its existing second account result")
+	local tooltipText = table.concat(known:GetTooltipLines(account), "\n")
+	check(tooltipText:find("Last known zone: Duskwood", 1, true), "Forever recovers the zone from structured presence")
+	check(tooltipText:find("Ruleset: PvP", 1, true), "The Forever ruleset is stored separately from the zone")
+
+	account.gameAccountInfo = game(false)
+	account.gameAccountInfo.characterName = nil
+	list:SetSearchText("remembered twink", true)
+	list:UpdateFriendsList()
+	local function HasFriendRow()
+		for _, row in ipairs(context.rows() or {}) do
+			if row.friend and row.friend.battleTag == account.battleTag then return true end
+		end
+		return false
+	end
+	check(not list.friendsList[1].connected, "The search fixture is offline")
+	check(list:PassesFilters(list.friendsList[1]) and HasFriendRow(), "A remembered twink finds the owning offline friend")
+	streamer, env.BetterFriendlistDB.streamerModeActive = true, true
+	list:RenderDisplay()
+	check(not HasFriendRow(), "Streamer Mode suppresses stored-alt search results")
+	streamer, env.BetterFriendlistDB.streamerModeActive = false, false
+	list:RenderDisplay()
+	check(HasFriendRow(), "Leaving Streamer Mode restores the normal search results")
+	check(known:Remove(account, "Remembered Twink"), "The search result can be forgotten")
+	list:RenderDisplay()
+	check(not HasFriendRow(), "Unlink invalidates an already rendered search without changing the query")
+end
+
+-- A layout switch replaces the view only when the native view needs repair.
 for _, preference in ipairs({ {}, { value = false }, { value = true } }) do
 	local context = setup({}, { smoothScrolling = preference.value })
 	local bindings = 0
 	local function ScrollControl()
 		return {
 			SetInterpolateScroll = function(self, enabled) self.interpolate = enabled end,
+			GetView = function(self) return self.view end,
 			SetView = function(self, view) self.view = view end,
 		}
 	end
@@ -461,8 +531,11 @@ for _, preference in ipairs({ {}, { value = false }, { value = true } }) do
 	equal(bindings, 1, "The scroll pair is bound on first initialization")
 	local firstView = scrollBox.view
 	context.list:InitializeScrollBox()
-	check(scrollBox.view ~= firstView, "A layout switch replaces the scroll view")
-	equal(bindings, 1, "A layout switch keeps the existing scroll binding")
+	equal(scrollBox.view, firstView, "An initialized scroll pair retains its view")
+	scrollBox.view = nil
+	context.list:InitializeScrollBox()
+	check(scrollBox.view and scrollBox.view ~= firstView, "A missing native view is recreated")
+	equal(bindings, 1, "Repairing the view keeps the existing scroll binding")
 	equal(scrollBox.interpolate, preference.value == true, "The interpolation preference survives the layout switch")
 	equal(scrollBar.interpolate, preference.value == true, "The bar preference survives the layout switch")
 	context.BFL.modules.DB:Set("enableSmoothScrolling", true)
@@ -471,6 +544,93 @@ for _, preference in ipairs({ {}, { value = false }, { value = true } }) do
 	equal(context.list:ApplyScrollInterpolation(), false, "Preference can be disabled live")
 	check(not scrollBox.interpolate and not scrollBar.interpolate, "Live disable immediately restores stepped scrolling")
 	equal(bindings, 1, "Live preference changes do not rebind native callbacks")
+end
+
+-- A real style transition must paint the final template once, after all tab callbacks.
+do
+	local context = setup({}, { modern = true })
+	local list, BFL, env = context.list, context.BFL, context.env
+	local requestedStyle, template, viewCount = "modern", nil, 0
+	local box, bar = list.scrollBox, {}
+	local frame = env.BetterFriendsFrame
+	frame.ScrollFrame, frame.MinimalScrollBar = { ScrollBox = box, IsShown = frame.IsShown }, bar
+	box.GetView = function(self) return self.view end
+	box.SetView = function(self, view) self.view = view end
+	env.CreateScrollBoxListLinearView = function()
+		viewCount = viewCount + 1
+		return { SetElementFactory = function(self, factory) self.factory = factory end, SetElementExtentCalculator = function() end }
+	end
+	env.ScrollUtil = { InitScrollBoxListWithScrollBar = function(scrollBox, _, view) scrollBox:SetView(view) end }
+	list.UpdateScrollBoxExtent = function() end
+	list.UpdateSearchBoxState = function() end
+	BFL.FontManager.RefreshWindowFonts = function() end
+	local setProvider = box.SetDataProvider
+	box.SetDataProvider = function(self, provider, retain)
+		check(retain, "Changing templates preserves the scroll position")
+		self.view.factory(function(rowTemplate) template = rowTemplate end, { buttonType = 1 })
+		setProvider(self, provider)
+	end
+
+	local function Between(content, start, finish)
+		local first = assert(content:find(start, 1, true))
+		local last = assert(content:find(finish, first + 1, true))
+		return content:sub(first, last - 1)
+	end
+	local renderTabs = context.execute("local _, BFL = ...; local function GetFriendsList() return BFL.FriendsList end; local UpdateFriendsDisplay;\n"
+		.. Between(mainSource, "UpdateFriendsDisplay = function()", "local function IsBetterFriendsFrameVisible()")
+		.. "\nreturn UpdateFriendsDisplay", "production tab render")
+	local ui = {
+		appliedStyle = "modern",
+		GetEffectiveStyle = function() return requestedStyle end,
+		GetSelectedSection = function() return "friends" end,
+		IsModernActive = function(self) return self.appliedStyle ~= "legacy" end,
+		ShouldShowInvitesInline = function(self) return not self:IsModernActive() end,
+		ApplyModernLayout = function() list:RenderDisplay() end,
+		RestoreLegacyLayout = function() list:RenderDisplay() end,
+		RestoreLegacyTabs = function() end,
+		RefreshRaidInfoFrameAnchor = function() end,
+		RestoreLegacyHeaderActions = function() end,
+		QueueLegacyHeaderActionRestore = function() end,
+		SelectSection = function() renderTabs(); renderTabs() end,
+	}
+	BFL.modules.FriendsUI = ui
+	BFL.modules.TableView = {
+		IsActive = function() return ui.appliedStyle == "table" end,
+		OnStyleChanged = function() end,
+		Sort = function() end,
+		DeferOpeningRender = function() return false end,
+	}
+	context.execute('local _, BFL = ...; local FriendsUI = BFL:GetModule("FriendsUI"); local STYLE_LEGACY = "legacy";\n'
+		.. 'local function IsModernStyle(style) return style ~= STYLE_LEGACY end;\n'
+		.. Between(read("Modules/FriendsUI.lua"), "function FriendsUI:ApplyEffectiveStyle(", "function FriendsUI:OnLegacyTabSelected("),
+		"production style change")
+	list:InitializeScrollBox()
+	local firstView = box:GetView()
+	list:RenderDisplay()
+	equal(template, "BFLModernFriendCardTemplate", "Initial provider uses Modern rows")
+	local paints, pending = context.paints(), #context.timers
+	requestedStyle = "legacy"
+	ui:ApplyEffectiveStyle("test")
+	requestedStyle = "table"
+	ui:ApplyEffectiveStyle("test")
+	equal(context.paints(), paints, "Layout and tab callbacks leave the refresh pending")
+	equal(#context.timers, pending + 1, "Rapid style changes share one timer")
+	context.timers[#context.timers].callback()
+	equal(context.paints(), paints + 1, "The selected style is rendered once")
+	equal(template, "BFLTableFriendRowTemplate", "The existing view acquires Table row templates")
+	equal(box:GetView(), firstView, "The style switch keeps the bound view")
+	equal(viewCount, 1, "Changing styles creates no additional views")
+
+	context.setShown(false)
+	requestedStyle = "legacy"
+	ui:ApplyEffectiveStyle("test")
+	context.timers[#context.timers].callback()
+	equal(context.paints(), paints + 1, "Rendering is postponed while the friends window is hidden")
+	check(list:NeedsRenderOnShow(), "Opening the window will refresh the hidden roster")
+	context.setShown(true)
+	renderTabs()
+	equal(context.paints(), paints + 2, "A later tab render applies the pending Legacy style")
+	equal(template, "BetterFriendsListButtonTemplate", "The same view acquires Legacy row templates")
 end
 
 local function visibleCount(context)
@@ -595,7 +755,12 @@ for _, modern in ipairs({ false, true }) do
 	friend.characterName = protectedAccount
 	equal(context.list:GetDisplayName(friend), "Unknown", "An unreadable character never falls back to the Real-ID name")
 	friend.characterName, friend.battleTag, friend.friendLevel = "Ada Lovelace", "", 2
-	equal(context.list:GetDisplayName(friend), "Unknown", "The fallback is limited to Title friends")
+	equal(context.list:GetDisplayName(friend), "Ada Lovelace", "The public character fallback also works for Real ID friends")
+	context.list.settingsCache.streamerModeNameFormat = "note"
+	friend.note = "Selected alias"
+	equal(context.list:GetDisplayName(friend, false, "%note%"), "Selected alias", "A note selected as the alias can provide the masked name")
+	context.list.settingsCache.streamerModeNameFormat = "battletag"
+	equal(context.list:GetDisplayName(friend, false, "%note%"), "Ada Lovelace", "An ordinary note stays hidden even in a custom format")
 end
 local delayed = setup({ normal("") })
 delayed.list:UpdateFriendsList()
@@ -646,6 +811,28 @@ for _, timer in ipairs(empty.timers) do if not timer.cancelled and timer.delay =
 -- A ready list debounces events; call its scheduled update timer as the client does.
 for _, timer in ipairs(empty.timers) do if not timer.cancelled and timer.delay == 0.05 then timer.callback() end end
 equal(visibleCount(empty), 1, "A Title friend arriving after the zero-count fallback is displayed")
+do
+	local account = normal("Other#1234")
+	account.gameAccountInfo.realmID, account.gameAccountInfo.hasRealmInfo = 0, false
+	local context = setup({ account })
+	context.env.GetRealmID = function() return 0 end
+	context.list:UpdateFriendsList()
+	equal(context.list.bnetFriendsByIndex[1].canInvite, false, "Forever invite starts disabled without realm info")
+
+	for _, hasRealmInfo in ipairs({ true, false }) do
+		local snapshot = {}
+		for key, value in pairs(account.gameAccountInfo) do snapshot[key] = value end
+		snapshot.hasRealmInfo = hasRealmInfo
+		account.gameAccountInfo = snapshot
+
+		context.events.BN_FRIEND_INFO_CHANGED(1)
+		local refresh = context.list.updateTimer
+		check(refresh, "A hasRealmInfo-only Battle.net event schedules a refresh")
+		refresh.callback()
+		equal(context.list.bnetFriendsByIndex[1].canInvite, hasRealmInfo,
+			"The refresh recalculates Forever invite eligibility from hasRealmInfo")
+	end
+end
 for _, modern in ipairs({ false, true }) do
 	local large = {}
 	for index = 1, 150 do large[index] = title(index) end
@@ -700,6 +887,101 @@ do
 	equal(visibleCount(context), #large, "Reopening publishes a complete roster")
 end
 do
+	local accounts = {}
+	for index = 1, 150 do accounts[index] = title(index) end
+	local context = setup(accounts, { modern = true })
+	local list, BFL = context.list, context.BFL
+	local scans, reused, nextTimer = 0, 0, 1
+	BFL.modules.TableView = {
+		IsActive = function() return true end,
+		DeferOpeningRender = function() return false end,
+		EntryHeight = function() return 24 end,
+		Sort = function() end,
+		ReuseFriendRow = function() reused = reused + 1; return true end,
+	}
+	list.scrollBox.ForEachFrame = function(self, callback)
+		for _, data in self:GetDataProvider():Enumerate() do
+			if data.friend then callback({}, data) end
+		end
+	end
+
+	-- The native APIs return fresh records. A changed fixture must not mutate
+	-- the already published record that the comparison is supposed to protect.
+	local function copy(record)
+		local result = {}
+		for key, value in pairs(record) do result[key] = type(value) == "table" and copy(value) or value end
+		return result
+	end
+	context.env.C_BattleNet.GetFriendAccountInfo = function(index)
+		if index == 1 then scans = scans + 1 end
+		return copy(accounts[index])
+	end
+	context.env.C_BattleNet.GetFriendGameAccountInfo = function(index) return copy(accounts[index].gameAccountInfo) end
+
+	local function runTimer()
+		while nextTimer <= #context.timers do
+			local timer = context.timers[nextTimer]
+			nextTimer = nextTimer + 1
+			if not timer.cancelled and (timer.delay == 0 or timer.delay == 0.05) then
+				timer.callback()
+				return true
+			end
+		end
+		return false
+	end
+	local function drain()
+		local frames = 0
+		while runTimer() do
+			frames = frames + 1
+			check(frames < 150, "Refreshes settle within a bounded number of slices")
+		end
+	end
+
+	list:UpdateFriendsList()
+	drain()
+	local roster, index, version, scansBefore = list.friendsList, list.bnetFriendsByIndex, BFL.FriendsListVersion, scans
+	local cache = list.cachedDisplayList
+	local paints = context.paints()
+	list:UpdateFriendsList()
+	list:UpdateFriendsList()
+	list:UpdateFriendsList()
+	drain()
+	equal(scans, scansBefore + 1, "Refresh requests queued before collection share one scan")
+	equal(list.friendsList, roster, "An unchanged scan retains its published roster and object identities")
+	equal(list.bnetFriendsByIndex, index, "An unchanged scan keeps the published index")
+	equal(list.cachedDisplayList, cache, "An unchanged scan reuses the display list")
+	equal(BFL.FriendsListVersion, version, "An unchanged scan preserves the roster version")
+	equal(context.paints(), paints, "An unchanged scan retains the provider")
+	equal(reused, #accounts, "The normal Table row reuse path handles an unchanged snapshot")
+
+	scansBefore = scans
+	list:UpdateFriendsList()
+	check(runTimer(), "The next refresh starts reading the current records")
+	accounts[1].note = "Late Note"
+	list:UpdateFriendsList()
+	list:UpdateFriendsList()
+	drain()
+	equal(scans, scansBefore + 2, "Requests after collection starts share one follow-up")
+	equal(BFL.FriendsListVersion, version + 1, "A real late change publishes exactly once")
+	equal(list.bnetFriendsByIndex[1].rawNote, "Late Note", "Changes to data already read reach the published roster")
+	check(list.cachedDisplayList ~= cache, "Changed friend data rebuilds the display list")
+	check(list.friendsList ~= roster, "Changed friend data publishes the new roster")
+
+	accounts[1].gameAccountInfo.areaName = "New Zone"
+	list:UpdateFriendsList()
+	drain()
+	equal(BFL.FriendsListVersion, version + 2, "A nested game-account change publishes a new snapshot")
+	equal(list.bnetFriendsByIndex[1].gameAccountInfo.areaName, "New Zone", "The nested change reaches the published roster")
+
+	accounts[1].gameAccountInfo.areaName = nil
+	list:UpdateFriendsList()
+	drain()
+	equal(BFL.FriendsListVersion, version + 3, "Removed fields invalidate an otherwise equal snapshot")
+	equal(list.bnetFriendsByIndex[1].gameAccountInfo.areaName, nil, "The removed field is dropped")
+	check(not list:AreTableSnapshotRecordsEqual({ nested = protectedAccount }, { nested = protectedAccount }, 0),
+		"Restricted values cannot make a snapshot eligible for reuse")
+end
+do
 	local context = setup({})
 	local list, BFL = context.list, context.BFL
 	local db = BFL:GetModule("DB")
@@ -752,6 +1034,58 @@ do
 	list:ApplySort()
 	equal(rows[1].uid, "Zed", "disabling the feature restores the previous sort rules")
 end
+-- A filter that explicitly accepts offline contacts keeps its real rows and group headers.
+for _, client in ipairs({ "retail", "forever", "classic" }) do
+	local modern = client ~= "classic"
+	local context = setup({}, { modern = modern, classic = not modern })
+	local list, BFL = context.list, context.BFL
+	BFL.IsForever = client == "forever"
+	context.env.WOW_PROJECT_ID = BFL.IsForever and 18 or (modern and 1 or 2)
+	context.execute(read("Modules/Groups.lua"), "Modules/Groups.lua")
+	local groups, db = BFL.Groups, BFL.modules.DB
+	groups.groups = {
+		nogroup = { id = "nogroup", name = "Friends", builtin = true },
+		offlineGroup = { id = "offlineGroup", name = "Offline group", order = 50 },
+		empty = { id = "empty", name = "Empty group", order = 60 },
+	}
+	local offlineCharacter = { type = "wow", uid = "wow_Offline", name = "Offline", connected = false }
+	local onlineCharacter = { type = "wow", uid = "wow_Online", name = "Online", connected = true }
+	local offlineBNet = { type = "bnet", uid = "bnet_Offline#42", accountName = "Offline BNet", connected = false,
+		gameAccountInfo = { clientProgram = "WoW", isOnline = false } }
+	local onlineBNet = { type = "bnet", uid = "bnet_Online#42", accountName = "Online BNet", connected = true,
+		gameAccountInfo = { clientProgram = "WoW", isOnline = true } }
+	local app = { type = "bnet", uid = "bnet_App#42", accountName = "App", connected = true,
+		gameAccountInfo = { clientProgram = "App", isOnline = true } }
+	list.friendsList = { onlineCharacter, offlineCharacter, onlineBNet, offlineBNet, app }
+	db.GetFriendGroups = function(_, uid) return uid == offlineCharacter.uid and { "offlineGroup" } or {} end
+	db:Set("hideEmptyGroups", true)
+	list:InvalidateSettingsCache()
+	list:UpdateSettingsCache()
+	BFL.ForceRefreshFriendsList = function() list:RenderDisplay(true) end
+	local function display(mode)
+		list:SetFilterMode(mode)
+		local shown, headers = {}, {}
+		for _, row in ipairs(context.rows()) do
+			if row.friend then shown[row.friend] = true
+			elseif row.groupId then headers[row.groupId] = row end
+		end
+		return shown, headers
+	end
+	local shown, headers = display("wowonline")
+	check(shown[onlineCharacter] and shown[onlineBNet], client .. " WoW Online keeps online WoW friends")
+	check(not shown[offlineCharacter] and not shown[offlineBNet] and not shown[app] and not headers.offlineGroup,
+		client .. " WoW Online excludes offline friends and Battle.net app")
+	shown, headers = display("wow")
+	check(shown[onlineCharacter] and shown[onlineBNet] and shown[offlineCharacter], client .. " WoW Only keeps offline character friends")
+	check(not shown[offlineBNet] and not shown[app] and not headers.empty, client .. " WoW Only excludes offline Battle.net and empty groups")
+	equal(headers.offlineGroup.onlineCount, 0, "Offline-only group still reports zero online friends")
+	equal(headers.offlineGroup.count, 1, "Offline-only group reports its matching character friend")
+	shown = display("offline")
+	check(shown[offlineCharacter] and shown[offlineBNet] and not shown[onlineCharacter], client .. " Offline Only keeps matching groups")
+	shown, headers = display("all")
+	check(not shown[offlineCharacter] and not headers.offlineGroup and not headers.empty,
+		client .. " All still respects the no-online-member setting")
+end
 -- The conditional status is usable by itself and can be colored as a custom field.
 do
 	local context = setup({})
@@ -770,6 +1104,34 @@ do
 	list.settingsCache.infoFormatString = "%statusonline%"
 	friend.connected = false
 	equal(list:FormatInfoLine(friend), "", "Offline presence clears the conditional status")
+end
+-- Both custom lines use the active game's label, including character friends without an account record.
+for _, client in ipairs({ "forever", "retail", "classic" }) do
+	local context = setup({}, { classic = client == "classic" })
+	context.BFL.IsForever = client == "forever"
+	context.env.WORLD_OF_WARCRAFT = "Localized WoW"
+	local list = context.list
+	list.settingsCache.infoFormatPreset = "custom"
+	list.settingsCache.infoFormatString = "%game%"
+	list.settingsCache.nameFormatPreset = "custom"
+	list.settingsCache.nameFormatString = "%name% (%game%)"
+	local character = { type = "wow", name = "Testfriend", uid = "wow_Testfriend", connected = true }
+	equal(list:FormatInfoLine(character), "Localized WoW", client .. " character info renders %game%")
+	check(list:GetDisplayName(character):find("(Localized WoW)", 1, true), client .. " character name renders %game%")
+	local bnet = { type = "bnet", uid = "bnet_test#1234", accountName = "Friend", connected = true,
+		gameAccountInfo = { clientProgram = "WoW", richPresence = "" } }
+	equal(list:FormatInfoLine(bnet), "Localized WoW", client .. " WoW info works without presence text")
+	check(list:GetDisplayName(bnet):find("(Localized WoW)", 1, true), client .. " WoW name uses the game label")
+	bnet.gameAccountInfo = { clientProgram = "App", richPresence = "" }
+	check(list:GetDisplayName(bnet):find(context.BFL.L.STATUS_IN_APP, 1, true), "Cached names follow selected game accounts")
+	bnet.gameAccountInfo = { clientProgram = "WTCG", richPresence = "Playing Hearthstone" }
+	equal(list:FormatInfoLine(bnet), "Playing Hearthstone", "Other games keep their presence text")
+	context.BFL.StreamerMode = { IsActive = function() return true end }
+	equal(list:GetFormatGameName(bnet), "Playing Hearthstone", "Streamer Mode keeps the current game activity")
+	bnet.gameAccountInfo.richPresence = protectedAccount
+	equal(list:GetFormatGameName(bnet), "WTCG", "Unreadable presence falls back to the client")
+	bnet.connected = false
+	equal(list:GetFormatGameName(bnet), "", "Offline contacts have no current game")
 end
 -- Status events still update the broker counter while both roster views are closed.
 do
@@ -1095,12 +1457,17 @@ end
 for _,modern in ipairs({false,true}) do
 	local context=setup({}, {modern=modern})
 	local list,BFL=context.list,context.BFL
+	context.execute(read("Modules/Groups.lua"), "Modules/Groups.lua")
+	local groups, db = BFL.Groups, BFL.modules.DB
+	local normalGroup = { id = "nogroup", name = "Friends", builtin = true }
+	groups.groups = { nogroup = normalGroup }
 	local preference={enableDynamicTagGroups=true,dynamicTagGroupFilter="all"}
 	local definitions={{id="custom:a",name="A",order=1},{id="custom:b",name="B",order=2}}
 	BFL.modules.FriendTags={
 		IsEnabled=function()return true end,
 		GetSetting=function(_,key,fallback)if preference[key]~=nil then return preference[key] end;return fallback end,
 		GetAllTagDefinitions=function()return definitions end,
+		GetTagSections=function()return {} end,
 		GetChipProfile=function(_,tag)return {visible=true,order=tag.order} end,
 		ShouldIncludeTagOnSurface=function()return true end,
 		CanDisplayTags=function(_,surface)return surface=="group" end,
@@ -1111,7 +1478,7 @@ for _,modern in ipairs({false,true}) do
 	local first = assert(tagSource:find("function FriendTags:GetDynamicGroups(", 1, true))
 	local last = assert(tagSource:find("function FriendTags:GetTagIdsForFriend(", first, true))
 	context.env.FriendTags = BFL.modules.FriendTags
-	context.execute("local EMPTY_TABLE = {}\n" .. tagSource:sub(first, last - 1), "dynamic tag groups")
+	context.execute("local EMPTY_TABLE = {}; local function T(_, fallback) return fallback end\n" .. tagSource:sub(first, last - 1), "dynamic tag groups")
 	local function record(id,client,project,online)
 		return {uid="bnet_"..id,type="bnet",battleTag=id,accountName=id,connected=online,
 			gameAccountInfo={clientProgram=client,wowProjectID=project,isOnline=online}}
@@ -1132,6 +1499,18 @@ for _,modern in ipairs({false,true}) do
 		if row.groupId=="tag:custom:a" and not row.friend then
 			equal(row.totalCount,2,"tag totals follow the grouping rule")
 			equal(row.onlineCount,2,"tag online totals follow the same rule")
+			check(row.onlineOnly, "the restricted tag membership supplies a single total")
+			list.settingsCache.headerCountFormat = "online"
+			equal(list:FormatGroupHeaderCount(row), 2, "an online-only group shows one count")
+			list.settingsCache.headerCountFormat = "both"
+			equal(list:FormatGroupHeaderCount(row), 2, "an unfiltered online-only group omits the repeated count")
+			equal(list:FormatGroupHeaderCount({ count = 1, onlineCount = 2, totalCount = 2, onlineOnly = true }),
+				"1/2", "an active filter keeps the distinct match count")
+			equal(list:FormatGroupHeaderCount({ count = 1, onlineCount = 1, totalCount = 2, onlineOnly = true }),
+				"1 / 1 / 2", "an actual difference in online and total counts remains visible")
+			equal(list:FormatGroupHeaderCount({ count = 2, onlineCount = 2, totalCount = 2 }),
+				"2 / 2 / 2", "a mixed-membership group honors its selected format even if everyone is online")
+			list.settingsCache.headerCountFormat = "visible"
 		end
 	end
 	list.groupedFriends,list.cachedGroupedFriends=nil,nil
@@ -1144,9 +1523,6 @@ for _,modern in ipairs({false,true}) do
 	preference.dynamicTagGroupFilter="all";render()
 	equal(#list:GetFriendsForGroup("tag:custom:a"),5,"turning the option off restores all assignments")
 
-	context.execute(read("Modules/Groups.lua"), "Modules/Groups.lua")
-	local normalGroup = { id = "nogroup", name = "Friends", builtin = true }
-	BFL.Groups.groups = { nogroup = normalGroup }
 	local states, refreshes = {}, 0
 	context.env.BetterFriendlistDB.groupStates = states
 	BFL.modules.DB.SetGroupState = function(_, id, collapsed) states[id] = collapsed end
@@ -1203,6 +1579,184 @@ for _,modern in ipairs({false,true}) do
 	equal(#list:GetFriendsForGroup("nogroup"),5,"disabling dynamic groups restores ordinary grouping")
 	ClickGroupMenu(normalGroup, BFL.L.MENU_COLLAPSE_ALL)
 	check(normalGroup.collapsed and states[tagGroupId] == false, "Disabled dynamic groups keep their saved state")
+
+	-- Both settings must redraw an existing header even when its members stay the same.
+	list.friendsList = { record("Same", "WoW", 18, true), record("App", "App", nil, true) }
+	list.settingsCache.headerCountFormat = "online"
+	preference.enableDynamicTagGroups = true
+	for _, id in ipairs({ "tag:custom:a", "tag:custom:b" }) do states[id] = true end
+	render()
+	local provider = modern and list.scrollBox:GetDataProvider()
+	local function GetTagHeader()
+		for _, data in ipairs(context.rows()) do
+			if data.groupId == tagGroupId and not data.friend then return data end
+		end
+	end
+	local header = assert(GetTagHeader())
+	equal(list:FormatGroupHeaderCount(header), "2/2", "All-members mode uses both counts with unchanged online members")
+	local refreshed
+	if provider then
+		function provider:GetSize() return #self.rows end
+		function list.scrollBox:ForEachFrame(visit)
+			for _, data in ipairs(provider.rows) do
+				if data == header then visit({}, data) end
+			end
+		end
+	end
+	local updateHeader = list.UpdateGroupHeaderButton
+	function list:UpdateGroupHeaderButton(_, data)
+		refreshed = self:FormatGroupHeaderCount(data)
+	end
+	preference.dynamicTagGroupFilter = "same_flavor_online"
+	render()
+	equal(list:FormatGroupHeaderCount(assert(GetTagHeader())), 2, "Online mode updates the count on the next render")
+	if provider then
+		equal(list.scrollBox:GetDataProvider(), provider, "unchanged membership reuses the ScrollBox provider")
+		equal(refreshed, 2, "the existing header receives a redraw with the new count")
+	end
+	preference.dynamicTagGroupFilter = "all"
+	render()
+	equal(list:FormatGroupHeaderCount(assert(GetTagHeader())), "2/2", "switching back restores the two-count format")
+	if provider then equal(refreshed, "2/2", "the reused header redraws on both transitions") end
+	list.UpdateGroupHeaderButton = updateHeader
+	list.settingsCache.headerCountFormat = "visible"
+
+	-- The Ruleset resolver uses the same readable Forever account data as search.
+	local pve, pvp, rp, rppvp = "ruleset:PVE", "ruleset:PVP", "ruleset:RP", "ruleset:RPPVP"
+	local custom = { id = "custom", name = "Custom", order = 50 }
+	groups.groups.custom = custom
+	groups.groups.favorites = { id = "favorites", name = "Favorites", builtin = true, order = 1 }
+	for _, id in ipairs({ pve, pvp, rp, rppvp }) do
+		groups.groups[id] = { id = id, name = id, builtin = true, ruleset = id:sub(9), order = 899 }
+	end
+	groups.groups[pvp].name = "PvP"
+	check(groups:ValidateGroupName("PvP"), "a Ruleset name remains available for a custom group")
+	custom.name = "PvP"
+	equal(groups:GetGroupIdByName("PvP"), custom.id, "note migration resolves the custom PvP group")
+	check(groups:ValidateGroupName("PvP", pvp), "a Ruleset can keep its own default name")
+	db.GetFriendGroups = function() return { custom.id, custom.id } end
+	db:Set("enableRulesetGroups", true)
+	preference.enableDynamicTagGroups = true
+	local active = record("Multiple", "WoW", 18, true)
+	active.gameAccountInfo.realmName = "Normal"
+	active.isFavorite = true
+	active.gameAccounts = {
+		{ clientProgram = "WoW", wowProjectID = 18, isOnline = true, realmName = "PvP" },
+		{ clientProgram = "WoW", wowProjectID = 18, isOnline = true, realmName = "PvP" },
+		{ clientProgram = "WoW", wowProjectID = 18, isOnline = false, realmName = "RP-PvP" },
+		protectedAccount,
+	}
+	list.friendsList = { active }
+	render()
+	equal(#list:GetFriendsForGroup(pve), 1, "primary online ruleset is displayed")
+	equal(#list:GetFriendsForGroup(pvp), 1, "additional online ruleset is deduplicated")
+	equal(#list:GetFriendsForGroup(rppvp), 0, "offline or restricted accounts do not create rows")
+	equal(#list:GetFriendsForGroup(custom.id), 1, "duplicate saved group assignments produce one row per group")
+	check(groups:GetDisplayGroups()[rp], "an empty ruleset is visible in Settings")
+	for _, row in ipairs(context.rows()) do
+		check(row.groupId ~= rp and row.groupId ~= rppvp, "empty rulesets have no roster headers")
+	end
+
+	definitions[1], definitions[2] = definitions[2], definitions[1]
+	db:Set("groupOrder", { pvp, "tag:custom:b", "favorites", custom.id, pve, "nogroup" })
+	db:Set("highestGroupOnly", true)
+	preference.prioritizeDynamicTagGroups = true
+	render()
+	equal(#list:GetFriendsForGroup(pvp), 1, "the highest matching ruleset wins over tags and favorites")
+	equal(#list:GetFriendsForGroup(tagGroupId), 0, "global priority suppresses lower tags")
+	equal(#list:GetFriendsForGroup(custom.id), 0, "global priority suppresses lower custom groups")
+	list.groupedFriends, list.cachedGroupedFriends = nil, nil
+	equal(#list:GetFriendsForGroup(pvp), 1, "uncached membership uses global group priority")
+
+	db:Set("enableRulesetGroups", false)
+	render()
+	equal(#list:GetFriendsForGroup("tag:custom:b"), 1, "disabled rulesets yield to the next enabled group")
+	equal(#list:GetFriendsForGroup(tagGroupId), 0, "the shared priority respects the tag editor within the section")
+	local order = groups:GetDisplayOrder(groups:GetDisplayGroups())
+	groups:SaveDisplayOrder(order)
+	equal(db:Get("groupOrder")[1], pvp, "saving while rulesets are disabled preserves their place")
+	db:Set("enableRulesetGroups", true)
+	render()
+	equal(#list:GetFriendsForGroup(pvp), 1, "re-enabled rulesets regain their place")
+	db:Set("highestGroupOnly", false)
+	render()
+	equal(#list:GetFriendsForGroup(custom.id), 1, "disabling priority restores custom membership")
+	equal(#list:GetFriendsForGroup("tag:custom:b"), 1, "tag-only priority follows central order")
+	equal(#list:GetFriendsForGroup(tagGroupId), 0, "tag-only priority still limits tag rows")
+	active.connected = false
+	render()
+	equal(#list:GetFriendsForGroup(pve), 0, "logout removes the primary ruleset")
+	equal(#list:GetFriendsForGroup(pvp), 0, "logout removes secondary rulesets")
+	BFL.IsForever = false
+	check(not groups:GetDisplayGroups()[pve], "ruleset settings never appear outside Forever")
+end
+do
+	local context = setup({})
+	local list = context.list
+	list.settingsSample = true
+	list.settingsCache.headerCountFormat = "online"
+	local function Nothing() end
+	local function FontString()
+		return {
+			GetFont = function() return "TestFont", 12, "" end,
+			GetFontObject = Nothing, SetFont = Nothing, SetTextColor = Nothing,
+			GetShadowOffset = function() return 0, 0 end,
+			GetShadowColor = function() return 0, 0, 0, 1 end,
+			SetShadowOffset = Nothing, SetShadowColor = Nothing, Show = Nothing,
+			ClearAllPoints = Nothing, SetPoint = Nothing, SetWidth = Nothing, SetJustifyH = Nothing,
+			SetText = function(self, text) self.text = text end,
+			GetStringWidth = function(self) return #self.text * 7 end,
+		}
+	end
+	local width, frameLevel = 0, 5
+	local button = {
+		HeaderText = FontString(), CountText = FontString(), dropHighlight = {}, Show = Nothing,
+		GetWidth = function() return width end, IsVisible = function() return true end,
+		GetFrameLevel = function() return frameLevel end,
+	}
+	local overlays = 0
+	context.env.CreateFrame = function(frameType, _, parent)
+		equal(frameType, "Frame", "The icon overlay has no button behavior")
+		equal(parent, button, "The overlay follows the recycled group header")
+		overlays = overlays + 1
+		return {
+			SetAllPoints = function(self, target) self.target = target end,
+			GetFrameLevel = function(self) return self.level end,
+			SetFrameLevel = function(self, level) self.level = level end,
+			CreateTexture = function(self, _, layer)
+				return {
+					parent = self, layer = layer,
+					SetTexCoord = Nothing, SetSize = Nothing, ClearAllPoints = Nothing,
+					SetPoint = function(icon, _, relativeTo) icon.relativeTo = relativeTo end,
+					SetTexture = function(icon, path) icon.texture = path end,
+					Show = function(icon) icon.shown = true end, Hide = function(icon) icon.shown = false end,
+				}
+			end,
+		}
+	end
+	local row = { groupId = "ruleset:PVP", ruleset = "PVP", name = "PvP", count = 2,
+		onlineCount = 2, totalCount = 2, onlineOnly = true }
+	list:UpdateGroupHeaderButton(button, row)
+	check(button._deferredHeaderUpdate, "ruleset header waits for ScrollBox width on the initial paint")
+	width = 320
+	context.timers[#context.timers].callback()
+	equal(button.CountText.text, "(2)", "the ruleset count remains compact after the deferred paint")
+	check(button.RulesetHeaderIcon and button.RulesetHeaderIcon.shown and button.RulesetHeaderIcon.texture,
+		"the ruleset icon is visible once the header has a width")
+	local icon, overlay = button.RulesetHeaderIcon, button.RulesetHeaderIconOverlay
+	equal(icon.parent, overlay, "The ruleset icon is drawn outside the header's chrome")
+	equal(icon.layer, "OVERLAY", "The icon uses the overlay draw layer")
+	equal(overlay.level, frameLevel + 2, "The overlay is above the Dark row backdrop")
+	equal(overlay.target, button, "The overlay spans the group header")
+	equal(icon.relativeTo, button, "The icon is still anchored to the group text layout")
+	check(overlay.BFL_SkipSkin and overlay.BFL_DarkManagedSubtree, "The icon overlay owns its artwork")
+	list:UpdateGroupHeaderButton(button, { groupId = "custom", name = "Custom", count = 2, onlineCount = 2, totalCount = 2 })
+	check(not icon.shown, "recycling the button for a custom group hides its ruleset icon")
+	frameLevel = frameLevel + 3
+	list:UpdateGroupHeaderButton(button, row)
+	equal(overlays, 1, "Recycling the header reuses the same overlay")
+	equal(overlay.level, frameLevel + 2, "The overlay follows frame-level changes on recycling")
+	check(icon.shown, "Recycling the button back to a ruleset shows the existing icon")
 end
 do
 	local context=setup({})

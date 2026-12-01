@@ -20,6 +20,10 @@ local function IsForeverFilter(id)
 	return id == "forever" or id == "foreverruleset"
 end
 
+local function IsWoWRosterFilter(id)
+	return id == "wow" or id == "wowonline"
+end
+
 local function GetFriendsList()
 	return BFL:GetModule("FriendsList")
 end
@@ -450,11 +454,13 @@ local function GetFriendGameName(friend)
 		return ""
 	end
 
+	local gameInfo = friend.gameAccountInfo or (friend.accountInfo and friend.accountInfo.gameAccountInfo)
+	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(gameInfo)
+	if activity then return activity end
 	if friend.gameName and friend.gameName ~= "" then
 		return friend.gameName
 	end
 
-	local gameInfo = friend.gameAccountInfo or (friend.accountInfo and friend.accountInfo.gameAccountInfo)
 	local client = friend.client or (gameInfo and gameInfo.clientProgram)
 
 	if friend.type == "wow" or client == (BNET_CLIENT_WOW or "WoW") then
@@ -1138,7 +1144,12 @@ local function CreateBasicTooltip(gameTooltip, sample)
 end
 
 -- Advanced Tooltip with Groups and Activity
+local GetFriendDisplayName
+
 local function CreateAdvancedTooltip(gameTooltip)
+	local registry = GetFilterSortRegistry()
+	local filter = registry and registry:NormalizeQuickFilterId(BetterFriendlistDB and BetterFriendlistDB.quickFilter)
+	local filterWoW = IsWoWRosterFilter(filter)
 	gameTooltip:AddLine(L("BROKER_TITLE"), GetAccentColor(1, 0.82, 0, 1))
 	gameTooltip:AddLine(" ")
 
@@ -1153,6 +1164,7 @@ local function CreateAdvancedTooltip(gameTooltip)
 	end
 
 	local friends = {}
+	local private = BFL.StreamerMode and BFL.StreamerMode:IsActive()
 
 	if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
 		local numBNetTotal, numBNetOnline = BNGetNumFriends()
@@ -1164,12 +1176,16 @@ local function CreateAdvancedTooltip(gameTooltip)
 						and ("bnet_" .. accountInfo.battleTag)
 					or ("bnet_" .. tostring(accountInfo.bnetAccountID))
 				local gameInfo = accountInfo.gameAccountInfo
-				local name = BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag)
+				local name = not private and BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag)
 				table.insert(friends, {
 					id = friendUID,
 					type = "bnet",
 					index = i,
 					gameAccountInfo = gameInfo,
+					accountInfo = accountInfo,
+					battleTag = accountInfo.battleTag,
+					characterName = gameInfo.characterName,
+					note = private and BFL.FriendNotes.GetBNetDisplayNote(accountInfo) or nil,
 					realmName = gameInfo.realmName,
 					name = name,
 					isFavorite = accountInfo.isFavorite,
@@ -1192,7 +1208,7 @@ local function CreateAdvancedTooltip(gameTooltip)
 	local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
 	for i = 1, numWoWFriends do
 		local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
-		if friendInfo and friendInfo.connected then
+		if friendInfo and (friendInfo.connected or filter == "wow") then
 			local fullName = friendInfo.name or ""
 			local normalizedName = BFL:NormalizeWoWFriendName(fullName)
 			local friendUID = normalizedName and ("wow_" .. normalizedName) or ("wow_" .. fullName)
@@ -1202,7 +1218,8 @@ local function CreateAdvancedTooltip(gameTooltip)
 				index = i,
 				name = fullName,
 				client = "WoW",
-				connected = true,
+				realmName = BFL.SplitPlayerName and select(2, BFL.SplitPlayerName(normalizedName or fullName)),
+				connected = friendInfo.connected,
 				info = {
 					name = friendInfo.name or "Unknown",
 					level = friendInfo.level or "??",
@@ -1213,78 +1230,26 @@ local function CreateAdvancedTooltip(gameTooltip)
 		end
 	end
 
-	local groupsData = Groups and Groups:GetAll() or {}
-
-	-- Read dynamic group settings
-	local enableInGameGroup = DB and DB:Get("enableInGameGroup", false) or false
-	local inGameGroupMode = DB and DB:Get("inGameGroupMode", "same_game") or "same_game"
-	local enableRecentlyAdded = DB and DB:Get("enableRecentlyAddedGroup", false) or false
-	local BNET_CLIENT_WOW_LOCAL = BNET_CLIENT_WOW or "WoW"
-
-	local groupedFriends = {}
-	local ungrouped = {}
-
+	local roster = GetFriendsList()
+	local groupsData, tagGroupIds = Groups:GetDisplayGroups("broker")
+	local orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker")
+	local context = roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
+	local groupedFriends, groupIds, assignedGroups = {}, {}, {}
+	local needAccounts = filterWoW or context.rulesets
+		or (tagGroupIds and next(tagGroupIds) and context.tagFilter == "same_flavor_online")
 	for _, friend in ipairs(friends) do
-		if friend and friend.info then
-			local customGroups = DB and friend.id and DB:GetFriendGroups(friend.id) or {}
-			local assigned = false
-
-			-- Favorites (BNet only)
-			if friend.type == "bnet" and friend.isFavorite and groupsData["favorites"] then
-				groupedFriends["favorites"] = groupedFriends["favorites"] or {}
-				table.insert(groupedFriends["favorites"], friend)
-				assigned = true
-			end
-
-			-- In-Game group (dynamic)
-			if enableInGameGroup and groupsData["ingame"] then
-				local isInGame = false
-				if inGameGroupMode == "any_game" then
-					if friend.type == "wow" and friend.connected then
-						isInGame = true
-					elseif friend.type == "bnet" and friend.connected then
-						local client = friend.client
-						if client and client ~= "" and client ~= "App" and client ~= "BSAp" then
-							isInGame = true
-						end
-					end
-				else
-					if friend.type == "wow" and friend.connected then
-						isInGame = true
-					elseif friend.type == "bnet" and friend.connected and friend.client == BNET_CLIENT_WOW_LOCAL then
-						if friend.wowProjectID == WOW_PROJECT_ID then
-							isInGame = true
-						end
-					end
+		if needAccounts and friend.type == "bnet" then
+			friend.gameAccounts = GetBNetFilterGameAccounts(friend.index)
+		end
+		if not filterWoW or registry:EvaluateQuickFilter(filter, friend) then
+			roster:CollectDisplayGroups(friend, context, groupIds, assignedGroups)
+			for _, id in ipairs(groupIds) do
+				local bucket = groupedFriends[id]
+				if not bucket then
+					bucket = {}
+					groupedFriends[id] = bucket
 				end
-				if isInGame then
-					groupedFriends["ingame"] = groupedFriends["ingame"] or {}
-					table.insert(groupedFriends["ingame"], friend)
-					assigned = true
-				end
-			end
-
-			-- Recently Added group (dynamic)
-			if enableRecentlyAdded and groupsData["recentlyadded"] then
-				local RecentlyAddedModule = BFL:GetModule("RecentlyAdded")
-				if RecentlyAddedModule and RecentlyAddedModule:IsFriendRecentlyAdded(friend.id) then
-					groupedFriends["recentlyadded"] = groupedFriends["recentlyadded"] or {}
-					table.insert(groupedFriends["recentlyadded"], friend)
-					assigned = true
-				end
-			end
-
-			-- Custom groups
-			for _, groupId in ipairs(customGroups) do
-				if groupsData[groupId] and not groupsData[groupId].builtin then
-					groupedFriends[groupId] = groupedFriends[groupId] or {}
-					table.insert(groupedFriends[groupId], friend)
-					assigned = true
-				end
-			end
-
-			if not assigned then
-				table.insert(ungrouped, friend)
+				bucket[#bucket + 1] = friend
 			end
 		end
 	end
@@ -1292,80 +1257,47 @@ local function CreateAdvancedTooltip(gameTooltip)
 	local compareFriends = GetRosterComparator(BetterFriendlistDB)
 	if compareFriends then
 		for _, groupFriends in pairs(groupedFriends) do table.sort(groupFriends, compareFriends) end
-		table.sort(ungrouped, compareFriends)
 	end
 
 	local displayedCount = 0
-	local sortedGroupIds = Groups and Groups.GetSortedGroupIds and Groups:GetSortedGroupIds() or {}
-
-	for _, groupId in ipairs(sortedGroupIds) do
-		local groupFriends = groupedFriends[groupId]
+	for _, groupInfo in ipairs(orderedGroups) do
+		local groupFriends = groupedFriends[groupInfo.id]
 		if groupFriends and #groupFriends > 0 then
-			local groupInfo = groupsData[groupId]
-			if groupInfo then
+			if groupInfo.id == "nogroup" then
+				gameTooltip:AddLine(groupInfo.name, 0.7, 0.7, 0.7, 1)
+			else
 				gameTooltip:AddLine(groupInfo.name, GetAccentColor(1, 0.82, 0, 1))
+			end
 
-				for i, friend in ipairs(groupFriends) do
-					if i > 5 then
-						gameTooltip:AddLine(string.format(L("BROKER_AND_MORE"), #groupFriends - 5), 0.7, 0.7, 0.7)
-						break
-					end
-
-					local info = friend.info
-					local name = info.name or "Unknown"
-					local level = info.level or "??"
-					local className = info.className or "UNKNOWN"
-					local zone = info.area or "Unknown"
-
-					local classColor = RAID_CLASS_COLORS[className] or fallbackNameColor
-
-					gameTooltip:AddDoubleLine(
-						string.format("  %s (%s)", name, level),
-						zone,
-						classColor.r,
-						classColor.g,
-						classColor.b,
-						0.7,
-						0.7,
-						0.7
-					)
-					displayedCount = displayedCount + 1
+			for i, friend in ipairs(groupFriends) do
+				if i > 5 then
+					gameTooltip:AddLine(string.format(L("BROKER_AND_MORE"), #groupFriends - 5), 0.7, 0.7, 0.7)
+					break
 				end
 
-				gameTooltip:AddLine(" ")
+				local info = friend.info
+				local name = private and GetFriendDisplayName(friend) or info.name or "Unknown"
+				local level = info.level or "??"
+				local className = info.className or "UNKNOWN"
+				local zone = info.area or "Unknown"
+
+				local classColor = RAID_CLASS_COLORS[className] or fallbackNameColor
+
+				gameTooltip:AddDoubleLine(
+					string.format("  %s (%s)", name, level),
+					zone,
+					classColor.r,
+					classColor.g,
+					classColor.b,
+					0.7,
+					0.7,
+					0.7
+				)
+				displayedCount = displayedCount + 1
 			end
+
+			gameTooltip:AddLine(" ")
 		end
-	end
-
-	if #ungrouped > 0 then
-		gameTooltip:AddLine(L("GROUP_NO_GROUP"), 0.7, 0.7, 0.7, 1)
-		for i, friend in ipairs(ungrouped) do
-			if i > 5 then
-				gameTooltip:AddLine(string.format(L("BROKER_AND_MORE"), #ungrouped - 5), 0.7, 0.7, 0.7)
-				break
-			end
-
-			local info = friend.info
-			local name = info.name or "Unknown"
-			local level = info.level or "??"
-			local className = info.className or "UNKNOWN"
-			local zone = info.area or "Unknown"
-
-			local classColor = RAID_CLASS_COLORS[className] or fallbackNameColor
-
-			gameTooltip:AddDoubleLine(
-				string.format("  %s (%s)", name, level),
-				zone,
-				classColor.r,
-				classColor.g,
-				classColor.b,
-				0.7,
-				0.7,
-				0.7
-			)
-			displayedCount = displayedCount + 1
-		end
-		gameTooltip:AddLine(" ")
 	end
 
 	if displayedCount == 0 then
@@ -1447,7 +1379,7 @@ local function GetBrokerNickname(friend)
 	return DB and DB:GetNickname(friend.id) or ""
 end
 
-local function GetFriendDisplayName(friend)
+GetFriendDisplayName = function(friend)
 	local isStreamerMode = BFL.StreamerMode and BFL.StreamerMode:IsActive()
 
 	local DB = GetDB()
@@ -1455,8 +1387,11 @@ local function GetFriendDisplayName(friend)
 
 	-- 1. Prepare Data
 	local name = "Unknown"
-	local battletag = friend.battleTag or ""
+	local battletag = friend.battleTag
+	if BFL:IsSecret(battletag) then battletag = nil end
+	battletag = battletag or ""
 	local note = friend.note or ""
+	if BFL:IsSecret(note) then note = "" end
 	local nickname = GetBrokerNickname(friend)
 	local characterName = ""
 	local realmName, locationKind = GetDisplayLocation(friend)
@@ -1467,20 +1402,11 @@ local function GetFriendDisplayName(friend)
 		if BFL:IsSecret(characterName) or type(characterName) ~= "string" then characterName = "" end
 
 		if isStreamerMode then
-			-- [STREAMER MODE] %name% must NEVER resolve to Real ID (accountName)
-			local streamerNameMode = BetterFriendlistDB and BetterFriendlistDB.streamerModeNameFormat or "battletag"
-			-- Get short BattleTag (before #)
-			local shortTag = ""
-			if battletag ~= "" then
-				shortTag = battletag:match("([^#]+)") or battletag
-			end
-			if streamerNameMode == "nickname" and nickname ~= "" then
-				name = nickname
-			elseif streamerNameMode == "note" and note ~= "" then
-				name = note
-			else
-				name = shortTag ~= "" and shortTag or "Unknown"
-			end
+			local friends = BFL:GetModule("FriendsList")
+			local mode = BetterFriendlistDB and BetterFriendlistDB.streamerModeNameFormat or "battletag"
+			name = friends and friends.ResolveStreamerAccountName
+				and friends:ResolveStreamerAccountName(mode, battletag, nickname, note, characterName)
+				or (BFL.L and BFL.L.UNKNOWN) or UNKNOWN or "Unknown"
 		else
 			local alias = friend.titleCustomName
 			if BFL:IsSecret(alias) or type(alias) ~= "string" or alias == "" then alias = nil end
@@ -1540,7 +1466,7 @@ local function GetFriendDisplayName(friend)
 		battletag = name
 	end
 	result = ReplaceTokenCaseInsensitive(result, "name", name)
-	result = ReplaceTokenCaseInsensitive(result, "note", note)
+	result = ReplaceTokenCaseInsensitive(result, "note", isStreamerMode and "" or note)
 	result = ReplaceTokenCaseInsensitive(result, "nickname", nickname)
 	result = ReplaceTokenCaseInsensitive(result, "battletag", battletag)
 
@@ -2205,18 +2131,17 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 		AddSeparator(tt)
 
 		local Groups = not sample and GetGroups()
-		local groupsData = {}
-		for id, group in pairs(sample and sample.groups or Groups and Groups:GetAll() or {}) do groupsData[id] = group end
 		local roster = not sample and GetFriendsList()
-		local dynamicGroups, tagGroupIds = {}, {}
-		if showTags and roster and not previewData then
-			dynamicGroups, tagGroupIds = friendTags:GetDynamicGroups("broker")
-			for _, group in ipairs(dynamicGroups) do groupsData[group.id] = group end
+		local groupsData, tagGroupIds
+		if Groups and not previewData then
+			groupsData, tagGroupIds = Groups:GetDisplayGroups("broker")
+		else
+			groupsData = sample and sample.groups or Groups and Groups:GetAll() or {}
 		end
-		local tagGroupMode = #dynamicGroups > 0 and friendTags:GetSetting("dynamicTagGroupFilter", "all")
-		local prioritizeTags = tagGroupMode and friendTags:GetSetting("prioritizeDynamicTagGroups", false)
-		local groupHeaderStyle = tagGroupMode and friendTags:GetSetting("dynamicTagGroupHeaderStyle", "standard")
-
+		local orderedGroups, groupRank
+		if Groups then orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker") end
+		local groupHeaderStyle = tagGroupIds and next(tagGroupIds)
+			and friendTags:GetSetting("dynamicTagGroupHeaderStyle", "standard")
 		-- Check if mobile should be treated as offline
 		local treatMobileAsOffline = settings and settings.treatMobileAsOffline
 
@@ -2233,75 +2158,30 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 			groupedFriends["nogroup"] = {}
 		end
 
-		-- Read dynamic group settings
 		local DB = GetDB()
-		local enableInGameGroup = DB and DB:Get("enableInGameGroup", false) or false
-		local inGameGroupMode = DB and DB:Get("inGameGroupMode", "same_game") or "same_game"
-		local enableRecentlyAdded = DB and DB:Get("enableRecentlyAddedGroup", false) or false
-		local BNET_CLIENT_WOW = BNET_CLIENT_WOW or "WoW"
-
-		-- Helper to process a friend (add to groups and counts)
+		local context = roster and DB and Groups and roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
+		local groupIds, assignedGroups = {}, {}
 		local filterMode = settings and settings.quickFilter or "all"
 		local filterRegistry = GetFilterSortRegistry()
-		local showOffline = filterRegistry and filterRegistry:NormalizeQuickFilterId(filterMode) == "offline"
-			or filterMode == "offline"
+		if filterRegistry then filterMode = filterRegistry:NormalizeQuickFilterId(filterMode) end
+		local showOffline = filterMode == "offline"
+		local keepOfflineWoW = filterMode == "wow"
 
 		local function ProcessFriend(friend)
-			local customGroups = not sample and DB and friend.id and DB:GetFriendGroups(friend.id) or {}
-			local assigned = false
+			if context then
+				roster:CollectDisplayGroups(friend, context, groupIds, assignedGroups)
+			else
+				groupIds[1] = friend.type == "bnet" and friend.isFavorite and groupsData.favorites and "favorites" or "nogroup"
+			end
 			local isOnline = IsPreviewFriendOnline(friend, treatMobileAsOffline)
-
-			local function PlaceInGroup(groupId)
+			for _, groupId in ipairs(groupIds) do
 				local counts = groupCounts[groupId]
 				counts.total = counts.total + 1
 				if isOnline then counts.online = counts.online + 1 end
-				if isOnline ~= showOffline then
+				if isOnline ~= showOffline or (keepOfflineWoW and friend.type == "wow") then
 					table.insert(groupedFriends[groupId], friend)
 				end
-				assigned = true
 			end
-
-			if friend.type == "bnet" and friend.isFavorite and groupsData.favorites then
-				PlaceInGroup("favorites")
-			end
-
-			if enableInGameGroup and groupsData.ingame and friend.connected then
-				local client = friend.client
-				local inGame = friend.type == "wow"
-				if not inGame and friend.type == "bnet" then
-					if inGameGroupMode == "any_game" then
-						inGame = client and client ~= "" and client ~= "App" and client ~= "BSAp"
-					else
-						inGame = client == BNET_CLIENT_WOW and friend.wowProjectID == WOW_PROJECT_ID
-					end
-				end
-				if inGame then PlaceInGroup("ingame") end
-			end
-
-			if not sample and enableRecentlyAdded and groupsData.recentlyadded then
-				local recentlyAdded = BFL:GetModule("RecentlyAdded")
-				if recentlyAdded and recentlyAdded:IsFriendRecentlyAdded(friend.id) then
-					PlaceInGroup("recentlyadded")
-				end
-			end
-
-			for _, groupId in ipairs(customGroups) do
-				if groupsData[groupId] and not groupsData[groupId].builtin then
-					PlaceInGroup(groupId)
-				end
-			end
-
-			if tagGroupMode and roster:PassesDynamicTagGroupFilter(friend, tagGroupMode) then
-				for _, tag in ipairs(friendTags:GetTagsForFriend(friend, "broker")) do
-					local groupId = tagGroupIds[tag.id]
-					if groupId then
-						PlaceInGroup(groupId)
-						if prioritizeTags then break end
-					end
-				end
-			end
-
-			if not assigned then PlaceInGroup("nogroup") end
 		end
 
 		if sample then
@@ -2454,7 +2334,8 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 			currentFilter = Registry:NormalizeQuickFilterId(currentFilter)
 		end
 		local resolvedFilter = Registry and Registry.ResolveQuickFilter and Registry:ResolveQuickFilter(currentFilter, true)
-		local useRegistryFilter = resolvedFilter and (resolvedFilter.isCustom or IsForeverFilter(currentFilter))
+		local useRegistryFilter = resolvedFilter
+			and (resolvedFilter.isCustom or IsForeverFilter(currentFilter) or IsWoWRosterFilter(currentFilter))
 		local tagFilter = not sample and not previewData and GetBrokerTagFilter()
 		if currentFilter ~= "all" or tagFilter then
 			for groupId, groupFriends in pairs(groupedFriends) do
@@ -2723,7 +2604,8 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 				elseif col.key == "Realm" then
 					val = ApplyBrokerColumnColor(GetDisplayLocation(friend), "brokerRealmColor", settings)
 				elseif col.key == "Notes" then
-					val = ApplyBrokerColumnColor(friend.note or "", "brokerNotesColor", settings)
+					local private = (sample and settings.streamerModeActive) or (BFL.StreamerMode and BFL.StreamerMode:IsActive())
+					val = ApplyBrokerColumnColor(not private and friend.note or "", "brokerNotesColor", settings)
 				end
 				table.insert(cellValues, val)
 			end
@@ -2775,23 +2657,14 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 			return row
 		end
 
-		-- Get sorted group IDs for consistent display order (INCLUDE "nogroup" now)
-		local groupOrder = sample and sample.groupOrder
-			or Groups and Groups.GetSortedGroupIds and Groups:GetSortedGroupIds(true) or {}
-		local sortedGroupIds = {}
-		local tagIndex, hasFallback = 1, false
-		for _, groupId in ipairs(groupOrder) do
-			local group = groupsData[groupId]
-			local order = group and group.order or 999
-			while dynamicGroups[tagIndex] and dynamicGroups[tagIndex].order < order do
-				sortedGroupIds[#sortedGroupIds + 1] = dynamicGroups[tagIndex].id
-				tagIndex = tagIndex + 1
-			end
-			sortedGroupIds[#sortedGroupIds + 1] = groupId
-			hasFallback = hasFallback or groupId == "nogroup"
+		local sortedGroupIds = sample and sample.groupOrder or {}
+		if orderedGroups then
+			for _, group in ipairs(orderedGroups) do sortedGroupIds[#sortedGroupIds + 1] = group.id end
 		end
-		for index = tagIndex, #dynamicGroups do sortedGroupIds[#sortedGroupIds + 1] = dynamicGroups[index].id end
-		if not hasFallback then sortedGroupIds[#sortedGroupIds + 1] = "nogroup" end
+		if not tContains(sortedGroupIds, "nogroup") then
+			if sample then sortedGroupIds = { unpack(sortedGroupIds) } end
+			sortedGroupIds[#sortedGroupIds + 1] = "nogroup"
+		end
 
 		-- Display grouped friends (BNet and WoW) in configured order
 		for _, groupId in ipairs(sortedGroupIds) do
@@ -2823,7 +2696,8 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 						)
 					end
 
-					local countText = string.format("%d/%d", counts.online, counts.total)
+					local countText = groupInfo.onlineOnly and counts.online == counts.total
+						and tostring(counts.online) or string.format("%d/%d", counts.online, counts.total)
 					local collapsed = groupInfo.collapsed
 					local prefix = collapsed and "+ " or "- "
 					local headerAlign = settings and settings.brokerGroupHeaderAlign or "LEFT"
@@ -2927,7 +2801,7 @@ local function CreateLibQTipTooltip(anchorFrame, sample)
 			emptyCell:SetColSpan(numColumns)
 			BFL.BrokerUtils.SizeSettingsComparisonCell(emptyCell, comparison, numColumns, true)
 			emptyCell:SetJustifyH("CENTER")
-			emptyCell:SetText(C("gray", L((showOffline or tagFilter) and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE")))
+			emptyCell:SetText(C("gray", L((showOffline or keepOfflineWoW or tagFilter) and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE")))
 		end
 
 		BFL.BrokerUtils.ApplyBrokerFontToTooltip(tt, nil, settings)
@@ -3134,20 +3008,15 @@ function CreateDetailTooltip(cell, data)
 	tt2:ClearLines()
 	BFL.BrokerUtils.AnchorBrokerDetailTooltip(tt2, cell, tooltip)
 
-	-- Header with character/account name
-	local displayName = data.characterName and data.characterName ~= "" and data.characterName
-		or BFL:GetSafeAccountName(data.accountName, data.battleTag)
-		or "Unknown"
-
-	-- [STREAMER MODE] Use safe name for detail tooltip header
-	if BFL.StreamerMode and BFL.StreamerMode:IsActive() then
-		if data.battleTag then
-			displayName = data.battleTag:match("([^#]+)") or data.battleTag
-		elseif data.characterName and data.characterName ~= "" then
-			displayName = data.characterName
-		else
-			displayName = "Unknown"
-		end
+	-- Use the same formatted name as the broker row while streaming.
+	local private = BFL.StreamerMode and BFL.StreamerMode:IsActive()
+	local displayName
+	if private then
+		displayName = GetFriendDisplayName(data)
+	else
+		displayName = data.characterName and data.characterName ~= "" and data.characterName
+			or BFL:GetSafeAccountName(data.accountName, data.battleTag)
+			or "Unknown"
 	end
 
 	tt2:SetText(displayName, GetAccentColor(1, 0.82, 0, 1))
@@ -3190,7 +3059,7 @@ function CreateDetailTooltip(cell, data)
 	end
 
 	-- Notes
-	if data.note and data.note ~= "" then
+	if not private and data.note and data.note ~= "" then
 		tt2:AddLine(" ")
 		tt2:AddLine(C("ltblue", L("NOTE_LABEL")))
 		tt2:AddLine(data.note, 1, 1, 1, true)
@@ -3206,7 +3075,7 @@ function CreateDetailTooltip(cell, data)
 	end
 
 	-- Broadcast message (BNet only)
-	if data.type == "bnet" and data.broadcast and data.broadcast ~= "" then
+	if not private and data.type == "bnet" and data.broadcast and data.broadcast ~= "" then
 		tt2:AddLine(" ")
 		tt2:AddLine(C("ltblue", L("BROADCAST_LABEL")))
 		tt2:AddLine(data.broadcast, 1, 1, 1, true)
@@ -3219,6 +3088,8 @@ function CreateDetailTooltip(cell, data)
 		end
 	end
 
+	local known = BFL:GetModule("KnownCharacters")
+	if known then known:AddTooltipLines(tt2, data) end
 	tt2:Show()
 	detailTooltip = tt2
 end
@@ -3292,28 +3163,21 @@ function Broker:OnClick(clickedFrame, button)
 			BetterFriendsFrame:Show()
 		end
 	elseif action == "cycle_filter" then
-		local currentFilter = BetterFriendlistDB.quickFilter or "all"
-		local currentIndex = 0
-		local cycleFilters = {}
 		local Registry = GetFilterSortRegistry()
-		if Registry and Registry.GetVisibleQuickFilters then
-			for _, filter in ipairs(Registry:GetVisibleQuickFilters()) do
-				table.insert(cycleFilters, filter.id)
+		local currentFilter = BetterFriendlistDB.quickFilter or "all"
+		local nextFilter = Registry and Registry.NormalizeQuickFilterId and Registry:NormalizeQuickFilterId(currentFilter)
+			or currentFilter
+
+		if nextFilter == currentFilter then
+			local filters = Registry and Registry.GetVisibleQuickFilters and Registry:GetVisibleQuickFilters() or {}
+			nextFilter = filters[1] and filters[1].id or (Registry and Registry.FALLBACK_FILTER) or "all"
+			for index, filter in ipairs(filters) do
+				if filter.id == currentFilter then
+					nextFilter = filters[(index % #filters) + 1].id
+					break
+				end
 			end
 		end
-		if #cycleFilters == 0 then
-			cycleFilters[1] = (Registry and Registry.FALLBACK_FILTER) or "all"
-		end
-
-		for i, filter in ipairs(cycleFilters) do
-			if filter == currentFilter then
-				currentIndex = i
-				break
-			end
-		end
-
-		local nextIndex = (currentIndex % #cycleFilters) + 1
-		local nextFilter = cycleFilters[nextIndex]
 
 		if BetterFriendsFrame_SetQuickFilter then
 			BetterFriendsFrame_SetQuickFilter(nextFilter)

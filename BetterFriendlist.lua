@@ -1461,7 +1461,10 @@ UpdateFriendsDisplay = function()
 				return
 			end
 		end
-		FriendsList:RenderDisplay()
+		local tableView = BFL:GetModule("TableView")
+		if not FriendsList.styleRefreshTimer and not (tableView and tableView:DeferOpeningRender()) then
+			FriendsList:RenderDisplay()
+		end
 	end
 end
 
@@ -1793,7 +1796,10 @@ function BFL:ShowBetterFriendsWindow()
 		else
 			ConfigureUIPanelAttributes(false)
 		end
-		frame:Show()
+		local gamepad = BFL.IsForever and BFL:GetModule("ForeverGamepad")
+		if not (gamepad and gamepad:TryShowRootPanel(frame)) then
+			frame:Show()
+		end
 	end
 end
 
@@ -1958,6 +1964,8 @@ function HideBetterFriendsFrame() -- Clear friend selection (like Blizzard's Fri
 
 	-- Use UI Panel system if enabled
 	-- Note: HideUIPanel is protected in combat (since 8.2.0), fallback to Hide()
+	local gamepad = BFL.IsForever and BFL:GetModule("ForeverGamepad")
+	if gamepad then gamepad:CloseOwnedMenu(BetterFriendsFrame) end
 	if BetterFriendlistDB and BetterFriendlistDB.useUIPanelSystem and not InCombatLockdown() then
 		HideUIPanel(BetterFriendsFrame)
 	else
@@ -1965,6 +1973,8 @@ function HideBetterFriendsFrame() -- Clear friend selection (like Blizzard's Fri
 		if BetterFriendlistDB and BetterFriendlistDB.useUIPanelSystem and InCombatLockdown() then
 			SuspendBetterFriendsFrameUIPanelForCombat()
 		end
+		-- The floating Forever window releases gamepad focus from its OnHide refresh.
+		-- Keep that release outside the synchronous UIPanel close callback.
 		BetterFriendsFrame:Hide()
 	end
 end
@@ -2132,7 +2142,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				local ok, origin = pcall(function()
 					return contextData.bflOrigin
 				end)
-				return ok and origin == ADDON_NAME
+				return ok and not BFL:IsSecret(origin) and origin == ADDON_NAME
 			end
 			local function BFL_SafeContextValue(contextData, key)
 				if not contextData then
@@ -2217,15 +2227,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 
 					-- 4. Fallback to contextData.name (Generic)
 					if not copyNameText or copyNameText == "" then
-						if not BFL:IsSecret(contextData.name) and contextData.name then
-							local realmName
-							if not BFL:IsSecret(contextData.server) and contextData.server and contextData.server ~= "" then
-								realmName = contextData.server
-							elseif not BFL:IsSecret(contextData.realm) then
-								realmName = contextData.realm
-							end
-							copyNameText = BFL.GetCopyCharacterName(contextData.name, realmName, contextData.surname)
-						end
+						copyNameText = BFL.GetUnitPopupCharacterName(contextData)
 
 						-- Special handling for Who List
 						if menuTypeWrapper == "WHO" and (contextData.index or contextData.whoIndex) then
@@ -2548,6 +2550,82 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				return BFL.BNInviteFriend(entry.gameAccountID)
 			end
 
+			if BFL.IsForever then
+				local function GetGamepadInviteTarget(friends, friend)
+					local field = friends.GetReadableInviteField
+					local kind = field(friends, friend, "type")
+					if field(friends, friend, "connected") ~= true then return end
+					if kind == "wow" then
+						local name = field(friends, friend, "name")
+						if type(name) == "string" and name ~= "" and not BFL.GetForeverRulesetInviteRestriction(friend) then return name end
+					elseif kind == "bnet" then
+						return nil, friends:GetInviteAccountEntries(friend)
+					end
+				end
+
+				local function GetGamepadInviteType(entry)
+					if not entry.isInvitable then return end
+					local inviteType = BFL_GetDisplayedInviteTypeSafe(entry.playerGuid)
+					if inviteType == "INVITE" or inviteType == "INVITE_CROSS_FACTION" then return inviteType end
+				end
+
+				function BFL:CanInviteGamepadFriend(friend, identity)
+					if identity == nil then identity = BFL.FriendActions.Capture(friend) end
+					if not BFL.FriendActions.Resolve(identity, false) then return false end
+					local name, accounts = GetGamepadInviteTarget(GetFriendsList(), friend)
+					if name then return true end
+					for _, entry in ipairs(accounts or {}) do
+						if GetGamepadInviteType(entry) then return true end
+					end
+					return false
+				end
+
+				function BFL:InviteGamepadFriend(friend, chooseCharacter, identity)
+					if identity == nil then identity = BFL.FriendActions.Capture(friend) end
+					if not BFL.FriendActions.Resolve(identity) then return end
+					local friends = GetFriendsList()
+					local name, accounts = GetGamepadInviteTarget(friends, friend)
+					if name and identity.kind == "wow" then
+						BFL.InviteUnit(identity.name)
+						return
+					end
+					if not accounts then return end
+
+					local friendUID = friends:GetReadableInviteField(friend, "uid")
+					local choices = {}
+					local reason
+					for _, entry in ipairs(accounts) do
+						local inviteType = GetGamepadInviteType(entry)
+						if inviteType then
+							entry.inviteType = inviteType
+							choices[#choices + 1] = {
+								text = entry.text,
+								notCheckable = true,
+								func = function()
+									if not BFL.FriendActions.ResolveGameAccount(identity, entry.gameAccountID, entry.playerGuid) then return end
+									local invited, failure = BFL_InvokeVerifiedMenuInvite(friends, entry)
+									if invited and friendUID then
+										friends:SetLastInvitedAccountID(friendUID, entry.gameAccountID)
+									elseif failure then
+										UIErrorsFrame:AddExternalErrorMessage(failure)
+									end
+								end,
+							}
+						else
+							reason = reason or entry.restrictionText
+						end
+					end
+					if #choices == 1 then
+						choices[1].func()
+					elseif #choices > 1 then
+						table.insert(choices, 1, { text = L.INVITE_ACCOUNT_PICKER_TITLE, isTitle = true, notCheckable = true })
+						chooseCharacter(choices)
+					else
+						UIErrorsFrame:AddExternalErrorMessage(reason or ERR_TRAVEL_PASS_NO_INFO)
+					end
+				end
+			end
+
 			-- Multi-Game-Account: Replace Blizzard's single invite button with a character picker submenu
 			-- Only for BNet friend menus where the friend has multiple invitable WoW accounts
 			local function BFL_ReplaceInviteButton(owner, rootDescription, contextData)
@@ -2716,6 +2794,96 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				end)
 			end
 
+			local function BFL_AddGroupMembershipButtons(groupsButton, friendUID, usePrivateDialog, expectedGroupKey)
+				local DB = BFL:GetModule("DB")
+				local friendCurrentGroups = {}
+				if DB then
+					for _, gid in ipairs(DB:GetFriendGroups(friendUID, expectedGroupKey)) do
+						friendCurrentGroups[gid] = true
+					end
+				end
+
+				-- Add "Create Group" option at the top
+				groupsButton:CreateButton(L.MENU_CREATE_GROUP, function()
+					local data = friendUID
+					if expectedGroupKey ~= nil then
+						data = { uid = friendUID, groupKey = expectedGroupKey }
+					end
+					BFL.ShowInputDialog("BETTER_FRIENDLIST_CREATE_GROUP_AND_ADD_FRIEND", nil, nil, data, usePrivateDialog)
+				end)
+
+				-- Add "Remove from All Groups" button immediately after Create Group (User request)
+				if next(friendCurrentGroups) then
+					-- Add "Remove from All Groups" button
+					groupsButton:CreateButton(L.MENU_REMOVE_ALL_GROUPS, function()
+						if DB and DB:SetFriendGroups(friendUID, nil, true, expectedGroupKey) then
+							-- Force full display refresh - group membership affects display structure
+							BFL:ForceRefreshFriendsList()
+						end
+					end)
+				end
+
+				-- Add "Remove from Recently Added" button if friend is in the Recently Added group
+				local RecentlyAddedModule = BFL:GetModule("RecentlyAdded")
+				if RecentlyAddedModule and RecentlyAddedModule:IsFriendRecentlyAdded(friendUID) then
+					groupsButton:CreateButton(L.MENU_REMOVE_RECENTLY_ADDED or "Remove from Recently Added", function()
+						RecentlyAddedModule:RemoveFriend(friendUID)
+						BFL:ForceRefreshFriendsList()
+					end)
+				end
+
+				-- Get fresh groups list directly from module (bypass stale local cache)
+				local Groups = GetGroups()
+				local friendGroups = Groups and Groups:GetAll() or {}
+
+				-- Count custom groups
+				local customGroupCount = 0
+				for groupId, groupData in pairs(friendGroups) do
+					if not groupData.builtin then
+						customGroupCount = customGroupCount + 1
+					end
+				end
+
+				-- Add divider if there are custom groups
+				if customGroupCount > 0 then
+					groupsButton:CreateDivider()
+
+					-- Collect and sort custom groups by order
+					local sortedGroups = {}
+					for groupId, groupData in pairs(friendGroups) do
+						if not groupData.builtin then
+							table.insert(sortedGroups, { id = groupId, data = groupData })
+						end
+					end
+					table.sort(sortedGroups, function(a, b)
+						return a.data.order < b.data.order
+					end)
+
+					-- Add checkbox for each custom group in sorted order
+					for _, group in ipairs(sortedGroups) do
+						-- Capture group.id in local variable for closure
+						local groupId = group.id
+
+						local checkbox = groupsButton:CreateCheckbox(
+							group.data.name,
+							function() -- Read state dynamically from DB each time checkbox is rendered
+								return DB and DB:IsFriendInGroup(friendUID, groupId, expectedGroupKey) or false
+							end,
+							function()
+								local Groups = GetGroups()
+								if Groups and Groups:ToggleFriendInGroup(friendUID, groupId, expectedGroupKey) then
+									-- Force full display refresh - group membership affects display structure
+									BFL:ForceRefreshFriendsList()
+								end
+							end
+						)
+						if checkbox and BFL.StyleSimpleMenuCheckbox then
+							BFL.StyleSimpleMenuCheckbox(checkbox)
+						end
+					end -- End of group checkboxes
+				end
+			end
+
 			local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifiedFriend, isBNetMenu)
 				if not contextData or not rootDescription or not rootDescription.CreateButton then
 					return
@@ -2745,6 +2913,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				battleTag = battleTag or BFL_SafeFieldValue(accountInfo, "battleTag")
 				battleTag = type(battleTag) == "string" and battleTag:match("^[^#%s]+#%d+$") or nil
 				isBNetMenu = isBNetMenu or bnetIDAccount ~= nil or battleTag ~= nil
+				if not isBNetMenu then contextName = BFL.GetUnitPopupCharacterName(contextData) end
 
 				local DB = BFL:GetModule("DB")
 				contextUID = isOwnMenu and type(contextUID) == "string" and contextUID or nil
@@ -2807,10 +2976,8 @@ frame:SetScript("OnEvent", function(self, event, ...)
 						end
 					end
 					if not friendUID and not isBNetMenu and (contextIndex or contextFriendsList or contextName or contextGUID) then
-						local resolvedIndex = contextIndex or contextFriendsList
-						if contextName and FriendsList.ResolveWoWFriendIndex then
-							resolvedIndex = FriendsList:ResolveWoWFriendIndex(contextName) or resolvedIndex
-						end
+						local resolvedIndex = not contextName and not contextGUID
+							and (contextIndex or (isOwnMenu and contextFriendsList))
 						local normalizedContextName = type(contextName) == "string" and contextName ~= ""
 								and BFL:NormalizeWoWFriendName(contextName)
 							or nil
@@ -2819,16 +2986,14 @@ frame:SetScript("OnEvent", function(self, event, ...)
 								local normalizedFriendName = friend.name and BFL:NormalizeWoWFriendName(friend.name)
 									or nil
 								local indexMatch = resolvedIndex and friend.index == resolvedIndex
-								local guidMatch = contextGUID
-									and friend.guid
-									and not BFL:IsSecret(friend.guid)
-									and friend.guid == contextGUID
-								local nameMatch = normalizedContextName
-									and normalizedFriendName == normalizedContextName
+								local friendGUID = BFL_SafeFieldValue(friend, "guid")
+								local guidMatch = contextGUID and friendGUID == contextGUID
+								local nameMatch = normalizedContextName and normalizedFriendName == normalizedContextName
+									and not (contextGUID and friendGUID)
 								if indexMatch or guidMatch or nameMatch then
 									friendData = friend
 									friendUID = FriendsList:GetFriendUID(friend)
-									break
+									if guidMatch then break end
 								end
 							end
 						end
@@ -2910,17 +3075,11 @@ frame:SetScript("OnEvent", function(self, event, ...)
 					return
 				end
 
-				local friendCurrentGroups = {}
 				local expectedGroupKey = BFL_SafeContextValue(contextData, "bflGroupActionKey")
-				if DB then
-					if expectedGroupKey == nil then
-						local account = BFL_SafeContextValue(contextData, "accountInfo")
-						local note = BFL_SafeFieldValue(account, "note") or BFL_SafeFieldValue(friendData, "rawNote")
-						expectedGroupKey = DB:GetTitleFriendGroupActionKey(friendUID, note)
-					end
-					for _, gid in ipairs(DB:GetFriendGroups(friendUID, expectedGroupKey)) do
-						friendCurrentGroups[gid] = true
-					end
+				if DB and expectedGroupKey == nil then
+					local account = BFL_SafeContextValue(contextData, "accountInfo")
+					local note = BFL_SafeFieldValue(account, "note") or BFL_SafeFieldValue(friendData, "rawNote")
+					expectedGroupKey = DB:GetTitleFriendGroupActionKey(friendUID, note)
 				end
 
 				rootDescription:CreateDivider()
@@ -3090,83 +3249,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 					groupsButton:SetScrollMode(300) -- 300px limit before scrolling
 				end
 
-				-- Add "Create Group" option at the top
-				groupsButton:CreateButton(L.MENU_CREATE_GROUP, function()
-					local data = friendUID
-					if expectedGroupKey ~= nil then
-						data = { uid = friendUID, groupKey = expectedGroupKey }
-					end
-					BFL.ShowInputDialog("BETTER_FRIENDLIST_CREATE_GROUP_AND_ADD_FRIEND", nil, nil, data)
-				end)
-
-				-- Add "Remove from All Groups" button immediately after Create Group (User request)
-				if next(friendCurrentGroups) then
-					groupsButton:CreateButton(L.MENU_REMOVE_ALL_GROUPS, function()
-						if DB and DB:SetFriendGroups(friendUID, nil, true, expectedGroupKey) then
-							BFL:ForceRefreshFriendsList()
-						end
-					end)
-				end
-
-				-- Add "Remove from Recently Added" button if friend is in the Recently Added group
-				local RecentlyAddedModule = BFL:GetModule("RecentlyAdded")
-				if RecentlyAddedModule and RecentlyAddedModule:IsFriendRecentlyAdded(friendUID) then
-					groupsButton:CreateButton(L.MENU_REMOVE_RECENTLY_ADDED or "Remove from Recently Added", function()
-						RecentlyAddedModule:RemoveFriend(friendUID)
-						BFL:ForceRefreshFriendsList()
-					end)
-				end
-
-				-- Get fresh groups list directly from module (bypass stale local cache)
-				local Groups = GetGroups()
-				local friendGroups = Groups and Groups:GetAll() or {}
-
-				-- Count custom groups
-				local customGroupCount = 0
-				for groupId, groupData in pairs(friendGroups) do
-					if not groupData.builtin then
-						customGroupCount = customGroupCount + 1
-					end
-				end
-
-				-- Add divider if there are custom groups
-				if customGroupCount > 0 then
-					groupsButton:CreateDivider()
-
-					-- Collect and sort custom groups by order
-					local sortedGroups = {}
-					for groupId, groupData in pairs(friendGroups) do
-						if not groupData.builtin then
-							table.insert(sortedGroups, { id = groupId, data = groupData })
-						end
-					end
-					table.sort(sortedGroups, function(a, b)
-						return a.data.order < b.data.order
-					end)
-
-					-- Add checkbox for each custom group in sorted order
-					for _, group in ipairs(sortedGroups) do
-						-- Capture group.id in local variable for closure
-						local groupId = group.id
-
-						local checkbox = groupsButton:CreateCheckbox(
-							group.data.name,
-							function() -- Read state dynamically from DB each time checkbox is rendered
-								return DB and DB:IsFriendInGroup(friendUID, groupId, expectedGroupKey) or false
-							end,
-							function()
-								local Groups = GetGroups()
-								if Groups and Groups:ToggleFriendInGroup(friendUID, groupId, expectedGroupKey) then
-									-- Force full display refresh - group membership affects display structure
-									BFL:ForceRefreshFriendsList()
-								end
-							end
-						)
-						if BFL.StyleSimpleMenuCheckbox then
-							BFL.StyleSimpleMenuCheckbox(checkbox)
-						end
-					end -- End of group checkboxes
-				end
+				BFL_AddGroupMembershipButtons(groupsButton, friendUID, nil, expectedGroupKey)
 			end
 
 			local function AddRecentAllyOptions(owner, rootDescription, contextData)
@@ -3214,21 +3297,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 			end
 
 			local function BFL_GetContextFullName(contextData)
-				if not contextData or BFL:IsSecret(contextData.name) or not contextData.name then
-					return nil
-				end
-				if BFL.AreRegionalUniqueNamesEnabled() then
-					return BFL.NormalizePlayerIdentityName(contextData.name)
-				end
-				if
-					not BFL:IsSecret(contextData.server)
-					and contextData.server
-					and contextData.server ~= ""
-					and not string.find(contextData.name, "-", 1, true)
-				then
-					return contextData.name .. "-" .. contextData.server
-				end
-				return contextData.name
+				return BFL.GetUnitPopupCharacterName(contextData)
 			end
 
 			local function BFL_HasFriendListContext(contextData)
@@ -3699,6 +3768,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 					guid
 					and C_RecentAllies
 					and C_RecentAllies.CanSetRecentAllyNote
+					and not (BFL.StreamerMode and BFL.StreamerMode:IsActive())
 					and C_RecentAllies.CanSetRecentAllyNote(guid)
 				then
 					local characterData = recentAllyData.characterData
@@ -3804,6 +3874,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				rootDescription:CreateButton(
 					isFavorite and (REMOVE_FAVORITE_STATUS or "Remove Favorite") or (ADD_FAVORITE_STATUS or "Add Favorite"),
 					function()
+						if contextData.bfl_gamepad and BFL:IsActionRestricted() then return end
 						local current = BFL.FriendActions.Resolve(identity)
 						if not current or BFL:IsSecret(current.isFavorite) or current.isFavorite ~= isFavorite then return end
 						BNSetFriendFavoriteFlag(identity.id, not isFavorite)
@@ -4222,6 +4293,58 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				return context
 			end
 
+			if BFL.IsForever then
+				function BFL:GetGamepadFriendActions(row, friend)
+					local friends = GetFriendsList()
+					local isBNet = friends:GetReadableInviteField(friend, "type") == "bnet"
+					local context = BFL_CreateFriendMenuContext(row, friend, isBNet)
+					local items = {}
+					local menu = {}
+					function menu:CreateButton(label, handler)
+						items[#items + 1] = { text = label, notCheckable = true, func = handler }
+					end
+
+					if isBNet and context.bnetIDAccount and C_BattleNet and C_BattleNet.GetAccountInfoByID then
+						local live = C_BattleNet.GetAccountInfoByID(context.bnetIDAccount)
+						if friends:GetReadableInviteField(live, "isFriend") == true then
+							local favorite = friends:GetReadableInviteField(live, "isFavorite")
+							-- The favorite helper reads only this verified, current flag.
+							if type(favorite) == "boolean" then
+								BFL_AddFavoriteButton(menu, {
+									bnetIDAccount = context.bnetIDAccount,
+									accountInfo = { isFavorite = favorite },
+									bflFriendAction = context.bflFriendAction,
+									bfl_gamepad = true,
+								})
+							end
+						end
+					end
+					local dialogs = BFL:GetModule("Dialogs")
+					if dialogs and ((isBNet and context.bnetIDAccount) or (not isBNet and context.name)) then
+						menu:CreateButton(SET_NOTE, function()
+							if not BFL.FriendActions.Resolve(context.bflFriendAction) then return end
+							local name = context.bfl_streamerDisplayName or BFL_GetContextDisplayName(context, isBNet)
+							dialogs:ShowGamepadFriendNote(context.name, context.bnetIDAccount, name or L.UNKNOWN, context.bflGroupActionKey)
+						end)
+					end
+					if context.uid then
+						local groups = {}
+						local groupMenu = {
+							CreateButton = function(_, label, handler)
+								groups[#groups + 1] = { text = label, notCheckable = true, func = handler }
+							end,
+							CreateCheckbox = function(_, label, checked, handler)
+								groups[#groups + 1] = { text = label, checked = checked, func = handler, keepShownOnClick = true }
+							end,
+							CreateDivider = function() end,
+						}
+						BFL_AddGroupMembershipButtons(groupMenu, context.uid, true, context.bflGroupActionKey)
+						items[#items + 1] = { text = L.MENU_GROUPS, notCheckable = true, menuList = groups }
+					end
+					return items, context.uid
+				end
+			end
+
 			function BFL:OpenFriendMenuFallback(row, friend, isBroker)
 				local friends = GetFriendsList()
 				if not friends or not friends:IsReadableInviteRecord(friend) then return end
@@ -4231,7 +4354,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				local context = BFL_CreateFriendMenuContext(row, friend, isBNet)
 				local menuType = isBNet and "BN_FRIEND" or "FRIEND"
 				if context.isOffline then menuType = menuType .. "_OFFLINE" end
-				self:OpenBetterFriendlistContextMenu(row, menuType, context, context.name, friend, isBroker)
+				return self:OpenBetterFriendlistContextMenu(row, menuType, context, context.name, friend, isBroker)
 			end
 
 			-- Extend the native menu using BFL's own context, separate from Whisper.
@@ -6077,7 +6200,11 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 		-- Setup once and restore native Toggle behavior
 		if not button._bflMenuInitialized then
 			button._bflMenuInitialized = true
-			button:SetupMenu(generator)
+			if BFL.PrepareOwnedMenuDropdown then BFL.PrepareOwnedMenuDropdown(button) end
+			button:SetupMenu(function(owner, description)
+				generator(owner, description)
+				BFL.SkinOwnedMenu(description)
+			end)
 
 			-- Fix: Template overrides OnMouseDown, breaking Mixin behavior.
 			-- Hook OnMouseDown to properly toggle the menu.

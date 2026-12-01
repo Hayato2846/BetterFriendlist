@@ -97,7 +97,7 @@ TestSuite.tests = {
 TestSuite.Reporter = {}
 
 function TestSuite.Reporter:Log(message)
-	print("|cff00ccff[BFL Test]|r " .. message)
+	DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[BetterFriendlist Test]|r " .. message)
 end
 
 function TestSuite.Reporter:Header(title)
@@ -519,7 +519,7 @@ function TestSuite:RunAll()
 	self.isRunning = true
 	self.startTime = debugprofilestop()
 
-	self.Reporter:Header("BETTERFRIENDLIST TEST SUITE")
+	self.Reporter:Header("BetterFriendlist Test Suite")
 	self.Reporter:Info("Running all tests...")
 
 	local totalResults = {
@@ -672,7 +672,7 @@ function TestSuite:HandleCommand(args)
 end
 
 function TestSuite:ShowHelp()
-	self.Reporter:Header("BFL TEST SUITE HELP")
+	self.Reporter:Header("BetterFriendlist Test Suite Help")
 	print("")
 	print("|cffffcc00Test Commands:|r")
 	print("  |cffffffff/bfl test|r              - Show this help")

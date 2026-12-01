@@ -186,10 +186,7 @@ function ContactIdentity:ResolveContactKeyFromContext(contextData)
 		return self:GetContactKeyFromBattleTag(accountID)
 	end
 
-	return self:GetContactKeyFromPlayerName(
-		self:FirstCleanString(contextData.name),
-		self:FirstCleanString(contextData.server, contextData.realmName)
-	)
+	return self:GetContactKeyFromPlayerName(BFL.GetUnitPopupCharacterName(contextData))
 end
 
 function ContactIdentity:ResolveContactKeyFromIgnore(squelchType, index)

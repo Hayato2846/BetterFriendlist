@@ -67,6 +67,22 @@ local brokerDisplay = assert(load(between(broker, "local function GetDisplayLoca
 	.. between(broker, "local function ReplaceTokenCaseInsensitive(", "-- Helper: Get colored level text")
 	.. "\nreturn GetFriendDisplayName", "@production broker location formatter", "t", env))()
 equal(brokerDisplay(friend), "Ada Lovelace PvP", "broker name tokens use ruleset")
+local brokerApply = assert(load(between(broker, "local function ApplyGameAccountToFriend(", "local function GetPreviewFriendGameInfo(")
+	.. "\nreturn ApplyGameAccountToFriend", "@production broker account ingestion", "t", env))()
+local brokerAccount = { clientProgram = "WoW", wowProjectID = 18, realmID = 0, realmName = "", realmDisplayName = "",
+	characterName = "Ada Lovelace", richPresence = "Forever - RP-PvP - Lune-d'Argent" }
+local brokerFriend = {}
+brokerApply(brokerFriend, brokerAccount)
+equal(brokerFriend.area, "Lune-d'Argent", "Broker reads the zone from the selected Forever account")
+equal(brokerFriend.realmName, "", "Broker preserves the client-redacted realm field")
+brokerAccount.richPresence = "Westfall - CAMWOW EU5 Realm 9 RP PvP"
+brokerApply(brokerFriend, brokerAccount)
+equal(brokerFriend.area, "Westfall", "Broker retains the zone from the legacy Forever presence format")
+equal(brokerFriend.realmName, "", "The legacy status suffix cannot repopulate the redacted realm")
+brokerAccount.wowProjectID, brokerAccount.richPresence = 1, "Stormwind - Home"
+brokerApply(brokerFriend, brokerAccount)
+equal(brokerFriend.area, "Stormwind", "Retail preserves the legacy zone fallback")
+equal(brokerFriend.realmName, "Home", "Retail preserves the legacy realm fallback")
 friend.type, friend.name, friend.fullName = "wow", "Ada Lovelace", "Ada Lovelace"
 equal(brokerDisplay(friend), "Ada Lovelace PvP", "broker preserves full regional names")
 env.RegionalUniqueNamesEnabled = function() return false end
@@ -177,14 +193,15 @@ for _, modern in ipairs({ false, true }) do
 		{ "Unfamiliar Ruleset", "Unfamiliar Ruleset" } }) do
 		local snapshot = normal("Ada#1234")
 		local game = snapshot.gameAccountInfo
-		game.realmName, game.realmDisplayName, game.areaName = nil, nil, nil
+		game.realmID, game.realmName, game.realmDisplayName, game.areaName = 0, "", "", nil
 		game.richPresence = "Forever · " .. variant[1] .. " · Ashenvale"
 		local current = setup({ snapshot }, { modern = modern })
 		current.BFL.IsForever, current.env.WOW_PROJECT_ID = false, 1
 		current.list:UpdateFriendsList()
 		local row = assert(current.list.friendsList[1])
 		equal(row.areaName, "Ashenvale", "Retail ingests the Forever presence's area without the game/ruleset prefix")
-		equal(game.realmName, nil, "Native account identity remains unchanged")
+		equal(row.realmName, "", "The row preserves the redacted realm")
+		equal(game.realmName, "", "Native account identity remains unchanged")
 		equal(select(2, current.list:GetFormattedButtonText(row)), "Ashenvale, " .. variant[2], "Both layouts display the Forever ruleset from presence")
 		current.list.settingsCache.infoFormatPreset = "custom"
 		current.list.settingsCache.infoFormatString = "%zone% (%ruleset%)"
@@ -403,6 +420,11 @@ primary.wowProjectID, primary.realmName = 18, "CAMWOW EU5 Realm 9 RP PvP"
 friend.totalGameAccounts, friend.gameAccounts = 2, { secondary, primary }
 showSafe({}, {}, friend)
 equal(env.FriendsTooltipGameAccount2Info.text, "Stormwind\nRuleset: RP-PvP", "secondary same-project tooltip retains its ruleset after native-style formatting")
+primary.realmID, primary.realmName, primary.realmDisplayName, primary.areaName = 0, "", "", ""
+primary.richPresence = "Forever · RP PvP · Stormwind - Harbor"
+showSafe({}, {}, friend)
+equal(env.FriendsTooltipGameAccount2Info.text, "Stormwind - Harbor\nRuleset: RP-PvP",
+	"secondary same-project tooltip recovers the complete zone and ruleset from presence")
 friend.totalGameAccounts, friend.gameAccounts = 1, nil
 secondary.characterLevel, secondary.areaName = 0, ""
 secondary.richPresence = "In the world"

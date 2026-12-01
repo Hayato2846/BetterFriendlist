@@ -24,8 +24,7 @@
 		</Animations>
 	</Button>
 
-	<Button name="BFLModernFriendCardTemplate" virtual="true" registerForClicks="LeftButtonUp, RightButtonUp">
-		<Size x="366" y="70" />
+	<Button name="BFLModernSocialCardSurfaceTemplate" virtual="true">
 		<Layers>
 			<Layer level="BACKGROUND" textureSubLevel="-8">
 				<Texture parentKey="FactionTint" setAllPoints="true" alphaMode="BLEND" hidden="true">
@@ -60,6 +59,12 @@
 					<Color r="0" g="0" b="0" a="0" />
 				</Texture>
 			</Layer>
+		</Layers>
+	</Button>
+
+	<Button name="BFLModernFriendCardTemplate" inherits="BFLModernSocialCardSurfaceTemplate" virtual="true" registerForClicks="LeftButtonUp, RightButtonUp">
+		<Size x="366" y="70" />
+		<Layers>
 			<Layer level="ARTWORK">
 				<Texture parentKey="status" file="Interface\FriendsFrame\StatusIcon-Online">
 					<Size x="19" y="19" />
@@ -117,6 +122,14 @@
 			<OnEnter>BetterFriendsList_Button_OnEnter(self);</OnEnter>
 			<OnLeave>BetterFriendsList_Button_OnLeave(self);</OnLeave>
 		</Scripts>
+	</Button>
+
+	<Button name="BFLTableFriendRowTemplate" inherits="BFLModernFriendCardTemplate" virtual="true">
+		<Size x="760" y="24" />
+	</Button>
+	<Button name="BFLTableRecentAllyRowTemplate" inherits="BetterRecentAlliesEntryTemplate, BFLModernSocialCardSurfaceTemplate" virtual="true">
+		<Size x="760" y="24" />
+		<HighlightTexture parentKey="highlight" atlas="friends-card-selected" alphaMode="ADD" />
 	</Button>
 
 	<!--
@@ -273,6 +286,9 @@
 			<DropdownButton parentKey="MenuButton">
 				<Size x="34" y="34" />
 				<Anchors><Anchor point="RIGHT" x="-8" y="4" /></Anchors>
+				<KeyValues>
+					<KeyValue key="BFL_MSUFMenuButton" value="true" type="boolean" />
+				</KeyValues>
 				<Layers>
 					<Layer level="OVERLAY">
 						<Texture parentKey="Icon" atlas="friends-icon-menu" useAtlasSize="true">
@@ -294,6 +310,23 @@
 					</Layer>
 				</Layers>
 				<HighlightTexture parentKey="HighlightTexture" atlas="friends-icon-battlenet-copy" alphaMode="ADD" alpha="0.5" />
+			</Button>
+			<Button parentKey="StyleSwitchButton" hidden="true">
+				<Size x="34" y="34" />
+				<KeyValues>
+					<KeyValue key="BFL_MSUFMenuButton" value="true" type="boolean" />
+				</KeyValues>
+				<Layers>
+					<Layer level="OVERLAY">
+						<Texture parentKey="Icon" file="Interface\AddOns\BetterFriendlist\Icons\table.blp">
+							<Size x="16" y="16" />
+							<Anchors><Anchor point="CENTER" /></Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+				<NormalTexture parentKey="NormalTexture" atlas="common-button-tertiary-square-normal" />
+				<PushedTexture parentKey="PushedTexture" atlas="common-button-tertiary-square-pressed" />
+				<HighlightTexture parentKey="HighlightTexture" atlas="common-button-tertiary-square-normal" alphaMode="ADD" />
 			</Button>
 		</Frames>
 	</Frame>

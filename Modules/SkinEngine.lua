@@ -648,8 +648,11 @@ local function SetBackdropColors(backdrop, bgColor, borderColor)
 	end
 
 	borderColor = borderColor or COLORS.borderNone
+	SetBackdropStoredColors(backdrop, bgColor, borderColor)
+	if backdrop.BFL_MSUFBackdrop then
+		bgColor, borderColor = COLORS.borderNone, COLORS.borderNone
+	end
 	if SameColor(backdrop.BFL_DarkAppliedBgColor, bgColor) and SameColor(backdrop.BFL_DarkAppliedBorderColor, borderColor) then
-		SetBackdropStoredColors(backdrop, bgColor, borderColor)
 		return
 	end
 
@@ -660,7 +663,6 @@ local function SetBackdropColors(backdrop, bgColor, borderColor)
 	-- paint cache mistake a changed token for an already-applied value.
 	backdrop.BFL_DarkAppliedBgColor = CopyColorValues(backdrop.BFL_DarkAppliedBgColor, bgColor)
 	backdrop.BFL_DarkAppliedBorderColor = CopyColorValues(backdrop.BFL_DarkAppliedBorderColor, borderColor)
-	SetBackdropStoredColors(backdrop, bgColor, borderColor)
 end
 
 local function ConfigureBackdropLine(backdrop, key, point, color)
@@ -724,16 +726,16 @@ local function ApplyBackdropLines(backdrop, variant)
 end
 
 function SkinEngine:IsActive()
-	return self.active == true and (self.activeTheme == "dark" or self.activeTheme == "custom")
+	return self.active == true
 end
 
 function SkinEngine:Activate(theme)
-	local activeTheme = theme == "custom" and "custom" or "dark"
+	local activeTheme = (theme == "custom" or theme == "atrocity" or theme == "msuf") and theme or "dark"
 	local needsFullPass = self.active ~= true or self.activeTheme ~= activeTheme
 	if needsFullPass then self.activationVersion = (self.activationVersion or 0) + 1 end
+	self.activeTheme = activeTheme
 	local changedTokens = self:RefreshThemeColors()
 	self.active = true
-	self.activeTheme = activeTheme
 	return needsFullPass, changedTokens
 end
 
@@ -1566,6 +1568,101 @@ local SETTINGS_CHECK_BORDER_PIECES = {
 	"TopEdge", "BottomEdge", "LeftEdge", "RightEdge",
 }
 
+local MSUF_BACKDROP_ROLES = { main = "shell", popup = "popup", editbox = "input" }
+
+local function CanDelegateBackdrop(frame)
+	if not frame.IsProtected then return false end
+	local protected, explicitlyProtected = frame:IsProtected()
+	return not (BFL:IsSecret(protected) or BFL:IsSecret(explicitlyProtected))
+		and not protected and not explicitlyProtected
+end
+
+local MSUF_CONTROL_ART = {
+	-- SkinButton leaves the normal texture intact. This template draws the icon separately.
+	menu = { "NormalTexture" },
+	tab = { "Background", "SelectedTexture", "HighlightTexture", "TabGlow" },
+	navigation = { "selectedTex", "selection", "legacySelection", "marker", "BFL_DarkNavIndicator" },
+	close = { "BFL_DarkIcon", "BFL_DarkHoverIcon" },
+}
+local WINDOW_ACTION_TEXTURES = { "GetNormalTexture", "GetHighlightTexture", "GetPushedTexture", "GetDisabledTexture" }
+
+local function RestoreWindowActionAlpha(frame)
+	local alphas = frame.BFL_DarkSkin and frame.BFL_DarkSkin.textureAlpha
+	if not alphas then return end
+	local oldAlpha = {}
+	for _, getter in ipairs(WINDOW_ACTION_TEXTURES) do
+		local texture = frame[getter] and frame[getter](frame)
+		if texture and not BFL:IsSecret(texture) and not IsForbidden(texture) and oldAlpha[texture] == nil then
+			local alpha = alphas[texture]
+			if type(alpha) == "number" and not BFL:IsSecret(alpha) then
+				local current = texture:GetAlpha()
+				if not BFL:IsSecret(current) then
+					oldAlpha[texture] = current
+					texture:SetAlpha(alpha)
+				end
+			end
+		end
+	end
+	return oldAlpha
+end
+
+function SkinEngine:CanSkinOwnedFrame(frame)
+	return frame and not BFL:IsSecret(frame) and not IsForbidden(frame)
+		and CanDelegateBackdrop(frame) and self:IsBFLFrame(frame)
+end
+
+function SkinEngine:IsMSUFControl(frame, kind)
+	if self.activeTheme ~= "msuf" then return false end
+	local skin = BFL:GetModule("MSUFSkin")
+	return skin and skin:OwnsControl(frame, kind)
+end
+
+function SkinEngine:SkinMSUFControl(frame, kind, selected, direction)
+	if self.activeTheme ~= "msuf" then return false end
+	local skin = BFL:GetModule("MSUFSkin")
+	if not skin or not self:CanSkinOwnedFrame(frame) then return false end
+	local alreadySkinned = skin:OwnsControl(frame, kind)
+	-- A window created in combat can already have BFL's close icon. Restore
+	-- its native state textures before MapkoSkin captures them for its Native look.
+	local oldAlpha
+	if kind == "close" and not alreadySkinned and frame.BFL_DarkIconButtonSkinned
+		and not (InCombatLockdown and InCombatLockdown()) then
+		oldAlpha = RestoreWindowActionAlpha(frame)
+	end
+	if not skin:SkinControl(frame, kind, selected, direction) then
+		if oldAlpha then
+			for texture, alpha in pairs(oldAlpha) do texture:SetAlpha(alpha) end
+		end
+		return false
+	end
+	local captionSize = kind == "close" and skin.GetCaptionButtonSize and skin:GetCaptionButtonSize()
+	if captionSize and skin:OwnsControl(frame, kind) and frame.GetSize then
+		local settings = _G.BetterFriendlistSettingsFrame
+		if settings and frame == settings.CloseButton and skin.LayoutSettingsCaption then
+			skin:LayoutSettingsCaption(settings)
+		elseif not (InCombatLockdown and InCombatLockdown()) then
+			local width, height = frame:GetSize()
+			if not (BFL:IsSecret(width) or BFL:IsSecret(height)) and width > 0 and height > 0 then
+				self:SetFrameSize(frame, math.min(width, captionSize), math.min(height, captionSize))
+			end
+		end
+	end
+	if alreadySkinned or not skin:OwnsControl(frame, kind) then return true end
+
+	-- Keep BFL's labels, icons and layout while removing only competing chrome.
+	local backdrop = frame.BFL_DarkBackdrop
+	if backdrop then
+		skin:SkinBackdrop(backdrop)
+		backdrop:Hide()
+	end
+	local highlight = frame.GetHighlightTexture and frame:GetHighlightTexture()
+	for _, key in ipairs(MSUF_CONTROL_ART[kind] or {}) do
+		local texture = frame[key]
+		if texture ~= highlight then self:SetTextureAlpha(frame, texture, 0) end
+	end
+	return true
+end
+
 local function AlignSettingsCheckBorder(backdrop)
 	for _, key in ipairs(SETTINGS_CHECK_BORDER_PIECES) do
 		local piece = backdrop[key]
@@ -1586,15 +1683,28 @@ local function AlignSettingsCheckBorder(backdrop)
 end
 
 function SkinEngine:CreateBackdrop(frame, variant, insets)
-	if not frame or IsForbidden(frame) or not CreateFrame then
+	if not frame or IsForbidden(frame) or not CreateFrame or self:IsMSUFControl(frame) then
 		return nil
 	end
 
 	variant = variant or "panel"
 	insets = insets or ZERO_INSETS
-	local backdrop = frame.BFL_DarkBackdrop
+	local previousBackdrop = frame.BFL_DarkBackdrop
+	local backdrop = previousBackdrop
+	if self.activeTheme == "atrocity" and (variant == "main" or variant == "popup") and self:IsBFLFrame(frame) then
+		local AtrocitySkin = BFL:GetModule("AtrocitySkin")
+		local aesBackdrop = frame.BFL_AtrocityBackdrop or (AtrocitySkin and AtrocitySkin:CreateBackdrop(frame))
+		if aesBackdrop then
+			frame.BFL_AtrocityBackdrop = aesBackdrop
+			if previousBackdrop and previousBackdrop ~= aesBackdrop then
+				frame.BFL_StandardThemeBackdrop = previousBackdrop
+			end
+			backdrop = aesBackdrop
+		end
+	elseif backdrop and backdrop == frame.BFL_AtrocityBackdrop then
+		backdrop = frame.BFL_StandardThemeBackdrop
+	end
 	if not backdrop then
-		local state = self:GetState(frame)
 		local template = BackdropTemplateMixin and "BackdropTemplate" or nil
 		backdrop = CreateFrame("Frame", nil, frame, template)
 		backdrop:SetFrameLevel(math.max((frame:GetFrameLevel() or 1) - 1, 0))
@@ -1605,8 +1715,11 @@ function SkinEngine:CreateBackdrop(frame, variant, insets)
 			backdrop.bg = backdrop:CreateTexture(nil, "BACKGROUND")
 			backdrop.bg:SetAllPoints()
 		end
+	end
+	if backdrop ~= previousBackdrop then
+		if previousBackdrop then previousBackdrop:Hide() end
 		frame.BFL_DarkBackdrop = backdrop
-		state.backdrops[backdrop] = true
+		self:GetState(frame).backdrops[backdrop] = true
 	end
 	local renderInsets = backdrop.BFL_DarkRenderInsets
 	if not renderInsets then
@@ -1629,34 +1742,78 @@ function SkinEngine:CreateBackdrop(frame, variant, insets)
 		and backdrop.BFL_DarkInsetTop == top
 		and backdrop.BFL_DarkInsetBottom == bottom
 	local bg, border = ResolveBackdropColors(variant)
+	if not insetsMatch then
+		backdrop.BFL_DarkInsetLeft = left
+		backdrop.BFL_DarkInsetRight = right
+		backdrop.BFL_DarkInsetTop = top
+		backdrop.BFL_DarkInsetBottom = bottom
+		backdrop:ClearAllPoints()
+		backdrop:SetPoint("TOPLEFT", frame, "TOPLEFT", left, top)
+		backdrop:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -right, -bottom)
+	end
+
+	-- Give MapkoSkin only BFL's cosmetic backdrop. BFL retains control state,
+	-- input scripts, and the palette-based fallback for refused targets.
+	local role = self.activeTheme == "msuf" and MSUF_BACKDROP_ROLES[variant]
+	if backdrop.SetBackdropColor and (role or backdrop.BFL_MSUFBackdrop) then
+		local skin = BFL:GetModule("MSUFSkin")
+		local safeRole = role and self:IsBFLFrame(frame) and CanDelegateBackdrop(frame) and role
+		local painted = skin and skin:SkinBackdrop(backdrop, safeRole) == true
+		if painted ~= backdrop.BFL_MSUFBackdrop then
+			backdrop.BFL_MSUFBackdrop = painted
+			backdrop.BFL_DarkColorVersion = nil
+		end
+	end
 	local edgeSize = BACKDROP.edgeSize
 	local pixelBorder = frame.BFL_DarkPixelBorder or frame.BFL_SettingsGridCheck
 	if pixelBorder and PixelUtil and PixelUtil.GetNearestPixelSize then
 		edgeSize = PixelUtil.GetNearestPixelSize(edgeSize, backdrop:GetEffectiveScale(), 1)
 	end
-	if backdrop.SetBackdrop and backdrop.BFL_DarkEdgeSize ~= edgeSize then
+	local aesBackdrop = backdrop == frame.BFL_AtrocityBackdrop
+	local innerEdge = self.activeTheme == "atrocity" and frame.BFL_SideTabInnerEdge or nil
+	local previousInnerEdge = backdrop.BFL_DarkBackdropInnerEdge
+	if not aesBackdrop and backdrop.SetBackdrop
+		and (backdrop.BFL_DarkEdgeSize ~= edgeSize or previousInnerEdge ~= innerEdge) then
 		local config = pixelBorder and {
 			bgFile = BACKDROP.bgFile,
 			edgeFile = BACKDROP.edgeFile,
 			edgeSize = edgeSize,
-			insets = { left = edgeSize, right = edgeSize, top = edgeSize, bottom = edgeSize },
+			insets = {
+				left = innerEdge == "LeftEdge" and 0 or edgeSize,
+				right = innerEdge == "RightEdge" and 0 or edgeSize,
+				top = edgeSize,
+				bottom = edgeSize,
+			},
 		} or BACKDROP
 		if frame.BFL_SettingsGridCheck then
 			backdrop:SetBackdrop(config)
 			AlignSettingsCheckBorder(backdrop)
 		elseif self:IsBFLFrame(frame) then
-			BFL.SetOwnedBackdrop(backdrop, config)
+			-- Atrocity side tabs need separately addressable edges. The fill
+			-- reaches the window on the attached side, so hiding its border leaves no gap.
+			BFL.SetOwnedBackdrop(backdrop, config, innerEdge ~= nil)
 		else
 			backdrop:SetBackdrop(config)
 		end
+		if previousInnerEdge and backdrop[previousInnerEdge] then backdrop[previousInnerEdge]:Show() end
+		backdrop.BFL_DarkBackdropInnerEdge = innerEdge
 		backdrop.BFL_DarkEdgeSize = edgeSize
 		backdrop.BFL_DarkAppliedBgColor = nil
 		backdrop.BFL_DarkAppliedBorderColor = nil
 	end
+	if innerEdge and backdrop[innerEdge] then
+		backdrop[innerEdge]:SetShown(self:IsTabSelected(frame))
+	end
+	-- Modern group headers already draw their own outline in Atrocity.
+	local nativeGroupHeader = self.activeTheme == "atrocity" and variant == "row"
+		and frame.HeaderText and frame.CollapseButton
+	local lineVariant = (pixelBorder or aesBackdrop or backdrop.BFL_MSUFBackdrop or nativeGroupHeader)
+		and "flat" or variant
 	local colorVersion = self.themeColorVersion or 0
 	if
 		insetsMatch
 		and backdrop.BFL_DarkVariant == variant
+		and backdrop.BFL_DarkLineVariant == lineVariant
 		and backdrop.BFL_DarkColorVersion == colorVersion
 	then
 		-- A button/row state may intentionally replace the variant's base colors.
@@ -1668,7 +1825,11 @@ function SkinEngine:CreateBackdrop(frame, variant, insets)
 			if backdrop.SetBackdropColor then
 				backdrop.BFL_DarkAppliedBgColor = nil
 				backdrop.BFL_DarkAppliedBorderColor = nil
-				SetBackdropColors(backdrop, appliedBg, appliedBorder)
+				if backdrop.BFL_MSUFBackdrop then
+					SetBackdropColors(backdrop, backdrop.BFL_DarkBaseColor or bg, backdrop.BFL_DarkBorderColor or border)
+				else
+					SetBackdropColors(backdrop, appliedBg, appliedBorder)
+				end
 			elseif backdrop.bg then
 				backdrop.bg:SetColorTexture(UnpackColor(appliedBg))
 				backdrop.BFL_DarkAppliedBgColor = CopyColorValues(backdrop.BFL_DarkAppliedBgColor, appliedBg)
@@ -1681,16 +1842,6 @@ function SkinEngine:CreateBackdrop(frame, variant, insets)
 		return backdrop
 	end
 
-	if not insetsMatch then
-		backdrop.BFL_DarkInsetLeft = left
-		backdrop.BFL_DarkInsetRight = right
-		backdrop.BFL_DarkInsetTop = top
-		backdrop.BFL_DarkInsetBottom = bottom
-		backdrop:ClearAllPoints()
-		backdrop:SetPoint("TOPLEFT", frame, "TOPLEFT", left, top)
-		backdrop:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -right, -bottom)
-	end
-
 	if backdrop.SetBackdropColor then
 		SetBackdropColors(backdrop, bg, border)
 	elseif backdrop.bg then
@@ -1700,10 +1851,11 @@ function SkinEngine:CreateBackdrop(frame, variant, insets)
 		end
 		SetBackdropStoredColors(backdrop, bg, border)
 	end
-	if backdrop.BFL_DarkVariant ~= variant or backdrop.BFL_DarkColorVersion ~= colorVersion then
-		backdrop.BFL_DarkVariant = variant
-		ApplyBackdropLines(backdrop, pixelBorder and "flat" or variant)
+	if backdrop.BFL_DarkLineVariant ~= lineVariant or backdrop.BFL_DarkColorVersion ~= colorVersion then
+		ApplyBackdropLines(backdrop, lineVariant)
+		backdrop.BFL_DarkLineVariant = lineVariant
 	end
+	backdrop.BFL_DarkVariant = variant
 	backdrop.BFL_DarkColorVersion = colorVersion
 	if not backdrop.IsShown or not backdrop:IsShown() then
 		backdrop:Show()
@@ -1910,6 +2062,7 @@ function SkinEngine:IsDropdownControl(frame)
 	if not frame or IsForbidden(frame) then
 		return false
 	end
+	if self.activeTheme == "msuf" and frame.BFL_SettingsActionButton then return false end
 
 	if frame.BFL_DarkDropdownData then
 		return true
@@ -1932,7 +2085,7 @@ function SkinEngine:IsDropdownControl(frame)
 end
 
 function SkinEngine:SkinFrame(frame, variant, opts)
-	if not self:IsActive() or not frame or IsForbidden(frame) then
+	if not self:IsActive() or not frame or IsForbidden(frame) or self:IsMSUFControl(frame) then
 		return
 	end
 
@@ -1977,6 +2130,7 @@ function SkinEngine:RefreshFrameRenderer(frame)
 end
 
 function SkinEngine:StyleBackdrop(frame, bgColor, borderColor)
+	if frame and self:IsMSUFControl(frame) then return end
 	local backdrop = frame and frame.BFL_DarkBackdrop
 	if not backdrop or not backdrop.SetBackdropColor then
 		return
@@ -1991,12 +2145,14 @@ function SkinEngine:ApplyButtonState(button, interactionState)
 	if not self:IsActive() or not button or IsForbidden(button) then
 		return
 	end
+	if self:IsMSUFControl(button) then return end
 	if IsButtonChromeSuppressed(button) then
 		if button.BFL_DarkBackdrop then
 			button.BFL_DarkBackdrop:Hide()
 		end
 		return
 	end
+	if button.BFL_SuppressSettingHover and interactionState == "hover" then interactionState = nil end
 	button.BFL_DarkInteractionState = interactionState
 	-- SharedButtonTemplate can create its highlight after the first skin pass.
 	-- Check the state textures directly before the renderer's cached-state return.
@@ -2009,6 +2165,15 @@ function SkinEngine:ApplyButtonState(button, interactionState)
 	local selectedTab = button.BFL_DarkTabButton and self:IsTabSelected(button)
 	if button.BFL_DarkTabButton then
 		button.BFL_DarkTabSelected = selectedTab
+		local backdrop = button.BFL_DarkBackdrop
+		if backdrop and button.BFL_SideTabInnerEdge then
+			local innerEdge = self.activeTheme == "atrocity" and button.BFL_SideTabInnerEdge or nil
+			if backdrop.BFL_DarkBackdropInnerEdge ~= innerEdge then
+				self:RefreshBackdropRenderer(button)
+			elseif innerEdge and backdrop[innerEdge] then
+				backdrop[innerEdge]:SetShown(selectedTab)
+			end
+		end
 	end
 	local selectedNav = button.BFL_DarkButtonVariant == "nav"
 		and button.selectedTex
@@ -2056,8 +2221,9 @@ function SkinEngine:ApplyButtonState(button, interactionState)
 			end
 		end
 		SetButtonIconColor(button, iconColor)
-		SetButtonIconBlendMode(button, enabled and interactionState == "hover" and "ADD" or "BLEND")
-		SetButtonHoverIcon(button, enabled and interactionState == "hover" and 0.85 or 0, iconColor)
+		local glow = enabled and interactionState == "hover" and button.BFL_DarkIconButtonAdditiveHover ~= false
+		SetButtonIconBlendMode(button, glow and "ADD" or "BLEND")
+		SetButtonHoverIcon(button, glow and 0.85 or 0, iconColor)
 		SetButtonOverlayAlpha(button, enabled and 1 or 0.35)
 		return
 	end
@@ -2230,6 +2396,16 @@ function SkinEngine:SkinButton(button, opts)
 		return
 	end
 
+	if self:IsMSUFControl(button) then return end
+	local authoredAction = opts and opts.action
+	local kind = button.BFL_MSUFMenuButton and "menu" or (opts and opts.primary and "primary" or "button")
+	if self.activeTheme == "msuf" and (authoredAction or not self:IsDropdownControl(button))
+		and (not opts or (not opts.variant and not opts.deferState and not opts.keepNormalTexture))
+		and (authoredAction or button.BFL_SettingsActionButton or (button.GetFontString and button:GetFontString()) or button.Text)
+		and self:SkinMSUFControl(button, kind) then
+		return
+	end
+
 	if button.BFL_DarkDropdownIndicator then
 		button.BFL_DarkDropdownIndicator:Hide()
 	end
@@ -2311,6 +2487,7 @@ function SkinEngine:SkinIconButton(button, iconPath, opts)
 	local iconY = (opts and opts.y) or 0
 	local iconAlpha = (opts and opts.alpha) or 1
 	local explicitTexture = opts and opts.texture
+	local additiveHover = not opts or opts.additiveHover ~= false
 
 	button.BFL_DarkBorderlessIconButton = true
 	button.BFL_DarkIconColor = (opts and opts.color) or COLORS.icon
@@ -2324,6 +2501,7 @@ function SkinEngine:SkinIconButton(button, iconPath, opts)
 		or button.BFL_DarkIconButtonX ~= iconX
 		or button.BFL_DarkIconButtonY ~= iconY
 		or button.BFL_DarkIconButtonExplicitTexture ~= explicitTexture
+		or button.BFL_DarkIconButtonAdditiveHover ~= additiveHover
 		or button.BFL_DarkIconButtonIconPath ~= iconPath
 
 	if needsSetup then
@@ -2335,6 +2513,7 @@ function SkinEngine:SkinIconButton(button, iconPath, opts)
 		button.BFL_DarkIconButtonX = iconX
 		button.BFL_DarkIconButtonY = iconY
 		button.BFL_DarkIconButtonExplicitTexture = explicitTexture
+		button.BFL_DarkIconButtonAdditiveHover = additiveHover
 		button.BFL_DarkIconButtonIconPath = iconPath
 
 		self:CreateBackdrop(button, "icon", insets)
@@ -2396,7 +2575,7 @@ function SkinEngine:SkinIconButton(button, iconPath, opts)
 	button.BFL_DarkIcon = icon
 
 	local hoverIcon = button.BFL_DarkHoverIcon
-	if not hoverIcon and button.CreateTexture then
+	if not hoverIcon and additiveHover and button.CreateTexture then
 		hoverIcon = button:CreateTexture(nil, "OVERLAY", nil, 1)
 		button.BFL_DarkHoverIcon = hoverIcon
 		self:RegisterOverlay(button, hoverIcon)
@@ -2550,13 +2729,14 @@ function SkinEngine:SkinNavigationButton(button)
 	if not self:IsActive() or not button or IsForbidden(button) then
 		return
 	end
+	local selected = button.selectedTex and button.selectedTex.IsShown and button.selectedTex:IsShown()
+	if self:SkinMSUFControl(button, "navigation", selected == true) then return end
 
 	self:SkinButton(button, NAV_BUTTON_OPTS)
 
 	if button.selectedTex and button.selectedTex.SetAlpha then
 		self:SetTextureAlpha(button, button.selectedTex, 0)
 	end
-	local selected = button.selectedTex and button.selectedTex.IsShown and button.selectedTex:IsShown()
 	button.BFL_DarkButtonStateKey = nil
 	self:ApplyButtonState(button)
 
@@ -2699,6 +2879,7 @@ function SkinEngine:SkinTab(tab)
 	if not self:IsActive() or not tab or IsForbidden(tab) then
 		return
 	end
+	if self.activeTheme == "msuf" and self:SkinMSUFControl(tab, "tab", self:IsTabSelected(tab)) then return end
 
 	if tab.BFL_DarkTabButton and tab.BFL_DarkTabSkinned and tab.BFL_DarkButtonSkinned then
 		self:ApplyButtonState(tab)
@@ -2720,6 +2901,18 @@ end
 function SkinEngine:SkinCloseButton(button)
 	if not self:IsActive() or not button or IsForbidden(button) then
 		return
+	end
+	if self:SkinMSUFControl(button, "close") then return end
+
+	if self.activeTheme == "atrocity" and self:IsBFLFrame(button) then
+		local skin = BFL:GetModule("AtrocitySkin")
+		if skin then
+			local artwork, style = skin:GetCloseButtonStyle()
+			if artwork then
+				self:SkinIconButton(button, artwork, style)
+				return
+			end
+		end
 	end
 
 	self:SkinIconButton(button, ICONS.close, {
@@ -2973,6 +3166,7 @@ function SkinEngine:SkinCheckButton(checkButton)
 		self:RestoreFrame(checkButton)
 		return
 	end
+	if self:SkinMSUFControl(checkButton, "check") then return end
 	self:RegisterRenderer(checkButton, "check", CHECK_THEME_TOKENS, self.RefreshCheckRenderer)
 
 	self:CreateBackdrop(
@@ -3032,6 +3226,7 @@ function SkinEngine:SkinEditBox(editBox)
 	if not self:IsActive() or not editBox or IsForbidden(editBox) then
 		return
 	end
+	if (editBox.searchIcon or editBox.SearchIcon) and self:SkinMSUFControl(editBox, "search") then return end
 
 	self:CreateBackdrop(editBox, "editbox", ZERO_INSETS)
 	-- Retail StaticPopup edit boxes inherit TooltipBackdropTemplate directly on
@@ -3170,6 +3365,8 @@ function SkinEngine:RenderCustomDropdown(dropdown)
 		return
 	end
 	self:RegisterRenderer(dropdown, "dropdown-menu", DROPDOWN_MENU_THEME_TOKENS, self.RefreshDropdownMenuRenderer)
+	local msuf = self.activeTheme == "msuf" and BFL:GetModule("MSUFSkin")
+	local menuStyle = msuf and msuf:GetMenuStyle() or {}
 
 	local labels = data.labels or {}
 	local values = data.values or {}
@@ -3191,8 +3388,8 @@ function SkinEngine:RenderCustomDropdown(dropdown)
 
 	if menu.SetBackdrop then
 		BFL.SetOwnedBackdrop(menu, BACKDROP)
-		menu:SetBackdropColor(UnpackColor(COLORS.panel))
-		menu:SetBackdropBorderColor(UnpackColor(COLORS.borderSoft))
+		menu:SetBackdropColor(UnpackColor(menuStyle.background or COLORS.panel))
+		menu:SetBackdropBorderColor(UnpackColor(menuStyle.border or COLORS.borderSoft))
 	end
 
 	for rowIndex = 1, maxVisible do
@@ -3225,7 +3422,12 @@ function SkinEngine:RenderCustomDropdown(dropdown)
 		button:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -3, -3 - ((rowIndex - 1) * rowHeight))
 		button:Show()
 		button.Text:SetText(label or "")
-		button.Text:SetTextColor(enabled and 0.92 or 0.45, enabled and 0.92 or 0.45, enabled and 0.92 or 0.45, 1)
+		local textColor = enabled and menuStyle.text or not enabled and menuStyle.disabled
+		if textColor then
+			button.Text:SetTextColor(UnpackColor(textColor))
+		else
+			button.Text:SetTextColor(enabled and 0.92 or 0.45, enabled and 0.92 or 0.45, enabled and 0.92 or 0.45, 1)
+		end
 		if data.getFontObject then
 			local fontObject = data.getFontObject(itemIndex)
 			if fontObject then
@@ -3234,10 +3436,10 @@ function SkinEngine:RenderCustomDropdown(dropdown)
 		end
 		local selected = data.isSelected and data.isSelected(value)
 		button.Check:SetText(selected and (data.useCheckboxes and "x" or "o") or "")
-		button.Check:SetTextColor(UnpackColor(COLORS.gold))
+		button.Check:SetTextColor(UnpackColor(menuStyle.check or COLORS.gold))
 		if button.SetBackdrop then
 			BFL.SetOwnedBackdrop(button, BACKDROP)
-			button:SetBackdropColor(UnpackColor(selected and COLORS.accentState or COLORS.panelSoft))
+			button:SetBackdropColor(UnpackColor(selected and (menuStyle.selection or COLORS.accentState) or COLORS.panelSoft))
 			button:SetBackdropBorderColor(UnpackColor(selected and COLORS.accentSoft or COLORS.borderNone))
 		end
 		button:SetScript("OnEnter", function(self)
@@ -3246,7 +3448,7 @@ function SkinEngine:RenderCustomDropdown(dropdown)
 				or ownerData.isOptionEnabled(self.itemValue, self.itemIndex) ~= false
 			local isSelected = ownerData and ownerData.isSelected and ownerData.isSelected(self.itemValue)
 			if self.SetBackdrop then
-				self:SetBackdropColor(UnpackColor(isSelected and COLORS.rowHover or COLORS.controlHover))
+				self:SetBackdropColor(UnpackColor(menuStyle.highlight or (isSelected and COLORS.rowHover or COLORS.controlHover)))
 				self:SetBackdropBorderColor(UnpackColor(isSelected and COLORS.accent or COLORS.controlBorderHover))
 			end
 			if not itemEnabled and ownerData.getOptionTooltip and GameTooltip then
@@ -3263,7 +3465,7 @@ function SkinEngine:RenderCustomDropdown(dropdown)
 			local ownerData = self.ownerDropdown and self.ownerDropdown.BFL_DarkDropdownData
 			local isSelected = ownerData and ownerData.isSelected and ownerData.isSelected(self.itemValue)
 			if self.SetBackdrop then
-				self:SetBackdropColor(UnpackColor(isSelected and COLORS.accentState or COLORS.panelSoft))
+				self:SetBackdropColor(UnpackColor(isSelected and (menuStyle.selection or COLORS.accentState) or COLORS.panelSoft))
 				self:SetBackdropBorderColor(UnpackColor(isSelected and COLORS.accentSoft or COLORS.borderNone))
 			end
 			if GameTooltip and GameTooltip:GetOwner() == self then
@@ -3388,6 +3590,19 @@ function SkinEngine:InstallCustomDropdown(dropdown)
 	end
 end
 
+local function IsFriendsHeaderDropdown(dropdown)
+	local header = BetterFriendsFrame and BetterFriendsFrame.FriendsTabHeader
+	if header and (dropdown == header.StatusDropdown or dropdown == header.QuickFilterDropdown
+		or dropdown == header.PrimarySortDropdown or dropdown == header.SecondarySortDropdown) then
+		return true
+	end
+
+	local friendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
+	local filterBar = friendsUI and friendsUI.root and friendsUI.root.FilterBar
+	return filterBar and (dropdown == filterBar.FilterDropdown or dropdown == filterBar.RecentFilterDropdown
+		or dropdown == filterBar.SortButton)
+end
+
 function SkinEngine:SkinDropdown(dropdown)
 	if not self:IsActive() or not dropdown or IsForbidden(dropdown) then
 		return
@@ -3397,11 +3612,50 @@ function SkinEngine:SkinDropdown(dropdown)
 		return
 	end
 
-	self:CreateBackdrop(dropdown, "dropdown", ZERO_INSETS)
+	local atrocity = self.activeTheme == "atrocity" and CreateFrame and BFL.IsModernDropdown
+		and IsFriendsHeaderDropdown(dropdown) and BFL.IsModernDropdown(dropdown)
+		and CanDelegateBackdrop(dropdown) and BFL:GetModule("AtrocitySkin")
+	local aesLayer = atrocity and atrocity:ShowDropdown(dropdown)
+	if not aesLayer and dropdown.BFL_AtrocityDropdown then
+		dropdown.BFL_AtrocityDropdown:Hide()
+	end
+
+	local msuf = self.activeTheme == "msuf" and BFL:GetModule("MSUFSkin")
+	local filterTemplate = _G.WowStyle1FilterDropdownMixin
+	local arrow = dropdown.BFL_MSUFDropdownArrow
+	if msuf and msuf:NeedsFilterDropdownArrow() and filterTemplate and dropdown.OnLoad == filterTemplate.OnLoad
+		and self:IsBFLFrame(dropdown) and CanDelegateBackdrop(dropdown)
+		and not (InCombatLockdown and InCombatLockdown()) and not arrow then
+		-- The template's background atlas contains its arrow. Give MSUF a separate glyph to tint.
+		arrow = dropdown:CreateTexture(nil, "OVERLAY")
+		arrow:SetTexture(ICONS.down)
+		arrow:SetSize(10, 10)
+		arrow:SetPoint("RIGHT", dropdown, "RIGHT", -7, 0)
+		arrow:Hide()
+		dropdown.BFL_MSUFDropdownArrow = arrow
+	end
+	if self:SkinMSUFControl(dropdown, "dropdown") then
+		if arrow and self:IsMSUFControl(dropdown, "dropdown") then
+			self:RegisterOverlay(dropdown, arrow)
+			arrow:Show()
+		end
+		return
+	end
+	if arrow then arrow:Hide() end
+	if aesLayer then
+		self:RegisterOverlay(dropdown, aesLayer)
+		self:UnregisterRenderer(dropdown, "backdrop")
+		self:UnregisterRenderer(dropdown, "dropdown-indicator")
+		if dropdown.BFL_DarkBackdrop then dropdown.BFL_DarkBackdrop:Hide() end
+		if dropdown.BFL_DarkDropdownIndicator then dropdown.BFL_DarkDropdownIndicator:Hide() end
+	else
+		self:CreateBackdrop(dropdown, "dropdown", ZERO_INSETS)
+	end
 	self:DampenRegions(dropdown, 0)
 	self:DampenKnownArtwork(dropdown, 0)
 	self:SkinButtonTextures(dropdown, 0)
 	self:InstallCustomDropdown(dropdown)
+	if aesLayer then return end
 
 	local name = GetName(dropdown)
 	local namedButton
@@ -3853,6 +4107,12 @@ function SkinEngine:SkinSlider(slider)
 	if not self:IsActive() or not slider or IsForbidden(slider) then
 		return
 	end
+	if self.activeTheme == "msuf" then
+		local parent = slider.GetParent and slider:GetParent()
+		local widget = not BFL:IsSecret(parent) and parent and not IsForbidden(parent)
+			and parent.Slider == slider and parent.Back and parent.Forward and parent or slider
+		if self:SkinMSUFControl(widget, "slider") then return end
+	end
 	self:RegisterRenderer(slider, "slider", SLIDER_THEME_TOKENS, self.RefreshSliderRenderer)
 
 	if slider.Slider and slider.Slider ~= slider then
@@ -4132,12 +4392,14 @@ function SkinEngine:ApplyRowState(row, interactionState)
 		return
 	end
 
+	if row.BFL_SuppressSettingHover and interactionState == "hover" then interactionState = nil end
 	local noRowHighlight = row.BFL_DarkNoRowHighlight
 	if noRowHighlight == nil then
 		noRowHighlight = IsGroupHeaderRow(row) == true
 		row.BFL_DarkNoRowHighlight = noRowHighlight
 	end
 	local tagColor = noRowHighlight and row.BG and row._bflTagHeaderColor
+	local faction = not row.CardBackground and row.BFL_FriendFactionColor or nil
 	if tagColor then self:StyleBackdrop(row, tagColor, COLORS.borderNone) end
 	local stateKey = tostring(self.themeColorVersion or 0)
 		.. ":"
@@ -4145,10 +4407,11 @@ function SkinEngine:ApplyRowState(row, interactionState)
 		.. ":"
 		.. (row.BFL_DarkRowMouseDown and "down" or "")
 		.. (tagColor and ":chip" or "")
-	if row.BFL_DarkRowStateKey == stateKey then
+	if row.BFL_DarkRowStateKey == stateKey and row.BFL_DarkRowFactionColor == faction then
 		return
 	end
 	row.BFL_DarkRowStateKey = stateKey
+	row.BFL_DarkRowFactionColor = faction
 
 	if noRowHighlight then
 		row.BFL_DarkNoRowHighlight = true
@@ -4172,6 +4435,11 @@ function SkinEngine:ApplyRowState(row, interactionState)
 		border = COLORS.controlBorderHover
 	end
 
+	if faction then
+		local mix = 0.25
+		bg = { bg[1] * (1 - mix) + faction[1] * mix, bg[2] * (1 - mix) + faction[2] * mix,
+			bg[3] * (1 - mix) + faction[3] * mix, math.max(bg[4] or 1, 0.65) }
+	end
 	self:StyleBackdrop(row, bg, border)
 end
 
@@ -4302,9 +4570,11 @@ function SkinEngine:RefreshControlLabelRenderer(control)
 end
 
 function SkinEngine:SkinTree(root, maxDepth, currentDepth, visibleOnly)
-	if not self:IsActive() or not root or IsForbidden(root) or not root.GetChildren then
+	if not self:IsActive() or not root or IsForbidden(root) or not root.GetChildren or self:IsMSUFControl(root) then
 		return
 	end
+	local msuf = self.activeTheme == "msuf" and BFL:GetModule("MSUFSkin")
+	if msuf and msuf:IsWidgetPending(root) then return end
 	local style = BFL:GetModule("ScrollbarStyle")
 	if style and (not style:CanAccess(root) or style:IsModern(root)) then style:Apply(root); return end
 
@@ -4315,7 +4585,7 @@ function SkinEngine:SkinTree(root, maxDepth, currentDepth, visibleOnly)
 	end
 
 	for _, child in ipairs(GetCachedChildFrames(root) or {}) do
-		if child and not IsForbidden(child) and not child.BFL_DarkManagedSubtree
+		if child and not IsForbidden(child) and not child.BFL_DarkManagedSubtree and not self:IsMSUFControl(child)
 			and (not visibleOnly or child:IsShown()) then
 			local objectType = GetObjectType(child)
 			local lowerName = LowerName(child)
@@ -4585,6 +4855,7 @@ function SkinEngine:RestoreFrame(frame)
 	frame.BFL_DarkIconButtonX = nil
 	frame.BFL_DarkIconButtonY = nil
 	frame.BFL_DarkIconButtonExplicitTexture = nil
+	frame.BFL_DarkIconButtonAdditiveHover = nil
 	frame.BFL_DarkIconButtonIconPath = nil
 	frame.BFL_DarkIconColor = nil
 	frame.BFL_DarkIconHoverColor = nil

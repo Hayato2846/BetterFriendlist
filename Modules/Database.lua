@@ -16,6 +16,10 @@ local NON_PERSISTED_FRIEND_GROUPS = {
 	ingame = true,
 	recentlyadded = true,
 	nogroup = true,
+	["ruleset:PVE"] = true,
+	["ruleset:PVP"] = true,
+	["ruleset:RP"] = true,
+	["ruleset:RPPVP"] = true,
 }
 
 -- Default values
@@ -29,7 +33,9 @@ local defaults = {
 	showWelcomeMessage = true, -- Show the welcome message on login
 	enableSmoothScrolling = false, -- Mainline friends list animation is opt-in
 	enableSettingsSmoothScrolling = false,
-	groupOrder = nil, -- nil = use default order (favorites, custom alphabetically, nogroup)
+	groupOrder = nil, -- nil = use default group order
+	highestGroupOnly = false,
+	enableRulesetGroups = false,
 	groupColors = {}, -- {groupId: {r, g, b}} - custom colors for group headers
 	groupCountColors = {}, -- {groupId: {r, g, b}} - custom colors for group counts (overrides global)
 	groupArrowColors = {}, -- {groupId: {r, g, b}} - custom colors for group arrows (overrides global)
@@ -58,6 +64,7 @@ local defaults = {
 	-- Visual Settings
 	compactMode = false, -- Use compact button layout
 	theme = "blizzard", -- Registered UI theme ID; built-ins and addon-backed themes are declared by ThemeManager
+	themeManuallySelected = false,
 	hideThemeAvatar = true,
 	darkThemeSettings = ThemePalette and ThemePalette:GetDefaultDarkSettings() or {},
 	customThemeSettings = ThemePalette and ThemePalette:GetDefaultCustomSettings() or {},
@@ -129,6 +136,7 @@ local defaults = {
 	infoFormatCustom = "%level%, %zone%", -- Custom info format string (used when infoFormatPreset == "custom")
 	friendFormatColors = {},
 	showFriendLocalTime = false,
+	useLegacyFriendTooltip = false,
 	friendTimeOffsets = {},
 	enableInGameGroup = false, -- Enable dynamic "In-Game" group (default: OFF)
 	inGameGroupMode = "same_game", -- "same_game" (WoW matching project) or "any_game" (Any BNet game)
@@ -232,6 +240,9 @@ local defaults = {
 	forceModernFriendsUI = false, -- Developer override for testing Modern when the client does not expose C_SocialUI
 	appearanceOnboardingVersion = 0, -- One-time Retail style/theme onboarding schema; installation-local and not imported
 	appearanceOnboardingResume = false, -- Temporary reload-resume state; installation-local and not imported
+	tableLayouts = { version = 1 },
+	tableClassIconStyle = "blizzard",
+	showInterfaceStyleSwitch = false,
 	modernFriendTabOrder = {}, -- Modern SocialUI side-tab order; missing IDs are appended in their default order
 	modernSideTabPosition = "right",
 	modernFriendTabVisibility = {}, -- Per-tab visibility; missing IDs remain visible
@@ -242,6 +253,7 @@ local defaults = {
 	settingsCenterSeenNewTags = {}, -- Host-owned seen state for LibSettingsDesigner new badges
 	mainFramePositionMigrated = false, -- Track if old position has been migrated (one-time)
 	lockWindow = false, -- Lock the frame to prevent movement
+	showWindowLockButton = true,
 	defaultFrameWidth = 415, -- User-customizable default width (350-800)
 	defaultFrameHeight = 570, -- User-customizable default height (400-1200)
 
@@ -448,7 +460,7 @@ local function ValidateProfileGroups(profile)
 		if not IsProfileArray(profile.groupOrder, "string") then return false end
 		local clean, seen = {}, {}
 		for _, id in ipairs(profile.groupOrder) do
-			if (profile.customGroups[id] or NON_PERSISTED_FRIEND_GROUPS[id]) and not seen[id] then
+			if (profile.customGroups[id] or NON_PERSISTED_FRIEND_GROUPS[id] or id:match("^tag:.+")) and not seen[id] then
 				clean[#clean + 1] = id; seen[id] = true
 			end
 		end
@@ -583,9 +595,9 @@ local function ValidateProfileGeometry(profile)
 	-- FrameSettings migrates old per-layout positions at initialization. Imports
 	-- must perform the same migration now, before ApplyPosition reads Shared.
 	local positions = profile.mainFramePosition
-	local requestedLayout = profile.friendsFrameStyle == "modern" and "RetailModern" or "Default"
+	local requestedLayout = profile.friendsFrameStyle == "table" and "RetailTable" or profile.friendsFrameStyle == "modern" and "RetailModern" or "Default"
 	if not positions.Shared then positions.Shared = positions[requestedLayout] or positions.Default or positions.RetailModern end
-	positions.Default, positions.RetailModern = nil, nil
+	positions.Default, positions.RetailModern, positions.RetailTable = nil, nil, nil
 	return true
 end
 
@@ -794,6 +806,8 @@ local VALID_THEMES = {
 	custom = true,
 	elvui = true,
 	ellesmereui = true,
+	atrocity = true,
+	msuf = true,
 }
 
 local THEME_SETTINGS_INDEPENDENT_DEFAULTS_VERSION = 1
@@ -917,6 +931,8 @@ function DB:NormalizeThemeSetting()
 		BetterFriendlistDB.theme == "dark"
 		or BetterFriendlistDB.theme == "custom"
 		or BetterFriendlistDB.theme == "ellesmereui"
+		or BetterFriendlistDB.theme == "atrocity"
+		or BetterFriendlistDB.theme == "msuf"
 	then
 		BetterFriendlistDB.enableElvUISkin = false
 	elseif BetterFriendlistDB.enableElvUISkin == nil then
@@ -1444,6 +1460,11 @@ function DB:Set(key, value)
 		if NoteSync then
 			NoteSync:OnGroupOrderChanged()
 		end
+	end
+
+	if key == "groupOrder" or key == "highestGroupOnly" or key == "enableRulesetGroups" then
+		local broker = BFL:GetModule("Broker")
+		if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
 	end
 
 	-- Keep every active Preview surface in sync with Settings Center and legacy

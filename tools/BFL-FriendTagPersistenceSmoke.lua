@@ -441,6 +441,54 @@ do
 	equal(tags:GetChipProfile(second).chipLabel, "Second label", "discard preserves the second saved label")
 end
 
+-- Reinitializing a native menu row should read the current saved tag profile.
+do
+	local BFL = make()
+	local tags = BFL.modules.FriendTags
+	tags:Initialize()
+	local id = assert(tags:CreateCustomTag("Menu tint"))
+	local friend = { type = "wow", name = "MenuFriend", uid = "wow_MenuFriend-Realm" }
+	local initializeIcon
+	local submenu = {
+		CreateTitle = function() end,
+		CreateButton = function() return {} end,
+		CreateCheckbox = function(_, label)
+			return { AddInitializer = function(_, initializer)
+				if label == "Menu tint" then initializeIcon = initializer end
+			end }
+		end,
+	}
+	assert(tags:PopulateMenuContent(submenu, friend, friend.uid))
+	assert(initializeIcon)
+
+	local function RenderIcon()
+		local texture = {
+			SetSize = function() end,
+			SetPoint = function() end,
+			SetTexCoord = function() end,
+			SetTexture = function() end,
+			Show = function() end,
+			SetDesaturated = function(self, value) self.desaturated = value end,
+			SetVertexColor = function(self, ...) self.color = { ... } end,
+		}
+		initializeIcon({ AttachTexture = function() return texture end })
+		return texture
+	end
+
+	equal(RenderIcon().desaturated, false, "an uncolored custom tag keeps its original artwork")
+	assert(tags:SetChipProfile(id, { iconColor = { r = .97, g = .03, b = 1, a = .8 } }))
+	local tinted = RenderIcon()
+	equal(tinted.desaturated, true, "an existing menu row uses the current custom tag tint")
+	equal(tinted.color[1], .97, "the menu applies the saved red channel")
+	equal(tinted.color[2], .03, "the menu applies the saved green channel")
+	equal(tinted.color[3], 1, "the menu applies the saved blue channel")
+	equal(tinted.color[4], .8, "the menu applies the saved alpha")
+	assert(tags:SetChipProfile(id, { iconColor = false }))
+	local reset = RenderIcon()
+	equal(reset.desaturated, false, "resetting the saved tint restores the icon in the same menu")
+	equal(table.concat(reset.color, ","), "1,1,1,1", "reset clears the vertex tint")
+end
+
 -- Exercise the real assignment callbacks and the shared hint's navigation.
 do
 	local BFL, env, execute = make()
@@ -797,6 +845,174 @@ do
 	tags:SetSetting("showBrokerChips", false)
 	equal(#BrokerTags("nogroup"), 0, "the broker setting independently hides broker chips")
 	equal(#tags:GetDynamicGroups("broker"), 0, "the broker setting also hides broker tag groups")
+end
+do
+	local _, env = make()
+	local source = read("Modules/FriendTagEditor.lua")
+	local first = assert(source:find("local function NormalizeIconZoom", 1, true))
+	local last = assert(source:find("local function CopyIconProfile", first, true))
+	local resolve = assert(load(source:sub(first, last - 1) .. "\nreturn ResolveStoredIconMode", "@custom icon reopening", "t", env))()
+	equal(resolve({ iconType = "texture", iconValue = "custom-path" }, {}, nil), "custom", "reopening an older custom icon never calls a missing global")
+	equal(resolve({ iconType = "texture", iconValue = "custom-path", iconZoom = .2 }, {}, nil), "selected", "older zoomed icons retain their selected mode")
+end
+do
+	local BFL,env=make()
+	local tags=BFL.modules.FriendTags
+	equal(tags:GetSetting("dynamicTagGroupFilter"),"all","existing profiles retain all contacts by default")
+	tags:SetSetting("dynamicTagGroupFilter","same_flavor_online")
+	equal(tags:GetSetting("dynamicTagGroupFilter"),"same_flavor_online","new grouping preference persists")
+	equal(env.BetterFriendlistDB.friendTagSettings.dynamicTagGroupFilter,"same_flavor_online","preference is stored in the friend tag profile")
+	local imported=assert(BFL.modules.DB:PrepareImportedProfile({exportVersion=3,customGroups={},friendGroups={},friendTagSettings={dynamicTagGroupFilter="same_flavor_online"}}))
+	equal(imported.friendTagSettings.dynamicTagGroupFilter,"same_flavor_online","profile imports retain the grouping preference")
+	tags:SetSetting("dynamicTagGroupFilter","unknown-future-value")
+	equal(tags:GetSetting("dynamicTagGroupFilter"),"all","invalid imported modes preserve the established behavior")
+end
+-- Table cells and custom format fields use the same row visibility as Modern.
+do
+	local BFL, env, execute = make()
+	local tags = BFL.modules.FriendTags
+	tags:Initialize()
+	execute("Modules/TagChips.lua")
+	execute("Data/TableColumns.lua")
+	execute("Modules/TableView.lua")
+	BFL.modules.FriendsList = {
+		settingsCache = {},
+		GetDisplayName = function(_, friend) return friend.name end,
+	}
+	local model = BFL.modules.TableView
+	local friend = { type = "bnet", name = "Test", uid = "bnet_Test#1234", battleTag = "Test#1234", connected = true }
+	local groupTag = assert(tags:CreateCustomTag("Group Tag"))
+	local hiddenTag = assert(tags:CreateCustomTag("Hidden Tag"))
+	local section = assert(tags:CreateTagSection("Table test section"))
+	assert(tags:SetChipProfile(hiddenTag, { section = section, rowVisible = false }))
+	assert(tags:SetCustomTagForFriend(friend, groupTag, true))
+	assert(tags:SetCustomTagForFriend(friend, hiddenTag, true))
+	local groupId = "tag:" .. groupTag
+	local function RowTags(group)
+		local context = model:Context("friends", friend, group)
+		return model:Cell({ format = "%tags%" }, context)
+	end
+	equal(RowTags("nogroup"), "Group Tag", "the Table tags token respects per-tag row visibility")
+	assert(tags:SetChipProfile(hiddenTag, { rowVisible = true }))
+	tags:SetSetting("hideDynamicGroupTagChip", true)
+	equal(RowTags(groupId), "Hidden Tag", "a dynamic group hides its own tag only")
+	equal(RowTags("nogroup"), "Group Tag, Hidden Tag", "both tags stay visible in the regular group")
+	tags:SetSetting("hideAllDynamicGroupTagChips", true)
+	equal(RowTags(groupId), "", "a dynamic group can hide all its row tags")
+	assert(tags:SetTagSectionHidden(section, true))
+	equal(RowTags("nogroup"), "Group Tag", "Table respects hidden tag sections")
+	tags:SetSetting("showRowChips", false)
+	equal(RowTags("nogroup"), "", "the row visibility toggle also hides the Table tags token")
+	tags:SetSetting("showRowChips", true)
+	env.BetterFriendlistDB.streamerModeActive = true
+	tags:SetSetting("showTagsInStreamerMode", false)
+	equal(RowTags("nogroup"), "", "streamer mode hides row tags unless explicitly allowed")
+	tags:SetSetting("showTagsInStreamerMode", true)
+	equal(RowTags("nogroup"), "Group Tag", "streamer opt-in restores visible row tags")
+
+	local chips = BFL.modules.TagChips
+	local function BrokerTags(group)
+		return chips:GetVisibleRowTags(friend, {}, group, "broker")
+	end
+	tags:SetSetting("hideAllDynamicGroupTagChips", false)
+	equal(#BrokerTags("nogroup"), 1, "broker cells use the same section visibility as rows")
+	equal(#BrokerTags(groupId), 0, "broker cells can hide their group tag without changing its assignment")
+	tags:SetSetting("enableDynamicTagGroups", true)
+	env.BetterFriendlistDB.groupStates = { [groupId] = true }
+	local groups, ids = tags:GetDynamicGroups("broker")
+	equal(ids[groupTag], groupId, "broker uses the roster's stable tag group ID")
+	equal(ids[hiddenTag], nil, "hidden sections do not create broker groups")
+	local collapsed
+	for _, group in ipairs(groups) do if group.id == groupId then collapsed = group.collapsed end end
+	equal(collapsed, true, "the broker uses the same collapsed tag group state as the roster")
+	assert(tags:SetChipProfile(groupTag, { brokerVisible = false }))
+	equal(#BrokerTags("nogroup"), 0, "per-tag broker visibility hides chips")
+	groups, ids = tags:GetDynamicGroups("broker")
+	equal(ids[groupTag], nil, "per-tag broker visibility hides its dynamic group")
+	equal(RowTags("nogroup"), "Group Tag", "broker visibility leaves roster rows alone")
+	assert(tags:SetChipProfile(groupTag, { brokerVisible = true }))
+	tags:SetSetting("showTagsInStreamerMode", false)
+	equal(#BrokerTags("nogroup"), 0, "streamer mode hides broker chips")
+	equal(#tags:GetDynamicGroups("broker"), 0, "streamer mode hides tag group names")
+	tags:SetSetting("showTagsInStreamerMode", true)
+	tags:SetSetting("showBrokerChips", false)
+	equal(#BrokerTags("nogroup"), 0, "the broker setting independently hides broker chips")
+	equal(#tags:GetDynamicGroups("broker"), 0, "the broker setting also hides broker tag groups")
+end
+
+-- The two editors share tag and section order while ordinary groups keep priority slots.
+do
+	local BFL = make()
+	local db, tags, groups = BFL.modules.DB, BFL.modules.FriendTags, BFL.modules.Groups
+	tags:Initialize()
+	tags:SetSetting("enabled", true)
+	tags:SetSetting("enableDynamicTagGroups", true)
+	for _, section in ipairs(tags:GetTagSections()) do tags:SetTagSectionHidden(section.id, true) end
+	local first = assert(tags:CreateTagSection("First"))
+	local second = assert(tags:CreateTagSection("Second"))
+	local a = assert(tags:CreateCustomTag("Alpha"))
+	local b = assert(tags:CreateCustomTag("Beta"))
+	local c = assert(tags:CreateCustomTag("Gamma"))
+	local hidden = assert(tags:CreateCustomTag("Hidden"))
+	assert(tags:SetChipProfiles({
+		[a] = { section = first }, [b] = { section = first, brokerVisible = false },
+		[c] = { section = second }, [hidden] = { section = first, visible = false },
+	}))
+	assert(tags:SetTagOrder({ a, hidden, b, c }))
+	groups.groups = { custom = { id = "custom", name = "Custom", order = 50 } }
+	db:Set("groupOrder", { "tag:" .. a, "custom", "tag:" .. c, "tag:" .. b, "nogroup" })
+
+	local function layout()
+		local ordered, rank, rows = groups:GetDisplayOrder(groups:GetDisplayGroups())
+		local sections = {}
+		for _, row in ipairs(rows) do
+			if row.members then sections[row.tagSection.id] = row end
+		end
+		return ordered, rank, rows, sections
+	end
+	local order, rank, rows, sections = layout()
+	equal(order[1].tagId, a, "first tag uses its section slot")
+	equal(order[2].tagId, b, "tags in the same section form a single block")
+	equal(order[3].id, "custom", "regular groups retain their relative positions")
+	equal(groups:MoveOrderEntry(sections[first].members, sections[first].members[2], sections[first].members[1], false),
+		true, "the upper half inserts before the target")
+	equal(groups:MoveOrderEntry(sections[first].members, sections[first].members[1], sections[first].members[2], false),
+		false, "dropping on the existing boundary keeps the order")
+	groups:SaveOrderRows(rows)
+	local definitions = tags:GetAllTagDefinitions()
+	local visibleOrder = {}
+	for _, tag in ipairs(definitions) do
+		if tag.id == a or tag.id == b or tag.id == hidden then visibleOrder[#visibleOrder + 1] = tag.id end
+	end
+	equal(table.concat(visibleOrder, ","), table.concat({ b, hidden, a }, ","), "Groups reorders tags in the editor and preserves hidden slots")
+	equal(tags:GetChipProfile(b).section, first, "sorting does not transfer a tag to another section")
+
+	order, rank, rows, sections = layout()
+	assert(groups:MoveOrderEntry(rows, sections[second], sections[first], false))
+	groups:SaveOrderRows(rows)
+	local namedOrder = {}
+	for _, section in ipairs(tags:GetTagSections()) do
+		if section.id == first or section.id == second then namedOrder[#namedOrder + 1] = section.id end
+	end
+	equal(table.concat(namedOrder, ","), "Second,First", "dragging a block updates the editor's section order")
+	order, rank = layout()
+	equal(order[1].tagId, c, "moving a section advances all of its members")
+	-- Filter after ordering so the broker uses the same section slots.
+	local brokerGroups = groups:GetDisplayGroups("broker")
+	local brokerOrder = groups:GetDisplayOrder(brokerGroups, "broker")
+	equal(brokerOrder[1].id, order[1].id, "broker visibility does not move a section's slot")
+	for _, row in ipairs(brokerOrder) do equal(row.tagId == b, false, "broker excludes its hidden tag") end
+
+	local editOrder = {}
+	for _, section in ipairs(tags:GetTagSections()) do
+		editOrder[#editOrder + 1] = section.id == first and second or section.id == second and first or section.id
+	end
+	assert(tags:SetTagSectionOrder(editOrder))
+	assert(tags:SetTagOrder({ a, hidden, b, c }))
+	order, rank = layout()
+	equal(order[1].tagId, a, "editor section and tag reordering immediately updates combined priority")
+	equal(order[2].tagId, b, "editor reorders within the existing section")
+	equal(rank["tag:" .. b], 2, "highest-group membership consumes the same priority order")
 end
 
 io.write("[OK] Friend tag persistence: " .. checks .. " checks\n")

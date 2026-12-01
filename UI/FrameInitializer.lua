@@ -982,6 +982,58 @@ end
 -- BATTLE.NET FRAME INITIALIZATION
 --------------------------------------------------------------------------
 
+function FrameInitializer:FormatBattleTagDisplay(battleTag, useThemeColor, streamerActive, replacement)
+	if streamerActive then
+		return type(replacement) == "string" and replacement:find("%S") and replacement or L.STREAMER_MODE_TITLE or "Streamer Mode"
+	end
+	local symbol = not useThemeColor and battleTag and battleTag:find("#", 1, true)
+	if symbol then return battleTag:sub(1, symbol - 1) .. "|cff416380" .. battleTag:sub(symbol) .. "|r" end
+	return battleTag or ""
+end
+
+function FrameInitializer:GetBattleTagDisplay(useThemeColor)
+	local streamer = BFL:GetModule("StreamerMode")
+	if streamer and streamer:IsActive() then
+		return self:FormatBattleTagDisplay(nil, useThemeColor, true, BetterFriendlistDB and BetterFriendlistDB.streamerModeHeaderText)
+	end
+
+	local preview = BFL:GetModule("PreviewMode")
+	local previewTag = preview and preview.GetPreviewBattleTag and preview:GetPreviewBattleTag()
+	local battleTag = previewTag
+	if not battleTag and BNGetInfo then
+		local ok, _, value = pcall(BNGetInfo)
+		if ok and not BFL:IsSecret(value) and type(value) == "string" then battleTag = value end
+	end
+	return self:FormatBattleTagDisplay(battleTag, useThemeColor), battleTag, previewTag
+end
+
+function FrameInitializer:LayoutBattleTagText(bnetFrame, left, right, copy)
+	local width, tag = bnetFrame:GetWidth(), bnetFrame.Tag
+	if width <= 0 then return end
+	left, right, copy = left or 4, right or 4, copy or 0
+	-- Center the text and copy button together within the space between the controls.
+	local available = math.max(1, width - left - right - copy)
+	tag:SetWordWrap(false)
+	tag:SetMaxLines(1)
+	tag:SetJustifyH("CENTER")
+	tag:SetWidth(math.max(1, math.min(tag:GetUnboundedStringWidth(), available)))
+	tag:ClearAllPoints()
+	tag:SetPoint("CENTER", bnetFrame, "CENTER", (left - right - copy) * 0.5, 0)
+end
+
+function FrameInitializer:RefreshBattleTag(frame, allowHidden)
+	local friendsUI = BFL:GetModule("FriendsUI")
+	if friendsUI and friendsUI.RefreshBattleTag then return friendsUI:RefreshBattleTag(frame, allowHidden) end
+
+	local header = frame and frame.FriendsTabHeader
+	local bnetFrame = header and header.BattlenetFrame
+	if not (bnetFrame and bnetFrame.Tag) then return false end
+	local text = self:GetBattleTagDisplay()
+	bnetFrame.Tag:SetText(text)
+	self:LayoutBattleTagText(bnetFrame)
+	return text ~= ""
+end
+
 function FrameInitializer:InitializeBattlenetFrame(frame)
 	if not frame or not frame.FriendsTabHeader or not frame.FriendsTabHeader.BattlenetFrame then
 		return
@@ -999,16 +1051,7 @@ function FrameInitializer:InitializeBattlenetFrame(frame)
 				bnetFrame.BroadcastFrame:UpdateBroadcast()
 			end
 
-			-- Get and display BattleTag
-			local _, battleTag = BNGetInfo()
-			if battleTag then
-				-- Format battle tag with colored suffix (like Blizzard does)
-				local symbol = string.find(battleTag, "#")
-				if symbol then
-					local suffix = string.sub(battleTag, symbol)
-					battleTag = string.sub(battleTag, 1, symbol - 1) .. "|cff416380" .. suffix .. "|r"
-				end
-				bnetFrame.Tag:SetText(battleTag)
+			if self:RefreshBattleTag(frame, true) then
 				bnetFrame.Tag:Show()
 				bnetFrame:Show()
 			else

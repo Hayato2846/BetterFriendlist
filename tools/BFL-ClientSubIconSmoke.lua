@@ -20,7 +20,7 @@ end
 local secret = setmetatable({}, { __tostring = function() error("A secret sub-icon must not be stringified") end })
 local BFL = { IsClassic = false }
 function BFL:IsSecret(value) return value == secret end
-local env = setmetatable({ BFL = BFL, SlashCmdList = {}, StaticPopupDialogs = {}, Enum = { ["TitleIconVersion"] = { Small = 0, Medium = 1 } },
+local env = setmetatable({ BFL = BFL, FriendsList = {}, SlashCmdList = {}, StaticPopupDialogs = {}, Enum = { ["TitleIconVersion"] = { Small = 0, Medium = 1 } },
 	BNet_GetClientTexture = function(client) return "legacy:" .. client end,
 	BNet_GetClientEmbeddedTexture = function(texture, width) return texture .. "@" .. width end,
 }, { __index = _G })
@@ -60,6 +60,10 @@ local friend = { gameAccountInfo = { clientProgram = "WoW", wowProjectID = 18, s
 updateRow(friend, button, true)
 equal(button.gameIcon.value, "icon:forever", "The modern row selects Blizzard's account-specific artwork")
 equal(calls[#calls].subIcon, "forever", "The native setter receives the sub-icon")
+local rulesetIcon = newTexture()
+env.FriendsList:SetForeverGroupIcon(rulesetIcon, 14)
+equal(rulesetIcon.value, "icon:WoWF", "Ruleset headers request the native WoW Forever sub-icon")
+equal(rulesetIcon.width, 14, "The header has its own icon size")
 local count = #calls
 updateRow(friend, button, true)
 equal(#calls, count, "An unchanged variant retains its resolved icon")
@@ -100,7 +104,19 @@ equal(recycled.value, nil, "A delayed response for a previous variant cannot pai
 callbacks.retail(true, "current-retail")
 equal(recycled.value, "current-retail", "The current variant's delayed response paints its row")
 
+textureAPI.SetTitleIconTexture = function() end
+textureAPI.IsTitleIconTextureReady = function() return true end
+local pendingRuleset = newTexture()
+env.FriendsList:SetForeverGroupIcon(pendingRuleset, 14)
+equal(pendingRuleset.value:match("title%-icon%-wow$"), "title-icon-wow",
+	"An accepted native call with no assigned art leaves the ruleset fallback visible")
+callbacks.WoWF(true, "late-forever")
+equal(pendingRuleset.value, "late-forever", "The native Forever sub-icon replaces its fallback after resolving")
+
 env["C_" .. "Texture"] = nil
+local fallback = newTexture()
+env.FriendsList:SetForeverGroupIcon(fallback, 14)
+equal(fallback.value:match("title%-icon%-wow$"), "title-icon-wow", "Ruleset headers use the bundled WoW icon when the native texture is unavailable")
 local classic = newTexture()
 apply(classic, "WoW", 16, nil, false)
 equal(classic.value, "legacy:WoW", "Clients without the title API retain their legacy fallback")

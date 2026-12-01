@@ -1,4 +1,4 @@
-# BFL 12.1 Friend Tags And Chip Implementation Plan
+# BetterFriendlist 12.1 Friend Tags And Chip Implementation Plan
 
 Stand: 2026-06-20
 
@@ -10,10 +10,10 @@ Der Plan soll auch ohne die aktuelle Codex-Session weiterverwendbar sein. Er fas
 
 - was Blizzard mit den neuen Battle.net Friend Tags in 12.1 plant
 - was sich fachlich hinter Friend Tags verbirgt
-- wie BFL Blizzard Friend Tags sicher lesen und schreiben kann
-- wie BFL zusaetzliche Custom Tags einfuehren kann
+- wie BetterFriendlist Blizzard Friend Tags sicher lesen und schreiben kann
+- wie BetterFriendlist zusaetzliche Custom Tags einfuehren kann
 - wie Tags als eigenstaendig gerenderte Chips in Friend Rows, Tooltips, Broker und Menues erscheinen koennen
-- wie die neue Tag-Logik mit dem bestehenden BFL Group System zusammenspielt
+- wie die neue Tag-Logik mit dem bestehenden BetterFriendlist Group System zusammenspielt
 - welche Settings, Datenmodelle, Guards, QA-Schritte und Risiken fuer die Umsetzung wichtig sind
 
 Dieses Dokument ergaenzt:
@@ -85,7 +85,7 @@ BATTLE_NET_FRIEND_TAG_ENABLED_STATUS_UPDATED
 SecretArguments = "AllowedWhenUntainted"
 ```
 
-Das bedeutet fuer BFL: Tag-Schreibzugriffe sollen nur aus klaren, user-initiierten und untainted UI-Pfaden passieren. BFL darf diese API nicht als beliebigen Hintergrund-Sync behandeln.
+Das bedeutet fuer BetterFriendlist: Tag-Schreibzugriffe sollen nur aus klaren, user-initiierten und untainted UI-Pfaden passieren. BetterFriendlist darf diese API nicht als beliebigen Hintergrund-Sync behandeln.
 
 ### Blizzard Enum
 
@@ -123,20 +123,20 @@ Aus dem PTR-Code laesst sich ableiten:
 - Blizzard zeigt Tags im Tooltip als kommagetrennte Textzeile.
 - Bei `BN_FRIEND_INFO_CHANGED` und `BATTLE_NET_FRIEND_TAG_ENABLED_STATUS_UPDATED` wird die FriendsFrame-Liste aktualisiert.
 
-Interpretation fuer BFL:
+Interpretation fuer BetterFriendlist:
 
-Blizzard plant Friend Tags als leichtgewichtiges soziales Metadaten-System fuer Battle.net Kontakte. Es ist eher eine Interessen-/Rollen-Kategorisierung als ein vollwertiges Gruppen- oder Label-System. BFL kann daraus aber eine bessere, sichtbare Organisationsschicht machen, solange wir Blizzard-Tags und BFL-Custom-Tags sauber trennen.
+Blizzard plant Friend Tags als leichtgewichtiges soziales Metadaten-System fuer Battle.net Kontakte. Es ist eher eine Interessen-/Rollen-Kategorisierung als ein vollwertiges Gruppen- oder Label-System. BetterFriendlist kann daraus aber eine bessere, sichtbare Organisationsschicht machen, solange wir Blizzard-Tags und BetterFriendlist-Custom-Tags sauber trennen.
 
-## Produktentscheidung Fuer BFL
+## Produktentscheidung Fuer BetterFriendlist
 
-BFL soll Friend Tags als eigene Tag-Schicht einfuehren:
+BetterFriendlist soll Friend Tags als eigene Tag-Schicht einfuehren:
 
 - Blizzard Tags werden gelesen und geschrieben, wenn die 12.1 API verfuegbar und aktiviert ist.
-- Custom Tags werden von BFL selbst angeboten und in `BetterFriendlistDB` gespeichert.
-- Beide Quellen werden ueber einen gemeinsamen BFL-Wrapper gelesen.
-- Tags ersetzen BFL-Gruppen nicht.
+- Custom Tags werden von BetterFriendlist selbst angeboten und in `BetterFriendlistDB` gespeichert.
+- Beide Quellen werden ueber einen gemeinsamen BetterFriendlist-Wrapper gelesen.
+- Tags ersetzen BetterFriendlist-Gruppen nicht.
 - Tags koennen optional als dynamische Gruppenansicht genutzt werden.
-- Tags werden visuell als BFL-eigene Chips gerendert.
+- Tags werden visuell als BetterFriendlist-eigene Chips gerendert.
 - Pro Tag kann der Nutzer Chip Label, Chip Icon und Chip Color einstellen.
 - Leeres Chip Label ist erlaubt. Wenn ein Icon gesetzt ist, wird dann ein Icon-only Chip gerendert.
 
@@ -154,7 +154,7 @@ Empfohlene Default-Entscheidungen:
 
 Ein Tag aus `Enum.BattleNetFriendTag`, der von Blizzard vorgegeben ist und ueber `C_BattleNet.SetFriendTags` am Battle.net Account gespeichert wird.
 
-Beispiel-ID in BFL:
+Beispiel-ID in BetterFriendlist:
 
 ```lua
 "blizzard:raiding"
@@ -163,9 +163,9 @@ Beispiel-ID in BFL:
 
 ### Custom Tag
 
-Ein BFL-eigener Tag mit frei waehlbarem Namen, der nicht ueber Blizzard persistiert wird. Die Zuordnung wird in `BetterFriendlistDB` gespeichert.
+Ein BetterFriendlist-eigener Tag mit frei waehlbarem Namen, der nicht ueber Blizzard persistiert wird. Die Zuordnung wird in `BetterFriendlistDB` gespeichert.
 
-Beispiel-ID in BFL:
+Beispiel-ID in BetterFriendlist:
 
 ```lua
 "custom:mythic_plus"
@@ -243,7 +243,7 @@ Wahrscheinliche Integrationspunkte:
 | `Modules/Broker.lua` | Broker Tooltip/Listen um Tags/Chips erweitern |
 | `Modules/Groups.lua` | optionale dynamische Tag-Gruppen |
 | `Modules/FilterSortRegistry.lua` | Tag-Feld fuer Filter/Sorter |
-| `Modules/MenuSystem.lua` | BFL Kontextmenue um Tag-Zuordnung erweitern |
+| `Modules/MenuSystem.lua` | BetterFriendlist Kontextmenue um Tag-Zuordnung erweitern |
 | `BetterFriendlist.lua` | Secret-values Kontextmenue und BNet Account Info Pfad |
 | `Modules/Settings.lua` | Legacy Settings Einstieg oder Kategorie |
 | `Modules/SettingsDesigner.lua` | Settings Center Seite fuer Tags & Chips |
@@ -345,7 +345,7 @@ Wenn `chipLabel == ""` und kein Icon vorhanden ist:
 
 ### ID Normalisierung
 
-BFL sollte intern stabile String-IDs verwenden, nicht rohe Enum-Werte.
+BetterFriendlist sollte intern stabile String-IDs verwenden, nicht rohe Enum-Werte.
 
 Mapping-Beispiel:
 
@@ -368,7 +368,7 @@ Warum String-IDs:
 - Filter, Settings, Groups und Search koennen mit stabilen IDs arbeiten.
 - DB wird robuster, falls Blizzard Enum-Werte spaeter erweitert.
 
-## BFL FriendTags Wrapper
+## BetterFriendlist FriendTags Wrapper
 
 ### Oeffentliche Modul-API
 
@@ -456,7 +456,7 @@ end
 
 ### Custom Tag Schreiben
 
-Custom Tags werden in BFL gespeichert:
+Custom Tags werden in BetterFriendlist gespeichert:
 
 ```lua
 function FriendTags:SetCustomTagsForFriend(friendUID, tagIds)
@@ -576,14 +576,14 @@ Wichtig:
 
 ### Design-Ziel
 
-Die Chips sollen nach BFL aussehen, aber nicht wie Fremdkoerper in der Blizzard FriendsFrame wirken:
+Die Chips sollen nach BetterFriendlist aussehen, aber nicht wie Fremdkoerper in der Blizzard FriendsFrame wirken:
 
 - kompakt
 - ruhig
 - gut lesbar
 - farbcodiert, aber nicht grell
 - mit Icon-only Modus
-- geeignet fuer Blizzard Theme, BFL Dark Theme und ElvUI Skin
+- geeignet fuer Blizzard Theme, BetterFriendlist Dark Theme und ElvUI Skin
 - stabil bei langen Namen, langen Tags, vielen Tags und Compact Mode
 
 ### Empfohlene Chip Masse
@@ -625,11 +625,11 @@ Character - Realm - Activity
 [Raid] [M+] [Tank] [+2]
 ```
 
-Fuer BFL sollte gelten:
+Fuer BetterFriendlist sollte gelten:
 
 - Row Chips duerfen Name, Game Icon, Favorite Icon, Multi-Account Badge und Status-Text nicht ueberdecken.
 - Maximal sichtbare Chips kommen aus `friendTagSettings.maxRowChips`.
-- Wenn mehr Tags vorhanden sind, rendert BFL einen Overflow Chip:
+- Wenn mehr Tags vorhanden sind, rendert BetterFriendlist einen Overflow Chip:
 
 ```text
 +2
@@ -657,7 +657,7 @@ Regeln:
 
 ### Tooltip Rendering
 
-Blizzard zeigt Tags im Tooltip als Textzeile. BFL kann besser sein:
+Blizzard zeigt Tags im Tooltip als Textzeile. BetterFriendlist kann besser sein:
 
 Variante 1 fuer v1:
 
@@ -668,7 +668,7 @@ Variante 1 fuer v1:
 Empfehlung:
 
 - v1: Tooltip-Zeile mit farbigen Tag-Namen und kleinen Icon-Markern, falls leicht moeglich
-- v2: echte Chip-Frames im eigenen BFL Tooltip, falls spaeter noetig
+- v2: echte Chip-Frames im eigenen BetterFriendlist Tooltip, falls spaeter noetig
 
 Beispiel:
 
@@ -782,9 +782,9 @@ Einfache Controls koennen direkt ueber LibSettingsDesigner kommen:
 Der eigentliche per-Tag Chip Editor ist komplexer. Empfehlung:
 
 - Settings Center zeigt eine Tag-Liste mit Preview und einem "Edit" Action Button.
-- Der Button oeffnet einen BFL-eigenen Editor-Dialog.
+- Der Button oeffnet einen BetterFriendlist-eigenen Editor-Dialog.
 - Dieser Dialog wird auch vom Legacy Settings UI wiederverwendet.
-- LibSettingsDesigner wird nicht fuer BFL-spezifische Chip-Editor-Interna geforkt.
+- LibSettingsDesigner wird nicht fuer BetterFriendlist-spezifische Chip-Editor-Interna geforkt.
 
 ### Chip Editor Dialog
 
@@ -823,13 +823,13 @@ Mogliche kuratierte Defaults:
 | HealerRole | Heal Icon | Gruen |
 | TankRole | Shield Icon | Blau |
 
-Die konkreten Texture-/Atlas-Namen muessen in Retail und Classic sicher geprueft werden. Wenn ein Atlas nicht existiert, muss BFL auf eine neutrale Texture oder reinen Label-Chip zurueckfallen.
+Die konkreten Texture-/Atlas-Namen muessen in Retail und Classic sicher geprueft werden. Wenn ein Atlas nicht existiert, muss BetterFriendlist auf eine neutrale Texture oder reinen Label-Chip zurueckfallen.
 
 ## Kontextmenue
 
 ### BNet Freunde
 
-Im BFL Kontextmenue soll es einen Eintrag geben:
+Im BetterFriendlist Kontextmenue soll es einen Eintrag geben:
 
 ```text
 Tags
@@ -851,7 +851,7 @@ Blizzard Tags:
 Custom Tags:
 
 - fuer BNet Freunde sichtbar
-- Checkboxen fuer BFL Custom Tags
+- Checkboxen fuer BetterFriendlist Custom Tags
 - Schreiben ueber `FriendTags:SetCustomTagsForFriend(friendUID, tagIds)`
 
 Manage Tags:
@@ -869,11 +869,11 @@ Untermenue:
 
 ### Secret Values Und Taint
 
-BFL nutzt auf Secret-Values Clients bereits eigene Kontextmenues. Die neue Tag-UI sollte dort integriert werden, statt rohe Blizzard UnitPopup-Pfade zu erzwingen.
+BetterFriendlist nutzt auf Secret-Values Clients bereits eigene Kontextmenues. Die neue Tag-UI sollte dort integriert werden, statt rohe Blizzard UnitPopup-Pfade zu erzwingen.
 
 Wichtig:
 
-- Anzeigenamen ueber BFL Display Helper lesen
+- Anzeigenamen ueber BetterFriendlist Display Helper lesen
 - keine RealID-/Secret-Daten in Settings oder Debug loggen
 - `SetFriendTags` nur aus user-initiierten UI-Aktionen
 - Fehler mit `pcall` abfangen
@@ -884,7 +884,7 @@ Wichtig:
 
 Tags ersetzen Gruppen nicht.
 
-BFL-Gruppen sind explizite Ordnungscontainer. Tags sind Metadaten. Ein Freund kann mehrere Tags haben, aber in den bestehenden Custom Groups weiterhin nach BFL-Logik einsortiert bleiben.
+BetterFriendlist-Gruppen sind explizite Ordnungscontainer. Tags sind Metadaten. Ein Freund kann mehrere Tags haben, aber in den bestehenden Custom Groups weiterhin nach BetterFriendlist-Logik einsortiert bleiben.
 
 ### Integration v1
 
@@ -939,7 +939,7 @@ Empfehlung:
 
 Optional spaeter:
 
-- BFL Custom Groups koennen in Custom Tags kopiert werden.
+- BetterFriendlist Custom Groups koennen in Custom Tags kopiert werden.
 - Kein automatisches Verschieben.
 - Kein automatischer Schreibzugriff auf Blizzard Tags.
 
@@ -1025,7 +1025,7 @@ Keine RealID-, BattleTag- oder Secret-Value-Daten in:
 Retail 12.1:
 
 - Blizzard Tags verfuegbar, wenn API enabled ist
-- Custom Tags immer verfuegbar, sofern BFL Feature aktiv ist
+- Custom Tags immer verfuegbar, sofern BetterFriendlist Feature aktiv ist
 
 Retail 12.0.7:
 
@@ -1261,7 +1261,7 @@ Aufgaben:
 - UI QA mit langen Namen und vielen Tags
 - `enUS` und `deDE` pruefen
 - Streamer Mode pruefen
-- Blizzard Theme, BFL Dark Theme, ElvUI Skin pruefen
+- Blizzard Theme, BetterFriendlist Dark Theme, ElvUI Skin pruefen
 - Retail 12.1 PTR pruefen
 - Retail 12.0.7 pruefen
 - Classic pruefen
@@ -1363,7 +1363,7 @@ Gegenmassnahme:
 - Nur user-initiated Writes.
 - Kein Hintergrund-Sync.
 - `pcall`.
-- BFL eigenes Menue fuer Secret Values verwenden.
+- BetterFriendlist eigenes Menue fuer Secret Values verwenden.
 - Kein Schreiben im Combat oder aus unsicheren Callback-Ketten, falls Tests Probleme zeigen.
 
 ### Risiko: Row Layout Wird Zu Voll
@@ -1398,8 +1398,8 @@ Gegenmassnahme:
 Gegenmassnahme:
 
 - Simple Controls mit LibSettingsDesigner.
-- Komplexer Chip Editor als BFL-eigener Dialog.
-- Keine LibSettingsDesigner Forks fuer BFL Speziallogik.
+- Komplexer Chip Editor als BetterFriendlist-eigener Dialog.
+- Keine LibSettingsDesigner Forks fuer BetterFriendlist Speziallogik.
 
 ## Offene Produktfragen
 
@@ -1408,7 +1408,7 @@ Diese Fragen muessen nicht vor Phase 1 entschieden werden, aber vor Phase 3/5:
 1. Soll Row Chip Rendering standardmaessig aktiviert sein oder als Beta/Preview starten?
 2. Sollen Custom Tags im ersten Release auch fuer WoW-only Freunde sichtbar sein? Empfehlung: ja.
 3. Sollen Tag-Gruppen initial sichtbar sein oder default off? Empfehlung: default off.
-4. Soll BFL eine Importhilfe von Custom Groups zu Custom Tags anbieten? Empfehlung: spaeter, nicht v1.
+4. Soll BetterFriendlist eine Importhilfe von Custom Groups zu Custom Tags anbieten? Empfehlung: spaeter, nicht v1.
 5. Soll der Nutzer eigene Texture Paths fuer Icons eingeben duerfen? Empfehlung: Advanced Option, nicht prominent.
 
 ## Empfohlene Erste Implementierung
@@ -1433,9 +1433,9 @@ Warum diese Reihenfolge:
 
 Das Feature gilt als abgeschlossen, wenn:
 
-- BFL auf Retail 12.1 PTR ohne Lua Errors laedt.
-- BFL auf Retail 12.0.7 ohne Friend Tags API ohne Lua Errors laedt.
-- BFL auf Classic ohne Friend Tags API ohne Lua Errors laedt.
+- BetterFriendlist auf Retail 12.1 PTR ohne Lua Errors laedt.
+- BetterFriendlist auf Retail 12.0.7 ohne Friend Tags API ohne Lua Errors laedt.
+- BetterFriendlist auf Classic ohne Friend Tags API ohne Lua Errors laedt.
 - Blizzard Tags fuer BNet Freunde gelesen werden, wenn API verfuegbar ist.
 - Blizzard Tags fuer BNet Freunde user-initiiert geschrieben werden koennen.
 - Custom Tags fuer BNet und WoW Freunde gespeichert werden.

@@ -112,7 +112,7 @@ function review:LayoutSettingHelp() self.helpLayouts=(self.helpLayouts or 0)+1; 
 local file=assert(io.open(root .. "/Modules/LegacySettingsReview.lua","rb"))
 local source=file:read("*a"):gsub("\r\n","\n");file:close()
 env.Review=review
-for _,name in ipairs({"Layout","LayoutPreview","HideSettingTooltip","UpdateSettingTooltip","UpdateSettingHelpHover"}) do
+for _,name in ipairs({"Layout","LayoutPreview","HideSettingTooltip","ShouldHighlightSettingHover","UpdateSettingTooltip","UpdateSettingHelpHover"}) do
 	local start=assert(source:find("function Review:"..name.."(",1,true))
 	local finish=source:find("\nfunction ",start+1,true) or #source+1
 	local localFunction=source:find("\nlocal function ",start+1,true)

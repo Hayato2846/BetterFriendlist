@@ -65,12 +65,14 @@ local function setup(nativeRoot)
 			for _, item in ipairs(root.private.items) do rows[#rows + 1] = item.proxy end
 		end
 	else
-		env.EasyMenu = function(items)
+		env.UIDropDownMenu_Initialize = function(frame, initialize) frame.initialize = initialize end
+		env.ToggleDropDownMenu = function(_, _, frame)
 			rows = {}
-			for _, item in ipairs(items) do
-				rows[#rows + 1] = { text = item.text, kind = item.isTitle and "title" or (item.text == "" and "divider" or "button"),
-					enabled = not item.disabled, callback = item.func }
-			end
+			frame.initialize(frame, 1)
+		end
+		env.UIDropDownMenu_AddButton = function(item)
+			rows[#rows + 1] = { text = item.text, kind = item.isTitle and "title" or (item.text == "" and "divider" or "button"),
+				enabled = not item.disabled, callback = item.func }
 		end
 	end
 	for _, helper in ipairs({ "PopoutChat", "SetNote", "SetCustomTitleFriendName", "UpgradeTitleFriend", "RecentAllyNativeButtons",
@@ -145,10 +147,11 @@ for _, backend in ipairs({ forever, classic, false }) do
 	local second = { uid = "bnet_Twin#5678", type = "bnet", bnetAccountID = 42, battleTag = "Twin#5678",
 		accountName = "Shared Name", gameAccountInfo = { playerGuid = "SharedGUID" } }
 	local character = { uid = "wow_Ada-Realm", type = "wow", name = "Ada-Realm" }
-	friends.friendsList = { first, second, character }
+	local otherRealmCharacter = { uid = "wow_Ada-OtherRealm", type = "wow", name = "Ada-OtherRealm" }
+	friends.friendsList = { first, second, character, otherRealmCharacter }
 	function friends:GetFriendUID(friend) return friend.uid end
 	function friends:ResolveFriendByUID(uid) if uid == character.uid then return character end end
-	function BFL:NormalizeWoWFriendName(name) return name end
+	function BFL:NormalizeWoWFriendName(name) return BFL.NormalizePlayerIdentityName(name, nil, "Realm") end
 	env.GetFriendsList = function() return friends end
 	env.GetGroups = function() end
 	env.BFL_AddGroupMembershipButtons = function() end
@@ -198,6 +201,18 @@ for _, backend in ipairs({ forever, classic, false }) do
 		"A verified BFL row supplies the nickname target even without native context fields")
 	check(Open("FRIEND_OFFLINE", { uid = character.uid }).uid == character.uid,
 		"A verified BFL-owned UID works for an ungrouped character friend")
+	local function FromNativeContext(data)
+		popup = nil
+		BFL.CreateContextMenu({}, function(owner, root) env.AddGroupsToFriendMenu(owner, root, data) end)
+		for _, row in ipairs(context.rows()) do
+			if row.text == "Set Nickname" then row.callback() end
+		end
+		return popup and popup.uid
+	end
+	equal(FromNativeContext({ name = "Ada", surname = "OtherRealm", friendsList = 1 }), otherRealmCharacter.uid,
+		"12.1.7 split context targets the exact friend in the native menu")
+	equal(FromNativeContext({ name = "Ada", server = "OtherRealm" }), otherRealmCharacter.uid,
+		"legacy split context targets the exact friend in the native menu")
 	BFL.StreamerMode = { IsActive = function() return true end, GetFriendMenuLabel = function() return "Masked" end }
 	local label
 	env.StaticPopup_Show = function(_, name, _, data) label, popup = name, data end
@@ -205,4 +220,68 @@ for _, backend in ipairs({ forever, classic, false }) do
 	equal(label, "Masked", "The nickname dialog uses the Streamer Mode label")
 end
 
+-- Native legacy rows are pooled. Tint the actual icon, then release the tint
+-- before another menu reuses the same row.
+local legacy=setup(false)
+local env=legacy.env
+env._G=env
+env.unpack=table.unpack
+env.UIDropDownMenu_CreateInfo=function() return {} end
+env.CreateFrame=function(_,name) local f={};if name then env[name]=f end;return f end
+local icons,buttons={},{}
+env.UIDropDownMenu_AddButton=function(info,level)
+ local listName="DropDownList"..level
+ local list=env[listName]
+ if not list then list={numButtons=0,GetName=function() return listName end};env[listName]=list end
+ list.numButtons=list.numButtons+1
+ local name=listName.."Button"..list.numButtons
+ if not env[name] then
+  local button={hooks={},GetName=function() return name end}
+  function button:HookScript(event,fn) self.hooks[event]=fn end
+  local icon={color={.6,.7,.8,1},desaturated=false}
+  function icon:GetVertexColor() return table.unpack(self.color) end
+  function icon:IsDesaturated() return self.desaturated end
+  function icon:SetVertexColor(...) self.color={...} end
+  function icon:SetDesaturated(v) self.desaturated=v end
+  env[name],env[name.."Icon"]=button,icon
+  buttons[level],icons[level]=button,icon
+ end
+ env[name].menuList=info.menuList
+end
+env.ToggleDropDownMenu=function(_,_,frame)
+ for _,list in pairs({env.DropDownList1,env.DropDownList2}) do list.numButtons=0 end
+ frame.initialize(frame,1)
+end
+local profile={iconType="texture",iconValue="bookmark",texture="bookmark",iconColor={r=.1,g=.8,b=.9,a=.7}}
+local items={{text="External Friends",type="checkbox",iconProfile=profile}}
+check(legacy.BFL.Compat.OpenSimpleContextMenu({},"TintMenu",items),"legacy tinted context menu opens")
+equal(icons[1].color[3],.9,"legacy menu retains the profile's blue channel")
+check(icons[1].desaturated,"legacy menu neutralizes gold source artwork like the editor")
+buttons[1].hooks.OnHide(buttons[1])
+equal(icons[1].color[1],.6,"closing a BFL menu restores the previous shared icon tint")
+check(not icons[1].desaturated,"closing restores the previous icon saturation")
+local contextFrame=legacy.BFL.Compat.CreateContextMenu({},function(_,root)
+ legacy.BFL.Compat.PopulateSimpleMenu(root,{{text="Tags",children=items}})
+end)
+contextFrame.initialize(contextFrame,2,{{text="External Friends",icon="bookmark",BFL_MenuIconProfile=profile}})
+equal(icons[2].color[3],.9,"legacy description submenus retain icon profiles")
+env.DropDownList2.numButtons=0
+contextFrame.initialize(contextFrame,2,{{text="Uncolored",icon="book"}})
+equal(icons[2].color[1],.6,"rebuilding a visible submenu releases the old profile")
+check(not icons[2].desaturated,"pooled uncolored icons do not inherit saturation")
+
+local currentProfile
+local menu=legacy.BFL.Compat.CreateContextMenu({},function(_,root)
+ legacy.BFL.Compat.PopulateSimpleMenu(root,{{text="Tags",children={
+  {text="Saved tint",type="checkbox",getIconProfile=function() return currentProfile end},
+ }}})
+end)
+local children=buttons[1].menuList
+currentProfile=profile
+menu.initialize(menu,2,children)
+equal(icons[2].color[3],.9,"opening a stored legacy submenu uses the latest icon profile")
+env.DropDownList2.numButtons=0
+currentProfile={iconType="texture",iconValue="bookmark"}
+menu.initialize(menu,2,children)
+check(not icons[2].desaturated,"reopening a stored legacy submenu applies a tint reset")
 io.write("[OK] Context menu sections smoke: " .. assertions .. " assertions (native Forever/Classic queue helpers and real legacy fallback; mocked widgets/C APIs)\n")

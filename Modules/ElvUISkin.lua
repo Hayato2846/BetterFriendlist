@@ -859,7 +859,8 @@ function ElvUISkin:SkinFrames(E, S)
 
 	if scrollBar then
 		-- Use specific handler if available
-		if frame.MinimalScrollBar and S.HandleMinimalScrollBar then
+		local style = BFL:GetModule("ScrollbarStyle")
+		if frame.MinimalScrollBar and S.HandleMinimalScrollBar and not (style and style:IsModern(scrollBar)) then
 			pcall(S.HandleMinimalScrollBar, S, frame.MinimalScrollBar)
 		else
 			-- Fix: Wrap ScrollBar skinning in pcall to prevent crashes on malformed scrollbars
@@ -1525,26 +1526,6 @@ function ElvUISkin:HookFriendsList(E, S)
 			self:SkinModernScrollableHeader(S, button)
 		else
 			self:SkinLegacyGroupHeader(S, button)
-		end
-	end)
-	-- Hook Friend Button
-	hooksecurefunc(FriendsList, "UpdateFriendButton", function(_, button)
-		if self:IsSkinEnabled() and self:IsModernFriendsUIActive() then
-			self:SkinModernSocialCard(S, button)
-		elseif not button.BFL_ElvUILegacyFriendSkinned then
-			-- Don't full skin friend buttons as they are list items
-			-- BFL: Travelpass button should NOT be skinned (User request)
-			-- But we can skin the travel pass button in Retail only (not in Classic)
-			-- if not BFL.IsClassic and button.travelPassButton then
-			-- 	S:HandleButton(button.travelPassButton)
-			-- 	-- Ensure icon remains visible and sized correctly
-			-- 	if button.travelPassButton.NormalTexture then
-			-- 		button.travelPassButton.NormalTexture:SetAlpha(1)
-			-- 		button.travelPassButton.NormalTexture:SetSize(22, 22)
-			-- 		button.travelPassButton.NormalTexture:SetPoint("CENTER")
-			-- 	end
-			-- end
-			button.BFL_ElvUILegacyFriendSkinned = true
 		end
 	end)
 	-- Hook Invite Header
@@ -3044,6 +3025,45 @@ local function ApplyModernElvUIBackdrop(E, control, overrideR, overrideG, overri
 	return surface, bgR, bgG, bgB
 end
 
+local SCROLL_ARROW_ROTATION = { up = 0, down = math.pi, left = math.pi / 2, right = -math.pi / 2 }
+
+function ElvUISkin:CreateScrollbarArtwork(widget, direction)
+	local engine = self.ElvUIEngine or (BFL.GetElvUIEngine and BFL:GetElvUIEngine(false))
+	local arrowFile = engine and engine.Media and engine.Media.Textures and engine.Media.Textures.ArrowUp
+	if not arrowFile then return end
+
+	-- Paint child regions only. ElvUI's trim handler resizes steppers and uses vertical arrows.
+	local layer = CreateFrame("Frame", nil, widget, not direction and "BackdropTemplate" or nil)
+	layer:EnableMouse(false)
+	layer:Hide()
+	layer:SetAllPoints(widget)
+	layer:SetFrameLevel(widget:GetFrameLevel() + 1)
+	if direction then
+		local arrow = layer:CreateTexture(nil, "OVERLAY")
+		arrow:SetTexture(arrowFile)
+		arrow:SetSize(8, 8)
+		arrow:SetPoint("CENTER")
+		arrow:SetRotation(SCROLL_ARROW_ROTATION[direction])
+		return { layer = layer, arrow = arrow }
+	end
+	local solid = "Interface\\Buttons\\WHITE8X8"
+	layer:SetBackdrop({ bgFile = solid, edgeFile = solid, edgeSize = 1 })
+	return { layer = layer }
+end
+
+function ElvUISkin:PaintScrollbarArtwork(art, enabled, hot)
+	local engine = self.ElvUIEngine or (BFL.GetElvUIEngine and BFL:GetElvUIEngine(false))
+	local r, g, b = GetElvUIColor(engine and engine.media and engine.media.rgbvaluecolor, 1, 0.82, 0, 1)
+	if art.arrow then
+		if not hot then r, g, b = 1, 1, 1 end
+		art.arrow:SetVertexColor(r, g, b)
+	else
+		ApplyModernElvUIBackdrop(engine, art.layer, r, g, b, hot and 0.75 or 0.25)
+	end
+	art.layer:SetAlpha(enabled and 1 or 0.35)
+	art.layer:Show()
+end
+
 local function HideModernDropdownArrow(dropdown)
 	if not dropdown then
 		return
@@ -3495,22 +3515,17 @@ function ElvUISkin:SkinModernSocialCard(S, button)
 	-- BFL's faction mask follows Blizzard's rounded card atlas. Transfer the
 	-- color to ElvUI's rectangular backdrop and mix it with ElvUI's base color
 	-- so the signal stays visible without the fully saturated red/blue blocks.
-	local factionR, factionG, factionB
-	if button.FactionTint and button.FactionTint.IsShown and button.FactionTint:IsShown() then
-		if button.FactionTint.GetColorTexture then
-			factionR, factionG, factionB = button.FactionTint:GetColorTexture()
-		end
-		button.FactionTint:Hide()
-	end
+	local faction = button.BFL_FriendFactionColor
+	if button.FactionTint then button.FactionTint:Hide() end
 	local bgR, bgG, bgB = GetModernElvUIBackdropColors(self.ElvUIEngine)
-	if factionR and factionG and factionB and backdrop then
+	if faction and backdrop then
 		local factionMix = 0.22
 		ApplyModernElvUIBackdrop(
 			self.ElvUIEngine,
 			button,
-			bgR * (1 - factionMix) + factionR * factionMix,
-			bgG * (1 - factionMix) + factionG * factionMix,
-			bgB * (1 - factionMix) + factionB * factionMix
+			bgR * (1 - factionMix) + faction[1] * factionMix,
+			bgG * (1 - factionMix) + faction[2] * factionMix,
+			bgB * (1 - factionMix) + faction[3] * factionMix
 		)
 	else
 		ApplyModernElvUIBackdrop(self.ElvUIEngine, button)
@@ -3593,6 +3608,13 @@ local function GetActiveSettingsSkin(self)
 	if not self:IsSkinEnabled() then return nil end
 	local E = self.ElvUIEngine or (BFL.GetElvUIEngine and BFL:GetElvUIEngine(true))
 	return self.ElvUISkinProxy or (E and E.GetModule and E:GetModule("Skins")), E
+end
+
+function ElvUISkin:SkinOwnedDirectoryHeader(button)
+	local S = GetActiveSettingsSkin(self)
+	if not S then return false end
+	self:SkinModernDirectoryHeader(S, button)
+	return true
 end
 
 local function SkinSettingsStepper(S, button, direction)
@@ -4000,6 +4022,7 @@ function ElvUISkin:SkinModernFrames(E, S, frame, FriendsUI)
 		root.RequestsFrame and root.RequestsFrame.RealIDWarning and root.RequestsFrame.RealIDWarning.ContinueButton
 	)
 	self:SkinModernActionButton(S, root.BattleNetBar and root.BattleNetBar.MenuButton)
+	self:SkinModernActionButton(S, root.BattleNetBar and root.BattleNetBar.StyleSwitchButton)
 	self:SkinModernBorderlessActionButton(S, root.BattleNetBar and root.BattleNetBar.CopyBattleTagButton)
 	self:SkinModernBorderlessActionButton(S, root.BattleNetBar and root.BattleNetBar.NativeCopyBattleTagButton)
 	self:SkinModernBorderlessActionButton(S, frame.StreamerModeButton)

@@ -1,4 +1,4 @@
-# MSUF-Skinning-Analyse und BFL-Adaption
+# MSUF-Skinning-Analyse und BetterFriendlist-Adaption
 
 Stand: 2026-09-25
 Zielversion: BetterFriendlist 2.9.1
@@ -7,13 +7,13 @@ Zielversion: BetterFriendlist 2.9.1
 
 Analysiert wurde `MSUF_Suite (2).zip` aus dem Download-Verzeichnis (SHA-256: `66F1D724B92C3EB6338222C99C8293F98C3218A9C02B1A61BB7F9426D030A286`), insbesondere das enthaltene AddOn `MSUF_Suite_Skin` in Version `6.5-beta6`.
 
-Der MSUF-Code und seine Assets sind mit „All rights reserved“ und einer Einschränkung auf private Nutzung versehen. Deshalb wurden weder Quellcode noch Assets übernommen. Die BFL-Umsetzung ist eine eigenständige Implementierung der beobachteten Architekturprinzipien.
+Der MSUF-Code und seine Assets sind mit „All rights reserved“ und einer Einschränkung auf private Nutzung versehen. Deshalb wurden weder Quellcode noch Assets übernommen. Die BetterFriendlist-Umsetzung ist eine eigenständige Implementierung der beobachteten Architekturprinzipien.
 
 ## Architekturvergleich
 
-| Bereich | MSUF Suite Skin | BFL vor der Adaption | BFL 2.9.1 |
+| Bereich | MSUF Suite Skin | BetterFriendlist vor der Adaption | BetterFriendlist 2.9.1 |
 |---|---|---|---|
-| Zielerfassung | Explizite Adapter und geprüfte Control-Verträge | Explizite BFL-Pfade plus generische `SkinTree`-Erkennung | Bestehende Erfassung bleibt für den Erstaufbau; Repaints verwenden gebundene Renderer |
+| Zielerfassung | Explizite Adapter und geprüfte Control-Verträge | Explizite BetterFriendlist-Pfade plus generische `SkinTree`-Erkennung | Bestehende Erfassung bleibt für den Erstaufbau; Repaints verwenden gebundene Renderer |
 | Zustände | Schwache Target-Registries, Owner-Zuordnung | Reversible Zustände direkt am Frame, starke zentrale Registry | Reversible Zustände bleiben; zentrale Registry und Token-Consumer verwenden schwache Schlüssel |
 | Theme-Abhängigkeiten | Semantische Tokens mit gezielten Consumern | Globale Farbversion; Theme-Reapply konnte bekannte Frame-Bäume erneut durchlaufen | Renderer deklarieren ihre Tokens; nur abhängige Targets werden aktualisiert |
 | Rendering | Regionen einmal erzeugen/erfassen, danach direkte Referenzen lackieren | Gute Snapshot- und Region-Caches, aber Reapply über höhere Skin-Funktionen | Stabile Token-Tabellen plus direkte Renderer-Callbacks auf den bereits bekannten Targets |
@@ -55,7 +55,7 @@ Token-Renderer sind für folgende bestehende Primitiven gebunden:
 
 Reine Dark-/Custom-Palettenänderungen aktualisieren diese gebundenen Targets und überspringen `DarkTheme:SkinKnownFrames`. Erstaktivierung, Theme-Wechsel und strukturelle Reapply-Gründe verwenden weiterhin den vollständigen Erfassungspfad.
 
-## Bewusst beibehaltene BFL-Eigenschaften
+## Bewusst beibehaltene BetterFriendlist-Eigenschaften
 
 - Alle bisherigen reversiblen Snapshots für Alpha, Desaturation, Vertex-Farben, Blend-Modi, Fonts, Punkte, Größen, Sichtbarkeit und native Backdrops bleiben erhalten.
 - Retail-, Classic- und Forever-Pfade verwenden weiterhin dieselben öffentlichen Skin-Primitiven.
@@ -67,7 +67,7 @@ Reine Dark-/Custom-Palettenänderungen aktualisieren diese gebundenen Targets un
 
 Die Komplexität einer Palettenänderung richtet sich nun nach der Zahl der Consumer der tatsächlich geänderten Tokens. Unabhängige Controls werden nicht aufgerufen, Targets mit mehreren passenden Tokens werden pro Refresh nur einmal besucht, und ihre Renderer greifen auf bereits bekannte Regionen und Zustände zu.
 
-Der vollständige Frame-Pass bleibt absichtlich für strukturelle Änderungen erhalten. Damit wird der häufige Pfad (Farb- und Opacity-Regler sowie Reset einer Palette) beschleunigt, ohne die Robustheit bei dynamisch erzeugten Blizzard- oder BFL-Frames zu reduzieren.
+Der vollständige Frame-Pass bleibt absichtlich für strukturelle Änderungen erhalten. Damit wird der häufige Pfad (Farb- und Opacity-Regler sowie Reset einer Palette) beschleunigt, ohne die Robustheit bei dynamisch erzeugten Blizzard- oder BetterFriendlist-Frames zu reduzieren.
 
 ## Erweiterungsregel für neue Themes und Controls
 

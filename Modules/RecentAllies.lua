@@ -77,6 +77,21 @@ function RecentAllies:NormalizeList(values)
 	return result
 end
 
+function RecentAllies:IsStreamerModeActive()
+	local streamer = BFL.StreamerMode
+	return streamer and streamer:IsActive() or false
+end
+
+function RecentAllies:GetDisplayName(characterData, useFullName)
+	-- Both row renderers receive the readable character data from NormalizeAlly.
+	if characterData.fullName
+		and (useFullName or BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled())
+	then
+		return characterData.fullName
+	end
+	return characterData.name or characterData.fullName or UNKNOWN or ""
+end
+
 function RecentAllies:GetInteractionText(interaction)
 	local text = interaction.description
 	local context = interaction.contextData or {}
@@ -174,6 +189,8 @@ function RecentAllies:ShowActivityHistory(button)
 			end
 		end)
 		self.activityFrame = frame
+		local gamepad = BFL:GetModule("ForeverGamepad")
+		if gamepad then gamepad:WatchPanel(frame) end
 	end
 	local lines = { BFL.L.RECENT_ALLIES_ACTIVITY }
 	for _, interaction in ipairs(data.interactionData.interactions) do
@@ -182,7 +199,7 @@ function RecentAllies:ShowActivityHistory(button)
 		if not ok then stamp = "" end
 		lines[#lines + 1] = stamp .. "\n" .. self:GetInteractionText(interaction) .. "\n"
 	end
-	frame.title:SetText(data.characterData.fullName or data.characterData.name)
+	frame.title:SetText(self:GetDisplayName(data.characterData, true))
 	frame.text:SetText(table.concat(lines, "\n"))
 	frame:Show()
 	frame.child:SetHeight(math.max(1, frame.text:GetStringHeight()))
@@ -228,10 +245,11 @@ local function SetModernPartyButtonAtlas(texture, atlas)
 	BFL.SetTextureOrAtlas(texture, atlas)
 end
 
-function RecentAllies:ApplyEntryLayout(button, stateData)
+function RecentAllies:ApplyEntryLayout(button, stateData, tableRow)
 	local modern = IsModernSocialUIActive()
 	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	local _, themed = FriendsUI and FriendsUI.GetModernThemeColors and FriendsUI:GetModernThemeColors()
+	local palette, themed
+	if FriendsUI and FriendsUI.GetModernThemeColors then palette, themed = FriendsUI:GetModernThemeColors() end
 	local stateContainer = button.StateIconContainer
 	local pinDisplay = stateContainer.PinDisplay
 	local requestDisplay = stateContainer.FriendRequestPendingDisplay
@@ -239,7 +257,7 @@ function RecentAllies:ApplyEntryLayout(button, stateData)
 	local classText = characterData.Class
 	local mostRecentInteraction = characterData.MostRecentInteraction
 	local partyButton = button.PartyButton
-	partyButton.BFL_DarkForceFlatButton = modern and themed and true or nil
+	partyButton.BFL_DarkForceFlatButton = modern and themed and not palette.preserveNativeInviteButtons and true or nil
 
 	if not modern then
 		button.bflModernRecentAllyLayout = nil
@@ -275,8 +293,8 @@ function RecentAllies:ApplyEntryLayout(button, stateData)
 	end
 
 	button.bflModernRecentAllyLayout = true
-	local pinShown = stateData.pinExpirationDate ~= nil
-	local requestShown = stateData.friendRequestSentThisSession or stateData.hasFriendRequestPending or false
+	local pinShown, requestShown = self:GetStateIcons(stateData)
+
 	local stateWidth = (pinShown and 18 or 0) + (requestShown and 18 or 0)
 	if pinShown and requestShown then
 		stateWidth = stateWidth + 3
@@ -296,31 +314,35 @@ function RecentAllies:ApplyEntryLayout(button, stateData)
 	requestDisplay.Icon:SetPoint("TOPLEFT", 1, -1)
 	requestDisplay.Icon:SetPoint("BOTTOMRIGHT", -1, 1)
 
-	characterData:ClearAllPoints()
-	characterData:SetPoint("TOPLEFT", button.OnlineStatusIcon, "TOPRIGHT", 2, -2)
-	characterData:SetPoint("RIGHT", partyButton, "LEFT", -5, 0)
-
-	local nameWidth = characterData.Name:GetWidth() or 0
-	local levelWidth = characterData.Level:GetWidth() or 0
-	local usedBeforeClass = nameWidth + levelWidth + 29
-	local availableClassWidth = math.max(
-		1,
-		(characterData:GetWidth() or 0) - usedBeforeClass - stateWidth - (stateWidth > 0 and 2 or 0)
-	)
-	classText:ClearAllPoints()
-	classText:SetPoint("LEFT", characterData.LevelDivider, "RIGHT", 3, -1)
-	classText:SetWidth(math.min(classText:GetUnboundedStringWidth(), availableClassWidth))
-
 	stateContainer:ClearAllPoints()
 	stateContainer:SetSize(stateWidth, 18)
-	stateContainer:SetPoint("LEFT", classText, "RIGHT", stateWidth > 0 and 2 or 0, 0)
 	stateContainer:SetShown(stateWidth > 0)
+	if tableRow then
+		stateContainer:SetPoint("RIGHT", partyButton, "LEFT", -4, 0)
+	else
+		characterData:ClearAllPoints()
+		characterData:SetPoint("TOPLEFT", button.OnlineStatusIcon, "TOPRIGHT", 2, -2)
+		characterData:SetPoint("RIGHT", partyButton, "LEFT", -5, 0)
 
-	mostRecentInteraction:ClearAllPoints()
-	mostRecentInteraction:SetPoint("TOPLEFT", characterData.Name, "BOTTOMLEFT", 0, -1)
-	mostRecentInteraction:SetPoint("RIGHT", characterData, "RIGHT")
+		local nameWidth = characterData.Name:GetWidth() or 0
+		local levelWidth = characterData.Level:GetWidth() or 0
+		local usedBeforeClass = nameWidth + levelWidth + 29
+		local availableClassWidth = math.max(
+			1,
+			(characterData:GetWidth() or 0) - usedBeforeClass - stateWidth - (stateWidth > 0 and 2 or 0)
+		)
+		classText:ClearAllPoints()
+		classText:SetPoint("LEFT", characterData.LevelDivider, "RIGHT", 3, -1)
+		classText:SetWidth(math.min(classText:GetUnboundedStringWidth(), availableClassWidth))
+		stateContainer:SetPoint("LEFT", classText, "RIGHT", stateWidth > 0 and 2 or 0, 0)
 
-	partyButton:SetSize(34, 34)
+		mostRecentInteraction:ClearAllPoints()
+		mostRecentInteraction:SetPoint("TOPLEFT", characterData.Name, "BOTTOMLEFT", 0, -1)
+		mostRecentInteraction:SetPoint("RIGHT", characterData, "RIGHT")
+	end
+
+	local actionSize = tableRow and 20 or 34
+	partyButton:SetSize(actionSize, actionSize)
 	partyButton:ClearAllPoints()
 	partyButton:SetPoint("RIGHT", button, "RIGHT", -4, 0)
 	SetModernPartyButtonAtlas(partyButton:GetNormalTexture(), "common-button-tertiary-square-normal")
@@ -335,6 +357,7 @@ function RecentAllies:ApplyEntryLayout(button, stateData)
 		and "friends-icon-friendsAvailable"
 		or "friends-icon-friendsAvailable-dis"
 	BFL.SetTextureOrAtlas(partyButton.ActionIcon, partyAtlas, nil, true)
+	if tableRow then partyButton.ActionIcon:SetSize(16, 16) end
 	partyButton.ActionIcon:Show()
 end
 
@@ -694,8 +717,10 @@ function RecentAllies:OnLoad(frame)
 		elseif elementData.isDivider then
 			factory("BetterRecentAlliesDividerTemplate")
 		else
-			factory("BetterRecentAlliesEntryTemplate", function(button, elementData)
-				RecentAllies:InitializeEntry(button, elementData)
+			local tableView = BFL:GetModule("TableView")
+			factory(tableView and tableView:IsActive() and "BFLTableRecentAllyRowTemplate" or "BetterRecentAlliesEntryTemplate", function(button, elementData)
+				if tableView and tableView:IsActive() then tableView:UpdateRecentRow(RecentAllies, button, elementData)
+				else RecentAllies:InitializeEntry(button, elementData) end
 				button:SetScript("OnClick", function(btn, mouseButtonName)
 					if mouseButtonName == "LeftButton" then
 						PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -725,11 +750,19 @@ function RecentAllies:OnLoad(frame)
 		elseif elementData.isDivider then
 			return 16
 		end
-		return 53
+		local tableView = BFL:GetModule("TableView")
+		return tableView and tableView:IsActive() and tableView:EntryHeight("recent_allies", elementData) or 53
 	end)
 
-	BFL.InitScrollBoxListWithScrollBar(frame.ScrollBox, frame.ScrollBar, view)
+	-- Replacing the view releases the previous style's pooled rows. The binding
+	-- helper intentionally ignores repeated registrations of the same controls.
+	if self.view and frame.ScrollBox.SetView then
+		frame.ScrollBox:SetView(view)
+	else
+		BFL.InitScrollBoxListWithScrollBar(frame.ScrollBox, frame.ScrollBar, view)
+	end
 	self.view = view
+	self.tableStyle = BFL:GetModule("TableView") and BFL:GetModule("TableView"):IsActive() or false
 end
 
 function RecentAllies:InitializeHeader(header, elementData)
@@ -779,6 +812,23 @@ function RecentAllies:OnHide(frame)
 	end
 end
 
+function RecentAllies:OnStreamerModeChanged()
+	if self.activityFrame then self.activityFrame:Hide() end
+	if self.tooltipOwner and BFL_Tooltip and BFL_Tooltip:GetOwner() == self.tooltipOwner then
+		BFL_Tooltip:Hide()
+	end
+	self.tooltipOwner = nil
+	if self.menuOwner and Menu and Menu.GetManager then
+		local menu = Menu.GetManager():GetOpenMenu()
+		if menu and menu:GetOwnerRegion() == self.menuOwner then menu:Close() end
+	end
+	self.menuOwner = nil
+	local frame = BetterFriendsFrame and BetterFriendsFrame.RecentAlliesFrame
+	if frame and frame:IsVisible() then
+		self:Refresh(frame, ScrollBoxConstants.RetainScrollPosition)
+	end
+end
+
 -- Event handler (RecentAlliesListMixin:OnEvent)
 function RecentAllies:OnEvent(frame, event, ...)
 	if BFL.HasRecentAllies and (event == "RECENT_ALLIES_CACHE_UPDATE" or event == "RECENT_ALLIES_DATA_READY") then
@@ -800,6 +850,18 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 	-- A child can remain shown while its parent is closed. Deferred callers
 	-- must wait for OnShow to rebuild the list in that case.
 	if not (BetterFriendsFrame and BetterFriendsFrame:IsShown() and frame and frame:IsShown()) then return end
+	local tableView = BFL:GetModule("TableView")
+	local tableStyle = tableView and tableView:IsActive() or false
+	if BFL.HasRecentAllies and (self.tableStyle ~= tableStyle or not self.view) then
+		self.tableStyle = tableStyle
+		self:OnLoad(frame)
+	end
+	if tableView then tableView:RequestConfigure(frame, "recent_allies", frame.ScrollBox, frame.ScrollBar, true) end
+	local function RefreshDataProvider()
+		local dataProvider, stateIconCount = self:BuildDataProvider()
+		if tableStyle then tableView:SetRecentAlliesStateIconCount(frame.ScrollBox, stateIconCount) end
+		frame.ScrollBox:SetDataProvider(dataProvider, retainScrollPosition)
+	end
 	-- A cache refresh can recycle selected rows; discard the visible snapshot.
 	if self.activityFrame then self.activityFrame:Hide() end
 	if frame.selectedEntry then
@@ -817,7 +879,7 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 		if frame.UnavailableText then
 			frame.UnavailableText:Hide()
 		end
-		frame.ScrollBox:SetDataProvider(self:BuildDataProvider(), retainScrollPosition)
+		RefreshDataProvider()
 		return
 	end
 
@@ -848,8 +910,7 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 		return
 	end
 
-	local dataProvider = self:BuildDataProvider()
-	frame.ScrollBox:SetDataProvider(dataProvider, retainScrollPosition)
+	RefreshDataProvider()
 end
 
 -- Build data provider (RecentAlliesListMixin:BuildRecentAlliesDataProvider)
@@ -965,8 +1026,10 @@ function RecentAllies:InitializeFilterDropdown(dropdown)
 		return false
 	end
 	self.filterDropdown = dropdown
+	if BFL.PrepareOwnedMenuDropdown then BFL.PrepareOwnedMenuDropdown(dropdown) end
 	dropdown:SetupMenu(function(_, rootDescription)
 		self:PopulateFilterMenu(rootDescription)
+		BFL.SkinOwnedMenu(rootDescription)
 	end)
 	if dropdown.SetDefaultText then
 		dropdown:SetDefaultText(self:GetFilterDropdownText())
@@ -1060,6 +1123,10 @@ function RecentAllies:PartitionByPinAndLegacyState(recentAllies)
 	return convertedLegacyFriends, pinnedAllies, unpinnedAllies
 end
 
+function RecentAllies:GetStateIcons(stateData)
+	return stateData.pinExpirationDate ~= nil, stateData.friendRequestSentThisSession or stateData.hasFriendRequestPending or false
+end
+
 function RecentAllies:BuildDataProvider()
 	-- Get recent allies (presorted by pin state, online status, most recent interaction, alphabetically)
 	local recentAllies, usedNativeSearch = self:GetFilteredRecentAllies()
@@ -1084,14 +1151,24 @@ function RecentAllies:BuildDataProvider()
 		self:PartitionByPinAndLegacyState(recentAllies)
 
 	local dataProvider = CreateDataProvider()
+	local tableView = BFL:GetModule("TableView")
+	local tableStyle = tableView and tableView:IsActive()
+	local stateIconCount = 0
 	local function InsertGroup(allies, nativeFormat, fallbackLabel)
+		-- GetFilteredRecentAllies already created readable copies of these records.
+		if tableView then tableView:Sort("recent_allies", allies, nil, true) end
 		if #allies == 0 then
 			return
 		end
 		local onlineCount = 0
 		for _, ally in ipairs(allies) do
-			if type(ally.stateData) == "table" and ally.stateData.isOnline == true then
-				onlineCount = onlineCount + 1
+			local state = ally.stateData
+			if type(state) == "table" then
+				if state.isOnline == true then onlineCount = onlineCount + 1 end
+				if tableStyle and stateIconCount < 2 then
+					local pin, request = self:GetStateIcons(state)
+					stateIconCount = math.max(stateIconCount, (pin and 1 or 0) + (request and 1 or 0))
+				end
 			end
 		end
 		local headerText
@@ -1114,7 +1191,7 @@ function RecentAllies:BuildDataProvider()
 	InsertGroup(pinnedAllies, _G.SOCIAL_UI_RECENT_ALLIES_VIEW_HEADER_PINNED, BFL.L.RECENT_ALLIES_GROUP_PINNED)
 	InsertGroup(unpinnedAllies, _G.SOCIAL_UI_RECENT_ALLIES_VIEW_HEADER_UNPINNED, BFL.L.RECENT_ALLIES_GROUP_OTHER)
 
-	return dataProvider
+	return dataProvider, stateIconCount
 end
 
 -- Check if a recent ally matches the search text (locale-aware on 12.1.5).
@@ -1179,7 +1256,7 @@ function RecentAllies:SetLoadingSpinnerShown(frame, shown)
 end
 
 -- Initialize a recent ally entry button (RecentAlliesEntryMixin:Initialize)
-function RecentAllies:InitializeEntry(button, elementData)
+function RecentAllies:InitializeEntry(button, elementData, tableRow)
 	button.elementData = elementData
 
 	local characterData = elementData.characterData
@@ -1214,11 +1291,7 @@ function RecentAllies:InitializeEntry(button, elementData)
 	else
 		nameColor = FRIENDS_GRAY_COLOR
 	end
-	local displayName = BFL.AreRegionalUniqueNamesEnabled
-		and BFL.AreRegionalUniqueNamesEnabled()
-		and characterData.fullName
-		or characterData.name
-	displayName = displayName or characterData.fullName or UNKNOWN or ""
+	local displayName = self:GetDisplayName(characterData)
 	button.CharacterData.Name:SetText(nameColor:WrapTextInColorCode(displayName))
 	button.CharacterData.Name:SetWidth(math.min(button.CharacterData.Name:GetUnboundedStringWidth(), 150))
 
@@ -1247,9 +1320,7 @@ function RecentAllies:InitializeEntry(button, elementData)
 	end
 
 	-- Set most recent interaction (Line 2)
-	local mostRecentInteraction = interactionData.interactions
-		and #interactionData.interactions > 0
-		and interactionData.interactions[1]
+	local mostRecentInteraction = interactionData.interactions[1]
 	if mostRecentInteraction then
 		button.CharacterData.MostRecentInteraction:SetText(self:GetInteractionText(mostRecentInteraction))
 	else
@@ -1280,7 +1351,7 @@ function RecentAllies:InitializeEntry(button, elementData)
 
 	-- Field renamed in 12.0.5: hasFriendRequestPending -> friendRequestSentThisSession
 	button.StateIconContainer.FriendRequestPendingDisplay:SetShown(stateData.friendRequestSentThisSession or stateData.hasFriendRequestPending or false)
-	self:ApplyEntryLayout(button, stateData)
+	self:ApplyEntryLayout(button, stateData, tableRow)
 
 	-- Enable/disable party button based on online status
 	button.PartyButton:SetEnabled(not elementData._isMock and stateData.isOnline and characterData.fullName ~= nil
@@ -1311,6 +1382,7 @@ function RecentAllies:InitializeEntry(button, elementData)
 
 	-- Setup pin display tooltip
 	if button.StateIconContainer.PinDisplay then
+		if tableRow then button.StateIconContainer.PinDisplay:EnableMouse(true) end
 		button.StateIconContainer.PinDisplay:SetScript("OnEnter", function(self)
 			if stateData.pinExpirationDate then
 				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1338,6 +1410,7 @@ function RecentAllies:OpenMenu(button)
 	if not recentAllyData or recentAllyData._isMock or not recentAllyData.characterData.guid
 		or not recentAllyData.characterData.fullName
 	then return end
+	if self:IsStreamerModeActive() then recentAllyData.interactionData.note = nil end
 	local useFullName = BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled()
 	local contextData = {
 		recentAllyData = recentAllyData,
@@ -1357,6 +1430,7 @@ function RecentAllies:OpenMenu(button)
 	end
 
 	-- Use compatibility wrapper for Classic support
+	self.menuOwner = button
 	BFL.OpenContextMenu(button, bestMenu, contextData, contextData.name)
 end
 
@@ -1373,8 +1447,8 @@ function RecentAllies:BuildTooltip(button, tooltip)
 	local stateData = safeData.stateData
 	local interactionData = safeData.interactionData
 
-	-- Character name
-	GameTooltip_AddNormalLine(tooltip, characterData.fullName or characterData.name)
+	self.tooltipOwner = button
+	GameTooltip_AddNormalLine(tooltip, self:GetDisplayName(characterData, true))
 
 	-- Race and level
 	local raceInfo = C_CreatureInfo.GetRaceInfo(characterData.raceID)
@@ -1403,7 +1477,7 @@ function RecentAllies:BuildTooltip(button, tooltip)
 	end
 
 	-- Note
-	if interactionData.note and interactionData.note ~= "" then
+	if not self:IsStreamerModeActive() and interactionData.note and interactionData.note ~= "" then
 		GameTooltip_AddNormalLine(tooltip, BFL.L.RECENT_ALLIES_NOTE:format(interactionData.note))
 	end
 

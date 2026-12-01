@@ -207,17 +207,11 @@ local function GetCharacterProfileTarget(contextData)
 		return unitToken
 	end
 
-	local name = SafeValue(contextData, "name")
-	if type(name) ~= "string" or name == "" then
-		return nil
-	end
+	local fullName = BFL.GetUnitPopupCharacterName(contextData)
+	if not fullName then return nil end
 
-	local fullName = name
 	if not string.find(fullName, "-", 1, true) then
-		local server = SafeValue(contextData, "server")
-		if type(server) ~= "string" or server == "" then
-			server = GetCurrentRealmName()
-		end
+		local server = GetCurrentRealmName()
 		if type(server) == "string" and server ~= "" then
 			fullName = fullName .. "-" .. server
 		end

@@ -826,6 +826,11 @@ function FriendTagEditor:RefreshAfterDefinitionChange(reason)
 		BFL:ForceRefreshFriendsList()
 	end
 	self:Refresh()
+	local review = BFL:GetModule("LegacySettingsReview")
+	local settings = BFL:GetModule("Settings")
+	if settings and review and review.active and review.route == "headers" then
+		settings:RefreshGroupsTab()
+	end
 end
 
 function FriendTagEditor:OpenRestoreMenu(owner)

@@ -17,6 +17,8 @@ local function GetStatusDropdownInset()
 end
 
 local STYLE_MODERN = "modern"
+local STYLE_TABLE = "table"
+local function IsModernStyle(style) return style == STYLE_MODERN or style == STYLE_TABLE end
 local STYLE_LEGACY = "legacy"
 local MODERN_LAYOUT_KEY = "RetailModern"
 local LEGACY_LAYOUT_KEY = "Default"
@@ -25,6 +27,7 @@ local LEGACY_LAYOUT_KEY = "Default"
 -- Moving the gap itself shifts the visible scrollbar without changing row width.
 local MODERN_SCROLL_BOX_RIGHT_INSET = 18
 local MODERN_SCROLL_BAR_GAP = 7
+local MODERN_MSUF_SCROLL_BAR_GAP = 6
 local MODERN_SCROLL_BAR_WIDTH = 8
 local MODERN_TOP_CONTROL_HEIGHT = 29
 local MODERN_DIRECTORY_HEADER_HEIGHT = 28
@@ -48,6 +51,7 @@ local POPULATED_ONLY_SECTIONS = {
 }
 
 FriendsUI.STYLE_MODERN = STYLE_MODERN
+FriendsUI.STYLE_TABLE = STYLE_TABLE
 FriendsUI.STYLE_LEGACY = STYLE_LEGACY
 FriendsUI.MODERN_LAYOUT_KEY = MODERN_LAYOUT_KEY
 FriendsUI.LEGACY_LAYOUT_KEY = LEGACY_LAYOUT_KEY
@@ -588,6 +592,12 @@ local function ApplyModernControlTheme(control, palette, themed)
 	end
 	if themed and not palette.externalControls then
 		local SkinEngine = BFL:GetModule("SkinEngine")
+		if SkinEngine and SkinEngine.IsMSUFControl and SkinEngine:IsMSUFControl(control) then
+			if SkinEngine:IsMSUFControl(control, "dropdown") then return end
+			local enabled = not control.IsEnabled or control:IsEnabled()
+			ApplyThemedFontColor(control, GetControlFontString(control), enabled and palette.text or palette.disabledText, true)
+			return
+		end
 		if SkinEngine and control.BFL_DarkButtonSkinned and SkinEngine:IsActive() then
 			-- Stateful buttons own their backdrop and label colors, including when disabled.
 			SkinEngine:RefreshButtonRenderer(control)
@@ -673,12 +683,50 @@ local function SetModernSideTabGlowTheme(tab, palette, themed)
 	end
 end
 
+local function GetSideTabIcon(tab)
+	local layer = tab.BFL_ThemedIconLayer
+	if layer and layer:IsShown() then return layer.Icon end
+	return tab.Icon or tab.icon
+end
+
+local function SetSideTabIconLayer(tab, enabled)
+	local nativeIcon = tab.Icon or tab.icon
+	if not nativeIcon then return end
+	local layer = tab.BFL_ThemedIconLayer
+	if enabled then
+		-- The flat shell does not use Blizzard's side-tab art or its Forever
+		-- clipping mask. Keep the glyph above the reversible skin backdrop.
+		if not layer then
+			layer = CreateFrame("Frame", nil, tab)
+			layer:EnableMouse(false)
+			layer:SetAllPoints(tab)
+			layer.BFL_DarkManagedSubtree = true
+			layer.Icon = layer:CreateTexture(nil, "OVERLAY", nil, 4)
+			tab.BFL_ThemedIconLayer = layer
+		end
+		layer:SetFrameLevel(tab:GetFrameLevel() + 2)
+		nativeIcon:Hide()
+		layer:Show()
+	elseif layer and layer:IsShown() then
+		layer:Hide()
+		nativeIcon:Show()
+	end
+end
+
 local function ApplyModernSideTabTheme(tab, palette, themed, selected)
 	if not tab then
 		return
 	end
 	local SkinEngine = BFL:GetModule("SkinEngine")
-	if themed and SkinEngine and SkinEngine.IsActive and SkinEngine:IsActive() then
+	local skinActive = themed and SkinEngine and SkinEngine.IsActive and SkinEngine:IsActive()
+	local theme = FriendsUI.currentTheme
+	SetSideTabIconLayer(tab, skinActive and (theme == "dark" or theme == "custom"))
+	if themed and SkinEngine and SkinEngine.SkinMSUFControl and SkinEngine:SkinMSUFControl(tab, "tab", selected) then
+		SkinEngine:SetFrameSize(tab, MODERN_THEMED_SIDE_TAB_WIDTH, tab:GetHeight())
+		SetModernSideTabGlowTheme(tab, palette, true)
+		return
+	end
+	if skinActive then
 		tab.BFL_DarkManagedSelection = selected == true
 		tab.BFL_DarkTabButton = true
 		tab.BFL_DarkPreserveTabBackgroundOnPress = true
@@ -755,7 +803,7 @@ function FriendsUI:GetModernThemeColors(theme)
 		self.modernThemeColorsVersion = colorVersion
 		return colors, true
 	end
-	if theme ~= "dark" and theme ~= "custom" then
+	if theme ~= "dark" and theme ~= "custom" and theme ~= "atrocity" and theme ~= "msuf" then
 		return MODERN_BLIZZARD_THEME_COLORS, false
 	end
 
@@ -782,6 +830,7 @@ function FriendsUI:GetModernThemeColors(theme)
 		scrollThumb = CopyThemeColor(colors.scrollThumb, { 0.42, 0.42, 0.44, 0.78 }),
 		icon = CopyThemeColor(colors.icon, { 1, 0.82, 0, 0.90 }),
 	}
+	if theme == "msuf" then resolved.tabIcon = resolved.text end
 	self.modernThemeColors = resolved
 	self.modernThemeColorsTheme = theme
 	self.modernThemeColorsVersion = colorVersion
@@ -888,7 +937,8 @@ local function ApplySectionIcon(texture, definition, selected)
 		return
 	end
 	local palette, themed = FriendsUI:GetModernThemeColors()
-	local tabIcon = definition.tab and (definition.tab.Icon == texture or definition.tab.icon == texture)
+	local themedColor = palette.tabIcon or palette.accent
+	local tabIcon = definition.tab and GetSideTabIcon(definition.tab) == texture
 	local disabled = tabIcon and definition.tab.IsEnabled and not definition.tab:IsEnabled()
 	if definition.customTexture then
 		texture:SetTexture(definition.customTexture)
@@ -899,14 +949,14 @@ local function ApplySectionIcon(texture, definition, selected)
 		-- desaturation so EUI's accent remains pure instead of mixing with the
 		-- source artwork's baked gold.
 		texture:SetDesaturated(themed or disabled)
-		local color = themed and palette.accent
+		local color = themed and themedColor
 			or (selected and CUSTOM_TAB_ICON_ACTIVE_COLOR or CUSTOM_TAB_ICON_INACTIVE_COLOR)
 		local multiplier = themed and not selected and (tonumber(palette.customTabInactiveMultiplier) or 1) or 1
 		texture:SetVertexColor(color[1] * multiplier, color[2] * multiplier, color[3] * multiplier, 1)
 	else
 		ApplyAtlasTexture(texture, selected and definition.activeAtlas or definition.inactiveAtlas, definition.fallback)
 		texture:SetDesaturated(themed or disabled)
-		local color = themed and palette.accent or MODERN_BLIZZARD_THEME_COLORS.control
+		local color = themed and themedColor or MODERN_BLIZZARD_THEME_COLORS.control
 		texture:SetVertexColor(color[1], color[2], color[3], 1)
 	end
 	-- Keep content above mirrored tab artwork, including after a skin has
@@ -980,7 +1030,7 @@ function FriendsUI:GetDefaultRequestedStyle(isRetail)
 end
 
 function FriendsUI:ResolveRequestedStyle(storedStyle, isRetail, onboardingVersion, requiredOnboardingVersion)
-	if storedStyle == STYLE_MODERN or storedStyle == STYLE_LEGACY then
+	if IsModernStyle(storedStyle) or storedStyle == STYLE_LEGACY then
 		return storedStyle
 	end
 	if isRetail == true and (tonumber(onboardingVersion) or 0) < (tonumber(requiredOnboardingVersion) or 1) then
@@ -990,13 +1040,14 @@ function FriendsUI:ResolveRequestedStyle(storedStyle, isRetail, onboardingVersio
 end
 
 function FriendsUI:ComputeEffectiveStyle(requestedStyle, isRetail, socialUIAvailable, forceModern)
-	if requestedStyle ~= STYLE_MODERN then
+	if not IsModernStyle(requestedStyle) then
 		return STYLE_LEGACY
 	end
 	if isRetail ~= true or (socialUIAvailable ~= true and forceModern ~= true) then
 		return STYLE_LEGACY
 	end
-	return STYLE_MODERN
+	if requestedStyle == STYLE_TABLE and not BFL.HasModernScrollBox then return STYLE_LEGACY end
+	return requestedStyle
 end
 
 function FriendsUI:IsSocialUIAvailable()
@@ -1062,10 +1113,19 @@ function FriendsUI:GetAppliedStyle()
 end
 
 function FriendsUI:IsModernActive()
-	return self:GetAppliedStyle() == STYLE_MODERN
+	return IsModernStyle(self:GetAppliedStyle())
+end
+
+function FriendsUI:IsTableActive()
+	return self:GetAppliedStyle() == STYLE_TABLE
+end
+
+function FriendsUI:IsTableStyleSelectable()
+	return self:IsModernStyleSelectable() and BFL.HasModernScrollBox == true
 end
 
 function FriendsUI:GetLayoutKeyForStyle(style)
+	if style == STYLE_TABLE then return "RetailTable" end
 	return style == STYLE_MODERN and MODERN_LAYOUT_KEY or LEGACY_LAYOUT_KEY
 end
 
@@ -1074,7 +1134,7 @@ function FriendsUI:GetLayoutKey()
 end
 
 function FriendsUI:ShouldShowInvitesInline(style)
-	return (style or self:GetAppliedStyle()) ~= STYLE_MODERN
+	return not IsModernStyle(style or self:GetAppliedStyle())
 end
 
 function FriendsUI:GetSectionDefinitions()
@@ -1109,9 +1169,15 @@ function FriendsUI:GetSideTabPosition()
 	return db and db.modernSideTabPosition == "left" and "left" or "right"
 end
 
+function FriendsUI:GetSideTabFitInset()
+	return MODERN_THEMED_SIDE_TAB_WIDTH + math.max(0, self:GetNavigationTabOffsetX(true))
+end
+
 function FriendsUI:SetSideTabPosition(position)
 	SetDBValue("modernSideTabPosition", position == "left" and "left" or "right")
 	self:RefreshFriendTabSettings()
+	local msuf = self.currentTheme == "msuf" and BFL:GetModule("MSUFSkin")
+	if msuf and BetterFriendsFrame then msuf:RefreshMainWindow(BetterFriendsFrame) end
 	local frameSettings = BFL:GetModule("FrameSettings")
 	if frameSettings and frameSettings.db then frameSettings:ApplyClamping() end
 	local settings = BFL:GetModule("Settings")
@@ -1602,8 +1668,10 @@ function FriendsUI:CreateModernRoot()
 	self.root = root
 
 	if root.FilterBar.SortButton.SetupMenu then
+		if BFL.PrepareOwnedMenuDropdown then BFL.PrepareOwnedMenuDropdown(root.FilterBar.SortButton) end
 		root.FilterBar.SortButton:SetupMenu(function(_, rootDescription)
 			self:PopulateSortMenu(rootDescription)
+			BFL.SkinOwnedMenu(rootDescription)
 		end)
 	else
 		root.FilterBar.SortButton:SetScript("OnClick", function(button)
@@ -1710,6 +1778,8 @@ function FriendsUI:CreateNavigationTabs()
 	self.sideTabs = {}
 	for index, definition in ipairs(SECTION_DEFINITIONS) do
 		local tab = CreateFrame("Button", nil, self.root, "BFLModernSideTabTemplate")
+		tab.BFL_DarkManagedSubtree = true
+		tab.BFL_SideTabInnerEdge = self:GetSideTabPosition() == "left" and "RightEdge" or "LeftEdge"
 		tab.sectionID = definition.id
 		tab.activeAtlas = definition.activeAtlas
 		tab.inactiveAtlas = definition.inactiveAtlas
@@ -1791,9 +1861,10 @@ function FriendsUI:AnchorSideTabContents(tab, definition, pressed)
 	local hasCount = tab.Count and tab.Count:IsShown()
 	local x, y = 0, hasCount and 5 or 0
 	if not flat then x, y = self:GetSideTabIconAnchorOffsets(tab, definition, hasCount) end
-	if tab.Icon then
-		tab.Icon:ClearAllPoints()
-		tab.Icon:SetPoint("CENTER", tab, "CENTER", x + (pressed and 1 or 0), y - (pressed and 1 or 0))
+	local icon = GetSideTabIcon(tab)
+	if icon then
+		icon:ClearAllPoints()
+		icon:SetPoint("CENTER", tab, "CENTER", x + (pressed and 1 or 0), y - (pressed and 1 or 0))
 	end
 	if tab.Count then
 		tab.Count:ClearAllPoints()
@@ -1913,6 +1984,15 @@ function FriendsUI:ShouldStartRequestGlow(newInvite, selectedSection)
 	return newInvite == true and (selectedSection or self.selectedSection) ~= "friend_requests"
 end
 
+function FriendsUI:GetNavigationTabOffsetX(themed)
+	if self.currentTheme == "elvui" then return 2 end
+	if not themed then return 0 end
+	-- Align the Atrocity tab edge with the outer frame edge.
+	if self.currentTheme == "atrocity" then return 0 end
+	if self.currentTheme == "msuf" then return 0 end
+	return MODERN_THEMED_SIDE_TAB_OFFSET_X
+end
+
 function FriendsUI:LayoutNavigationTabs(sectionIDs, themed)
 	if not self.sideTabs then
 		return
@@ -1936,12 +2016,13 @@ function FriendsUI:LayoutNavigationTabs(sectionIDs, themed)
 	local left = self:GetSideTabPosition() == "left"
 	local elvui = self.currentTheme == "elvui"
 	local point, relativePoint = left and "TOPRIGHT" or "TOPLEFT", left and "TOPLEFT" or "TOPRIGHT"
-	local offset = elvui and 2 or (themed and MODERN_THEMED_SIDE_TAB_OFFSET_X or 0)
+	local offset = self:GetNavigationTabOffsetX(themed)
 	local previous
 	for _, sectionID in ipairs(orderedSections) do
 		local definition = SECTION_BY_ID[sectionID]
 		local tab = definition and definition.tab
 		if tab then
+			tab.BFL_SideTabInnerEdge = left and "RightEdge" or "LeftEdge"
 			self:ApplySideTabDirection(tab)
 			self:AnchorSideTabContents(tab, definition)
 			tab:ClearAllPoints()
@@ -1967,7 +2048,7 @@ function FriendsUI:UpdateSideTabContents(tab, definition, count, selected, skinS
 	if tab.SelectedTexture then
 		tab.SelectedTexture:SetShown(selected)
 	end
-	local icon = tab.Icon or tab.icon
+	local icon = GetSideTabIcon(tab)
 	ApplySectionIcon(icon, definition, selected)
 	if icon then
 		icon:SetAlpha(tab:IsEnabled() and 1 or 0.5)
@@ -1976,13 +2057,13 @@ function FriendsUI:UpdateSideTabContents(tab, definition, count, selected, skinS
 		tab.Count:SetDrawLayer("OVERLAY", 5)
 		tab.Count:SetShown(count > 0)
 		tab.Count:SetText(count > 0 and count or "")
-		if tab.Icon then
+		if icon then
 			local offsetX, offsetY = 0, count > 0 and 5 or 0
 			if not skinSideTabs then
 				offsetX, offsetY = self:GetSideTabIconAnchorOffsets(tab, definition, count > 0)
 			end
-			tab.Icon:ClearAllPoints()
-			tab.Icon:SetPoint("CENTER", tab, "CENTER", offsetX, offsetY)
+			icon:ClearAllPoints()
+			icon:SetPoint("CENTER", tab, "CENTER", offsetX, offsetY)
 		end
 	end
 end
@@ -1998,7 +2079,7 @@ function FriendsUI:RenderSettingsNavigationTab(tab, sectionID, count, selected)
 	self:AnchorSideTabContents(tab, definition)
 	-- The themed button renderer can hide regions it considers chrome.
 	-- Paint the preview icon above the tab shell using the same section art.
-	local icon = tab.Icon or tab.icon
+	local icon = GetSideTabIcon(tab)
 	if icon then
 		ApplySectionIcon(icon, definition, selected)
 		icon:SetDrawLayer("OVERLAY", 4)
@@ -2050,7 +2131,7 @@ function FriendsUI:RefreshNavigation()
 		tab:SetShown(available)
 		local selected = enabled and self.selectedSection == definition.id
 		self:UpdateSideTabContents(tab, definition, counts[definition.id] or 0, selected, skinSideTabs)
-		local icon = tab.Icon or tab.icon
+		local icon = GetSideTabIcon(tab)
 		if icon and disabledByStoryRaid then
 			icon:SetDesaturated(true)
 		end
@@ -2079,6 +2160,8 @@ function FriendsUI:RefreshNavigation()
 	elseif self.root and self.root:IsShown() then
 		self:ApplyTheme(self.currentTheme)
 	end
+	local gamepad = BFL:GetModule("ForeverGamepad")
+	if gamepad then gamepad:RequestRefresh(true) end
 end
 
 function FriendsUI:RefreshModernSideTabSelection()
@@ -2105,7 +2188,9 @@ function FriendsUI:RefreshModernSideTabSelection()
 			if tab.HighlightTexture then
 				tab.HighlightTexture:SetShown(tab:IsEnabled() and BFL:IsRegionMouseOver(tab))
 			end
-			if useSkinEngine then
+			local skinned = useSkinEngine and SkinEngine.SkinMSUFControl and SkinEngine:SkinMSUFControl(tab, "tab", selected)
+			if useSkinEngine and not skinned then
+				ApplySectionIcon(GetSideTabIcon(tab), definition, selected)
 				tab.BFL_DarkManagedSelection = selected
 				tab.BFL_DarkButtonStateKey = nil
 				SkinEngine:ApplyButtonState(tab)
@@ -2161,58 +2246,45 @@ function FriendsUI:StopRequestGlow()
 	end
 end
 
-function FriendsUI:FormatBattleTagDisplay(battleTag, streamerActive, streamerHeader)
-	local _, themed = self:GetModernThemeColors()
-	local display = streamerActive and streamerHeader or battleTag
-	local marker = not (themed or streamerActive) and display:find("#", 1, true)
-	if marker then
-		return display:sub(1, marker - 1) .. "|cff416380" .. display:sub(marker) .. "|r"
-	end
-	return display
-end
-
-function FriendsUI:RefreshBattleTag()
-	if not (self.root and BetterFriendsFrame and BetterFriendsFrame.FriendsTabHeader) then
-		return
-	end
-	if not BetterFriendsFrame:IsShown() then
+function FriendsUI:RefreshBattleTag(frame, allowHidden)
+	frame = frame or BetterFriendsFrame
+	local header = frame and frame.FriendsTabHeader
+	local bnetFrame = header and header.BattlenetFrame
+	local tag = bnetFrame and bnetFrame.Tag
+	if not tag then return false end
+	if not allowHidden and not frame:IsShown() then
 		self.battleTagDirty = true
 		return false
 	end
 	self.battleTagDirty = nil
-	local header = BetterFriendsFrame.FriendsTabHeader
-	local bnetFrame = header.BattlenetFrame
-	if bnetFrame and bnetFrame.Tag then
-		local PreviewMode = BFL:GetModule("PreviewMode")
-		local previewBattleTag = PreviewMode
-			and PreviewMode.GetPreviewBattleTag
-			and PreviewMode:GetPreviewBattleTag()
-		local bar = self.root.BattleNetBar
-		if bar.NativeCopyBattleTagButton then
-			local useNativeButton = not previewBattleTag and BNConnected()
-			SafeShow(bar.NativeCopyBattleTagButton, useNativeButton)
-			SafeShow(bar.CopyBattleTagButton, not useNativeButton)
-		end
 
-		local battleTag = previewBattleTag
-		if not battleTag and BNGetInfo then
-			local ok, _, realBattleTag = pcall(BNGetInfo)
-			if ok and not BFL:IsSecret(realBattleTag) then
-				battleTag = realBattleTag
-			end
-		end
-		self.battleTag = battleTag
-		if battleTag then
-			local StreamerMode = BFL.StreamerMode or BFL:GetModule("StreamerMode")
-			local streamerActive = StreamerMode and StreamerMode.IsActive and StreamerMode:IsActive()
-			local streamerHeader = BetterFriendlistDB and BetterFriendlistDB.streamerModeHeaderText
-			bnetFrame.Tag:SetText(self:FormatBattleTagDisplay(battleTag, streamerActive, streamerHeader))
-		end
+	local _, themed = self:GetModernThemeColors()
+	local text, battleTag, previewBattleTag = BFL.FrameInitializer:GetBattleTagDisplay(self:IsModernActive() and themed)
+	self.battleTag = battleTag
+
+	local bar = self.root and self.root.BattleNetBar
+	if bar then
+		local hasCopy = self:IsModernActive() and battleTag and battleTag ~= ""
+		local useNative = hasCopy and bar.NativeCopyBattleTagButton and not previewBattleTag and BNConnected()
+		SafeShow(bar.NativeCopyBattleTagButton, useNative)
+		SafeShow(bar.CopyBattleTagButton, hasCopy and not useNative)
 	end
+
+	tag:SetText(text)
+	self:LayoutBattleTagText(frame, bnetFrame)
+	if not bnetFrame.bflBattleTagSizeHook then
+		bnetFrame:HookScript("OnSizeChanged", function()
+			if frame:IsShown() then self:LayoutBattleTagText(frame, bnetFrame) end
+		end)
+		bnetFrame.bflBattleTagSizeHook = true
+	end
+	return text ~= ""
 end
 
 function FriendsUI:CopyBattleTag()
-	self:RefreshBattleTag()
+	local streamer = BFL.StreamerMode or BFL:GetModule("StreamerMode")
+	if streamer and streamer.IsActive and streamer:IsActive() then return end
+	if not self:RefreshBattleTag() then return end
 	local value = self.battleTag
 	if not value or value == "" then
 		return
@@ -2244,6 +2316,12 @@ function FriendsUI:RefreshSortButtonText()
 		end
 		text = text .. ")"
 	end
+	local tableView = BFL:GetModule("TableView")
+	if self:IsTableActive() and tableView then
+		local layout = tableView:GetLayout("friends")
+		local column = layout.sort and tableView:FindColumn("friends", layout.sort.id)
+		if column then text = tableView:Title(column) .. (layout.sort.descending and " v" or " ^") end
+	end
 	if BFL.SetDropdownText then
 		BFL.SetDropdownText(button, text)
 	elseif button.SetText then
@@ -2252,9 +2330,70 @@ function FriendsUI:RefreshSortButtonText()
 	self:ConstrainModernDropdownText(button, 1)
 end
 
+local function ApplyBattleNetActionTheme(button, palette, themed)
+	if not button then return end
+	ApplyModernControlTheme(button, palette, themed)
+	SetTextureDesaturated(button.Icon, themed)
+	ApplyTextureColor(button.Icon, themed and OpaqueThemeColor(palette.accent) or MODERN_BLIZZARD_THEME_COLORS.control)
+end
+
+function FriendsUI:UpdateStyleSwitchButton(bar)
+	bar = bar or self.root and self.root.BattleNetBar
+	local button = bar and bar.StyleSwitchButton
+	if not button then return end
+	local db = GetDB()
+	if not (self:IsModernActive() and self:IsTableStyleSelectable() and db and db.showInterfaceStyleSwitch == true) then
+		button:Hide()
+		return
+	end
+	if not button.bflStyleSwitchInitialized then
+		button:SetScript("OnClick", function()
+			if self:SetStyle(self:IsTableActive() and STYLE_MODERN or STYLE_TABLE) then
+				local settings = BFL:GetModule("Settings")
+				if settings and settings.RefreshGeneralTab then settings:RefreshGeneralTab() end
+			end
+		end)
+		button:SetScript("OnEnter", function(owner)
+			GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+			GameTooltip:SetText(owner.tooltipText)
+			GameTooltip:Show()
+		end)
+		button:SetScript("OnLeave", GameTooltip_Hide)
+		button.bflStyleSwitchInitialized = true
+	end
+	local target = self:IsTableActive() and STYLE_MODERN or STYLE_TABLE
+	local label = target == STYLE_TABLE and GetL().TABLE_STYLE or GetL().SETTINGS_FRIENDS_UI_STYLE_MODERN
+	button.tooltipText = string.format(GetL().TABLE_SWITCH_TO, label)
+	button.Icon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\" .. (target == STYLE_TABLE and "table.blp" or "layout.blp"))
+	button:SetSize(bar.MenuButton:GetSize())
+	button:ClearAllPoints()
+	button:SetPoint("RIGHT", bar.MenuButton, "LEFT", -5, 0)
+	ApplyBattleNetActionTheme(button, self:GetModernThemeColors())
+	button:Show()
+	return button
+end
+
+function FriendsUI:LayoutBattleTagText(frame, bnetFrame)
+	local left, right, copy = 4, 4, 0
+	local bar = self.root and self.root.BattleNetBar
+	if self:IsModernActive() and bar and bnetFrame:GetParent() == bar then
+		left, right = 7, 7
+		local status = frame.FriendsTabHeader.StatusDropdown
+		if status and status:IsShown() then
+			left = math.max(left, GetStatusDropdownInset() - GetPortraitHeaderInset() + status:GetWidth() + 4)
+		end
+		local streamerButton = frame.StreamerModeButton
+		if streamerButton and streamerButton:IsShown() then right = streamerButton:GetWidth() + 14 end
+		local button, native = bar.CopyBattleTagButton, bar.NativeCopyBattleTagButton
+		if button:IsShown() or (native and native:IsShown()) then copy = button:GetWidth() + 8 end
+	end
+
+	BFL.FrameInitializer:LayoutBattleTagText(bnetFrame, left, right, copy)
+end
+
 function FriendsUI:LayoutBattleTagActions(bar, header, streamerButton)
+	local frame = BetterFriendsFrame
 	if not bar then
-		local frame = BetterFriendsFrame
 		bar = self.root and self.root.BattleNetBar
 		header = frame and frame.FriendsTabHeader
 		streamerButton = frame and frame.StreamerModeButton
@@ -2270,10 +2409,11 @@ function FriendsUI:LayoutBattleTagActions(bar, header, streamerButton)
 	menu:SetSize(menuSize, menuSize)
 	menu:ClearAllPoints()
 	menu:SetPoint("RIGHT", bar, "RIGHT", -8, offsetY)
+	local styleSwitch = self:UpdateStyleSwitchButton(bar)
 
 	bnetFrame:ClearAllPoints()
 	bnetFrame:SetPoint("LEFT", bar, "LEFT", GetPortraitHeaderInset(), offsetY)
-	bnetFrame:SetPoint("RIGHT", menu, "LEFT", -7, offsetY)
+	bnetFrame:SetPoint("RIGHT", styleSwitch or menu, "LEFT", -7, offsetY)
 	local status = header.StatusDropdown
 	if status then
 		status:ClearAllPoints()
@@ -2298,6 +2438,7 @@ function FriendsUI:LayoutBattleTagActions(bar, header, streamerButton)
 		streamerButton:SetSize(20, 20)
 		streamerButton:SetFrameLevel(bar:GetFrameLevel() + 4)
 	end
+	if frame then self:LayoutBattleTagText(frame, bnetFrame) end
 end
 
 function FriendsUI:ApplyBattleNetHeaderTheme(bar, tagFrame, status, palette, themed)
@@ -2306,7 +2447,8 @@ function FriendsUI:ApplyBattleNetHeaderTheme(bar, tagFrame, status, palette, the
 	ApplyModernAtlasColor(tagFrame.Background, palette.control, themed)
 	SafeShow(tagFrame.Background, not (themed and palette.transparentBattleNetBar))
 	ApplyModernControlTheme(status, palette, themed)
-	ApplyModernControlTheme(bar.MenuButton, palette, themed)
+	ApplyBattleNetActionTheme(bar.MenuButton, palette, themed)
+	ApplyBattleNetActionTheme(bar.StyleSwitchButton, palette, themed)
 	ApplyModernOwnedSurface(tagFrame, palette.control, themed and not palette.externalControls)
 	local engine = themed and not palette.externalControls and BFL:GetModule("SkinEngine")
 	if engine and engine.StyleBackdrop then
@@ -2319,8 +2461,6 @@ function FriendsUI:ApplyBattleNetHeaderTheme(bar, tagFrame, status, palette, the
 			ApplyTextureColor(texture, copyColor)
 		end
 	end
-	SetTextureDesaturated(bar.MenuButton.Icon, themed)
-	ApplyTextureColor(bar.MenuButton.Icon, themed and OpaqueThemeColor(palette.accent) or MODERN_BLIZZARD_THEME_COLORS.control)
 end
 
 function FriendsUI:GetSortMenuItems()
@@ -2981,6 +3121,10 @@ end
 
 function FriendsUI:StyleModernWhoHeader(button)
 	SetModernHeaderHeight(button, MODERN_DIRECTORY_HEADER_HEIGHT)
+	if button and self.currentTheme == "elvui" then
+		local skin = BFL:GetModule("ElvUISkin")
+		if skin and skin:SkinOwnedDirectoryHeader(button) then return end
+	end
 	ApplyModernDirectoryHeaderVisual(button)
 end
 
@@ -3156,7 +3300,7 @@ function FriendsUI:ApplyModernSectionTopChrome(sectionID)
 	-- Flat themes already own their surface. Only Blizzard uses the native
 	-- warm transition; section changes must not reveal it again.
 	local _, themed = self:GetModernThemeColors()
-	SafeShow(self.root.TopFade, not themed)
+	SafeShow(self.root.TopFade, not themed and not self:IsTableActive())
 	SafeShow(self.root.TopDivider, sectionID ~= "raid")
 end
 
@@ -3398,7 +3542,6 @@ function FriendsUI:RestoreLegacyHeaderActions()
 	if not BetterFriendsFrame or self.appliedStyle ~= STYLE_LEGACY then
 		return
 	end
-
 	local streamerButton = BetterFriendsFrame.StreamerModeButton
 	local helpButton = BetterFriendsFrame.HelpButton
 	if streamerButton then
@@ -3407,11 +3550,7 @@ function FriendsUI:RestoreLegacyHeaderActions()
 		-- cannot leave the shared button attached to Modern's hidden hierarchy.
 		streamerButton:SetParent(BetterFriendsFrame)
 		streamerButton:ClearAllPoints()
-		if BFL.IsClassic then
-			streamerButton:SetPoint("RIGHT", BetterFriendsFrame.CloseButton, "LEFT", -4, 0)
-		else
-			streamerButton:SetPoint("TOPRIGHT", BetterFriendsFrame.CloseButton, "TOPLEFT", 1, 1)
-		end
+		streamerButton:SetPoint("RIGHT", BetterFriendsFrame.WindowLockButton or BetterFriendsFrame.CloseButton, "LEFT", -1, 0)
 		streamerButton:SetSize(24, 24)
 		streamerButton:SetFrameStrata("HIGH")
 		streamerButton:SetFrameLevel(10)
@@ -3521,12 +3660,9 @@ function FriendsUI:LayoutRequestsFrame()
 	end
 	local requests = self.root.RequestsFrame
 	requests.ScrollBox:ClearAllPoints()
-	requests.ScrollBar:ClearAllPoints()
-	requests.ScrollBar:SetWidth(MODERN_SCROLL_BAR_WIDTH)
 	requests.ScrollBox:SetPoint("TOPLEFT", requests, "TOPLEFT", 0, 0)
 	requests.ScrollBox:SetPoint("BOTTOMRIGHT", requests, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, 0)
-	requests.ScrollBar:SetPoint("TOPLEFT", requests.ScrollBox, "TOPRIGHT", MODERN_SCROLL_BAR_GAP, 0)
-	requests.ScrollBar:SetPoint("BOTTOMLEFT", requests.ScrollBox, "BOTTOMRIGHT", MODERN_SCROLL_BAR_GAP, 0)
+	self:AnchorModernScrollBar(requests.ScrollBar, requests.ScrollBox)
 	self:LayoutRealIDWarning()
 end
 
@@ -3575,20 +3711,19 @@ function FriendsUI:ApplyRealIDWarningTheme(palette, theme)
 	warning.BFL_RealIDWarningBackgroundColor = color
 end
 
-local function AnchorModernScrollBar(scrollBar, scrollBox, topOffset, bottomOffset, width)
+function FriendsUI:AnchorModernScrollBar(scrollBar, scrollBox)
 	if not (scrollBar and scrollBox) then
 		return
 	end
+	local gap = self:GetModernScrollBarGap()
 	scrollBar:ClearAllPoints()
-	if width and width > 0 then
-		scrollBar:SetWidth(width)
-	end
-	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", MODERN_SCROLL_BAR_GAP, topOffset or 0)
-	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", MODERN_SCROLL_BAR_GAP, bottomOffset or 0)
+	scrollBar:SetWidth(MODERN_SCROLL_BAR_WIDTH)
+	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", gap, 0)
+	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", gap, 0)
 end
 
 function FriendsUI:GetModernScrollBarLeftInset()
-	return MODERN_SCROLL_BOX_RIGHT_INSET - MODERN_SCROLL_BAR_GAP
+	return MODERN_SCROLL_BOX_RIGHT_INSET - self:GetModernScrollBarGap()
 end
 
 function FriendsUI:GetModernScrollBoxRightInset()
@@ -3596,7 +3731,7 @@ function FriendsUI:GetModernScrollBoxRightInset()
 end
 
 function FriendsUI:GetModernScrollBarGap()
-	return MODERN_SCROLL_BAR_GAP
+	return self.currentTheme == "msuf" and MODERN_MSUF_SCROLL_BAR_GAP or MODERN_SCROLL_BAR_GAP
 end
 
 function FriendsUI:HasVisibleModernSideTabs()
@@ -3676,9 +3811,18 @@ function FriendsUI:AnchorAuxiliaryWindow(window, topOffset, screenAware)
 		local moverState = self:GetRaidInfoMoverRuntimeState(window)
 		local moverWasApplying = moverState and moverState.isApplying
 		if moverState then moverState.isApplying = true end
-		local anchored, side = BFL.WindowGeometry:Dock(window, BetterFriendsFrame,
-			self:GetAuxiliaryWindowOffset(nil, "right") * ratio, (topOffset or 0) * ratio,
-			self:GetAuxiliaryWindowOffset(nil, "left") * ratio, self:GetSideTabPosition())
+		local rightGap = self:GetAuxiliaryWindowOffset(nil, "right") * ratio
+		local leftGap = self:GetAuxiliaryWindowOffset(nil, "left") * ratio
+		local preferredSide = self:GetSideTabPosition()
+		local frameSettings = window == _G.BetterFriendlistSettingsFrame and BFL:GetModule("FrameSettings")
+		local anchored, side
+		if frameSettings and frameSettings.db then
+			anchored, side = frameSettings:DockSettingsWindow(window, BetterFriendsFrame, rightGap,
+				(topOffset or 0) * ratio, leftGap, preferredSide)
+		else
+			anchored, side = BFL.WindowGeometry:Dock(window, BetterFriendsFrame, rightGap,
+				(topOffset or 0) * ratio, leftGap, preferredSide)
+		end
 		if moverState then moverState.isApplying = moverWasApplying end
 		window.BFL_DockSide = side
 		return anchored
@@ -3798,7 +3942,7 @@ function FriendsUI:ApplyFriendsFriendsFrameTheme(frame)
 		return false
 	end
 	local theme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or self.currentTheme or "blizzard"
-	if theme == "dark" or theme == "custom" then
+	if theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf" then
 		local engine = BFL:GetModule("SkinEngine")
 		local DarkTheme = BFL:GetModule("DarkTheme")
 		if engine and engine.IsActive and engine:IsActive() and DarkTheme and DarkTheme.SkinCreatedFrame then
@@ -3850,16 +3994,17 @@ function FriendsUI:ApplyModernScrollBarGeometry()
 		return
 	end
 
-	local referenceWidth = MODERN_SCROLL_BAR_WIDTH
-
-	AnchorModernScrollBar(frame.MinimalScrollBar, frame.ScrollFrame, nil, nil, referenceWidth)
+	self:AnchorModernScrollBar(frame.MinimalScrollBar, frame.ScrollFrame)
+	local tableView = BFL:GetModule("TableView")
+	if tableView then tableView:RequestConfigure(frame.ScrollFrame, "friends", frame.ScrollFrame and frame.ScrollFrame.ScrollBox, frame.MinimalScrollBar) end
 
 	local recentAllies = frame.RecentAlliesFrame
 	if recentAllies and recentAllies.ScrollBox then
 		recentAllies.ScrollBox:ClearAllPoints()
 		recentAllies.ScrollBox:SetPoint("TOPLEFT", recentAllies, "TOPLEFT", 4, -2)
 		recentAllies.ScrollBox:SetPoint("BOTTOMRIGHT", recentAllies, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, -2)
-		AnchorModernScrollBar(recentAllies.ScrollBar, recentAllies.ScrollBox, nil, nil, referenceWidth)
+		self:AnchorModernScrollBar(recentAllies.ScrollBar, recentAllies.ScrollBox)
+		if tableView then tableView:RequestConfigure(recentAllies, "recent_allies", recentAllies.ScrollBox, recentAllies.ScrollBar) end
 	end
 
 	local recruitList = frame.RecruitAFriendFrame and frame.RecruitAFriendFrame.RecruitList
@@ -3867,12 +4012,12 @@ function FriendsUI:ApplyModernScrollBarGeometry()
 		recruitList.ScrollBox:ClearAllPoints()
 		recruitList.ScrollBox:SetPoint("TOPLEFT", recruitList.Header, "BOTTOMLEFT", 0, -3)
 		recruitList.ScrollBox:SetPoint("BOTTOMRIGHT", recruitList, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, 1)
-		AnchorModernScrollBar(recruitList.ScrollBar, recruitList.ScrollBox, nil, nil, referenceWidth)
+		self:AnchorModernScrollBar(recruitList.ScrollBar, recruitList.ScrollBox)
 	end
 
 	local quickJoinInset = frame.QuickJoinFrame and frame.QuickJoinFrame.ContentInset
 	if quickJoinInset then
-		AnchorModernScrollBar(quickJoinInset.ScrollBar, quickJoinInset.ScrollBoxContainer, nil, nil, referenceWidth)
+		self:AnchorModernScrollBar(quickJoinInset.ScrollBar, quickJoinInset.ScrollBoxContainer)
 	end
 
 	local who = frame.WhoFrame
@@ -3890,7 +4035,7 @@ function FriendsUI:ApplyModernScrollBarGeometry()
 			24
 		)
 		-- The scrollbar belongs below the Search Builder and above the totals.
-		AnchorModernScrollBar(who.ScrollBar, who.ScrollBox, nil, nil, referenceWidth)
+		self:AnchorModernScrollBar(who.ScrollBar, who.ScrollBox)
 	end
 
 	local guild = frame.GuildFrame
@@ -3904,7 +4049,7 @@ function FriendsUI:ApplyModernScrollBarGeometry()
 			guild.ScrollBox:ClearAllPoints()
 			guild.ScrollBox:SetPoint("TOPLEFT", guild.ListInset, "TOPLEFT", 4, -4)
 			guild.ScrollBox:SetPoint("BOTTOMRIGHT", guild.ListInset, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, 4)
-			AnchorModernScrollBar(guild.ScrollBar, guild.ScrollBox, nil, nil, referenceWidth)
+			self:AnchorModernScrollBar(guild.ScrollBar, guild.ScrollBox)
 		end
 	end
 
@@ -4458,6 +4603,17 @@ function FriendsUI:ApplyModernContentLayout(sectionID, skipNavigationRefresh)
 		end
 		frame.Inset:SetAlpha(0)
 		frame.Inset:Show()
+		local contentInsetTint = self.root.ContentInsetTint
+		if contentInsetTint then
+			contentInsetTint:ClearAllPoints()
+			contentInsetTint:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT")
+			if self.currentTheme == "msuf" and sectionID == "friends" then
+				-- Carry the list surface behind the action button without extending the viewport.
+				contentInsetTint:SetPoint("BOTTOMRIGHT", self.root.BottomActionBar, "BOTTOMRIGHT", -8, 5)
+			else
+				contentInsetTint:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT")
+			end
+		end
 	end
 	if frame.ScrollFrame then
 		frame.ScrollFrame:ClearAllPoints()
@@ -4520,6 +4676,7 @@ function FriendsUI:ApplyModernContentLayout(sectionID, skipNavigationRefresh)
 			and DarkTheme.SkinModernVisibleMainContent
 		then
 			DarkTheme:SkinModernVisibleMainContent(SkinEngine, frame)
+			self:RefreshModernSideTabSelection()
 		end
 	end
 end
@@ -4642,6 +4799,7 @@ function FriendsUI:RestoreLegacyLayout()
 		end
 	end
 	self:InstallBroadcastFrameAnchorHook()
+	self:RefreshBattleTag()
 	SafeShow(self.root and self.root.PortraitOverlay, false)
 	self:RestoreLegacyTabs(false)
 	self:RestoreLegacyMainInsetLayout()
@@ -4747,6 +4905,10 @@ function FriendsUI:SelectSection(sectionID)
 	if not self:IsModernActive() and sectionID == "friend_requests" then
 		sectionID = "friends"
 	end
+	local gamepad = BFL:GetModule("ForeverGamepad")
+	if gamepad and sectionID ~= self.selectedSection then
+		gamepad:CloseOwnedMenu(BetterFriendsFrame)
+	end
 	self.selectedSection = sectionID
 	self.selectingSection = true
 	if self:IsModernActive() and sectionID == "friend_requests" then
@@ -4766,6 +4928,7 @@ function FriendsUI:SelectSection(sectionID)
 	if self:IsModernActive() then
 		self:ApplyModernContentLayout(sectionID)
 	end
+	if gamepad then gamepad:RequestRefresh(true) end
 	return sectionID
 end
 
@@ -4949,10 +5112,11 @@ function FriendsUI:ToggleSocialSectionAndSideWindow(tabType, sideWindowType)
 end
 
 function FriendsUI:SetStyle(style)
-	if style ~= STYLE_MODERN and style ~= STYLE_LEGACY then
+	if not IsModernStyle(style) and style ~= STYLE_LEGACY then
 		return false
 	end
-	if style == STYLE_MODERN and not self:IsModernStyleSelectable() and not self:IsModernForceEnabled() then
+	if style == STYLE_TABLE and not self:IsTableStyleSelectable() then return false end
+	if IsModernStyle(style) and not self:IsModernStyleSelectable() and not self:IsModernForceEnabled() then
 		return false
 	end
 	local FrameSettings = BFL:GetModule("FrameSettings")
@@ -5012,7 +5176,7 @@ function FriendsUI:RefreshEffectiveStyleOnShow()
 	-- complete style here needlessly rebuilds controls, refreshes the friend
 	-- provider, and asks every theme integration to reskin all of its windows.
 	-- Refresh only the visual state which Blizzard's frame templates can restore.
-	if effective == STYLE_MODERN then
+	if IsModernStyle(effective) then
 		-- Blizzard can restore child visibility, anchors, and template artwork
 		-- while the frame is hidden.  Reassert only the selected section's
 		-- configuration-dependent layout instead of rebuilding the entire style.
@@ -5050,17 +5214,29 @@ function FriendsUI:ApplyEffectiveStyle(reason)
 		self.pendingStyle = effective
 		return false
 	end
+	local tableView = BFL:GetModule("TableView")
+	if tableView and (effective == STYLE_TABLE or self.appliedStyle == STYLE_TABLE) then
+		tableView:BeginLayoutBatch()
+	end
+	local FriendsList = BFL:GetModule("FriendsList")
+	if FriendsList and FriendsList.ScheduleStyleRefresh then
+		FriendsList:ScheduleStyleRefresh()
+	end
 	local selected = self:GetSelectedSection()
 	if self.appliedStyle and self.appliedStyle ~= effective then
+		local gamepad = BFL:GetModule("ForeverGamepad")
+		if gamepad then gamepad:CloseOwnedMenu(BetterFriendsFrame) end
 		if BFL.NativeFriendsSearch then BFL.NativeFriendsSearch:ReleaseInput() end
 		local previousFrameSettings = BFL:GetModule("FrameSettings")
 		if previousFrameSettings and previousFrameSettings.SavePosition then
+			if previousFrameSettings.StopMainWindowResize then previousFrameSettings:StopMainWindowResize(BetterFriendsFrame) end
 			previousFrameSettings:SavePosition()
 		end
 	end
 	self.appliedStyle = effective
 	self.pendingStyle = nil
-	if effective == STYLE_MODERN then
+	if tableView then tableView:OnStyleChanged() end
+	if IsModernStyle(effective) then
 		self:ApplyModernLayout()
 	else
 		self:RestoreLegacyLayout()
@@ -5084,10 +5260,6 @@ function FriendsUI:ApplyEffectiveStyle(reason)
 	if QuickJoin and QuickJoin.ApplyFriendsUIStyle then
 		QuickJoin:ApplyFriendsUIStyle()
 	end
-	local FriendsList = BFL:GetModule("FriendsList")
-	if FriendsList and FriendsList.OnFriendsUIStyleChanged then
-		FriendsList:OnFriendsUIStyleChanged(effective, reason)
-	end
 	local ThemeManager = BFL:GetModule("ThemeManager")
 	if ThemeManager and ThemeManager.ApplyCurrentTheme then
 		ThemeManager:ApplyCurrentTheme()
@@ -5107,7 +5279,6 @@ function FriendsUI:ApplyEffectiveStyle(reason)
 	end
 	if effective == STYLE_LEGACY then
 		self:RestoreLegacyTabs(false)
-		local FriendsList = BFL:GetModule("FriendsList")
 		if FriendsList and FriendsList.UpdateSearchBoxState then
 			FriendsList:UpdateSearchBoxState()
 		end
@@ -5126,6 +5297,8 @@ function FriendsUI:ApplyEffectiveStyle(reason)
 		self:RestoreLegacyHeaderActions()
 		self:QueueLegacyHeaderActionRestore()
 	end
+	local review = BFL:GetModule("LegacySettingsReview")
+	if review and review.UpdateAvailability and review.frame and review.frame:IsShown() then review:UpdateAvailability() end
 	return true
 end
 
@@ -5329,11 +5502,12 @@ function FriendsUI:RefreshModernThemeRows()
 
 	local recent = BetterFriendsFrame and BetterFriendsFrame.RecentAlliesFrame
 	if recent and HasInitializedScrollBox(recent.ScrollBox) then
-		local _, themed = self:GetModernThemeColors()
+		local palette, themed = self:GetModernThemeColors()
 		local SkinEngine = BFL:GetModule("SkinEngine")
 		recent.ScrollBox:ForEachFrame(function(row)
 			if row.PartyButton then
-				row.PartyButton.BFL_DarkForceFlatButton = themed and true or nil
+				if row.CardBackground then self:StyleFriendCard(row) end
+				row.PartyButton.BFL_DarkForceFlatButton = themed and not palette.preserveNativeInviteButtons and true or nil
 				if themed and SkinEngine and SkinEngine.RefreshRow then
 					SkinEngine:RefreshRow(row)
 				end
@@ -5502,9 +5676,10 @@ function FriendsUI:ApplyModernVisibleControlTheme(palette, themed)
 	end
 end
 
-function FriendsUI:ApplyModernContactSurfaceTheme(surface, palette, themed)
+function FriendsUI:ApplyModernContactSurfaceTheme(surface, palette, themed, externalBackground)
+	SafeShow(surface.ContentBackground, not externalBackground)
 	ApplyTextureColor(surface.ContentBackground, palette.background)
-	if themed then
+	if themed or (surface == self.root and self:IsTableActive()) then
 		-- Native fades keep a fixed atlas width. A solid tint turns them into
 		-- separate rectangles on wider windows; the themed surface fills this area.
 		SafeShow(surface.TopFade, false)
@@ -5536,16 +5711,13 @@ function FriendsUI:ApplyTheme(theme)
 		SkinEngine:StyleBackdrop(frame, palette.background, palette.border)
 	end
 
-	self:ApplyModernContactSurfaceTheme(self.root, palette, themed)
+	local backdrop = frame and frame.BFL_DarkBackdrop
+	local externalBackground = self.currentTheme == "msuf" and modernActive and backdrop and backdrop.BFL_MSUFBackdrop
+	self:ApplyModernContactSurfaceTheme(self.root, palette, themed, externalBackground)
 	local contentInsetTint = self.root.ContentInsetTint
 	if not contentInsetTint then
 		contentInsetTint = self.root:CreateTexture(nil, "BACKGROUND", nil, 1)
 		self.root.ContentInsetTint = contentInsetTint
-	end
-	if BetterFriendsFrame and BetterFriendsFrame.Inset then
-		contentInsetTint:ClearAllPoints()
-		contentInsetTint:SetPoint("TOPLEFT", BetterFriendsFrame.Inset, "TOPLEFT")
-		contentInsetTint:SetPoint("BOTTOMRIGHT", BetterFriendsFrame.Inset, "BOTTOMRIGHT")
 	end
 	ApplySolidTextureColor(contentInsetTint, palette.inset)
 	SafeShow(contentInsetTint, themed)
@@ -5576,9 +5748,7 @@ function FriendsUI:ApplyTheme(theme)
 	if modernActive then
 		local StreamerMode = BFL.StreamerMode or BFL:GetModule("StreamerMode")
 		local streamerActive = StreamerMode and StreamerMode.IsActive and StreamerMode:IsActive()
-		if not streamerActive then
-			self:RefreshBattleTag()
-		end
+		self:RefreshBattleTag()
 		ApplyThemedFontColor(
 			battleNetDisplay,
 			battleNetDisplay and battleNetDisplay.Tag,
@@ -5620,7 +5790,7 @@ function FriendsUI:ApplyTheme(theme)
 		if tab then
 			local selected = self.selectedSection == definition.id
 			ApplyModernSideTabTheme(tab, skinSideTabs and palette or MODERN_BLIZZARD_THEME_COLORS, skinSideTabs, selected)
-			ApplySectionIcon(tab.Icon or tab.icon, definition, selected)
+			ApplySectionIcon(GetSideTabIcon(tab), definition, selected)
 			ApplyThemedFontColor(tab, tab.Count, palette.accent, skinSideTabs)
 		end
 	end
@@ -5670,6 +5840,22 @@ function FriendsUI:GetFriendCardActionIconSize(actionSize)
 	return math.min(24, math.max(1, actionSize - 4))
 end
 
+function FriendsUI:GetFriendCardGroupState(friend)
+	if BFL:IsSecret(friend) or type(friend) ~= "table" or (issecrettable and issecrettable(friend)) then return false end
+	local guid, account = friend.guid, friend.gameAccountInfo
+	if BFL:IsSecret(guid) then return false end
+	if not guid and type(account) == "table" and not BFL:IsSecret(account)
+		and not (issecrettable and issecrettable(account)) then
+		guid = account.playerGuid
+	end
+	if BFL:IsSecret(guid) or type(guid) ~= "string" or not (C_SocialQueue and C_SocialQueue.IsSystemSupported
+		and C_SocialQueue.GetGroupForPlayer and C_SocialQueue.IsSystemSupported()) then
+		return false
+	end
+	local ok, group = pcall(C_SocialQueue.GetGroupForPlayer, guid)
+	return ok and not BFL:IsSecret(group) and group ~= nil
+end
+
 function FriendsUI:StyleFriendCard(button, settings)
 	if not self:IsModernActive() or not button then
 		return
@@ -5677,18 +5863,15 @@ function FriendsUI:StyleFriendCard(button, settings)
 	local friend = button.friendData
 	local db = settings or GetDB()
 	local palette, themed = self:GetModernThemeColors()
-	local faction = friend and (friend.factionName or (friend.gameAccountInfo and friend.gameAccountInfo.factionName))
-	local factionTint
-	if friend and friend.connected and db and db.showFactionBg then
-		if faction == "Alliance" or faction == "Allianz" then
-			factionTint = { 0.03, 0.30, 0.85 }
-		elseif faction == "Horde" then
-			factionTint = { 0.85, 0.03, 0.03 }
-		end
-	end
+	local FriendsList = BFL:GetModule("FriendsList")
+	local factionTint = db and db.showFactionBg and FriendsList
+		and FriendsList:GetFactionBackgroundColor(friend, FriendsList.playerFaction)
+	button.BFL_FriendFactionColor = factionTint or nil
 	local atlas = "friends-card-default"
 	if friend and friend.connected == false then
-		atlas = "friends-card-disabled"
+		-- The disabled atlas has dark side edges that show through flat theme tints.
+		local flatOfflineCard = self.currentTheme == "msuf" or self.currentTheme == "atrocity"
+		atlas = flatOfflineCard and "friends-card-default" or "friends-card-disabled"
 	elseif friend and friend.type == "bnet" then
 		local titleLevel = Enum and Enum.BattleNetFriendLevel and Enum.BattleNetFriendLevel.Title
 		atlas = titleLevel and friend.friendLevel == titleLevel and "friends-card-default" or "friends-card-battleNet"
@@ -5795,15 +5978,8 @@ function FriendsUI:StyleFriendCard(button, settings)
 		ApplyTextureColor(actionButton.DisabledTexture, controlTint)
 		ApplyTextureColor(actionButton.HighlightTexture, skinInviteButton and palette.hover or MODERN_BLIZZARD_THEME_COLORS.control)
 
-		local isInGroup = false
-		local playerGUID = friend and (friend.guid or (friend.gameAccountInfo and friend.gameAccountInfo.playerGuid))
-		if playerGUID and C_SocialQueue and C_SocialQueue.IsSystemSupported and C_SocialQueue.GetGroupForPlayer then
-			local supported = C_SocialQueue.IsSystemSupported()
-			if supported then
-				local ok, group = pcall(C_SocialQueue.GetGroupForPlayer, playerGUID)
-				isInGroup = ok and group ~= nil
-			end
-		end
+		local isInGroup = self:GetFriendCardGroupState(friend)
+		button.bflFriendCardInGroup = isInGroup
 		local enabled = friend and friend.connected == true and (friend.type ~= "bnet" or friend.canInvite == true)
 		actionButton:SetEnabled(enabled == true)
 		if actionButton.ActionIcon then
@@ -5831,14 +6007,19 @@ function FriendsUI:StyleFriendCard(button, settings)
 				"TOPRIGHT",
 				button,
 				"TOPRIGHT",
-				-(actionSize + 10),
+				-(actionSize + 10 + (button.bflGameIconExtraWidth or 0)),
 				gameIconYOffset
 			)
 		end
 	end
 	-- FriendsList owns row height and the top-down text stack. Modern styling
 	-- must not replace that calculated extent with the old 70/46px presets.
-	if palette.skinFriendCardSurface then
+	if self.currentTheme == "elvui" then
+		local ElvUISkin = BFL:GetModule("ElvUISkin")
+		if ElvUISkin and ElvUISkin:IsSkinEnabled() then
+			ElvUISkin:SkinModernSocialCard(ElvUISkin.ElvUISkinProxy, button)
+		end
+	elseif palette.skinFriendCardSurface then
 		local EllesmereUISkin = BFL:GetModule("EllesmereUISkin")
 		if EllesmereUISkin and EllesmereUISkin.SkinModernFriendCard then
 			EllesmereUISkin:SkinModernFriendCard(button, factionTint)
@@ -6242,13 +6423,14 @@ function FriendsUI:RegisterTests()
 			local tabPoint, tabRelativeTo, tabRelativePoint, tabX
 			if firstTab then tabPoint, tabRelativeTo, tabRelativePoint, tabX = firstTab:GetPoint(1) end
 			local left = self:GetSideTabPosition() == "left"
+			local tabOffset = self:GetNavigationTabOffsetX(true)
 			V:Assert(
 				firstTab
 					and tabPoint == (left and "TOPRIGHT" or "TOPLEFT")
 					and tabRelativeTo == frame
 					and tabRelativePoint == (left and "TOPLEFT" or "TOPRIGHT")
-					and tabX == (left and -MODERN_THEMED_SIDE_TAB_OFFSET_X or MODERN_THEMED_SIDE_TAB_OFFSET_X),
-				"Modern themed side tabs close the gap to the main frame"
+					and tabX == (left and -tabOffset or tabOffset),
+				"Modern side tabs use the active theme's offset from the main frame"
 			)
 			local iconPoint, iconRelativeTo, iconRelativePoint, iconX = friendsTab.Icon:GetPoint(1)
 			V:Assert(
@@ -6650,8 +6832,9 @@ function FriendsUI:RegisterTests()
 	TestSuite:RegisterTest("ui", "FriendsUI_ModernScrollBarGrid", {
 		action = function(V)
 			V:AssertEqual(self:GetModernScrollBoxRightInset(), 18, "Modern section content leaves an 18 px scrollbar gutter")
-			V:AssertEqual(self:GetModernScrollBarGap(), 7, "Modern scrollbars sit 7 px beyond their content viewport")
-			V:AssertEqual(self:GetModernScrollBarLeftInset(), 11, "Every Modern scrollbar shares the Friends X position")
+			local expectedGap = self.currentTheme == "msuf" and 6 or 7
+			V:AssertEqual(self:GetModernScrollBarGap(), expectedGap, "Modern scrollbars use the active theme gutter")
+			V:AssertEqual(self:GetModernScrollBarLeftInset(), 18 - expectedGap, "Every Modern scrollbar shares the Friends X position")
 			if self:IsModernActive() and BetterFriendsFrame and BetterFriendsFrame.RecentAlliesFrame then
 				self:ApplyModernScrollBarGeometry()
 				local friends = BetterFriendsFrame.ScrollFrame
@@ -6728,8 +6911,8 @@ function FriendsUI:RegisterTests()
 							)
 							V:AssertEqual(
 								topLeftAnchor[3],
-								7,
-								label .. " scrollbar is visibly shifted 7 px beyond the viewport"
+								expectedGap,
+								label .. " scrollbar uses the active theme gutter"
 							)
 						end
 					end
@@ -7851,8 +8034,10 @@ function FriendsUI:RegisterTests()
 							and assistRelativePoint == "TOPLEFT"
 							and assistLeft
 							and insetLeft
-							and math.abs(assistLeft - insetLeft) < 0.5,
-						"Retail Legacy aligns Assist All to the left inset edge"
+							and assistLeft >= insetLeft - 0.5
+							and (not BetterFriendsFrame.PortraitButton:IsShown()
+								or assistLeft >= BetterFriendsFrame.PortraitButton:GetRight() + 3.5),
+						"Retail Legacy keeps Assist All clear of the visible portrait"
 					)
 					local raidInfoRight = control.RaidInfoButton:GetRight()
 					local insetRight = raid.GroupsInset and raid.GroupsInset:GetRight()

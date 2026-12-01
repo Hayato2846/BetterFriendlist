@@ -68,13 +68,50 @@ function LegacySettingsStyle:CreateRule(parent)
 	return rule
 end
 
-function LegacySettingsStyle:RefreshSections(modern, palette)
+local function RefreshGroupOrderArtwork(row, native)
+	local art = row.BFL_GroupOrderArtwork
+	if native and not art and BFL.HasAtlas(row.BFL_GroupOrderAtlas) then
+		art = row:CreateTexture(nil, "BACKGROUND")
+		art:SetAllPoints(row.bg)
+		art:SetAlpha(0.9)
+		row.BFL_GroupOrderArtwork = art
+		row.BFL_GroupOrderAtlasApplied = BFL.SetTextureOrAtlas(art, row.BFL_GroupOrderAtlas, nil, false)
+	end
+	if not art then return end
+	local shown = native and row.BFL_GroupOrderAtlasApplied
+	art:SetShown(shown)
+	if shown then
+		if row.BFL_GroupOrderBackgroundShown == nil then row.BFL_GroupOrderBackgroundShown = row.bg:IsShown() end
+		row.bg:Hide()
+	elseif row.BFL_GroupOrderBackgroundShown ~= nil then
+		row.bg:SetShown(row.BFL_GroupOrderBackgroundShown)
+		row.BFL_GroupOrderBackgroundShown = nil
+	end
+end
+
+function LegacySettingsStyle:RefreshSections(modern, palette, nativeGroupOrder)
+	local noticePalette = palette
 	local frame = _G.BetterFriendlistSettingsFrame
 	local content = frame and frame.ContentScrollFrame and frame.ContentScrollFrame.Content
 	for page, frames in pairs(self.sectionGroups or {}) do
 		local inLegacyWindow = page:GetParent() == content
 		local first = true
 		for _, header in ipairs(frames) do
+			if header.BFL_GroupOrderAtlas then RefreshGroupOrderArtwork(header, inLegacyWindow and nativeGroupOrder) end
+			local notice = header.BFL_InstructionNotice
+			if notice and inLegacyWindow and header:IsShown() then
+				if not noticePalette then
+					local friendsUI = BFL:GetModule("FriendsUI")
+					noticePalette = friendsUI and friendsUI:GetModernThemeColors(BFL:GetEffectiveTheme())
+				end
+				if noticePalette then
+					local accent = noticePalette.accent
+					notice.surface:SetColorTexture(unpack(noticePalette.surface))
+					notice.accent:SetColorTexture(unpack(accent))
+					notice.title:SetTextColor(accent[1], accent[2], accent[3], 1)
+					notice.instructions:SetTextColor(unpack(noticePalette.text))
+				end
+			end
 			if header.BFL_SettingsSectionHeader and header:IsShown() then
 				local shown = modern and inLegacyWindow and not first
 				self:RefreshSectionDivider(header, shown, modern and palette.border)
@@ -161,7 +198,7 @@ function LegacySettingsStyle:RenderThemeComparison(lane, guide, value, width, to
 	if guide.paletteColors then custom[guide[1]] = value end
 
 	palette:ApplyToColors(colors, engine.defaultColors, { theme = theme, settings = settings, customTheme = custom })
-	local flat = theme == "dark" or theme == "custom"
+	local flat = theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf"
 	if not flat then
 		local friends = BFL:GetModule("FriendsUI")
 		local external = friends and friends.GetModernThemeColors(setmetatable({}, { __index = friends }), theme)
@@ -371,7 +408,7 @@ function LegacySettingsStyle:SkinActions(buttons, editBox)
 			elseif button.isTopTab or button.LeftActive then
 				engine:SkinTab(button)
 			else
-				engine:SkinButton(button)
+				engine:SkinButton(button, { action = true })
 			end
 		end
 		if editBox then engine:SkinEditBox(editBox) end
@@ -421,7 +458,7 @@ function LegacySettingsStyle:SkinReleaseHeader(header, modern)
 	if theme == "elvui" then
 		local elvui = BFL:GetModule("ElvUISkin")
 		if elvui then elvui:SkinSettingsReleaseHeader(header, modern) end
-	elseif (theme == "dark" or theme == "custom") and not modern then
+	elseif (theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf") and not modern then
 		local engine = BFL:GetModule("SkinEngine")
 		if engine and engine:IsActive() then engine:SkinRow(header) end
 	end
@@ -442,7 +479,7 @@ end
 function LegacySettingsStyle:GetWindowStyle()
 	local FriendsUI = BFL.IsMainline and BFL:GetModule("FriendsUI")
 	local theme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or "blizzard"
-	local supportedTheme = theme == "blizzard" or theme == "dark" or theme == "custom"
+	local supportedTheme = theme == "blizzard" or BFL:UsesDarkSkinTheme(theme)
 	local modern = not not (FriendsUI and FriendsUI:IsModernActive() and supportedTheme)
 	return theme, modern, modern and FriendsUI:GetModernThemeColors(theme), FriendsUI
 end
@@ -467,6 +504,7 @@ function LegacySettingsStyle:Refresh()
 		if review.active then
 			local elvui = BFL:GetModule("ElvUISkin")
 			if elvui and theme == "elvui" then elvui:SkinSettingsReview(review, false) end
+			if theme == "msuf" and review.RefreshNavigationSkin then review:RefreshNavigationSkin() end
 			self:SkinActions(review.supportButtons, review.search)
 			if review.home and review.home:IsShown() then
 				BFL:GetModule("Changelog"):RefreshReleaseBadges(review.home.entries)
@@ -476,7 +514,8 @@ function LegacySettingsStyle:Refresh()
 	end
 	self:RefreshScrollbar(frame, theme)
 	self:RefreshWindowBackground(frame, theme, modern, palette)
-	self:RefreshSections(modern, palette)
+	local nativeGroupOrder = modern and theme == "blizzard" and not BFL:IsElvUISkinActive()
+	self:RefreshSections(modern, palette, nativeGroupOrder)
 end
 
 function LegacySettingsStyle:RefreshWindowBackground(frame, theme, modern, palette)
@@ -521,10 +560,12 @@ function LegacySettingsStyle:RefreshWindowBackground(frame, theme, modern, palet
 		frame.Bg:SetShown(not modern)
 		if frame.MainInset then frame.MainInset:SetBackdropBorderColor(0.4, 0.4, 0.4, modern and 0 or 0.8) end
 	end
-	if frame.ButtonSeparator and (theme == "blizzard" or theme == "dark" or theme == "custom") then
+	if frame.ButtonSeparator and (theme == "blizzard" or BFL:UsesDarkSkinTheme(theme)) then
 		frame.ButtonSeparator:SetShown(not modern)
 	end
-	backgrounds.body:SetShown(modern)
+	local backdrop = frame.BFL_DarkBackdrop
+	local externalBackground = theme == "msuf" and backdrop and backdrop.BFL_MSUFBackdrop
+	backgrounds.body:SetShown(modern and not externalBackground)
 	local useAtlas = modern and theme == "blizzard"
 	backgrounds.topFade:SetShown(useAtlas and backgrounds.hasTopFade or false)
 	backgrounds.bottomFade:SetShown(useAtlas and backgrounds.hasBottomFade or false)

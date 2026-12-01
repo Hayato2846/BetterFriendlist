@@ -20,6 +20,7 @@ local builtinGroups = {
 		name = "In-Game",
 		collapsed = false,
 		builtin = true,
+		onlineOnly = true,
 		order = 2,
 		color = { r = 1.0, g = 0.82, b = 0.0 }, -- Gold
 		icon = "Interface\\Icons\\Inv_misc_groupneedmore",
@@ -43,6 +44,28 @@ local builtinGroups = {
 		icon = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon",
 	},
 }
+
+local rulesetGroupIds = {}
+local rulesetLabels = {
+	PVE = "RULESET_TYPE_NORMAL", PVP = "RULESET_TYPE_PVP", RP = "RULESET_TYPE_RP", RPPVP = "RULESET_TYPE_RPPVP",
+}
+for index, token in ipairs({ "PVE", "PVP", "RP", "RPPVP" }) do
+	local id = "ruleset:" .. token
+	rulesetGroupIds[token] = id
+	builtinGroups[id] = {
+		id = id, builtin = true, onlineOnly = true, ruleset = token, order = 899 + index / 10,
+		color = { r = 1, g = 0.82, b = 0 },
+	}
+end
+
+function Groups:GetRulesetGroupId(token)
+	return rulesetGroupIds[token]
+end
+
+function Groups:GetBuiltinDefaultName(groupId)
+	local group = builtinGroups[groupId]
+	return group and group.name
+end
 
 function Groups:GetBuiltinDefaultColor(groupId)
 	local group = builtinGroups[groupId]
@@ -362,7 +385,13 @@ function Groups:Initialize()
 
 	-- Copy built-in groups
 	for id, data in pairs(builtinGroups) do
-		self.groups[id] = CopyTable(data)
+		if not data.ruleset or BFL.IsForever then
+			if data.ruleset then
+				local label = BFL.L and BFL.L[rulesetLabels[data.ruleset]]
+				data.name = label or data.ruleset
+			end
+			self.groups[id] = CopyTable(data)
+		end
 	end
 
 	-- Load custom groups from database
@@ -543,9 +572,10 @@ function Groups:GetAll()
 	local showFavorites = DB:Get("showFavoritesGroup", true)
 	local enableInGame = DB:Get("enableInGameGroup", false)
 	local enableRecentlyAdded = DB:Get("enableRecentlyAddedGroup", false)
+	local enableRulesets = BFL.IsForever and DB:Get("enableRulesetGroups", false)
 
 	-- Filter out hidden built-in groups
-	if not showFavorites or not enableInGame or not enableRecentlyAdded then
+	if not showFavorites or not enableInGame or not enableRecentlyAdded or (BFL.IsForever and not enableRulesets) then
 		local filtered = {}
 		for id, group in pairs(self.groups) do
 			local keep = true
@@ -559,7 +589,7 @@ function Groups:GetAll()
 				keep = false
 			end
 
-			if keep then
+			if keep and (not group.ruleset or enableRulesets) then
 				filtered[id] = group
 			end
 		end
@@ -569,17 +599,163 @@ function Groups:GetAll()
 	return self.groups
 end
 
+-- Group order is shared by the settings, roster and detailed broker.
+-- The settings catalog includes empty groups and tags eligible for either surface.
+function Groups:GetDisplayGroups(surface)
+	local groups = {}
+	for id, group in pairs(self:GetAll()) do groups[id] = group end
+	groups.nogroup = groups.nogroup or builtinGroups.nogroup
+	local tags = BFL:GetModule("FriendTags")
+	local tagIds
+	if tags then
+		local tagGroups
+		tagGroups, tagIds = tags:GetDynamicGroups(surface)
+		for _, group in ipairs(tagGroups) do groups[group.id] = group end
+	end
+	return groups, tagIds
+end
+
+function Groups:GetDisplayOrder(groups, surface)
+	local catalog = surface == "broker" and self:GetDisplayGroups() or groups
+	local db = BFL:GetModule("DB")
+	local saved = db and db:Get("groupOrder") or {}
+	local rank, ordered = {}, {}
+	for _, id in ipairs(saved) do
+		local group = catalog[id]
+		if group and not rank[id] then
+			ordered[#ordered + 1] = group
+			rank[id] = #ordered
+		end
+	end
+	local remaining = {}
+	for id, group in pairs(catalog) do
+		if not rank[id] then remaining[#remaining + 1] = group end
+	end
+	table.sort(remaining, function(a, b)
+		local aOrder, bOrder = a.order or 999, b.order or 999
+		if a.id == "nogroup" or b.id == "nogroup" then return b.id == "nogroup" end
+		if aOrder ~= bOrder then return aOrder < bOrder end
+		if (a.tagRank or 0) ~= (b.tagRank or 0) then return (a.tagRank or 0) < (b.tagRank or 0) end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.id < b.id
+	end)
+
+	-- Keep the default fallback at the end when new groups become available.
+	-- A previously saved non-final fallback still honors the player's position.
+	local last = ordered[#ordered]
+	if last and last.id == "nogroup" then table.remove(ordered) end
+	for _, group in ipairs(remaining) do ordered[#ordered + 1] = group end
+	if last and last.id == "nogroup" then ordered[#ordered + 1] = last end
+	-- Section slots are part of the shared priority. The editor owns the order
+	-- of the sections in those slots and of the tags inside each section.
+	local slots, sections, byId = {}, {}, {}
+	for _, group in ipairs(ordered) do
+		local section = group.tagSection
+		if section then
+			local block = byId[section.id]
+			if not block then
+				block = { tagSection = section, members = {} }
+				byId[section.id] = block
+				sections[#sections + 1] = block
+				slots[#slots + 1] = block
+			end
+			block.members[#block.members + 1] = group
+		else
+			slots[#slots + 1] = group
+		end
+	end
+	table.sort(sections, function(a, b) return a.tagSection.rank < b.tagSection.rank end)
+
+	local rows, sectionIndex = {}, 1
+	wipe(ordered)
+	wipe(rank)
+	local function Add(group)
+		if groups[group.id] then
+			ordered[#ordered + 1] = group
+			rank[group.id] = #ordered
+		end
+	end
+	for _, slot in ipairs(slots) do
+		if slot.tagSection then
+			local block = sections[sectionIndex]
+			sectionIndex = sectionIndex + 1
+			table.sort(block.members, function(a, b) return a.tagRank < b.tagRank end)
+			for _, group in ipairs(block.members) do Add(group) end
+			rows[#rows + 1] = block
+		else
+			Add(slot)
+			rows[#rows + 1] = slot
+		end
+	end
+	return ordered, rank, rows
+end
+
+function Groups:MoveOrderEntry(entries, source, target, after)
+	if source == target then return false end
+	local sourceIndex, targetIndex
+	for index, entry in ipairs(entries) do
+		if entry == source then sourceIndex = index end
+		if entry == target then targetIndex = index end
+	end
+	if not (sourceIndex and targetIndex) then return false end
+	local insertIndex = targetIndex + (after and 1 or 0) - (sourceIndex < targetIndex and 1 or 0)
+	if insertIndex == sourceIndex then return false end
+	table.insert(entries, insertIndex, table.remove(entries, sourceIndex))
+	return true
+end
+
+function Groups:SaveOrderRows(rows)
+	local ordered = {}
+	for _, row in ipairs(rows) do
+		if row.tagSection and row.members then
+			for _, group in ipairs(row.members) do ordered[#ordered + 1] = group end
+		else
+			ordered[#ordered + 1] = row
+		end
+	end
+	self:SaveDisplayOrder(ordered)
+	local tags = BFL:GetModule("FriendTags")
+	if tags then tags:SaveDynamicGroupOrder(rows) end
+end
+
+function Groups:SaveDisplayOrder(ordered)
+	local db = BFL:GetModule("DB")
+	local visible, order = {}, {}
+	for _, group in ipairs(ordered) do visible[group.id] = true end
+	local index = 1
+	-- Preserve priority slots for groups hidden by another setting or client.
+	for _, id in ipairs(db:Get("groupOrder") or {}) do
+		if not visible[id] then
+			order[#order + 1] = id
+		elseif ordered[index] then
+			order[#order + 1] = ordered[index].id
+			index = index + 1
+		end
+	end
+	for i = index, #ordered do order[#order + 1] = ordered[i].id end
+	db:Set("groupOrder", order)
+end
+
+function Groups:KeepHighestGroup(ids, rank)
+	local highest
+	for _, id in ipairs(ids) do
+		if rank[id] and (not highest or rank[id] < rank[highest]) then highest = id end
+	end
+	wipe(ids)
+	if highest then ids[1] = highest end
+end
+
 -- Get a specific group
 function Groups:Get(groupId)
 	return self.groups[groupId]
 end
 
--- Get group ID by name (for migration)
+-- Note migrations use names from manually assigned groups and older built-ins.
 function Groups:GetGroupIdByName(groupName)
 	if type(groupName) ~= "string" then return nil end
 	local lowerName = groupName:lower()
 	for groupId, groupData in pairs(self.groups) do
-		if groupData.name and groupData.name:lower() == lowerName then
+		if not groupData.ruleset and groupData.name and groupData.name:lower() == lowerName then
 			return groupId
 		end
 	end
@@ -594,10 +770,11 @@ function Groups:ValidateGroupName(groupName, currentGroupId)
 
 	local lowerName = groupName:lower()
 
-	-- Check for name collision across ALL groups
+	-- Ruleset names are independent of manually assigned groups.
+	local currentGroup = self.groups[currentGroupId]
+	local isRuleset = currentGroup and currentGroup.ruleset ~= nil or false
 	for id, group in pairs(self.groups) do
-		-- If renaming, ignore self
-		if id ~= currentGroupId then
+		if id ~= currentGroupId and (group.ruleset ~= nil) == isRuleset then
 			if group.name and group.name:lower() == lowerName then
 				return false, BFL.L.ERROR_GROUP_EXISTS or "Group already exists"
 			end
@@ -640,7 +817,7 @@ function Groups:Create(groupName)
 	for id, groupData in pairs(self.groups) do
 		-- Count all groups EXCEPT "nogroup" so we append after the last "content" group
 		-- This fixes the bug where "ingame" group was ignored in the calculation
-		if id ~= "nogroup" then
+		if id ~= "nogroup" and not groupData.ruleset then
 			maxOrder = math.max(maxOrder, groupData.order or 1)
 		end
 	end

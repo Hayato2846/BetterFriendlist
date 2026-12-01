@@ -47,7 +47,7 @@ For non-issue work, use a concise feature name such as `quickfilter-sorter-tab`.
 ## Offline UI captures
 
 Run the capture script from the checkout you want to inspect. It uses the prepared
-Retail simulator kit under `references/wow-ui-sim-v0.1.40` in the BFL hub and reads
+Retail simulator kit under `references/wow-ui-sim-v0.1.40` in the BetterFriendlist hub and reads
 installed game assets while WoW is closed.
 
 ```powershell
@@ -77,7 +77,7 @@ route requires Blizzard's link handler, mouse routing and menu extension
 APIs. The client test below checks whether the route keeps Whisper taint-free.
 
 - Right-click directly on a friend row and choose Whisper in Blizzard's menu.
-- Check that BFL's groups, nickname, tags, private note, known characters and
+- Check that BetterFriendlist's groups, nickname, tags, private note, known characters and
   account controls appear for eligible friends. Check that standard friend
   actions and Menu Bridge entries appear once.
 - On Forever, with a friend on another ruleset, check that Invite or Request to
@@ -123,49 +123,49 @@ APIs. The client test below checks whether the route keeps Whisper taint-free.
   choose Whisper. Check the recipient and inspect the taint log.
 - With Streamer Mode active, test the BattleTag, Nickname, and Note formats on
   the menu title. For a Real ID friend without a nickname or note, verify the
-  short BattleTag appears in both the native and BFL fallback menus. Check the
+  short BattleTag appears in both the native and BetterFriendlist fallback menus. Check the
   character-name fallback on a character friend. Choose Whisper and confirm
   the chat edit box still targets that friend. Inspect the taint log for both steps.
 - While chat lockdown is active, test native right-click and Whisper on a
   character and a Battle.net friend. Check whether the client opens the menu
   and chat edit box, and inspect the taint log.
-- When a link cannot be built, check that right-click opens the BFL menu and
+- When a link cannot be built, check that right-click opens the BetterFriendlist menu and
   that group actions are available. With the Menu Bridge
   enabled, supported third-party actions should appear once.
 - With Total RP 3 enabled and its profile action allowed, disable the Menu
   Bridge companion and reload. Verify that the profile action appears once.
-  Re-enable the companion to verify captured third-party actions in BFL-owned
+  Re-enable the companion to verify captured third-party actions in BetterFriendlist-owned
   menus such as Who and Recent Allies.
 
 The offline smoke test checks that the row's hyperlink layer passes
 right-clicks to Blizzard's native handler and delegates other supported row
-interactions to BFL. In the client, choose Whisper from the resulting menu and
+interactions to BetterFriendlist. In the client, choose Whisper from the resulting menu and
 inspect the taint log for the right-click and Whisper path.
 
 ## Native raid member menu
 
-- Join a raid and open BFL's Raid tab. Right-click two members in different
+- Join a raid and open BetterFriendlist's Raid tab. Right-click two members in different
   groups before opening Blizzard's Raid tab. Verify that the native raid
   management menu targets the clicked member.
 - Try an available raid management action. Repeat after a roster or subgroup
-  change and in both BFL layouts on clients that offer them.
+  change and in both BetterFriendlist layouts on clients that offer them.
 - Enter combat while hovering a member and verify the old click target is
   cleared. Check the native menu again after combat.
 
 ## Native friend search
 
-- In Retail and Forever, start in BFL and type the name of an offline Title Friend.
-  Check that the BFL field stays visible before focusing, while typing, and
-  after clearing it. Try a BFL nickname, note and tag as well.
-- Enter combat with both windows closed, then open BFL for the first time
+- In Retail and Forever, start in BetterFriendlist and type the name of an offline Title Friend.
+  Check that the BetterFriendlist field stays visible before focusing, while typing, and
+  after clearing it. Try a BetterFriendlist nickname, note and tag as well.
+- Enter combat with both windows closed, then open BetterFriendlist for the first time
   and look up a friend whose name matches only through Blizzard's search.
   Repeat with Social UI already loaded and with it still unloaded, and in
   Modern and Legacy. Also enter combat while the native field is active.
-- Open Blizzard Social UI while the native field is embedded in BFL.
-  Verify the native field and list return to Blizzard and BFL's local
-  search remains usable. Close Blizzard Social UI and reopen BFL in combat.
-- Clear the search with its X, apply a BFL Quick Filter, then switch to
-  Recent Allies and back. Repeat in both BFL interface styles and Simple Mode.
+- Open Blizzard Social UI while the native field is embedded in BetterFriendlist.
+  Verify the native field and list return to Blizzard and BetterFriendlist's local
+  search remains usable. Close Blizzard Social UI and reopen BetterFriendlist in combat.
+- Clear the search with its X, apply a BetterFriendlist Quick Filter, then switch to
+  Recent Allies and back. Repeat in both BetterFriendlist interface styles and Simple Mode.
 - Verify that both lists keep their own search field visible and editable.
   In a context that restricts friend results, verify the local search remains
   usable and previous native matches disappear. Check the taint log and
@@ -366,7 +366,7 @@ Use `-Lua <executable>` or `BFL_LUA` if the interpreter is named `lua5.4` instea
 ```
 
 `tools/BFL-SmokeTests.json` registers every `tools/*Smoke.lua` file and its arguments.
-Portable mode selects tests that need only BFL. Full mode includes every test and supplies
+Portable mode selects tests that need only BetterFriendlist. Full mode includes every test and supplies
 the Retail (`live`), Forever, and Classic UI sources, including optional native-parity paths.
 Adding or removing a smoke file without updating the manifest fails either mode.
 
@@ -376,7 +376,7 @@ exceeds its time limit (60 seconds per test by default; override with `-TimeoutS
 Missing Lua, missing source folders, and unknown test selections are errors, not successful skips.
 Portable mode explicitly reports the source-dependent tests it excludes.
 
-Full mode finds the BFL hub's existing `references` directory in parent directories of the
+Full mode finds the BetterFriendlist hub's existing `references` directory in parent directories of the
 checkout/worktree. Override it with `-ReferenceRoot <directory>` or `BFL_REFERENCES_ROOT`.
 This directory must contain `wow-ui-source-live`, `wow-ui-source-forever`, and
 `wow-ui-source-classic`. Local checks report their actual commits/builds and never update them.

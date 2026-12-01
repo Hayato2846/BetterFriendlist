@@ -37,6 +37,8 @@ ignore:
   - predecessor
   - reference
   - tools
+  - Modules/ForeverGamepad.lua
+  - Modules/ForeverGamepadMenu.lua
   - "*.md"
   - "*.ps1"
   - "*.py"

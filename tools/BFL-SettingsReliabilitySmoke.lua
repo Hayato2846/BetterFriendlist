@@ -126,12 +126,19 @@ assert(failures == 0 and errors == 0, "toggle persistence regressed")
 
 -- Supply only addon-owned frame geometry for size/scale persistence.
 local uiScale, frameScale = 1, 1
-env.UIParent = { GetEffectiveScale = function() return uiScale end }
+env.UIParent = {
+	GetEffectiveScale = function() return uiScale end,
+	GetWidth = function() return 1800 / uiScale end,
+	GetHeight = function() return 1080 / uiScale end,
+}
 env.InCombatLockdown = function() return false end
 local restoredPosition, clampingPasses = nil, 0
+local frameWidth, frameHeight = 415, 570
 BFL.MainFrame = {
 	SetClampedToScreen = function(_, enabled) assert(enabled); clampingPasses = clampingPasses + 1 end,
-	SetSize = function() end,
+	GetWidth = function() return frameWidth end,
+	GetHeight = function() return frameHeight end,
+	SetSize = function(_, width, height) frameWidth, frameHeight = width, height end,
 	GetScale = function() return frameScale end,
 	SetScale = function(_, scale) frameScale = scale end,
 	ClearAllPoints = function() restoredPosition = nil end,

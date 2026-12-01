@@ -997,7 +997,7 @@ function Registry:IsOtherForeverRuleset(friend, displayedAccount, playerRuleset,
 	if not playerRuleset then return false end
 	-- false means the caller already checked the account location.
 	if targetRuleset == nil and BFL.GetWoWAccountLocation then
-		targetRuleset = select(5, BFL.GetWoWAccountLocation(displayedAccount))
+		targetRuleset = select(6, BFL.GetWoWAccountLocation(displayedAccount))
 	end
 	return targetRuleset and targetRuleset ~= playerRuleset or false
 end
@@ -1012,7 +1012,7 @@ local function BuiltinQuickFilter_ForeverRuleset(friend)
 	if not ownRuleset or not friend then return false end
 	if friend.type == "wow" then return IsFriendOnline(friend) end
 	return HasOnlineGameAccount(friend, function(account)
-		return ownRuleset == select(5, BFL.GetWoWAccountLocation(account))
+		return ownRuleset == select(6, BFL.GetWoWAccountLocation(account))
 	end)
 end
 
@@ -2010,6 +2010,11 @@ function Registry:GetOperatorsForField(fieldId)
 		return { "is" }
 	end
 	return DeepCopy(OPERATORS_BY_TYPE[field.type] or OPERATORS_BY_TYPE.string)
+end
+
+-- These built-ins explicitly allow offline rows in the friends list.
+function Registry:KeepsOfflineGroupMatches(id)
+	return id == "wow" or id == "offline"
 end
 
 function Registry:NormalizeQuickFilterId(id)

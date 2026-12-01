@@ -246,7 +246,7 @@ local reviewLast = assert(settingsSource:find("local function DisableLegacyDropd
 env.IsLegacyReviewActive = assert(load(settingsSource:sub(reviewFirst, reviewLast - 1)
 	.. "\nreturn IsLegacyReviewActive", "@production legacy review state", "t", env))()
 local availabilityFirst = assert(settingsSource:find("local function IsTabAvailableForClient(", 1, true))
-local availabilityLast = assert(settingsSource:find("function Settings:ShowLegacyReview()", availabilityFirst, true))
+local availabilityLast = assert(settingsSource:find("function Settings:ShowLegacyReview(", availabilityFirst, true))
 env.TAB_DEFINITIONS = { { id = 1 }, { id = 6 } }
 assert(load(settingsSource:sub(availabilityFirst, availabilityLast - 1), "@production settings availability", "t", env))()
 reset()

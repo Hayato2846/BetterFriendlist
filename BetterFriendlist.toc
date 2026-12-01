@@ -2,13 +2,13 @@
 ## Title: BetterFriendlist
 ## Notes: Complete replacement for WoW Friends frame - Custom groups, Raid management, Quick Join, and more!
 ## Author: Hayato2846
-## Version: 3.1.9
+## Version: 3.2.0
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## X-Curse-Project-ID: 1381771
 ## X-WoWI-ID: 26984
 ## X-Wago-ID: rNkPLl6a 
 ## SavedVariables: BetterFriendlistDB
-## OptionalDeps: !BetterFriendlist_MenuBridge, LibStub, LibDataBroker-1.1, LibSharedMedia-3.0, CustomNames, FriendListColors, EnhanceQoL, NorthernSkyRaidTools, totalRP3, EllesmereUI, EllesmereUIBlizzardSkin
+## OptionalDeps: !BetterFriendlist_MenuBridge, LibStub, LibDataBroker-1.1, LibSharedMedia-3.0, CustomNames, FriendListColors, EnhanceQoL, NorthernSkyRaidTools, totalRP3, EllesmereUI, EllesmereUIBlizzardSkin, atrocityEssentials
 
 ## Category: User Interface
 ## Category-deDE: Benutzerinterface
@@ -65,6 +65,7 @@ Utils\PerformanceMonitor.lua
 
 # Data
 Data\ConnectedRealms.lua
+Data\TableColumns.lua
 
 # UI Constants
 UI\FrameInitializer.lua
@@ -93,6 +94,9 @@ Modules\NativeFriendsSearch.lua [AllowLoadGameType mainline]
 Modules\Groups.lua
 Modules\RecentlyAdded.lua
 Modules\FriendsList.lua
+Modules\ClassIconPacks.lua [AllowLoadGameType mainline]
+Modules\TableView.lua [AllowLoadGameType mainline]
+Modules\TableSettings.lua [AllowLoadGameType mainline]
 Modules\FriendLevelDiagnostics.lua
 Modules\WhoSearches.lua
 Modules\WhoFrame.lua
@@ -144,12 +148,14 @@ TestData\StateValidator.lua
 TestData\PerformanceBenchmark.lua
 TestData\RegressionTests.lua
 Modules\TestSuite.lua
+Modules\AtrocitySkin.lua
 Modules\ThemeManager.lua
 Modules\ScrollbarStyle.lua
 Modules\SkinEngine.lua
 Modules\DarkTheme.lua
 Modules\ElvUISkin.lua
 Modules\EllesmereUISkin.lua
+Modules\MSUFSkin.lua
 Modules\AppearanceOnboarding.lua [AllowLoadGameType mainline]
 Modules\AddOnSkins.lua [AllowLoadGameType mainline]
 Modules\Compat_NorthernSkyRaidTools.lua [AllowLoadGameType mainline]

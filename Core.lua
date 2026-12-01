@@ -3003,7 +3003,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 			if BFL.SetLocale then
 				BFL:SetLocale(newLocale)
 			else
-				print("|cffff0000BFL:|r SetLocale function not found!")
+				Reply("|cffff0000BetterFriendlist:|r SetLocale function not found!")
 			end
 		end
 
@@ -3043,13 +3043,13 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	elseif msg:match("^trace%s+") then
 		local searchName = msg:match("^trace%s+(.+)")
 		if not searchName or searchName == "" then
-			print("|cffff0000BFL Trace:|r Usage: /bfl trace <name or battletag>")
+			Reply("|cffff0000BetterFriendlist Trace:|r Usage: /bfl trace <name or battletag>")
 			return
 		end
 
 		searchName = searchName:lower()
 		local P = function(text)
-			print("|cff00ccff[BFL Trace]|r " .. text)
+			Reply("|cff00ccff[BetterFriendlist Trace]|r " .. text)
 		end
 
 		P("=== TRACING: '" .. searchName .. "' ===")
@@ -3352,7 +3352,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- ==========================================
 	elseif msg == "fixghosts" then
 		local P = function(text)
-			print("|cff00ccff[BFL Fix]|r " .. text)
+			Reply("|cff00ccff[BetterFriendlist Fix]|r " .. text)
 		end
 		local Groups = BFL:GetModule("Groups")
 		-- Use Groups.groups (ALL groups including hidden builtins) not GetAll() (which filters)

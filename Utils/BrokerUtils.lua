@@ -215,6 +215,7 @@ local BROKER_TOOLTIP_THEME_KEYS = {
 	custom = true,
 	elvui = true,
 	ellesmereui = true,
+	msuf = true,
 }
 
 local function Clamp(value, minValue, maxValue)
@@ -337,6 +338,7 @@ end
 
 local function GetStoredBrokerTooltipSettings(theme)
 	theme = NormalizeTooltipTheme(theme)
+	if theme == "msuf" then return {} end
 	local Palette = BFL and BFL.GetModule and BFL:GetModule("ThemePalette")
 	if Palette and Palette.GetBrokerTooltipThemeSettings then
 		return Palette:GetBrokerTooltipThemeSettings(theme)
@@ -460,7 +462,7 @@ local function GetSkinEnginePopupColor(theme)
 		return nil
 	end
 
-	if theme == "dark" or theme == "custom" then
+	if theme == "dark" or theme == "custom" or theme == "msuf" then
 		local Palette = BFL and BFL.GetModule and BFL:GetModule("ThemePalette")
 		if Palette and Palette.ApplyToColors then
 			local colors = {}
@@ -480,7 +482,7 @@ function BU.GetBrokerTooltipFallbackBackground(theme, tt)
 		return current
 	end
 
-	if theme == "dark" or theme == "custom" then
+	if theme == "dark" or theme == "custom" or theme == "msuf" then
 		return GetSkinEnginePopupColor(theme) or CopyColor(DEFAULT_BROKER_TOOLTIP_BACKGROUND)
 	end
 
@@ -1025,6 +1027,9 @@ function BU.GetClassIcon(classFile, size)
 		return ""
 	end
 	size = size or 14
+	local packs = BFL.GetModule and BFL:GetModule("ClassIconPacks")
+	local markup = packs and packs:GetMarkup(classFile, size)
+	if markup then return markup end
 	local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
 	if not coords then
 		return ""

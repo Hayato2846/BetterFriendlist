@@ -64,12 +64,15 @@ for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { roo
 		MODERN_THEMED_SIDE_TAB_OFFSET_X = -3, BetterFriendsFrame = {},
 		unpack = table.unpack, PlaySound = function() end, SOUNDKIT = { IG_CHARACTER_INFO_TAB = 1 },
 	}, { __index = _G })
-	local function Execute(text) assert(load(text, "@" .. flavor.name .. " production", "t", env))() end
+	local function Execute(text) return assert(load(text, "@" .. flavor.name .. " production", "t", env))() end
+	local iconStart = assert(source:find("local function GetSideTabIcon(", 1, true))
+	local iconEnd = assert(source:find("\nend", iconStart, true)) + 4
+	env.GetSideTabIcon = Execute(source:sub(iconStart, iconEnd) .. "\nreturn GetSideTabIcon")
 	local compatStart = assert(compatSource:find("function Compat.SetTextureOrAtlas(", 1, true))
 	local compatEnd = assert(compatSource:find("\nfunction Compat.", compatStart + 1, true))
 	Execute(compatSource:sub(compatStart, compatEnd - 1))
 	for _, name in ipairs({ "GetSideTabPosition", "SetSideTabPosition", "GetSideTabIconAnchorOffsets",
-		"AnchorSideTabContents", "ApplySideTabDirection", "LayoutNavigationTabs", "GetAuxiliaryWindowOffset", "CreateNavigationTabs",
+		"AnchorSideTabContents", "ApplySideTabDirection", "GetNavigationTabOffsetX", "LayoutNavigationTabs", "GetAuxiliaryWindowOffset", "CreateNavigationTabs",
 		"RefreshAuxiliaryWindowAnchors" }) do
 		Execute(Method(source, "FriendsUI", name))
 	end
@@ -169,6 +172,12 @@ for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { roo
 	Equal(tab.point[4], 3, "flat-theme overlap follows left edge")
 	Equal(tab.Icon.point[4], 0, "flat-theme icon stays centered")
 	Equal(tab.Count.point[4], 0, "flat-theme counter stays centered")
+	FriendsUI.currentTheme = "atrocity"
+	FriendsUI:LayoutNavigationTabs()
+	Equal(tab.point[4], 0, "Atrocity tab sits flush against the left frame edge")
+	FriendsUI:SetSideTabPosition("right")
+	Equal(tab.point[4], 0, "Atrocity tab sits flush against the right frame edge")
+	FriendsUI:SetSideTabPosition("left")
 	FriendsUI.currentTheme = "elvui"
 	FriendsUI:LayoutNavigationTabs()
 	Equal(tab.point[4], -2, "ElvUI rail follows left edge")

@@ -280,7 +280,7 @@ local function GetRowSetting(friendsList, tags, key, fallback)
 	return fallback
 end
 
-local function GetRowInsets(friendsList, FriendTags)
+local function GetRowInsets(friendsList, FriendTags, friend)
 	FriendTags = FriendTags or GetFriendTags()
 	if GetRowSetting(friendsList, FriendTags, "fullWidthTagRows", false) == true then
 		return FULL_WIDTH_ROW_INSET, FULL_WIDTH_ROW_INSET
@@ -290,14 +290,14 @@ local function GetRowInsets(friendsList, FriendTags)
 	local textLeftInset = modern and 38 or 44
 	local rightInset = 84
 	if friendsList and friendsList.GetFriendTagRowRightInset then
-		rightInset = tonumber(friendsList:GetFriendTagRowRightInset()) or rightInset
+		rightInset = tonumber(friendsList:GetFriendTagRowRightInset(friend)) or rightInset
 	end
 	return textLeftInset, math.max(0, rightInset)
 end
 
-local function GetAvailableRowWidth(friendsList, FriendTags)
+local function GetAvailableRowWidth(friendsList, FriendTags, friend)
 	local buttonWidth = friendsList and friendsList.GetButtonWidth and friendsList:GetButtonWidth() or 300
-	local leftInset, rightInset = GetRowInsets(friendsList, FriendTags)
+	local leftInset, rightInset = GetRowInsets(friendsList, FriendTags, friend)
 	return math.max(36, math.floor(buttonWidth - leftInset - rightInset))
 end
 
@@ -378,7 +378,7 @@ local function StoreFriendIdentity(data, friend, persistentUID)
 	data.cacheFriendGameRealmName = GetFriendIdentityPart(gameAccountInfo and gameAccountInfo.realmName)
 end
 
-local function GetRowCacheContext(friendsList, FriendTags)
+local function GetRowCacheContext(friendsList, FriendTags, friend)
 	local settingsCache = friendsList and friendsList.settingsCache
 	FriendTags = FriendTags or GetFriendTags()
 	local tagsDefinitionVersion = FriendTags and FriendTags.GetDefinitionVersion and FriendTags:GetDefinitionVersion()
@@ -400,7 +400,7 @@ local function GetRowCacheContext(friendsList, FriendTags)
 	local settingsVersion = (fontVersion * 2) + streamerModeFlag
 	local compactModeFlag = settingsCache and settingsCache.compactMode and 1 or 0
 	local infoDisabledFlag = settingsCache and settingsCache.infoDisabled and 1 or 0
-	local availableWidth = GetAvailableRowWidth(friendsList, FriendTags)
+	local availableWidth = GetAvailableRowWidth(friendsList, FriendTags, friend)
 
 	return tagsDefinitionVersion,
 		tagsGlobalAssignmentVersion,
@@ -891,7 +891,7 @@ function TagChips:GetRowData(friend, friendsList, groupId)
 		persistentCacheKey = persistentCacheKey .. "|group:" .. groupCacheKey
 	end
 	local tagsDefinitionVersion, tagsGlobalAssignmentVersion, settingsVersion, compactModeFlag, infoDisabledFlag, availableWidth, metrics =
-		GetRowCacheContext(friendsList, FriendTags)
+		GetRowCacheContext(friendsList, FriendTags, friend)
 	if self.rowDataCacheDefinitionVersion ~= tagsDefinitionVersion then
 		self.rowDataCacheDefinitionVersion = tagsDefinitionVersion
 		self.rowDataByFriend = {}
@@ -1115,7 +1115,7 @@ function TagChips:UpdateRowChips(button, friend, friendsList, groupId, rowData)
 		local FriendTags = GetFriendTags()
 		local _, persistentUID = GetPersistentRowCacheKey(friend, FriendTags)
 		local definitionVersion, globalAssignmentVersion, settingsVersion, compactMode, infoDisabled, availableWidth =
-			GetRowCacheContext(friendsList, FriendTags)
+			GetRowCacheContext(friendsList, FriendTags, friend)
 		if not RowDataMatches(
 			rowData,
 			definitionVersion,
@@ -1169,13 +1169,13 @@ function TagChips:UpdateRowChips(button, friend, friendsList, groupId, rowData)
 		-- same live control inset as measurement, so Compact rows do not wrap while
 		-- usable space still exists before the game and Invite controls.
 		local anchor = self:GetRowAnchor(button)
-		local _, rightInset = GetRowInsets(friendsList, GetFriendTags())
+		local _, rightInset = GetRowInsets(friendsList, GetFriendTags(), friend)
 		row:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -metrics.rowGap)
 		row:SetPoint("RIGHT", button, "RIGHT", -rightInset, 0)
 	end
 	row:SetHeight(rowData.height - metrics.rowGap)
 
-	local availableWidth = rowData.availableWidth or GetAvailableRowWidth(friendsList, GetFriendTags())
+	local availableWidth = rowData.availableWidth or GetAvailableRowWidth(friendsList, GetFriendTags(), friend)
 	local cursorX = 0
 	local lineIndex = 0
 	local chipsOnLine = 0
@@ -1239,19 +1239,18 @@ function TagChips:UpdateStandaloneChip(chip, profile, labelText, maxWidth, maxHe
 	return width * scale, hasIcon
 end
 
--- Use the same chip sizes and spacing when rendering tags into a cell.
-function TagChips:LayoutCellTags(tags, width, wrap, cell, offset, top, settings)
-	local owner = GetFriendTags()
-	if not tags or #tags == 0 or width <= 0 then
-		if cell then for _, chip in ipairs(cell.tagChips or EMPTY_TABLE) do chip:Hide() end end
-		return 0
+local function AlignTagLine(cell, first, last, spare, offset, top, scale, alignment)
+	if not cell or not alignment or alignment == "LEFT" then return end
+	local x = offset + math.max(0, spare) / (alignment == "CENTER" and 2 or 1)
+	for index = first, last do
+		local chip = cell.tagChips[index]
+		chip:SetPoint("TOPLEFT", cell, "TOPLEFT", x / scale, -top / scale)
+		x = x + chip.tableTagAdvance
 	end
-	local metrics = ResolveChipMetrics(owner, nil, settings)
-	local scale = math.min(1, 16 / metrics.height)
+end
+
+local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, scale, limit, perLine, alignment)
 	local lineHeight = metrics.height * scale
-	local limit = ClampNumber(GetMetricSetting(settings, "maxRowChips", GetRowSetting(nil, owner, "maxRowChips", 3)), 1, MAX_ROW_CHIPS, 3)
-	local perLine = wrap and ClampNumber(GetMetricSetting(settings, "chipsPerLine", GetRowSetting(nil, owner, "chipsPerLine", DEFAULT_CHIPS_PER_LINE)), 1, MAX_ROW_CHIPS, DEFAULT_CHIPS_PER_LINE)
-		or MAX_ROW_CHIPS + 1
 	local x, y, count, onLine = 0, 0, 0, 0
 	for index = 1, math.min(#tags, limit + 1) do
 		local overflow = index > limit
@@ -1263,6 +1262,7 @@ function TagChips:LayoutCellTags(tags, width, wrap, cell, offset, top, settings)
 			local chipWidth = math.min(width, GetDesiredChipWidth(label, hasIcon and hasIcon ~= "", overflow, metrics) * scale)
 			if onLine >= perLine or x > 0 and x + chipWidth > width then
 				if not wrap then break end
+				AlignTagLine(cell, count - onLine + 1, count, width - x + metrics.chipGap, offset, top + y, scale, alignment)
 				x, y, onLine = 0, y + lineHeight + metrics.chipGap, 0
 			end
 			count, onLine = count + 1, onLine + 1
@@ -1274,12 +1274,56 @@ function TagChips:LayoutCellTags(tags, width, wrap, cell, offset, top, settings)
 				UpdateChipVisual(chip, profile, label, true, overflow, chipWidth / scale, false, metrics)
 				chip:ClearAllPoints()
 				chip:SetPoint("TOPLEFT", cell, "TOPLEFT", (offset + x) / scale, -(top + y) / scale)
+				chip.tableTagAdvance = chipWidth + metrics.chipGap
 			end
 			x = x + chipWidth + metrics.chipGap
 		end
 	end
+	AlignTagLine(cell, count - onLine + 1, count, width - x + metrics.chipGap, offset, top + y, scale, alignment)
 	if cell then for index = count + 1, #(cell.tagChips or EMPTY_TABLE) do cell.tagChips[index]:Hide() end end
 	return count > 0 and y + lineHeight or 0
+end
+
+function TagChips:LayoutCellTags(tags, width, wrap, cell, offset, top, settings, alignment)
+	if not tags or #tags == 0 or width <= 0 then
+		if cell then for _, chip in ipairs(cell.tagChips or EMPTY_TABLE) do chip:Hide() end end
+		return 0
+	end
+	local owner = GetFriendTags()
+	local metrics = ResolveChipMetrics(owner, nil, settings)
+	local scale = math.min(1, 16 / metrics.height)
+	local limit = ClampNumber(GetMetricSetting(settings, "maxRowChips", GetRowSetting(nil, owner, "maxRowChips", 3)), 1, MAX_ROW_CHIPS, 3)
+	local perLine = wrap and ClampNumber(GetMetricSetting(settings, "chipsPerLine", GetRowSetting(nil, owner, "chipsPerLine", DEFAULT_CHIPS_PER_LINE)), 1, MAX_ROW_CHIPS, DEFAULT_CHIPS_PER_LINE)
+		or MAX_ROW_CHIPS + 1
+	return LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, scale, limit, perLine, alignment)
+end
+
+function TagChips:CanEmbedTooltipChips(tooltip)
+	return GameTooltip_InsertFrame and tooltip.GetLeftLine and tooltip.GetCustomLineSpacing and tooltip.GetMinimumWidth
+end
+
+function TagChips:AddFriendTooltipChips(tooltip, tags, width)
+	local owner = GetFriendTags()
+	local metrics = ResolveChipMetrics(owner)
+	local limit = math.floor(ClampNumber(owner:GetSetting("maxTooltipChips", 8), 1, MAX_ROW_CHIPS, 8))
+	local perLine = ClampNumber(owner:GetSetting("chipsPerLine", DEFAULT_CHIPS_PER_LINE), 1, MAX_ROW_CHIPS, DEFAULT_CHIPS_PER_LINE)
+	-- Leave room for notes, account details and history even with tall chips.
+	local screenHeight = UIParent and UIParent:GetHeight() or 0
+	local maxHeight = screenHeight > 0 and screenHeight / 3 or math.huge
+	while limit > 1 and LayoutTags(owner, tags, width, true, nil, 0, 0, metrics, 1, limit, perLine) > maxHeight do
+		limit = limit - 1
+	end
+	local holder = tooltip.bflFriendTagContainer
+	if not holder then
+		holder = CreateFrame("Frame", nil, tooltip)
+		holder:EnableMouse(false)
+		tooltip.bflFriendTagContainer = holder
+	end
+	local height = LayoutTags(owner, tags, width, true, holder, 0, 0, metrics, 1, limit, perLine)
+	if height > 0 then
+		holder:SetSize(width, height)
+		GameTooltip_InsertFrame(tooltip, holder, 2)
+	end
 end
 
 return TagChips

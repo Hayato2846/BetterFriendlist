@@ -8,7 +8,7 @@ local VALID_THEMES = {}
 local THEME_DEFINITIONS = {}
 local effectiveThemeCache
 local effectiveThemeCacheStored
-local effectiveThemeCacheAvailable
+local effectiveThemeCacheManual
 
 BFL.THEMES = {
 	BLIZZARD = "blizzard",
@@ -16,6 +16,8 @@ BFL.THEMES = {
 	CUSTOM = "custom",
 	ELVUI = "elvui",
 	ELLESMEREUI = "ellesmereui",
+	ATROCITY = "atrocity",
+	MSUF = "msuf",
 }
 
 local function IsElvUIAvailable()
@@ -24,6 +26,11 @@ end
 
 local function IsEllesmereUIAvailable()
 	return BFL.IsEllesmereUIAvailable and BFL:IsEllesmereUIAvailable()
+end
+
+local function IsAtrocityAvailable()
+	local AtrocitySkin = BFL:GetModule("AtrocitySkin")
+	return AtrocitySkin ~= nil and AtrocitySkin:GetAPI() ~= nil
 end
 
 local function RegisterThemeDefinition(theme, options)
@@ -77,6 +84,24 @@ RegisterThemeDefinition("ellesmereui", {
 	requiresReload = true,
 	previewable = false,
 })
+RegisterThemeDefinition("msuf", {
+	order = 920,
+	labelKey = "SETTINGS_THEME_MSUF",
+	onboardingDescriptionKey = "ONBOARDING_THEME_MSUF_DESC",
+	isAvailable = function()
+		local skin = BFL:GetModule("MSUFSkin")
+		return skin and skin:IsAvailable()
+	end,
+	requiresReload = true,
+	previewable = false,
+})
+
+RegisterThemeDefinition("atrocity", {
+	order = 920,
+	labelKey = "SETTINGS_THEME_ATROCITY",
+	onboardingDescriptionKey = "ONBOARDING_THEME_ATROCITY_DESC",
+	isAvailable = IsAtrocityAvailable,
+})
 
 local function NormalizeTheme(theme)
 	if VALID_THEMES[theme] then
@@ -120,20 +145,19 @@ local function GetStoredTheme()
 	return NormalizeTheme(BetterFriendlistDB.theme)
 end
 
-local function IsStoredThemeAvailable(theme)
-	if theme == "elvui" then
-		return IsElvUIAvailable() == true
+local function GetPreferredTheme(stored)
+	stored = stored or GetStoredTheme()
+	if stored == "blizzard" and BetterFriendlistDB and BetterFriendlistDB.themeManuallySelected ~= true
+		and BFL.IsMainline and ThemeManager:IsThemeAvailable("msuf") then
+		return "msuf"
 	end
-	if theme == "ellesmereui" then
-		return IsEllesmereUIAvailable() == true
-	end
-	return true
+	return stored
 end
 
 local function InvalidateEffectiveThemeCache()
 	effectiveThemeCache = nil
 	effectiveThemeCacheStored = nil
-	effectiveThemeCacheAvailable = nil
+	effectiveThemeCacheManual = nil
 end
 
 local function RefreshClassicBlizzardPortraitVisibility(reason)
@@ -173,14 +197,12 @@ end
 
 function BFL:GetEffectiveTheme()
 	local storedTheme = GetStoredTheme()
-	if
-		effectiveThemeCache == nil
-		or effectiveThemeCacheStored ~= storedTheme
-	then
-		local available = IsStoredThemeAvailable(storedTheme)
+	local manual = BetterFriendlistDB and BetterFriendlistDB.themeManuallySelected == true
+	if effectiveThemeCache == nil or effectiveThemeCacheStored ~= storedTheme or effectiveThemeCacheManual ~= manual then
+		local preferred = GetPreferredTheme(storedTheme)
+		effectiveThemeCache = ThemeManager:IsThemeAvailable(preferred) and preferred or "blizzard"
 		effectiveThemeCacheStored = storedTheme
-		effectiveThemeCacheAvailable = available
-		effectiveThemeCache = available and storedTheme or "blizzard"
+		effectiveThemeCacheManual = manual
 	end
 	return effectiveThemeCache
 end
@@ -208,19 +230,19 @@ end
 
 function BFL:UsesFlatTheme()
 	local theme = self:GetEffectiveTheme()
-	return theme == "dark" or theme == "custom" or theme == "ellesmereui"
+	return self:UsesDarkSkinTheme(theme) or theme == "ellesmereui"
 end
 
 function BFL:IsThemeAvatarHidden(theme)
 	theme = theme or self:GetEffectiveTheme()
-	if theme ~= "dark" and theme ~= "custom" and theme ~= "elvui" and theme ~= "ellesmereui" then return false end
+	if not self:UsesDarkSkinTheme(theme) and theme ~= "elvui" and theme ~= "ellesmereui" then return false end
 	local DB = self:GetModule("DB")
 	return not DB or DB:Get("hideThemeAvatar", true) ~= false
 end
 
-function BFL:UsesDarkSkinTheme()
-	local theme = self:GetEffectiveTheme()
-	return theme == "dark" or theme == "custom"
+function BFL:UsesDarkSkinTheme(theme)
+	theme = theme or self:GetEffectiveTheme()
+	return theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf"
 end
 
 function ThemeManager:Initialize()
@@ -351,34 +373,51 @@ function ThemeManager:GetEffectiveTheme()
 	return BFL:GetEffectiveTheme()
 end
 
-function ThemeManager:SetTheme(theme, reason)
+function ThemeManager:GetPreferredTheme()
+	return GetPreferredTheme()
+end
+
+function ThemeManager:StoreTheme(theme, explicit)
 	theme = NormalizeTheme(theme)
 
 	local DB = BFL:GetModule("DB")
 	if DB then
 		DB:Set("theme", theme)
 		DB:Set("enableElvUISkin", theme == "elvui")
+		if explicit ~= false then DB:Set("themeManuallySelected", true) end
 	elseif BetterFriendlistDB then
 		BetterFriendlistDB.theme = theme
 		BetterFriendlistDB.enableElvUISkin = theme == "elvui"
+		if explicit ~= false then BetterFriendlistDB.themeManuallySelected = true end
 	end
 
 	InvalidateEffectiveThemeCache()
+end
+
+function ThemeManager:SetTheme(theme, reason, explicit)
+	self:StoreTheme(theme, explicit)
 	self:ApplyCurrentTheme(reason or "set-theme")
 end
 
+function ThemeManager:DeferThemeApply(reason)
+	InvalidateEffectiveThemeCache()
+	self.pendingThemeApply = true
+	self.pendingThemeReason = reason or "combat"
+end
+
 function ThemeManager:ApplyCurrentTheme(reason)
+	if InCombatLockdown and InCombatLockdown() then
+		self:DeferThemeApply(reason)
+		return false
+	end
 	InvalidateEffectiveThemeCache()
 	local theme = BFL:GetEffectiveTheme()
 
-	if InCombatLockdown and InCombatLockdown() then
-		self.pendingThemeApply = true
-		self.pendingThemeReason = reason or "combat"
-		return false
-	end
-
 	self.pendingThemeApply = nil
 	self.pendingThemeReason = nil
+
+	local MSUFSkin = BFL:GetModule("MSUFSkin")
+	if MSUFSkin and theme ~= "msuf" then MSUFSkin:Release() end
 
 	local DarkTheme = BFL:GetModule("DarkTheme")
 	if DarkTheme then
@@ -389,6 +428,8 @@ function ThemeManager:ApplyCurrentTheme(reason)
 		end
 	end
 
+	local frameSettings = BFL:GetModule("FrameSettings")
+	if frameSettings and frameSettings.db and BFL.MainFrame then frameSettings:RefreshMainWindowControls(BFL.MainFrame) end
 	local ThemePalette = BFL:GetModule("ThemePalette")
 	if ThemePalette and ThemePalette.ApplyAvatarVisibility then
 		ThemePalette:ApplyAvatarVisibility()
@@ -475,6 +516,10 @@ function ThemeManager:ApplyCurrentTheme(reason)
 	end
 	local dialogs = BFL:GetModule("Dialogs")
 	if dialogs and dialogs.RefreshInputDialogTheme then dialogs:RefreshInputDialogTheme() end
+	local fonts = BFL.FontManager
+	if fonts and (theme == "atrocity" or fonts.atrocityWindowFont) then
+		fonts:RefreshWindowFonts()
+	end
 	if theme == "blizzard" then
 		-- DarkTheme restores registered controls before module-specific theme and
 		-- layout refreshes run. Finalize native button atlases afterwards so no
@@ -487,6 +532,7 @@ function ThemeManager:ApplyCurrentTheme(reason)
 
 	local scrollbarStyle = BFL:GetModule("ScrollbarStyle")
 	if scrollbarStyle then scrollbarStyle:Refresh() end
+	if MSUFSkin then MSUFSkin:RefreshThemeOptions() end
 	return true
 end
 

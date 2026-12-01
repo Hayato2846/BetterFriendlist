@@ -375,8 +375,10 @@ function MenuBridge:CreateSafeContext(contextData, menuType, ownerFrame)
 
 	local safeKeys = {
 		"name",
+		"surname",
 		"server",
 		"realm",
+		"realmName",
 		"guid",
 		"unit",
 		"bnetIDAccount",
@@ -495,6 +497,11 @@ function MenuBridge:WarmUpLazyModifiers(owner)
 		return false
 	end
 	if BFL.IsActionRestricted and BFL:IsActionRestricted() then
+		return false
+	end
+	-- Opening and immediately closing an empty menu also changes Blizzard's
+	-- controller focus and binding layers.
+	if BFL.IsForever and InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
 		return false
 	end
 	if not (

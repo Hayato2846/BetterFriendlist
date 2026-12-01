@@ -276,6 +276,42 @@
 		<Color color="NORMAL_FONT_COLOR" />
 	</Font>
 
+	<!-- Shared existing Who header artwork; behavior belongs to each consumer. -->
+	<Button name="BFLWhoColumnHeaderTemplate" virtual="true">
+		<Size x="116" y="35" />
+		<Layers>
+			<Layer level="BACKGROUND">
+				<Texture parentKey="Left" file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+					<Size x="5" y="35" />
+					<Anchors><Anchor point="TOPLEFT" /></Anchors>
+					<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
+				</Texture>
+				<Texture parentKey="Right" file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+					<Size x="4" y="35" />
+					<Anchors><Anchor point="TOPRIGHT" /></Anchors>
+					<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
+				</Texture>
+				<Texture parentKey="Middle" file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+					<Size y="35" />
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.Left" relativePoint="RIGHT" />
+						<Anchor point="RIGHT" relativeKey="$parent.Right" relativePoint="LEFT" />
+					</Anchors>
+					<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
+				</Texture>
+			</Layer>
+		</Layers>
+		<NormalFont style="BetterFriendlistFontHighlightSmall" />
+		<HighlightFont style="BetterFriendlistFontHighlightSmall" />
+		<DisabledFont style="BetterFriendlistFontDisableSmall" />
+		<ButtonText parentKey="Text" justifyH="CENTER" maxLines="1" wordwrap="false">
+			<Anchors>
+				<Anchor point="LEFT" x="8" />
+				<Anchor point="RIGHT" x="-8" />
+			</Anchors>
+		</ButtonText>
+	</Button>
+
 	<!-- Recent Allies Divider Template (1:1 von Blizzard) -->
 	<Frame name="BetterRecentAlliesDividerTemplate" virtual="true">
 		<Size y="16" />
@@ -2281,43 +2317,12 @@
 						</Layers>
 					</Frame>
 					<!-- Column Headers -->
-					<Button parentKey="NameHeader" text="NAME">
+					<Button parentKey="NameHeader" inherits="BFLWhoColumnHeaderTemplate" text="NAME">
 						<Size x="116" y="35" />
 						<Anchors>
 							<Anchor point="TOPLEFT" relativeKey="$parent.ListInset"
 								relativePoint="TOPLEFT" x="4" y="25" />
 						</Anchors>
-						<Layers>
-							<Layer level="BACKGROUND">
-								<Texture parentKey="Left"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="5" y="35" />
-									<Anchors>
-										<Anchor point="TOPLEFT" />
-									</Anchors>
-									<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
-								</Texture>
-								<Texture parentKey="Middle"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="106" y="35" />
-									<Anchors>
-										<Anchor point="LEFT" relativeKey="$parent.Left"
-											relativePoint="RIGHT" />
-									</Anchors>
-									<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
-								</Texture>
-								<Texture parentKey="Right"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="4" y="35" />
-									<Anchors>
-										<Anchor point="LEFT" relativeKey="$parent.Middle"
-											relativePoint="RIGHT" />
-									</Anchors>
-									<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
-								</Texture>
-							</Layer>
-						</Layers>
-						<NormalFont style="BetterFriendlistFontHighlightSmall" />
 						<Scripts>
 							<OnClick>
 								BetterWhoFrame_SortByColumn("name")
@@ -2340,86 +2345,24 @@
 							<OnShow method="OnShow" />
 						</Scripts>
 					</DropdownButton>
-					<Button parentKey="LevelHeader" text="LEVEL_ABBR">
+					<Button parentKey="LevelHeader" inherits="BFLWhoColumnHeaderTemplate" text="LEVEL_ABBR">
 						<Size x="54" y="35" />
 						<Anchors>
 							<Anchor point="LEFT" relativeKey="$parent.ColumnDropdown"
 								relativePoint="RIGHT" x="-2" y="-3" />
 						</Anchors>
-						<Layers>
-							<Layer level="BACKGROUND">
-								<Texture parentKey="Left"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="5" y="35" />
-									<Anchors>
-										<Anchor point="TOPLEFT" />
-									</Anchors>
-									<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
-								</Texture>
-								<Texture parentKey="Middle"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="44" y="35" />
-									<Anchors>
-										<Anchor point="LEFT" relativeKey="$parent.Left"
-											relativePoint="RIGHT" />
-									</Anchors>
-									<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
-								</Texture>
-								<Texture parentKey="Right"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="4" y="35" />
-									<Anchors>
-										<Anchor point="LEFT" relativeKey="$parent.Middle"
-											relativePoint="RIGHT" />
-									</Anchors>
-									<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
-								</Texture>
-							</Layer>
-						</Layers>
-						<NormalFont style="BetterFriendlistFontHighlightSmall" />
 						<Scripts>
 							<OnClick>
 								BetterWhoFrame_SortByColumn("level")
 							</OnClick>
 						</Scripts>
 					</Button>
-					<Button parentKey="ClassHeader" text="CLASS">
+					<Button parentKey="ClassHeader" inherits="BFLWhoColumnHeaderTemplate" text="CLASS">
 						<Size x="86" y="35" />
 						<Anchors>
 							<Anchor point="LEFT" relativeKey="$parent.LevelHeader"
 								relativePoint="RIGHT" x="-2" y="0" />
 						</Anchors>
-						<Layers>
-							<Layer level="BACKGROUND">
-								<Texture parentKey="Left"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="5" y="35" />
-									<Anchors>
-										<Anchor point="TOPLEFT" />
-									</Anchors>
-									<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
-								</Texture>
-								<Texture parentKey="Middle"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="76" y="35" />
-									<Anchors>
-										<Anchor point="LEFT" relativeKey="$parent.Left"
-											relativePoint="RIGHT" />
-									</Anchors>
-									<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
-								</Texture>
-								<Texture parentKey="Right"
-									file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
-									<Size x="4" y="35" />
-									<Anchors>
-										<Anchor point="LEFT" relativeKey="$parent.Middle"
-											relativePoint="RIGHT" />
-									</Anchors>
-									<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
-								</Texture>
-							</Layer>
-						</Layers>
-						<NormalFont style="BetterFriendlistFontHighlightSmall" />
 						<Scripts>
 							<OnClick>
 								BetterWhoFrame_SortByColumn("class")
@@ -2558,11 +2501,24 @@
 				</Anchors>
 			</Button>
 
+			<Button parentKey="WindowLockButton" frameStrata="HIGH" frameLevel="10">
+				<Size x="24" y="24" />
+				<Anchors><Anchor point="RIGHT" relativeKey="$parent.CloseButton" relativePoint="LEFT" x="-3" /></Anchors>
+				<Layers>
+					<Layer level="OVERLAY">
+						<Texture parentKey="Icon" file="Interface\AddOns\BetterFriendlist\Textures\window-unlocked.tga">
+							<Size x="20" y="20" />
+							<Anchors><Anchor point="CENTER" /></Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+			</Button>
+
 			<!-- Streamer Mode Button -->
 			<Button parentKey="StreamerModeButton" inherits="BFLStreamerModeButtonVisualTemplate" hidden="false" frameStrata="HIGH" frameLevel="10">
 				<Anchors>
-					<Anchor point="TOPRIGHT" relativeKey="$parent.CloseButton"
-						relativePoint="TOPLEFT" x="1" y="1" />
+					<Anchor point="TOPRIGHT" relativeKey="$parent.WindowLockButton"
+						relativePoint="TOPLEFT" x="0" y="0" />
 				</Anchors>
 				<Scripts>
 					<OnShow>
@@ -3920,6 +3876,8 @@
 				PanelTemplates_SetTab(self, 1)
 			</OnLoad>
 			<OnShow>
+				local tableView = BFL:GetModule("TableView")
+				if tableView then tableView:BeginWindowOpen() end
 				-- Update Quick Join counter when frame is shown (check if function exists)
 				if BetterFriendsFrame_UpdateQuickJoinTab then
 				BetterFriendsFrame_UpdateQuickJoinTab()
@@ -3947,7 +3905,9 @@
 				self.selectedTab = 1
 			</OnHide>
 			<OnDragStart>
-				if self:IsMovable() then
+				if self:IsMovable() and not BetterFriendlistDB.lockWindow
+					and not (InCombatLockdown() and self:IsProtected())
+					and BFL:GetModule("FrameSettings"):PrepareMainWindowGeometry(self) then
 				self:StartMoving()
 				end
 			</OnDragStart>

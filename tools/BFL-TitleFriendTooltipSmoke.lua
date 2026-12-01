@@ -33,6 +33,16 @@ local function widget(width)
 	function object:GetStringWidth() return #self.text * 4 end
 	function object:SetHeight(value) self.height = value end
 	function object:SetWidth(value) self.width = value end
+	function object:SetSize(w, h) self.width, self.height = w, h end
+	function object:SetScale(value) self.scale = value end
+	function object:SetTexture(value) self.texture = value; return true end
+	function object:SetColorTexture(...) self.color = { ... } end
+	function object:SetVertexColor(...) self.color = { ... } end
+	function object:SetTexCoord() end
+	function object:SetDesaturated(value) self.desaturated = value end
+	function object:SetFont(path, size, flags) self.font = { path, size, flags } end
+	function object:CreateTexture() return widget() end
+	function object:SetShown(value) if value then self:Show() else self:Hide() end end
 	function object:Show() self.shown = true end
 	function object:Hide()
 		self.shown = false
@@ -61,7 +71,7 @@ local env = setmetatable({ BFL = BFL, UIParent = widget(), CreateFrame = functio
 	SlashCmdList = {}, StaticPopupDialogs = {},
 	unpack = table.unpack, max = math.max, UNKNOWN = "Unknown", playerFactionGroup = "Alliance",
 	Enum = { BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 } },
-	BNET_CLIENT_WOW = "WoW", BNET_CLIENT_APP = "App", BNET_CLIENT_CLNT = "BSAp",
+	BNET_CLIENT_WOW = "WoW", BNET_CLIENT_APP = "App", BNET_CLIENT_CLNT = "CLNT",
 	WOW_PROJECT_ID = 18, WOW_PROJECT_CLASSIC = 2, FRIENDS_BUTTON_TYPE_BNET = 1, FRIENDS_BUTTON_TYPE_WOW = 2,
 	FRIENDS_TOOLTIP_MAX_WIDTH = 200, FRIENDS_TOOLTIP_MARGIN_WIDTH = 24, FRIENDS_TOOLTIP_MAX_GAME_ACCOUNTS = 4,
 	FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE = "%s · %d %s %s", FRIENDS_LEVEL_TEMPLATE = "Level %d %s",
@@ -200,6 +210,57 @@ friend.gameAccountInfo = nil
 show()
 check(header:IsShown() and not name:IsShown(), "Missing game data keeps a usable header fallback")
 friend.gameAccountInfo = game
+do
+	local other = {
+		gameAccountID = 102, characterName = "Nightwhisper", characterLevel = 20, raceName = "Human", className = "Rogue",
+		clientProgram = "WoW", wowProjectID = 18, isOnline = true, areaName = "Stormwind", realmName = "Home", factionName = "Alliance",
+	}
+	env.GetRealmName = function() return "Home" end
+	env.UnitFactionGroup = function() return "Alliance" end
+	friend.totalGameAccounts, friend.gameAccounts = 2, { game, other }
+	show()
+	local primaryText = name.text
+	local otherLine = env.FriendsTooltipGameAccount2Name
+	local function checkMarker(expected, message)
+		show()
+		check(env.FriendsTooltipOtherGameAccounts:IsShown() and otherLine:IsShown(), "Other Game Accounts renders the secondary character")
+		local suffix = expected and env.CANNOT_COOPERATE_LABEL or ""
+		equal(otherLine.text, "|cfffff569Nightwhisper|r" .. suffix .. " · 20 Human Rogue", message)
+	end
+
+	checkMarker(false, "Readable matching realm and faction need no marker without the new API")
+	other.realmName = "Other realm"
+	checkMarker(true, "Older client adds the native label after the name for a different realm")
+	other.realmName, other.factionName = "Home", "Horde"
+	checkMarker(true, "Older client marks a different faction on the same realm")
+	other.factionName = "Alliance"
+
+	local function setRealmResult(result)
+		env.C_BattleNet = {
+			IsGameAccountOnSameRealm = function(id)
+				equal(id, other.gameAccountID, "The new API receives the secondary game-account ID")
+				return result
+			end,
+		}
+	end
+	setRealmResult(false)
+	checkMarker(true, "The new API detects a different realm despite matching display names")
+	other.realmName = "Other realm"
+	setRealmResult(true)
+	checkMarker(false, "The new API recognizes a shared realm despite different display names")
+	other.factionName = "Horde"
+	checkMarker(true, "A different faction still gets the marker with a matching native realm")
+	other.realmName, other.factionName = nil, secret
+	setRealmResult(secret)
+	checkMarker(false, "Unavailable realm and faction data do not claim a mismatch")
+	env.C_BattleNet.IsGameAccountOnSameRealm = function() error("Native query unavailable") end
+	other.realmName, other.factionName = "Other realm", "Alliance"
+	checkMarker(true, "Readable realm names remain usable if the native query fails")
+	equal(name.text, primaryText, "Realm checks only change the secondary account line")
+	friend.totalGameAccounts, friend.gameAccounts = 1, nil
+	env.C_BattleNet, env.GetRealmName, env.UnitFactionGroup = nil, nil, nil
+end
+
 for _, level in ipairs({ 1, 2 }) do
 	friend.friendLevel = level
 	show()
@@ -265,6 +326,195 @@ BFL.StreamerMode = nil
 known:ClearContact(friend)
 show()
 for _, line in ipairs(knownLines) do check(not line:IsShown(), "Deleted character links cannot reappear in recycled tooltips") end
+local modern = env.BFL_Tooltip
+env.UIParent:SetHeight(900)
+env.HIGHLIGHT_FONT_COLOR = { r = 1, g = 1, b = 1 }
+env.NORMAL_FONT_COLOR = { r = 1, g = .82, b = 0 }
+BFL.L.CONTACT_MEMORY_TOOLTIP_TITLE = "Notes & Tags"
+BFL.L.FRIEND_TOOLTIP_OTHER_ACCOUNTS = "Other active accounts"
+BFL.L.FRIEND_TOOLTIP_BROADCAST = "Status message"
+BFL.L.LEVEL_FORMAT = "Lvl %d"
+function modern:SetOwner(owner) self.owner, self.lines = owner, {} end
+function modern:GetOwner() return self.owner end
+function modern:NumLines() return #self.lines end
+function modern:AddLine(text, r, g, b)
+	self.lines[#self.lines + 1] = { text = text, color = { r, g, b } }
+end
+local function modernText()
+	local lines = {}
+	for index, line in ipairs(modern.lines) do lines[index] = line.text end
+	return table.concat(lines, "\n")
+end
+local style, optIn = "modern", false
+BFL.modules.FriendsUI = { IsModernActive = function() return style ~= "legacy" end }
+BFL.modules.DB = { Get = function(_, key, default) if key == "useLegacyFriendTooltip" then return optIn end return default end }
+BFL.modules.ClassIconPacks = { GetMarkup = function(_, file) return file == "ROGUE" and "|Ttestpack:15|t" or nil end }
+friend.gameAccounts = { game, { gameAccountID = 202, clientProgram = "ANBS", richPresence = "Diablo IV" }, secret }
+friend.customMessage = "Running keys"
+friend.accountName = "Shared tag"
+friend.note = "Raid note"
+known:AddManual(friend, "Known-Home")
+BFL.L.KC_OBSERVED = "%s (last observed %s)"
+env.date = function() return "11/25/26" end
+check(known:Put(known:FindOwner(friend), "Known-Home", "observed", 1795564800, { className = "Rogue" }),
+	"Tooltip fixture enriches a saved character with an observation")
+show()
+local content = modernText()
+local observedLine
+for _, line in ipairs(modern.lines) do
+	if line.text:find("last observed", 1, true) then observedLine = line; break end
+end
+equal(observedLine and observedLine.text, "|Ttestpack:15|t |cfffff569Known-Home|r (manual) (last observed 11/25/26)",
+	"Known character class color is confined to the name")
+equal(observedLine and observedLine.color[1], .69, "Observation text uses the muted tooltip color")
+check(modern:IsShown() and modern:GetOwner() == button and not env.FriendsTooltip:IsShown(),
+	"Modern uses the addon-owned tooltip by default")
+check(content:find("|Ttestpack:15|t", 1, true) and content:find("Lvl 7", 1, true),
+	"class icon packs and character details are used in Modern")
+check(content:find("Raid note", 1, true) and content:find("DPS, Healer, Tank", 1, true)
+	and content:find("Running keys", 1, true) and content:find("Diablo IV", 1, true)
+	and content:find("Known-Home", 1, true), "Modern includes contact details, other active accounts and known characters")
+BFL.StreamerMode = { IsActive = function() return true end }
+friend.accountName, friend.name = "Private Real ID", "Private Real ID"
+show()
+equal(modern.lines[1].text, "Masked friend", "Modern tooltip honors the Streamer Mode name")
+content = modernText()
+check(content:find(game.characterName, 1, true) and content:find("Lvl 7", 1, true)
+	and content:find("Elwynn Forest", 1, true) and content:find("Diablo IV", 1, true),
+	"Streamer Mode keeps the current character, game details, and other active accounts")
+check(not content:find("Raid note", 1, true) and not content:find("Known-Home", 1, true)
+	and not content:find("Running keys", 1, true) and not content:find("Private Real ID", 1, true),
+	"Streamer Mode hides the account name and private contact data")
+local activeCharacterName = game.characterName
+game.characterName, friend.characterName = nil, nil
+show()
+check(not modernText():find("Private Real ID", 1, true), "A missing character cannot fall back to the Real ID name")
+game.characterName, friend.characterName = activeCharacterName, activeCharacterName
+friend.accountName, friend.name = "Shared tag", nil
+BFL.StreamerMode = nil
+
+do
+	local file = io.open(sourceRoot .. "/Interface/AddOns/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")
+	local source = file and file:read("*a")
+	if file then file:close() end
+	if source and source:find("function GameTooltip_InsertFrame(", 1, true) then
+		local function NativeFunction(name)
+			local start = assert(source:find("function " .. name .. "(", 1, true))
+			local boundary = assert(source:find("\nend", start, true))
+			execute(source:sub(start, boundary + 3), name)
+		end
+		NativeFunction("SharedTooltip_ClearInsertedFrames")
+		NativeFunction("GameTooltip_AddBlankLinesToTooltip")
+		NativeFunction("GameTooltip_InsertFrame")
+		env.Round = function(number) return math.floor(number + .5) end
+		env.tinsert = table.insert
+		env.STANDARD_TEXT_FONT = "test-font"
+		function modern:GetMinimumWidth() return self.minimumWidth or 0 end
+		function modern:SetMinimumWidth(value) self.minimumWidth = value end
+		function modern:GetCustomLineSpacing() return 2 end
+		function modern:GetLeftLine(index)
+			return self.lines[index] and { GetLineHeight = function() return 12 end }
+		end
+		function modern:SetOwner(owner)
+			env.SharedTooltip_ClearInsertedFrames(self)
+			self.owner, self.lines = owner, {}
+		end
+
+		local chipProfile = { chipLabel = "Tank custom", iconType = "texture", iconValue = 134400,
+			color = { r = .3, g = .4, b = .5, a = .7 }, textColor = { r = .8, g = .7, b = .6, a = 1 },
+			iconColor = { r = .2, g = .5, b = .9, a = 1 } }
+		local iconOnlyProfile = { chipLabel = "", iconType = "texture", iconValue = 134401 }
+		local tagList = {
+			{ name = "Tank", chipProfile = chipProfile },
+			{ name = "Healer", chipProfile = iconOnlyProfile },
+			{ name = "Old hidden alias", legacy = true, chipProfile = chipProfile },
+			{ name = "DPS", chipProfile = {} },
+		}
+		local chipsEnabled = true
+		local settings = { maxTooltipChips = 2, chipsPerLine = 1, chipFontSize = 14, chipIconSize = 18 }
+		BFL.modules.FriendTags = {
+			GetTagsForFriend = function(_, _, surface)
+				equal(surface, "tooltip", "Modern chips use the tooltip-specific tag visibility")
+				return chipsEnabled and tagList or {}
+			end,
+			GetSetting = function(_, key, default) return settings[key] or default end,
+			GetSettings = function() return settings end,
+			GetChipLabel = function(_, tag)
+				local label = tag.chipProfile.chipLabel
+				return label == nil and tag.name or label
+			end,
+		}
+		execute(read(repo, "Modules/TagChips.lua"), "TagChips")
+		show()
+		local holder = modern.bflFriendTagContainer
+		check(holder and holder:IsShown() and #modern.insertedFrames == 1, "The native tooltip embeds one reusable chip holder")
+		local label, iconOnly, overflow = table.unpack(holder.tagChips)
+		equal(label.label.text, "Tank custom", "Tooltip uses the edited chip label")
+		equal(label.icon.texture, 134400, "The assigned tag texture is shown")
+		equal(label.icon.width, 18, "Tooltip preserves the configured icon size")
+		equal(label.icon.color[1], .2, "Tooltip preserves the configured icon tint")
+		equal(label.label.font[2], 14, "Tooltip preserves the configured font size")
+		equal(label.label.color[1], .8, "Tooltip preserves the configured text color")
+		equal(label.pillBackground.middle.color[4], .7, "Tooltip preserves the configured background opacity")
+		check(iconOnly.icon:IsShown() and not iconOnly.label:IsShown() and iconOnly.bareIcon,
+			"Icon-only tags keep their bare-icon appearance")
+		equal(overflow.label.text, "+1", "The tooltip chip limit excludes legacy aliases")
+		check(holder.height > label.height and not modernText():find("DPS, Healer, Tank", 1, true),
+			"Chips wrap onto new rows and replace the old plain text")
+		chipsEnabled = false
+		show()
+		check(not holder:IsShown(), "A following tooltip with hidden tags clears the old chip holder")
+		chipsEnabled = true
+		style = "table"
+		show()
+		equal(modern.bflFriendTagContainer, holder, "Table reuses the same chip holder")
+		check(holder:IsShown(), "Table shows chips with the new tooltip")
+		BFL.StreamerMode = { IsActive = function() return true end }
+		show()
+		check(holder:IsShown(), "Streamer Mode preserves tooltip chips permitted by the Friend Tags settings")
+		chipsEnabled = false
+		show()
+		check(not holder:IsShown(), "Privacy settings can still hide tooltip chips")
+		chipsEnabled = true
+		BFL.StreamerMode = nil
+		for index = 1, 20 do tagList[index] = { name = "Long tag " .. index, chipProfile = {} } end
+		settings.maxTooltipChips, settings.chipFontSize, settings.chipIconSize = 20, 24, 24
+		BFL.FriendTagsDefinitionVersion = (BFL.FriendTagsDefinitionVersion or 0) + 1
+		show()
+		check(holder.height <= 300, "Large chips keep room for other tooltip details")
+		equal(holder.tagChips[9].label.text, "+12", "The height limit reports the number of hidden tags")
+		BFL.modules.FriendTags, BFL.modules.TagChips = nil, nil
+		style = "modern"
+	end
+end
+
+BFL.L.STATUS_IN_APP, BFL.L.STATUS_MOBILE = "In App", "Mobile"
+local function CheckModernStatusColor(client, status, color)
+	friend.gameAccountInfo = { clientProgram = client, richPresence = status }
+	show()
+	for _, line in ipairs(modern.lines) do
+		if line.text == status then
+			check(line.color[1] == color.r and line.color[2] == color.g and line.color[3] == color.b,
+				client .. " has the correct tooltip text color")
+			return
+		end
+	end
+	check(false, client .. " status is visible")
+end
+CheckModernStatusColor("App", BFL.L.STATUS_IN_APP, env.HIGHLIGHT_FONT_COLOR)
+CheckModernStatusColor("CLNT", BFL.L.STATUS_IN_APP, env.HIGHLIGHT_FONT_COLOR)
+CheckModernStatusColor("BSAp", BFL.L.STATUS_MOBILE, env.HIGHLIGHT_FONT_COLOR)
+CheckModernStatusColor("ANBS", "Diablo IV", env.NORMAL_FONT_COLOR)
+friend.gameAccountInfo = game
+style, optIn = "table", true
+check(not BFL:UsesModernFriendTooltip(), "Table can opt in to the previous tooltip")
+optIn = false
+check(BFL:UsesModernFriendTooltip(), "Table defaults to the new tooltip")
+style = "legacy"
+check(not BFL:CanUseModernFriendTooltip() and not BFL:UsesModernFriendTooltip(), "Legacy is always on the previous tooltip")
+BFL.modules.DB, BFL.modules.FriendsUI, BFL.modules.ClassIconPacks = nil, nil, nil
+known:ClearContact(friend)
+
 -- The Classic dispatch must append exactly once via its secure post-hook and
 -- remove additions again when Blizzard reuses the frame for a foreign button.
 BFL.IsClassic = true

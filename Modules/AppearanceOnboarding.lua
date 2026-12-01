@@ -32,8 +32,10 @@ local REQUIRED_LOCALIZATION_KEYS = {
 	"ONBOARDING_THEME_DARK_DESC",
 	"ONBOARDING_THEME_DESC",
 	"ONBOARDING_THEME_ELLESMEREUI_DESC",
+	"ONBOARDING_THEME_ATROCITY_DESC",
 	"ONBOARDING_THEME_ELVUI_DESC",
 	"ONBOARDING_THEME_GENERIC_DESC",
+	"ONBOARDING_THEME_MSUF_DESC",
 	"ONBOARDING_THEME_TITLE",
 	"ONBOARDING_WELCOME_DESC",
 	"ONBOARDING_WELCOME_TITLE",
@@ -47,7 +49,9 @@ local REQUIRED_LOCALIZATION_KEYS = {
 	"SETTINGS_THEME_CUSTOM",
 	"SETTINGS_THEME_DARK",
 	"SETTINGS_THEME_ELLESMEREUI",
+	"SETTINGS_THEME_ATROCITY",
 	"SETTINGS_THEME_ELVUI",
+	"SETTINGS_THEME_MSUF",
 }
 local CARD_BACKDROP = {
 	bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -142,7 +146,7 @@ local function SetFontColor(fontString, color)
 end
 
 local function IsValidStyle(style)
-	return style == STYLE_MODERN or style == STYLE_LEGACY
+	return style == "table" or style == STYLE_MODERN or style == STYLE_LEGACY
 end
 
 local function CopySnapshot(snapshot)
@@ -152,6 +156,8 @@ local function CopySnapshot(snapshot)
 	return {
 		style = snapshot.style,
 		theme = snapshot.theme,
+		preferredTheme = snapshot.preferredTheme,
+		themeManuallySelected = snapshot.themeManuallySelected == true,
 		enableElvUISkin = snapshot.enableElvUISkin == true,
 		simpleMode = snapshot.simpleMode == true,
 		compactMode = snapshot.compactMode == true,
@@ -396,13 +402,14 @@ end
 function AppearanceOnboarding:CreateStyleDiagram(card, style)
 	local preview = CreateBackdropFrame("Frame", card, PREVIEW_BACKDROP)
 	preview:SetSize(154, 112)
+	preview:SetScale(0.75)
 	preview:SetPoint("RIGHT", -18, 0)
 	card.Diagram = preview
 	preview.Pieces = {}
 	-- These diagrams deliberately mirror the live structures rather than only
 	-- suggesting a generic list: Modern has right-side navigation, while Legacy
 	-- has top content tabs and bottom section tabs.
-	if style == STYLE_MODERN then
+	if style == STYLE_MODERN or style == "table" then
 		AddPreviewPiece(preview, "accent", 8, -8, 22, 17)
 		AddPreviewPiece(preview, "control", 34, -8, 88, 17)
 		AddPreviewPiece(preview, "control", 8, -29, 114, 12)
@@ -501,6 +508,7 @@ function AppearanceOnboarding:BuildStyleStep(parent)
 			badgeKey = "ONBOARDING_RECOMMENDED",
 			badge = "Recommended",
 		},
+		{ value = "table", titleKey = "TABLE_STYLE", title = "Table", descriptionKey = "TABLE_STYLE_DESC", description = "Configurable tables for friends and recent allies." },
 		{
 			value = STYLE_LEGACY,
 			titleKey = "SETTINGS_FRIENDS_UI_STYLE_LEGACY",
@@ -511,10 +519,10 @@ function AppearanceOnboarding:BuildStyleStep(parent)
 	}
 
 	for index, definition in ipairs(definitions) do
-		local card = self:CreateChoiceCard(panel, 154, function(value)
+		local card = self:CreateChoiceCard(panel, 100, function(value)
 			self:SelectStyle(value)
 		end)
-		local yOffset = -((index - 1) * 166)
+		local yOffset = -((index - 1) * 112)
 		card:SetPoint("TOPLEFT", 0, yOffset)
 		card:SetPoint("TOPRIGHT", 0, yOffset)
 		card.BFL_Kind = "style"
@@ -845,6 +853,7 @@ end
 
 function AppearanceOnboarding:GetStyleLabel(style)
 	local locale = GetL()
+	if style == "table" then return GetLocalizedText(locale, "TABLE_STYLE", "Table") end
 	if style == STYLE_MODERN then
 		return GetLocalizedText(locale, "SETTINGS_FRIENDS_UI_STYLE_MODERN", "Modern")
 	end
@@ -861,7 +870,7 @@ function AppearanceOnboarding:NeedsReload()
 	-- the snapshot before writing the resume state. Prefer that durable boundary
 	-- over sessionLoadedTheme, which can still contain Blizzard when optional skin
 	-- facades become available later in the ADDON_LOADED initialization pass.
-	local loadedTheme = self.snapshot and self.snapshot.theme or self.sessionLoadedTheme
+	local loadedTheme = self.snapshot and (self.snapshot.preferredTheme or self.snapshot.theme) or self.sessionLoadedTheme
 	if not loadedTheme or not self.selectedTheme or self.selectedTheme == loadedTheme then
 		return false
 	end
@@ -918,17 +927,8 @@ function AppearanceOnboarding:SaveResumeState(force)
 end
 
 function AppearanceOnboarding:StoreThemeSelection(theme)
-	if BetterFriendlistDB then
-		BetterFriendlistDB.theme = theme
-		BetterFriendlistDB.enableElvUISkin = theme == "elvui"
-	end
 	local ThemeManager = BFL:GetModule("ThemeManager")
-	if ThemeManager and ThemeManager.InvalidateEffectiveTheme then
-		-- Reload acceptance persists the selection without applying it in the old
-		-- session. Keep any callers that inspect the effective theme before ReloadUI
-		-- from observing the previous cached theme.
-		ThemeManager:InvalidateEffectiveTheme()
-	end
+	if ThemeManager then ThemeManager:StoreTheme(theme) end
 end
 
 function AppearanceOnboarding:CheckpointReloadTheme(theme)
@@ -939,6 +939,8 @@ function AppearanceOnboarding:CheckpointReloadTheme(theme)
 	-- loaded theme becomes the rollback baseline; Decide Later must not undo it
 	-- and immediately request the inverse reload.
 	self.snapshot.theme = theme
+	self.snapshot.preferredTheme = theme
+	self.snapshot.themeManuallySelected = BetterFriendlistDB and BetterFriendlistDB.themeManuallySelected == true
 	self.snapshot.enableElvUISkin = theme == "elvui"
 	return true
 end
@@ -1085,7 +1087,7 @@ function AppearanceOnboarding:RefreshStep()
 			or GetLocalizedText(locale, "ONBOARDING_NEXT", "Next")
 	)
 	local modernStyleAvailable = self:IsModernStyleAvailable()
-	local selectedStyleAvailable = self.selectedStyle ~= STYLE_MODERN or modernStyleAvailable
+	local selectedStyleAvailable = self.selectedStyle == STYLE_LEGACY or modernStyleAvailable
 	local canContinue = step == 1 and IsValidStyle(self.selectedStyle)
 		or step == 2 and self.selectedTheme ~= nil
 		or step == 3
@@ -1095,7 +1097,7 @@ function AppearanceOnboarding:RefreshStep()
 	self.combatNotice:SetShown(self:IsInCombat())
 	self:RefreshSummary()
 	for _, card in ipairs(self.styleCards or {}) do
-		card.BFL_Available = card.BFL_Value ~= STYLE_MODERN or modernStyleAvailable
+		card.BFL_Available = card.BFL_Value == STYLE_LEGACY or modernStyleAvailable
 		self:RefreshChoiceCard(card)
 	end
 	for _, card in ipairs(self.themeCards or {}) do
@@ -1160,7 +1162,7 @@ function AppearanceOnboarding:ApplySkin()
 	end
 
 	local theme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or "blizzard"
-	if theme == "dark" or theme == "custom" then
+	if theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf" then
 		local engine = BFL:GetModule("SkinEngine")
 		if engine and engine.IsActive and engine:IsActive() then
 			engine:SkinFrame(self.frame, "popup", { stripTextures = true, textureAlpha = 0.04 })
@@ -1294,10 +1296,13 @@ function AppearanceOnboarding:Begin()
 	if not (ThemeManager and ThemeManager.IsValidTheme and ThemeManager:IsValidTheme(storedTheme)) then
 		storedTheme = ThemeManager and ThemeManager.GetStoredTheme and ThemeManager:GetStoredTheme() or "blizzard"
 	end
+	local preferredTheme = ThemeManager and ThemeManager.GetPreferredTheme and ThemeManager:GetPreferredTheme()
+		or storedTheme
+	self.themeChosen = nil
 	local resumeState = self:GetResumeState()
 	if resumeState then
 		self.snapshot = CopySnapshot(resumeState.snapshot)
-		self.selectedStyle = resumeState.selectedStyle == STYLE_MODERN and not self:IsModernStyleAvailable()
+		self.selectedStyle = resumeState.selectedStyle ~= STYLE_LEGACY and not self:IsModernStyleAvailable()
 			and STYLE_LEGACY
 			or resumeState.selectedStyle
 		self.selectedTheme = ThemeManager and ThemeManager.IsThemeAvailable
@@ -1318,14 +1323,16 @@ function AppearanceOnboarding:Begin()
 		self.snapshot = {
 			style = BetterFriendlistDB.friendsFrameStyle,
 			theme = storedTheme,
+			preferredTheme = preferredTheme,
+			themeManuallySelected = BetterFriendlistDB.themeManuallySelected == true,
 			enableElvUISkin = BetterFriendlistDB.enableElvUISkin == true,
 			simpleMode = BetterFriendlistDB.simpleMode == true,
 			compactMode = BetterFriendlistDB.compactMode == true,
 			completedVersion = BetterFriendlistDB.appearanceOnboardingVersion,
 		}
 		self.selectedStyle = IsValidStyle(self.snapshot.style) and self.snapshot.style or nil
-		self.selectedTheme = ThemeManager and ThemeManager.IsThemeAvailable and ThemeManager:IsThemeAvailable(storedTheme)
-			and storedTheme
+		self.selectedTheme = ThemeManager and ThemeManager.IsThemeAvailable and ThemeManager:IsThemeAvailable(preferredTheme)
+			and preferredTheme
 			or nil
 		self.selectedSimpleMode = self.snapshot.simpleMode
 		self.selectedCompactMode = self.snapshot.compactMode
@@ -1353,7 +1360,7 @@ function AppearanceOnboarding:SelectStyle(style)
 	if not IsValidStyle(style) or self:IsInCombat() then
 		return false
 	end
-	if style == STYLE_MODERN and not self:IsModernStyleAvailable() then
+	if style ~= STYLE_LEGACY and not self:IsModernStyleAvailable() then
 		return false
 	end
 	self.selectedStyle = style
@@ -1385,8 +1392,9 @@ function AppearanceOnboarding:SelectTheme(theme)
 		self:ShowImmediateThemeReloadDialog(theme, previousTheme)
 		return true
 	end
+	self.themeChosen = true
 	if ThemeManager.CanPreviewTheme and ThemeManager:CanPreviewTheme(theme, self.sessionLoadedTheme) then
-		ThemeManager:SetTheme(theme, "appearance-onboarding-preview")
+		ThemeManager:SetTheme(theme, "appearance-onboarding-preview", false)
 	end
 	self:RefreshStep()
 	self:SaveResumeState(false)
@@ -1455,6 +1463,7 @@ function AppearanceOnboarding:RestoreSnapshot(skipVisualRefresh)
 	end
 	BetterFriendlistDB.friendsFrameStyle = snapshot.style
 	BetterFriendlistDB.theme = snapshot.theme
+	BetterFriendlistDB.themeManuallySelected = snapshot.themeManuallySelected == true
 	BetterFriendlistDB.enableElvUISkin = snapshot.enableElvUISkin
 	BetterFriendlistDB.simpleMode = snapshot.simpleMode
 	BetterFriendlistDB.compactMode = snapshot.compactMode
@@ -1519,7 +1528,7 @@ function AppearanceOnboarding:Commit()
 	if not self.active or self:IsInCombat() or not IsValidStyle(self.selectedStyle) or not self.selectedTheme then
 		return false
 	end
-	if self.selectedStyle == STYLE_MODERN and not self:IsModernStyleAvailable() then
+	if self.selectedStyle ~= STYLE_LEGACY and not self:IsModernStyleAvailable() then
 		return false
 	end
 	self:HideImmediateThemeReloadDialog()
@@ -1529,7 +1538,7 @@ function AppearanceOnboarding:Commit()
 		FriendsUI:SetStyle(self.selectedStyle)
 	end
 	local ThemeManager = BFL:GetModule("ThemeManager")
-	if ThemeManager and ThemeManager.SetTheme then
+	if self.themeChosen and ThemeManager and ThemeManager.SetTheme then
 		ThemeManager:SetTheme(self.selectedTheme, "appearance-onboarding-confirm")
 	end
 	local Settings = BFL:GetModule("Settings")

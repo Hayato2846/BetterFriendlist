@@ -535,9 +535,8 @@ function IconSelector:CreateFrame()
 	frame.tagButton = CreateModernButton(frame.inner, GetText("FRIEND_TAGS_MENU_TITLE", "Friend Tags"), 108)
 	frame.tagButton:SetPoint("TOPLEFT", frame.inner, "TOPLEFT", 14, -48)
 
-	frame.bflButton = CreateModernButton(frame.inner, "BFL", 62)
+	frame.bflButton = CreateModernButton(frame.inner, "BetterFriendlist", 62)
 	frame.bflButton:SetPoint("LEFT", frame.tagButton, "RIGHT", 6, 0)
-	frame.bflButton:SetText("BFL")
 
 	frame.blizzardButton = CreateModernButton(frame.inner, GetText("ICON_SELECTOR_BLIZZARD", "Blizzard"), 96)
 	frame.blizzardButton:SetPoint("LEFT", frame.bflButton, "RIGHT", 6, 0)

@@ -5,42 +5,27 @@ local StreamerMode = {}
 BFL.StreamerMode = StreamerMode
 BFL.Modules["StreamerMode"] = StreamerMode
 
+local function RefreshRecentAlliesPrivacy()
+	local recent = BFL:GetModule("RecentAllies")
+	if recent then recent:OnStreamerModeChanged() end
+end
+
 function StreamerMode:Initialize()
-	-- Enable Streamer Mode if DB has it active (defaults handled in Database.lua)
 	self:UpdateState()
 
-	-- Find the XML button
-	if BetterFriendsFrame and BetterFriendsFrame.StreamerModeButton then
-		self.toggleButton = BetterFriendsFrame.StreamerModeButton
-	end
-
-	self:UpdateState()
-
-	-- Defensively re-apply header text after any FRIENDLIST_UPDATE.
-	-- Blizzard's own BNet handlers reset the header to the real BattleTag
-	-- whenever friend data changes (e.g. Note Cleanup Wizard batch operations).
+	-- Recover if a Battle.net update writes to the header while masking is active.
 	BFL:RegisterEventCallback("FRIENDLIST_UPDATE", function()
-		if not StreamerMode:IsActive() then
-			return
-		end
-		if not BetterFriendsFrame or not BetterFriendsFrame:IsShown() then
-			local FriendsUI = BFL:GetModule("FriendsUI")
-			if FriendsUI then
-				FriendsUI.battleTagDirty = true
-			end
-			return
-		end
-		if
-			BetterFriendsFrame
-			and BetterFriendsFrame.FriendsTabHeader
-			and BetterFriendsFrame.FriendsTabHeader.BattlenetFrame
+		if not self:IsActive() then return end
+		local frame = BetterFriendsFrame
+		local header = frame and frame.FriendsTabHeader
+		local bnetFrame = header and header.BattlenetFrame
+		local initializer = BFL.FrameInitializer
+		if initializer and bnetFrame and bnetFrame.Tag
+			and bnetFrame.Tag:GetText() ~= initializer:GetBattleTagDisplay()
 		then
-			local header = BetterFriendsFrame.FriendsTabHeader.BattlenetFrame.Tag
-			if header and header:GetText() ~= BetterFriendlistDB.streamerModeHeaderText then
-				header:SetText(BetterFriendlistDB.streamerModeHeaderText)
-			end
+			initializer:RefreshBattleTag(frame)
 		end
-	end, 100) -- UI priority: runs after data handlers
+	end, 100)
 end
 
 function StreamerMode:Toggle()
@@ -48,6 +33,7 @@ function StreamerMode:Toggle()
 	BetterFriendlistDB.streamerModeActive = not BetterFriendlistDB.streamerModeActive
 	self:UpdateState()
 	if self:IsActive() ~= wasActive then
+		RefreshRecentAlliesPrivacy()
 		local broker = BFL:GetModule("Broker")
 		if broker and broker.OnPrivacyChanged then broker:OnPrivacyChanged() end
 	end
@@ -93,33 +79,8 @@ end
 function StreamerMode:GetFriendMenuLabel(friend)
 	if not self:IsActive() or not friend then return end
 	local friends = BFL:GetModule("FriendsList")
-	if not friends or not friends:IsReadableInviteRecord(friend) then return end
-	local DB = BFL:GetModule("DB")
-	local format = DB and DB:Get("streamerModeNameFormat", "battletag") or "battletag"
-	local label
-	if format == "nickname" and DB then
-		local uid = friends:GetReadableInviteField(friend, "uid") or friends:GetReadableInviteField(friend, "id")
-		if not uid and not BFL:IsSecret(friend.battleTag) and not BFL:IsSecret(friend.bnetAccountID)
-			and not BFL:IsSecret(friend.name)
-		then
-			uid = friends:GetFriendUID(friend)
-		end
-		label = DB:GetNickname(uid)
-	elseif format == "note" then
-		label = friends:GetReadableInviteField(friend, "note")
-		if not label or label == "" then label = friends:GetReadableInviteField(friend, "notes") end
-	end
-	if not BFL:IsSecret(label) and type(label) == "string" and label:find("%S") then return label end
-
-	if friends:GetReadableInviteField(friend, "type") == "bnet" then
-		-- Match the friend list's Streamer Mode fallback. The account name can be a Real ID name.
-		local tag = friends:GetReadableInviteField(friend, "battleTag")
-		local prefix = type(tag) == "string" and tag:match("^[^#]+")
-		if prefix and prefix:find("%S") then return prefix end
-		local name = friends:GetReadableInviteField(friend, "characterName")
-		if type(name) == "string" and name:find("%S") then return name end
-		return L.UNKNOWN
-	end
+	if not friends or friends:GetReadableInviteField(friend, "type") ~= "bnet" then return end
+	return friends:GetDisplayName(friend, false, "%name%")
 end
 
 function StreamerMode:ApplyToggleButtonVisualState(button, active)
@@ -186,12 +147,7 @@ function StreamerMode:UpdateAdjacentButtonAnchors()
 	if helpButton then
 		helpButton:ClearAllPoints()
 		if BetterFriendlistDB.showStreamerModeButton == false then
-			-- StreamerModeButton hidden: anchor HelpButton directly to CloseButton
-			if BFL.IsClassic then
-				helpButton:SetPoint("RIGHT", BetterFriendsFrame.CloseButton, "LEFT", -4, 0)
-			else
-				helpButton:SetPoint("TOPRIGHT", BetterFriendsFrame.CloseButton, "TOPLEFT", 1, 1)
-			end
+			helpButton:SetPoint("RIGHT", BetterFriendsFrame.WindowLockButton or BetterFriendsFrame.CloseButton, "LEFT", -1, 0)
 		else
 			-- StreamerModeButton visible: anchor to StreamerModeButton (default)
 			if BFL.IsClassic then
@@ -232,21 +188,10 @@ function StreamerMode:UpdateState()
 		-- Auto-disable Streamer Mode if button is hidden
 		if BetterFriendlistDB.streamerModeActive then
 			BetterFriendlistDB.streamerModeActive = false
+			RefreshRecentAlliesPrivacy()
 			local broker = BFL:GetModule("Broker")
 			if broker and broker.OnPrivacyChanged then broker:OnPrivacyChanged() end
 			if friendMenu then friendMenu:RefreshClickRouting() end
-			-- Restore original header if it was changed
-			if
-				self.originalHeaderText
-				and BetterFriendsFrame
-				and BetterFriendsFrame.FriendsTabHeader
-				and BetterFriendsFrame.FriendsTabHeader.BattlenetFrame
-			then
-				local header = BetterFriendsFrame.FriendsTabHeader.BattlenetFrame.Tag
-				if header then
-					header:SetText(self.originalHeaderText)
-				end
-			end
 			-- Refresh every surface that may still contain the privacy-filtered
 			-- display list or tag-chip cache. FriendsList has no generic Update()
 			-- entry point, so the old call silently left stale rows behind.
@@ -260,66 +205,11 @@ function StreamerMode:UpdateState()
 			end
 		end
 		self.toggleButton:Hide()
-		self:UpdateAdjacentButtonAnchors()
-		return
 	else
 		self.toggleButton:Show()
 	end
 
 	self:UpdateAdjacentButtonAnchors()
-
-	if self:IsActive() then
-		-- Privacy ON -> Twitch Purple (Active)
-		self:ApplyToggleButtonVisualState()
-
-		-- Update Header Text if parent frame exists
-		if
-			BetterFriendsFrame
-			and BetterFriendsFrame.FriendsTabHeader
-			and BetterFriendsFrame.FriendsTabHeader.BattlenetFrame
-		then
-			local battlenetFrame = BetterFriendsFrame.FriendsTabHeader.BattlenetFrame
-			local header = battlenetFrame.Tag
-			if header then
-				-- Don't store original text if we just set it ourselves previously
-				if header:GetText() ~= BetterFriendlistDB.streamerModeHeaderText then
-					self.originalHeaderText = header:GetText()
-				end
-				header:SetText(BetterFriendlistDB.streamerModeHeaderText)
-			end
-		end
-	else
-		-- Privacy OFF -> Gray (Inactive)
-		self:ApplyToggleButtonVisualState()
-
-		-- Restore Header Text & Color
-		if
-			BetterFriendsFrame
-			and BetterFriendsFrame.FriendsTabHeader
-			and BetterFriendsFrame.FriendsTabHeader.BattlenetFrame
-		then
-			local battlenetFrame = BetterFriendsFrame.FriendsTabHeader.BattlenetFrame
-			local header = battlenetFrame.Tag
-
-			if header then
-				-- Always restore from BNGetInfo as primary source
-				local restored = false
-				if BNGetInfo then
-					local _, battleTag = BNGetInfo()
-					if battleTag then
-						header:SetText(battleTag)
-						restored = true
-					end
-				end
-				-- Fallback to stored original text if BNGetInfo unavailable
-				if
-					not restored
-					and self.originalHeaderText
-					and self.originalHeaderText ~= BetterFriendlistDB.streamerModeHeaderText
-				then
-					header:SetText(self.originalHeaderText)
-				end
-			end
-		end
-	end
+	self:ApplyToggleButtonVisualState()
+	if BFL.FrameInitializer then BFL.FrameInitializer:RefreshBattleTag(BetterFriendsFrame) end
 end

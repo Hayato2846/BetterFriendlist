@@ -1074,6 +1074,8 @@ local function CreateDetailTooltip(cell, data)
 		tt2:AddLine(C("ltyellow", data.officerNote), 1, 1, 1, true)
 	end
 
+	local known = BFL:GetModule("KnownCharacters")
+	if known then known:AddGuildTooltipLines(tt2, data.fullName) end
 	tt2:Show()
 	detailTooltip = tt2
 end

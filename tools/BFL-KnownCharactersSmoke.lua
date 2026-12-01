@@ -465,4 +465,113 @@ BFL.IsForever = true
 local foreverFriend = { type = "bnet", battleTag = "Forever#1234", gameAccountInfo = game("Ada Silver Moon", "IgnoredRealm") }
 check(known:AddManual(foreverFriend, "Ada Silver Moon"), "Forever surname fixture is stored")
 equal(known:GetTooltipLines(foreverFriend), nil, "Forever regional names exclude the current full surname without treating it as a realm")
+-- Upgraded records retain confirmed metadata even when optional fields disappear.
+BFL.IsForever, env.WOW_PROJECT_ID = false, 1
+known:SetSetting("maxTooltipCharacters", 3)
+known:SetSetting("observeBattleNet", true)
+local history = { type = "bnet", battleTag = "History#1234", bnetAccountID = 57 }
+check(known:AddManual(history, "Souvenir-BlackRock"), "Older manual links remain usable")
+local stamp = 1000000
+env.GetServerTime = function() return stamp end
+local snapshot = game("Souvenir", "Black Rock")
+snapshot.className, snapshot.raceName, snapshot.characterLevel = "Mage", "Human", 55
+snapshot.factionName, snapshot.areaName = "Alliance", "City: Lower Ward"
+known:ObserveAccount({ battleTag = history.battleTag, gameAccountInfo = snapshot })
+equal(known:GetEntries(history)[1].source, "manual", "Observed metadata preserves manual provenance")
+equal(known:GetEntries(history)[1].lastSeen, stamp, "Manual links record the actual later sighting")
+for _, value in ipairs({ "Mage", "Human", "55", "Alliance", "City: Lower Ward" }) do
+	check(table.concat(known:GetTooltipLines(history), "\n"):find(value, 1, true), "Tooltip shows " .. value)
+end
+stamp = stamp + 10
+snapshot.className, snapshot.raceName, snapshot.characterLevel = "", secret, 56
+snapshot.factionName, snapshot.areaName = nil, "|Kprotected|k"
+known:ObserveAccount({ battleTag = history.battleTag, gameAccountInfo = snapshot })
+local remembered = known:GetEntries(history)[1]
+equal(remembered.className, "Mage", "A blank class does not erase the previous class")
+equal(remembered.raceName, "Human", "An unreadable race does not erase a known race")
+equal(remembered.zone, "City: Lower Ward", "A protected zone is excluded from storage")
+equal(remembered.level, 56, "A readable level replaces an older sighting")
+equal(remembered.lastSeen, stamp, "Latest sighting advances even when some details are absent")
+stamp = stamp - 5
+snapshot.characterLevel, snapshot.areaName = 50, "Stale zone"
+known:ObserveAccount({ battleTag = history.battleTag, gameAccountInfo = snapshot })
+equal(known:GetEntries(history)[1].level, 56, "A stale snapshot cannot overwrite newer metadata")
+
+local function MakeTooltip()
+	local id = {}
+	return {
+		AddLine = function() end,
+		GetOwner = function() return id end,
+		Hide = function(self) self.hidden = true end,
+	}
+end
+local guildTip, brokerTip = MakeTooltip(), MakeTooltip()
+check(known:AddTooltipLines(guildTip, { type = "wow", name = "Souvenir-BlackRock" }) == false,
+	"The only linked character is suppressed when it is already the guild tooltip subject")
+stamp = stamp + 20
+snapshot.isOnline = false
+local batch = { battleTag = history.battleTag, bnetAccountID = 57, gameAccountInfo = snapshot }
+local secondary = game("Secondary")
+local current, lookups = batch, 0
+BFL.GetBNetFriendInfo = function(index)
+	equal(index, 2, "Additional observations validate the exact friend index")
+	lookups = lookups + 1
+	return current
+end
+local complete = known:BeginIndexedObservation(batch, 2)
+check(complete and complete({ secondary }), "Matching BattleTag and session ID prove the additional snapshot")
+equal(lookups, 2, "The account identity is checked before and after the batch")
+equal(known:GetEntries(history)[1].name, "Secondary-Home", "Stored sightings are ordered by recency with a deterministic tie break")
+complete = known:BeginIndexedObservation(batch, 2)
+current = { battleTag = batch.battleTag, bnetAccountID = 58, gameAccountInfo = snapshot }
+check(complete and not complete({ game("WrongSeat") }), "A changed account ID invalidates all additional rows")
+equal(#known:GetEntries(history), 2, "A rejected batch leaves the history unchanged")
+current.bnetAccountID, current.battleTag = 57, "Other#9876"
+equal(known:BeginIndexedObservation(batch, 2), nil, "A reused index with a different tag fails before reading additional rows")
+current = batch
+complete = known:BeginIndexedObservation(batch, 2)
+current = secret
+check(complete and not complete({ game("Hidden") }), "An opaque identity cannot authorize a persisted association")
+current = batch
+streamer = true
+local before = lookups
+equal(known:BeginIndexedObservation(batch, 2), nil, "Streamer Mode prevents additional reads")
+equal(lookups, before, "Privacy gate runs before touching native lookups")
+equal(known:GetSearchNames(history), nil, "Streamer Mode prevents alt search")
+streamer = false
+
+check(known:PopulateMenu(root, history), "The existing Known Characters menu provides main selection")
+root.callback()
+equal(items[3].text, BFL.L.KC_SELECT_MAIN, "Main choices use the existing submenu")
+local select = items[3].children
+check(select[#select].disabled, "Clear main starts disabled")
+for _, choice in ipairs(select) do if choice.text == "Souvenir-BlackRock" then choice.func() end end
+check(known:GetEntries(history)[1].isMain, "Main selection is stored and sorts first")
+check(table.concat(known:GetTooltipLines(history), "\n"):find("(main)", 1, true), "Tooltips mark the selected main")
+root.callback()
+select = items[3].children
+check(select[1].checked and not select[#select].disabled, "The selected radio and clear action reflect the stored main")
+select[#select].func()
+check(not known:GetEntries(history)[1].isMain, "Clear main returns to recency order")
+check(not known:SetMain(history, "Unknown-Home"), "Cannot select an unlinked character")
+combat = true
+check(not known:SetMain(history, "Souvenir-BlackRock"), "Cannot change the main in combat")
+combat = false
+check(known:SetMain(history, "Souvenir-BlackRock"), "The main is selectable after combat")
+BFL.modules.PreviewMode.IsComponentEnabled = function(_, component) return component == "guild" end
+check(not known:AddGuildTooltipLines(guildTip, "Souvenir-BlackRock"), "Guild preview does not display saved associations")
+BFL.modules.PreviewMode.IsComponentEnabled = function() return preview end
+check(known:AddGuildTooltipLines(guildTip, "Souvenir-BlackRock"),
+	"The uniquely associated guild member shows the other known character")
+check(known:AddTooltipLines(brokerTip, history), "The broker can render the same known records")
+streamer = true
+known:HideSurfaces()
+check(guildTip.hidden and brokerTip.hidden, "Privacy closes both visible detail tooltips")
+streamer = false
+known:Sanitize(known:GetStore(false))
+check(known:GetEntries(history)[1].isMain and known:GetEntries(history)[1].raceName == "Human", "Saved main and metadata survive validation")
+check(known:Remove(history, "Souvenir-BlackRock"), "The selected main can be unlinked")
+equal(#known:GetEntries(history), 1, "Unlink removes only the requested character")
+check(not known:GetEntries(history)[1].isMain, "Unlink clears the selected main")
+check(not table.concat(known:GetSearchNames(history), "\n"):find("souvenir", 1, true), "Deleted links leave the search cache")
 io.write("[OK] Known characters smoke: " .. assertions .. " assertions (production module/callbacks, mocked engine; live taint QA required)\n")

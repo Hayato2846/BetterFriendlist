@@ -352,8 +352,7 @@ function WhoFrame:BuildStructuredWhoFilters(className, raceName, uiMapIDs)
 	}, classCovered, raceCovered
 end
 
--- Class icon texture coordinates (from WoW global CLASS_ICON_TCOORDS)
-local CLASS_ICON_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+
 
 -- Zebra stripe colors
 local ZEBRA_EVEN_COLOR = { r = 0.1, g = 0.1, b = 0.1, a = 0.3 }
@@ -1991,14 +1990,10 @@ function WhoFrame:InitButton(button, elementData, sampleWidths)
 
 	-- Class Icon
 	if button.classIcon then
-		if showClassIcons and info.filename and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[info.filename] then
-			local coords = CLASS_ICON_TCOORDS[info.filename]
-			button.classIcon:SetTexture(CLASS_ICON_TEXTURE)
-			button.classIcon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-			button.classIcon:Show()
-		else
-			button.classIcon:Hide()
-		end
+		local ui = BFL:GetModule("FriendsUI")
+		local modern = ui and ui:IsModernActive()
+		local shown = showClassIcons and BFL.ClassUtils:ApplyClassIcon(button.classIcon, info.filename, nil, modern)
+		button.classIcon:SetShown(not not shown)
 	end
 
 	-- Zebra stripe background

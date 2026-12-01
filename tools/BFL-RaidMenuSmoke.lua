@@ -104,6 +104,19 @@ assert(attributes.unit == "raid2" and proxy.BFL_RaidContextMenuType == "RAID")
 attributes.clickbutton2:Click("RightButton")
 assert(delegatedMenu == "RAID" and delegatedUnit == "raid2")
 
+function row:IsVisible() return true end
+raid.memberButtons = { { row } }
+assert(raid:FindGamepadRaidMember("Grace") == row)
+roster[1], roster[2] = "Grace", "Ada"
+local renderPending
+local relocated
+relocated, renderPending = raid:FindGamepadRaidMember("Grace")
+assert(not relocated and renderPending, "A live roster move waits for the updated raid rows")
+local moved = { unit = "raid1", name = "Grace", IsVisible = function() return true end }
+raid.memberButtons[2] = { moved }
+assert(raid:FindGamepadRaidMember("Grace") == moved, "The same player resolves under a different raid token")
+roster[1], roster[2] = "Ada", "Grace"
+
 -- Classic can use the same native delegate. A missing or stale Blizzard
 -- button leaves Classic's visual fallback and Retail's secure proxy fallback.
 BFL.HasSecretValues = false

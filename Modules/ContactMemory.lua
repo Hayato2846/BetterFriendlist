@@ -883,7 +883,7 @@ function ContactMemory:AddTooltipSummaryLines(tooltip, summary)
 	return true
 end
 
-function ContactMemory:GetTooltipSummaryForFriend(friendData)
+function ContactMemory:GetTooltipSummaryForFriend(friendData, includeFriendTags)
 	local key = self:ResolveContactKeyFromFriend(friendData)
 	if not key then
 		return nil
@@ -905,6 +905,7 @@ function ContactMemory:GetTooltipSummaryForFriend(friendData)
 		battleTag = battleTag,
 	})
 	local summary = self:GetTooltipSummary(tooltipKey)
+	if includeFriendTags == false then return summary, tooltipKey, key end
 	local FriendTags = BFL:GetModule("FriendTags")
 	local friendTagText = FriendTags and FriendTags.GetTooltipTextForFriend and FriendTags:GetTooltipTextForFriend(friendData, false)
 	if friendTagText then

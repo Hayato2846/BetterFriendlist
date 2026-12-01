@@ -609,7 +609,7 @@ env.FriendsUI:PerformContactAction()
 equal(nativeOpens, before + 1, "Modern contact action opens Blizzard's actual input")
 
 -- Model row input routing while keeping Blizzard's click callback untouched.
-do
+local function TestNativeRowInput()
 	local combat, streamer, chatLocked = false, false, false
 	local messages, frames = {}, {}
 	BFL.IsForever = true
@@ -721,6 +721,15 @@ do
 		if self:IsReadableInviteRecord(value) and not BFL:IsSecret(value[key]) then return value[key] end
 	end
 	local friendSource = read(repo, "Modules/FriendsList.lua")
+	execute("local FriendsList = BFL:GetModule('FriendsList')\nlocal L = BFL.L\n"
+		.. between(friendSource, "function FriendsList:ResolveStreamerAccountName(", "function FriendsList:IsStreamerModeActive(")
+		.. [[
+function FriendsList:GetDisplayName(friend)
+	local db = BFL:GetModule("DB")
+	local mode = db and db:Get("streamerModeNameFormat", "battletag")
+	local nickname = mode == "nickname" and db:GetNickname(friend.uid)
+	return self:ResolveStreamerAccountName(mode, friend.battleTag, nickname, friend.note, friend.characterName)
+end]], "friend display identity")
 	friends.HandleFriendWhisperClick = execute("local FriendsList = {}\n"
 		.. between(friendSource, "function FriendsList:HandleFriendWhisperClick(", "-- Replace token case-insensitively")
 		.. "\nreturn FriendsList.HandleFriendWhisperClick", "friend click whisper action")
@@ -734,6 +743,7 @@ do
 		totalGameAccounts = 3, isOnline = false }
 	local second = { type = "bnet", bnetAccountID = 91, battleTag = "Second#1234", friendLevel = 3 }
 	local row = frame()
+	row:Show()
 	row.travelPassButton = frame()
 	local liveAccounts = {
 		[42] = { bnetAccountID = 42, battleTag = first.battleTag, accountName = first.accountName, isFriend = true },
@@ -749,7 +759,9 @@ do
 	execute(read(repo, "Modules/NativeFriendMenu.lua"), "Modules/NativeFriendMenu.lua")
 	local test = BFL:GetModule("NativeFriendMenu")
 	local friend = first
+	local rosterRenders = 0
 	function friends:RenderDisplay()
+		rosterRenders = rosterRenders + 1
 		row.friendData = friend
 		test:UpdateRow(friends, row, friend)
 	end
@@ -781,12 +793,49 @@ do
 	equal(hit.font.args[2], 42, "the row binds the correct account ID")
 	mouseFocus = catch
 	check(test:GetMenuFriend({ bnetIDAccount = "42" }, true) == row, "native link matches the active BFL row")
+	equal(test:GetMenuFriend({ bnetIDAccount = 42, accountInfo = { battleTag = "Example#5678" } }, true), nil,
+		"the native row rejects a conflicting full BattleTag")
 	equal(test:GetMenuFriend({ bnetIDAccount = 91 }, true), nil, "the menu identity must match the current row")
 	equal(test:GetMenuFriend({ bnetIDAccount = secret }, true), nil, "secret menu identities are not used")
 	equal(test:GetMenuFriend({ bnetIDAccount = 42, chatFrame = {} }, true), nil, "a chat link is not a BFL row")
 	equal(test:GetMenuFriend({ bnetIDAccount = 42, friendsList = 1 }, true), nil, "a Blizzard list row is not a BFL row")
 	check(hit.font.format:find("BN_WHISPER", 1, true), "the Battle.net link uses Blizzard's Whisper context")
 	equal(#messages, 0, "the default route requires no notification")
+	local lookup = env.C_BattleNet.GetAccountInfoByID
+	local lockChat = false
+	env.C_ChatInfo = { InChatMessagingLockdown = function() return lockChat end }
+	local resolvedID = first.bnetAccountID
+	local accountInfo = { bnetAccountID = first.bnetAccountID, isFriend = true, accountName = "Example", battleTag = first.battleTag }
+	env.BNet_GetBNetIDAccount = function() return resolvedID end
+	env.C_BattleNet.GetAccountInfoByID = function(id)
+		equal(id, first.bnetAccountID, "Direct whisper reads the selected account")
+		return accountInfo
+	end
+	local destination
+	env.ChatFrameUtil = {
+		SendBNetTell = function(name) destination = name end,
+		SendTell = function(name) destination = name end,
+	}
+	mouseFocus = nil
+	check(test:OpenGamepadWhisper(first), "X opens Blizzard's Battle.net chat without mouse focus")
+	equal(destination, "Example", "Blizzard receives the real account name")
+	resolvedID = 91
+	check(not test:OpenGamepadWhisper(first), "An ambiguous name cannot select another friend")
+	resolvedID = 42
+	accountInfo.battleTag = "Replacement#1234"
+	check(not test:OpenGamepadWhisper(first), "The controller cannot whisper to a replacement at the displayed account ID")
+	accountInfo.accountName, accountInfo.battleTag = secret, first.battleTag
+	check(test:OpenGamepadWhisper(first), "A readable BattleTag can resolve to the exact friend")
+	accountInfo.battleTag = secret
+	check(not test:OpenGamepadWhisper(first), "No secret name flows into the ordinary chat helpers")
+	lockChat = true
+	check(not test:OpenGamepadWhisper(first), "The controller follows native chat lockdown")
+	lockChat = false
+	local character = { type = "wow", name = "Character-OtherRealm", connected = true }
+	check(test:OpenGamepadWhisper(character), "X opens Blizzard chat for a character friend")
+	equal(destination, character.name, "Blizzard receives the full character name")
+	env.C_BattleNet.GetAccountInfoByID = lookup
+	mouseFocus = catch
 
 	local callbacks = {}
 	for _, event in ipairs({ "OnEnter", "OnLeave", "OnClick", "OnDoubleClick", "OnDragStart", "OnDragStop" }) do
@@ -837,8 +886,10 @@ do
 	check(not hit.shown, "a held native link cannot be re-armed for the replacement")
 	events.scripts.OnEvent(events, "GLOBAL_MOUSE_UP", "RightButton")
 	check(not hit.shown and afterRelease, "the replacement waits until the native release has finished")
+	local rendersBeforeRelease = rosterRenders
 	afterRelease()
 	check(hit.shown, "the refreshed contact can receive a new click")
+	equal(rosterRenders, rendersBeforeRelease, "Releasing one blocked link does not repaint the roster")
 	liveAccounts[42], friend = liveFirst, first
 	friends:RenderDisplay()
 
@@ -1028,8 +1079,10 @@ do
 	events.scripts.OnEvent(events, "GLOBAL_MOUSE_UP", "LeftButton")
 	equal(callbacks.OnDragStop, 2, "single-click mode preserves drag release")
 	check(afterRelease and not hit.shown, "The native link stays hidden until the release is finished")
+	rendersBeforeRelease = rosterRenders
 	afterRelease()
 	check(hit.shown and not events:GetScript("OnUpdate"), "Drag release restores the whisper link and stops cursor polling")
+	equal(rosterRenders, rendersBeforeRelease, "Drag release rearms only its affected row")
 	isMouseDown = true
 	events.scripts.OnEvent(events, "GLOBAL_REGION_MOUSE_DOWN", leftCatch, "LeftButton")
 	check(events:GetScript("OnUpdate"), "The region event can start tracking independently of mouse focus")
@@ -1190,6 +1243,9 @@ do
 	end
 	friends:UpdateSendMessageButton()
 	local sendHit, sendCatch = frames[#frames - 1], frames[#frames]
+	local sendPanel = { SendMessageButton = sendMessage }
+	check(test:IsGamepadSendMessageControl(sendPanel, sendMessage), "Gamepad recognizes the real Send Message button")
+	check(test:IsGamepadSendMessageControl(sendPanel, sendCatch), "Gamepad recognizes the passive mouse overlay")
 	local hideSendCatch = sendCatch.Hide
 	function sendCatch:Hide()
 		local wasShown = self:IsShown()
@@ -1363,9 +1419,16 @@ do
 	function menu:Close() self.closes = self.closes + 1 end
 	local menuElement
 	local root = { CreateButton = function(_, label, callback)
-		menuElement = { label = label, callback = callback }
+		menuElement = { label = label, callback = callback, initializers = {} }
 		function menuElement:SetEnabled(enabled) self.enabled = enabled end
-		function menuElement:AddInitializer(initializer) self.init = initializer end
+		function menuElement:AddInitializer(initializer) self.initializers[#self.initializers + 1] = initializer end
+		function menuElement.init(button, description, owner)
+			for _, initializer in ipairs(description.initializers) do initializer(button, description, owner) end
+		end
+		function menuElement:Pick(context, key)
+			local response = self.callback(nil, { context = context, buttonName = key }, menu)
+			if not env.MenuResponse or response ~= env.MenuResponse.Open then menu:Close() end
+		end
 		function menuElement:AddResetter(resetter) self.reset = resetter end
 		return menuElement
 	end }
@@ -1420,6 +1483,39 @@ do
 	menuElement.reset(menuButton)
 	combat, streamer = false, false
 
+	BFL.IsForever = true
+	env.GAMEPAD_FACE_BOTTOM, env.MenuInputContext, env.MenuResponse = "PAD1", { MouseButton = 1 }, { Open = 2 }
+	BFL:RegisterModule("ForeverGamepad", {
+		IsActive = function() return true end,
+		OwnsMenu = function(_, owner) return owner == menu end,
+		WhisperFromMenu = function(_, owner, target, isCharacterContext)
+			equal(owner, menu, "Controller uses the original menu responder")
+			return test:OpenGamepadWhisper(target, isCharacterContext)
+		end,
+	})
+	mouseFocus = nil
+	local previousHandler = function() error("Unexpected fallback click") end
+	menuButton.OnSmartNavClick = previousHandler
+	local savedSetItemRef = env.SetItemRef
+	env.SetItemRef = nil
+	test:AddCharacterWhisperMenuItem(root, "WhoController-Realm", "Whisper")
+	menuElement.init(menuButton, menuElement, {})
+	equal(menuButton.OnSmartNavClick, previousHandler, "The controller handler is scoped to menus owned by BFL")
+	menuElement.init(menuButton, menuElement, menu)
+	local beforeControllerMenu = menu.closes
+	lockChat = true
+	menuButton:OnSmartNavClick()
+	equal(menu.closes, beforeControllerMenu, "Chat lockdown leaves the menu open")
+	lockChat = false
+	menuButton:OnSmartNavClick()
+	equal(destination, "WhoController-Realm", "A opens a direct Blizzard Whisper without the mouse layer")
+	equal(menu.closes, beforeControllerMenu + 1, "The native menu response handles successful close")
+	menuElement.reset(menuButton)
+	equal(menuButton.OnSmartNavClick, previousHandler, "Reset restores the original controller handler")
+	env.SetItemRef = savedSetItemRef
+	BFL.modules.ForeverGamepad = nil
+	BFL.IsForever = false
+
 	local function createGuildBroker(tooltip)
 		local factory = execute("return function(tooltip)\nlocal GuildBroker = {}\n"
 			.. between(read(repo, "Modules/GuildBroker.lua"), "function GuildBroker:OpenMemberContextMenu(", "-- ElvUI Tooltip Skin Helpers")
@@ -1469,6 +1565,7 @@ do
 	test:UpdateRow(friends, incompleteRow, first)
 	equal(#frames, countBefore + 1, "incomplete templates are not recreated on each row refresh")
 end
+TestNativeRowInput()
 
 -- The native extension keeps Blizzard's Invite and Whisper responders.
 do
@@ -1725,6 +1822,39 @@ do
 	direct.callback()
 	equal(calls[2][1], "invite", "the unambiguous Retail account uses the direct invite API")
 	BFL.IsForever = wasForever
+
+	local beforeGamepadInvite = #calls
+	local choices
+	local function choose(items) choices = items end
+	entries = { matching }
+	check(not BFL:CanInviteGamepadFriend(friend), "A join request does not advertise the controller's invitation")
+	BFL:InviteGamepadFriend(friend, choose)
+	equal(#calls, beforeGamepadInvite, "Y does not turn a join request into a group invitation")
+	targetAcceptsRequest = false
+	check(BFL:CanInviteGamepadFriend(friend), "An eligible account advertises the controller's invitation")
+	BFL:InviteGamepadFriend(friend, choose)
+	equal(calls[#calls][2], matching.gameAccountID, "Y invites the exact eligible game account directly")
+	local alternative = { text = "Another character", playerGuid = "other-guid", gameAccountID = 7, isInvitable = true }
+	entries = { matching, alternative }
+	env.C_BattleNet.GetFriendNumGameAccounts = function() return 2 end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(_, index)
+		local entry = entries[index]
+		if entry then return { gameAccountID = entry.gameAccountID, playerGuid = entry.playerGuid, isOnline = true } end
+	end
+	BFL:InviteGamepadFriend(friend, choose)
+	equal(#choices, 3, "Two eligible characters require an explicit choice")
+	equal(#calls, beforeGamepadInvite + 1, "Displaying the choices does not send an invitation")
+	allowed = false
+	choices[3].func()
+	equal(#calls, beforeGamepadInvite + 1, "Y rechecks the chosen account before inviting")
+	allowed = true
+	liveTag = "Reused#1234"
+	choices[3].func()
+	equal(#calls, beforeGamepadInvite + 1, "The controller picker rejects a replacement contact at the same account ID")
+	liveTag = friend.battleTag
+	choices[3].func()
+	equal(calls[#calls][2], alternative.gameAccountID, "The character picker invites the chosen account")
+	targetAcceptsRequest = true
 	entries = { matching }
 	menu = menuElement("root")
 	bridge:PopulateMenu(row, menu, { bnetIDAccount = 42 }, "BN_FRIEND")
@@ -1810,6 +1940,116 @@ do
 	bridge._testCompanionAddOnLoaded = true
 	bridge:PopulateMenu(row, menu, profileContext, "RECENT_ALLY")
 	equal(count(menu, "Third-party action"), 1, "Recent Allies still uses the capture bridge with the companion")
+end
+
+do
+	local original = "Old text [BFLG:0123456789abcdef]"
+	local account = { note = original }
+	local saved, target, errorMessage, box, titleEditor
+	local notes = {
+		FindBNetFriend = function(uid) if uid == "bnet_8" then return account end end,
+		FindWoWFriend = function(name) if name == "Example-Realm" then return { guid = "Player-8-8" } end end,
+		CreateBNetIdentity = function(record) return record end,
+		IsReadableString = function(value) return type(value) == "string" end,
+		SplitTitleGroupNote = function() return "Old text", "0123456789abcdef" end,
+		AppendTitleGroupToken = function(text, token) return token and text .. " [BFLG:" .. token .. "]" or text end,
+		CountNoteLetters = string.len,
+		WriteBNetNote = function(uid, text, expected, _, identity)
+			equal(uid, "bnet_8", "Note save keeps the selected account")
+			equal(expected, original, "Note save requires the original note to still match")
+			equal(identity, account, "Note save includes the original account identity")
+			saved = text
+			return false, "pending"
+		end,
+		WriteWoWNote = function(name, text, expected, _, identity)
+			equal(name, "Example-Realm", "Character notes preserve realm identity")
+			equal(expected, "", "An absent WoW note opens as an empty note")
+			equal(identity, "Player-8-8", "Character note save uses the verified identity")
+			saved = text
+			return false, "changed"
+		end,
+	}
+	local dialogs = {}
+	local env = setmetatable({
+		Dialogs = dialogs, StaticPopupDialogs = {},
+		ERR_FRIEND_NOT_FOUND = "Save unavailable", SET_FRIENDNOTE_LABEL = "Note for %s",
+		UIErrorsFrame = { AddExternalErrorMessage = function(_, message) errorMessage = message end },
+		BFL = {
+			FriendNotes = notes, IsActionRestricted = function() return false end,
+			IsSecret = function() return false end, IsTitleFriend = function(record) return record.isTitle end,
+			TitleFriendNotes = {
+				IsEnabled = function() return true end,
+				ShowEditor = function(_, id, _, key, private)
+					equal(key, "bnet_title_EXISTING", "The private editor retains the row's note identity")
+					titleEditor = private and id
+				end,
+			},
+		},
+	}, { __index = _G })
+	function dialogs:ShowInput(which, name, _, _, private)
+		target = name
+		box = {
+			SetMaxLetters = function(edit, limit) edit.limit = limit end,
+			SetText = function(edit, text) edit.text = text end,
+			GetText = function(edit) return edit.text end,
+		}
+		check(private, "The gamepad note editor uses the tracked BFL dialog")
+		self.spec = env.StaticPopupDialogs[which]
+		self.spec.OnShow({ EditBox = box })
+	end
+	local editor = between(read(repo, "Modules/Dialogs.lua"), "function Dialogs:ShowGamepadFriendNote(", "-- Links and explicit copy actions")
+	assert(load(editor, "@gamepad-note-editor", "t", env))()
+	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend")
+	equal(target, "Friend", "The editor uses the selected friend's display name")
+	equal(box.text, "Old text", "Group identity metadata stays out of the editor")
+	equal(box.limit, 103, "The note editor reserves space for the existing group token")
+	box.text = "New text"
+	check(not dialogs.spec.OnAccept({ EditBox = box }), "An accepted asynchronous write closes the dialog")
+	equal(saved, "New text [BFLG:0123456789abcdef]", "Saving preserves the group token")
+	dialogs:ShowGamepadFriendNote("Example-Realm", nil, "Character")
+	equal(box.limit, 48, "Character notes use Blizzard's character note limit")
+	box.text = "Draft"
+	check(dialogs.spec.OnAccept({ EditBox = box }) and errorMessage and box.text == "Draft",
+		"A concurrent note change keeps the draft open without overwriting the newer note")
+	account.isTitle = true
+	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend", "bnet_title_EXISTING")
+	equal(titleEditor, 8, "Managed Title Friend notes use the existing title note store")
+end
+
+do
+	local groupIDs = { "one", "two" }
+	local matchingKey = "bnet_title_ORIGINAL"
+	local DB = {
+		GetFriendGroups = function() return groupIDs end,
+		SetFriendGroups = function(_, uid, groups, _, key)
+			equal(uid, "bnet_8", "Removing memberships retains the selected account")
+			equal(groups, nil, "Removing all memberships clears them in one operation")
+			if key ~= matchingKey then return false end
+			groupIDs = {}
+			return true
+		end,
+	}
+	local groups = { GetAll = function() return {} end }
+	local buttons = {}
+	local menu = { CreateButton = function(_, text, action) buttons[text] = action end }
+	local groupEnv = setmetatable({
+		L = { MENU_CREATE_GROUP = "Create", MENU_REMOVE_ALL_GROUPS = "Remove all" },
+		BFL = {
+			GetModule = function(_, name) if name == "DB" then return DB end end,
+			ForceRefreshFriendsList = function() end,
+		},
+		GetGroups = function() return groups end,
+	}, { __index = _G })
+	local helper = between(read(repo, "BetterFriendlist.lua"), "local function BFL_AddGroupMembershipButtons(", "local function AddGroupsToFriendMenu(")
+	local buildGroups = assert(load(helper .. "\nreturn BFL_AddGroupMembershipButtons", "@gamepad-group-memberships", "t", groupEnv))()
+	buildGroups(menu, "bnet_8", true, matchingKey)
+	groupIDs[3] = "added while open"
+	matchingKey = "bnet_title_REPLACEMENT"
+	buttons["Remove all"]()
+	equal(#groupIDs, 3, "The controller group menu cannot clear memberships on a replacement friend")
+	matchingKey = "bnet_title_ORIGINAL"
+	buttons["Remove all"]()
+	equal(#groupIDs, 0, "Remove all clears current group membership, including changes made with the menu open")
 end
 
 local updateRow = between(read(repo, "Modules/FriendsList.lua"), "function FriendsList:UpdateFriendButton(", "function FriendsList:OnFriendsUIStyleChanged()")

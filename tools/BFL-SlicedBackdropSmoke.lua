@@ -1,5 +1,8 @@
 -- Lua 5.4: lua tools/BFL-SlicedBackdropSmoke.lua <repo>
+local modules = {}
 local BFL = {}
+function BFL:RegisterModule(name, module) modules[name] = module; return module end
+function BFL:GetModule(name) return modules[name] end
 assert(loadfile(assert(arg[1]) .. "/Utils/SlicedBackdrop.lua"))("BetterFriendlist", BFL)
 
 function CopyTable(source)
@@ -28,7 +31,11 @@ local function NewTexture()
 	function texture:SetColorTexture() end
 	function texture:ClearAllPoints() self.points = {} end
 	function texture:SetPoint(_, _, _, x, y) self.points[#self.points + 1] = { x, y } end
-	function texture:SetVertexColor(...) self.color = { ... } end
+	function texture:SetVertexColor(r, g, b, a)
+		assert(type(r) == "number" and type(g) == "number" and type(b) == "number" and type(a) == "number",
+			"SetVertexColor requires numeric RGBA components")
+		self.color = { r, g, b, a }
+	end
 	function texture:GetVertexColor() return table.unpack(self.color) end
 	return texture
 end
@@ -107,4 +114,42 @@ assert(older.native == flat and not older.textures[1].shown)
 local another = NewFrame(false)
 BFL.SetOwnedBackdrop(another, flat)
 assert(another.native == flat and #another.textures == 0)
+-- Use the real theme palette and dropdown indicator renderer with a strict
+-- vertex-color setter, as used by the sliced backdrop on Mainline.
+assert(loadfile(arg[1] .. "/Utils/SlicedBackdrop.lua"))("BetterFriendlist", BFL)
+assert(loadfile(arg[1] .. "/Modules/ThemePalette.lua"))("BetterFriendlist", BFL)
+assert(loadfile(arg[1] .. "/Modules/SkinEngine.lua"))("BetterFriendlist", BFL)
+local engine = modules.SkinEngine
+local palette = { control = { 0, 0.1, 0.2, 0.9 }, hover = { 0.85, 0.85, 0.85, 0.15 }, brand = { 0.4, 0.5, 1 } }
+modules.AtrocitySkin = { GetPalette = function() return palette, {} end }
+function BFL:GetEffectiveTheme() return "atrocity" end
+
+local dropdown = { GetFrameLevel = function() return 1 end }
+function CreateFrame()
+	local indicator = NewFrame(true)
+	function indicator:SetSize() end
+	function indicator:SetPoint() end
+	function indicator:SetFrameLevel() end
+	function indicator:EnableMouse() end
+	function indicator:Show() end
+	indicator.Icon = NewTexture()
+	function indicator.Icon:SetTexture() end
+	function indicator.Icon:SetSize() end
+	function indicator.Icon:SetAlpha() end
+	return indicator
+end
+
+engine:Activate("atrocity")
+engine:SkinDropdownIndicator(dropdown)
+local indicator = assert(dropdown.BFL_DarkDropdownIndicator)
+assert(indicator.BFL_SlicedBackdrop)
+assert(math.abs(indicator:GetBackdropColor() - 0.14) < 0.00001)
+assert(type(engine.colors.controlHover[1]) == "number")
+palette.control, palette.brand = nil, false
+engine:RefreshThemeColors()
+engine:SkinDropdownIndicator(dropdown)
+assert(engine.colors.control[1] == engine.defaultColors.control[1])
+assert(engine.colors.accent[1] == engine.defaultColors.accent[1])
+assert(indicator:GetBackdropColor() == engine.colors.controlDown[1])
+
 io.write("[OK] Sliced backdrop smoke passed\n")

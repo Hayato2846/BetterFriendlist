@@ -16,6 +16,7 @@ local Dialogs = BFL:RegisterModule("Dialogs", {})
 -- Only these addon-owned text workflows may use the private dialog. Native
 -- confirmations, invitations and other addons' StaticPopup slots stay native.
 local INPUT_DIALOGS = {
+	BFL_TABLE_NAME_VIEW = true,
 	BFL_FRIEND_LOCAL_TIME = true,
 	BETTER_FRIENDLIST_CREATE_GROUP = true,
 	BETTER_FRIENDLIST_CREATE_GROUP_AND_ADD_FRIEND = true,
@@ -23,6 +24,9 @@ local INPUT_DIALOGS = {
 	BFL_FRIEND_TAG_EDITOR_CREATE_SECTION = true,
 	BFL_FRIEND_TAG_EDITOR_CREATE_CUSTOM = true,
 	BFL_FRIEND_TAGS_CREATE_CUSTOM_TAG = true,
+	BFL_GAMEPAD_FRIEND_NOTE = true,
+	BFL_FRIEND_LOCAL_TIME = true,
+	BFL_SET_TITLE_FRIEND_NOTE = true,
 	BFL_COPY_TEXT = true,
 }
 
@@ -155,6 +159,8 @@ function Dialogs:CreateInputDialog()
 	end)
 	table.insert(UISpecialFrames, "BFLInputDialog")
 	self.inputDialog = frame
+	local gamepad = BFL:GetModule("ForeverGamepad")
+	if gamepad then gamepad:WatchPanel(frame) end
 	return frame
 end
 
@@ -184,10 +190,10 @@ function Dialogs:RaiseInputDialog(frame)
 	frame:Raise()
 end
 
-function Dialogs:ShowInput(which, text1, text2, data)
+function Dialogs:ShowInput(which, text1, text2, data, usePrivateDialog)
 	local db = BFL:GetModule("DB")
 	local spec = StaticPopupDialogs[which]
-	if not (INPUT_DIALOGS[which] and spec and db and db:Get("useThemedDialogs", true)) then
+	if not (INPUT_DIALOGS[which] and spec and (usePrivateDialog or (db and db:Get("useThemedDialogs", true)))) then
 		return StaticPopup_Show(which, text1, text2, data)
 	end
 	local frame = self.inputDialog or self:CreateInputDialog()
@@ -219,6 +225,138 @@ end
 
 function BFL.ShowInputDialog(...)
 	return Dialogs:ShowInput(...)
+end
+
+function Dialogs:ShowGamepadFriendNote(name, accountID, displayName, expectedKey)
+	local notes = BFL.FriendNotes
+	local isBNet = type(accountID) == "number"
+	local uid = isBNet and ("bnet_" .. accountID)
+	local account = isBNet and notes.FindBNetFriend(uid)
+	local titleNotes = BFL.TitleFriendNotes
+	if account and titleNotes and titleNotes:IsEnabled() and BFL.IsTitleFriend(account) then
+		return titleNotes:ShowEditor(accountID, displayName, expectedKey, true)
+	end
+
+	local original, text, marker, problem, info, identity
+	if isBNet then
+		if account then
+			original = account.note
+			identity = notes.CreateBNetIdentity(account)
+		end
+		text, marker, problem = notes.SplitTitleGroupNote(original)
+	else
+		info = notes.FindWoWFriend(name)
+		original = info and info.notes
+		if info and not BFL:IsSecret(original) and original == nil then original = "" end
+		identity = info and notes.IsReadableString(info.guid) and info.guid or nil
+		text = original
+	end
+	if problem or not notes.IsReadableString(text) then
+		UIErrorsFrame:AddExternalErrorMessage(ERR_FRIEND_NOT_FOUND)
+		return
+	end
+
+	local metadataLength = notes.CountNoteLetters(notes.AppendTitleGroupToken("x", marker)) - 1
+	local maxLetters = isBNet and (127 - metadataLength) or 48
+	StaticPopupDialogs.BFL_GAMEPAD_FRIEND_NOTE = {
+		text = SET_FRIENDNOTE_LABEL,
+		button1 = ACCEPT,
+		button2 = CANCEL,
+		hasEditBox = true,
+		editBoxWidth = 350,
+		OnShow = function(frame)
+			frame.EditBox:SetMaxLetters(maxLetters)
+			frame.EditBox:SetText(text)
+		end,
+		OnAccept = function(frame)
+			local draft = frame.EditBox:GetText()
+			if BFL:IsActionRestricted() or not notes.IsReadableString(draft) then return end
+			local saved, reason
+			if isBNet then
+				saved, reason = notes.WriteBNetNote(uid, notes.AppendTitleGroupToken(draft, marker), original, nil, identity)
+			else
+				saved, reason = notes.WriteWoWNote(name, draft, original, nil, identity)
+			end
+			if not saved and reason ~= "pending" then
+				UIErrorsFrame:AddExternalErrorMessage(ERR_CANT_DO_THAT_RIGHT_NOW or ERR_FRIEND_NOT_FOUND)
+				return true
+			end
+		end,
+	}
+	return self:ShowInput("BFL_GAMEPAD_FRIEND_NOTE", displayName, nil, nil, true)
+end
+
+function Dialogs:ShowFriendLocalTime(key)
+	local clock = BFL:GetModule("FriendLocalTime")
+
+	local function RefreshPreview(frame)
+		if not frame.data or not frame:IsShown() then return end
+		local now = clock:GetTimestamp()
+		local ownOffset = clock:GetLocalOffset(now)
+		local box = frame.EditBox or frame:GetEditBox()
+		local offset = clock:GetOffsetFromDifference(box:GetText(), ownOffset)
+		local ownTime = clock:FormatTime(now, ownOffset)
+		local friendTime = offset and clock:FormatTime(now, offset) or "--:--"
+		local text = L.FRIEND_LOCAL_TIME_PROMPT .. "\n\n" .. L.FRIEND_LOCAL_TIME_PREVIEW:format(ownTime, friendTime)
+		local label = frame.BFL_ErrorLabel and frame.text or frame:GetTextFontString()
+		if label:GetText() == text then return end
+		label:SetText(text)
+		if frame.BFL_ErrorLabel then self:LayoutInputDialog() else frame:Resize() end
+	end
+
+	StaticPopupDialogs.BFL_FRIEND_LOCAL_TIME = {
+		text = L.FRIEND_LOCAL_TIME_PROMPT,
+		button1 = SAVE or ACCEPT,
+		button2 = CANCEL,
+		hasEditBox = true,
+		hideOnEscape = true,
+		OnShow = function(frame, data)
+			local box = frame.EditBox or frame:GetEditBox()
+			local offset = clock:GetOffset(data.key)
+			local ownOffset = clock:GetLocalOffset(clock:GetTimestamp())
+			box:SetMaxLetters(8)
+			box:SetText(offset and clock:FormatDifference(offset - ownOffset) or "")
+			box:SetFocus()
+			box:HighlightText()
+			RefreshPreview(frame)
+			local ticker = C_Timer.NewTicker(1, function() RefreshPreview(frame) end)
+			data.previewTicker = ticker
+		end,
+		OnHide = function(_, data)
+			if data and data.previewTicker then
+				data.previewTicker:Cancel()
+				data.previewTicker = nil
+			end
+		end,
+		OnAccept = function(frame, data)
+			local box = frame.EditBox or frame:GetEditBox()
+			local ownOffset = clock:GetLocalOffset(clock:GetTimestamp())
+			local offset, valid = clock:GetOffsetFromDifference(box:GetText(), ownOffset)
+			if not valid then
+				if frame.BFL_ErrorLabel then
+					frame.BFL_ErrorLabel:SetText(L.FRIEND_LOCAL_TIME_INVALID)
+					self:LayoutInputDialog()
+				else
+					UIErrorsFrame:AddExternalErrorMessage(L.FRIEND_LOCAL_TIME_INVALID)
+				end
+				box:SetFocus()
+				return true
+			end
+			clock:SetOffset(data.key, offset)
+		end,
+		EditBoxOnTextChanged = function(box)
+			local frame = box:GetParent()
+			if frame.BFL_ErrorLabel then frame.BFL_ErrorLabel:SetText("") end
+			RefreshPreview(frame)
+		end,
+		EditBoxOnEnterPressed = function(box)
+			box:GetParent():GetButton1():Click()
+		end,
+		EditBoxOnEscapePressed = function(box)
+			box:GetParent():Hide()
+		end,
+	}
+	return self:ShowInput("BFL_FRIEND_LOCAL_TIME", nil, nil, { key = key })
 end
 
 -- Links and explicit copy actions share the private input dialog, including

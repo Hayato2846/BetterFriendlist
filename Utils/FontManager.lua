@@ -60,6 +60,9 @@ end
 function FontManager:RefreshWindowFonts()
 	local db = BFL:GetModule("DB")
 	if not db then return end
+	local atrocity = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() == "atrocity" and BFL:GetModule("AtrocitySkin")
+	local themeFont = atrocity and atrocity:GetFont()
+	self.atrocityWindowFont = themeFont or nil
 	local function RegisterButton(button)
 		if not (button and button.GetFontString) then return end
 		local fontString = button:GetFontString()
@@ -69,7 +72,7 @@ function FontManager:RefreshWindowFonts()
 			original.button, original.width, original.height = button, button:GetWidth(), button:GetHeight()
 			if button.HookScript then
 				local function RefreshState()
-					if db:Get("fontActionButton", "") ~= "" or db:Get("fontSizeActionButton", 0) > 0 then
+					if self.atrocityWindowFont or db:Get("fontActionButton", "") ~= "" or db:Get("fontSizeActionButton", 0) > 0 then
 						self:RefreshWindowFonts()
 					end
 				end
@@ -102,6 +105,7 @@ function FontManager:RefreshWindowFonts()
 	RegisterWindow(dialogs and dialogs.inputDialog)
 	for target, original in pairs(WINDOW_FONT_TARGETS) do
 		local face = db:Get("font" .. original.role, "")
+		if face == "" and themeFont then face = themeFont end
 		local size = tonumber(db:Get("fontSize" .. original.role, 0)) or 0
 		local custom = face ~= "" or size > 0
 		if not original.appliedCustom then

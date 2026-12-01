@@ -1,9 +1,43 @@
 local _, BFL = ...
 local Flags = BFL:RegisterModule("SettingsNewFlags", {})
 
+local function IsTableSelectable()
+	local ui = BFL:GetModule("FriendsUI")
+	return ui and ui:IsTableStyleSelectable()
+end
+
+local function HasNewTheme()
+	local themes = BFL:GetModule("ThemeManager")
+	return themes and (themes:IsThemeAvailable("atrocity") or themes:IsThemeAvailable("msuf"))
+end
+
+local function HasClassIconStyles()
+	local packs = BFL:GetModule("ClassIconPacks")
+	return packs and packs:HasChoices()
+end
+
 -- Stable option IDs and introduction revisions; labels and positions are not IDs.
 Flags.definitions = {
+	highestGroupOnly = { route="headers", key="SETTINGS_HIGHEST_GROUP_ONLY", revision="3.2.0" },
+	enableRulesetGroups = { route="headers", key="SETTINGS_RULESET_GROUPS", revision="3.2.0", forever=true },
+	tableInterfaceStyle = { route="layout", key="SETTINGS_FRIENDS_UI_STYLE", revision="3.2.0", available=IsTableSelectable },
+	showInterfaceStyleSwitch = { route="layout", key="TABLE_SHOW_STYLE_SWITCH", revision="3.2.0", available=IsTableSelectable },
+	showWindowLockButton = { route="layout", key="SETTINGS_SHOW_WINDOW_LOCK_BUTTON", revision="3.2.0" },
+	externalThemeChoices = { route="theme", key="SETTINGS_THEME_DROPDOWN", revision="3.2.0", available=HasNewTheme },
+	["table.columns"] = { route="table", key="TABLE_COLUMNS", revision="3.2.0" },
+	["table.savedViews"] = { route="table", key="TABLE_SAVED_VIEWS", revision="3.2.0" },
+	["table.classIcons"] = { route="table", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles },
+	["rows.classIcons"] = { route="rows", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles, readKey="table.classIcons" },
+	["table.wrap"] = { route="table", key="TABLE_TEXT_DISPLAY", revision="3.2.0", column="wrap" },
+	["table.alignment"] = { route="table", key="TABLE_COLUMN_ALIGNMENT", revision="3.2.0" },
+	["table.tagsWrap"] = { route="table", key="TABLE_TAG_LAYOUT", revision="3.2.0", column="tags" },
+	["table.title"] = { route="table", key="TABLE_HEADING", revision="3.2.0", column="custom" },
+	["table.format"] = { route="table", key="TABLE_FORMAT", revision="3.2.0", column="custom" },
+	["table.sortfield"] = { route="table", key="TABLE_SORT_FIELD", revision="3.2.0", column="custom" },
 	friendFormatColors = { route="rows", key="SETTINGS_FORMAT_FIELD_COLOR", revision="3.1.9", customFormat=true },
+	useLegacyFriendTooltip = { route="rows", key="SETTINGS_LEGACY_FRIEND_TOOLTIP", revision="3.2.0", available=function()
+		return BFL.CanUseModernFriendTooltip and BFL:CanUseModernFriendTooltip()
+	end },
 	showFriendLocalTime = { route="rows", key="SETTINGS_SHOW_FRIEND_LOCAL_TIME", revision="3.1.9" },
 	["friendTags.dynamicTagGroupFilter"] = { route="tags", key="FRIEND_TAGS_DYNAMIC_GROUP_FILTER", revision="3.1.9" },
 	fontWindowTitle = { route="windowFonts", section="SETTINGS_WINDOW_TITLE_FONT", key="SETTINGS_FONT" },
@@ -21,6 +55,19 @@ local REVISION = "3.1.2"
 
 function Flags:IsAvailable(definition, review)
 	if definition.mainline and not BFL.IsMainline then return false end
+	if definition.forever and not BFL.IsForever then return false end
+	if definition.available and not definition.available() then return false end
+	if definition.route == "table" then
+		local ui = BFL:GetModule("FriendsUI")
+		if not (ui and ui:IsTableActive()) then return false end
+		if definition.column then
+			local tableView = BFL:GetModule("TableView")
+			local column = tableView:EditorColumn()
+			if definition.column == "custom" and column.format == nil then return false end
+			if definition.column == "wrap" and (column.id == "tags" or not tableView:CanWrap(column)) then return false end
+			if definition.column == "tags" and column.id ~= "tags" then return false end
+		end
+	end
 	if definition.customFormat then
 		local db = BFL:GetModule("DB")
 		if not db or (db:Get("nameFormatPreset") ~= "custom" and db:Get("infoFormatPreset") ~= "custom") then return false end
@@ -28,16 +75,18 @@ function Flags:IsAvailable(definition, review)
 	if definition.prerequisite and not BFL:GetModule("DB"):Get(definition.prerequisite, false) then return false end
 	if definition.themed then
 		local theme = BFL:GetEffectiveTheme()
-		if theme ~= "dark" and theme ~= "custom" and theme ~= "elvui" and theme ~= "ellesmereui" then return false end
+		if theme ~= "dark" and theme ~= "custom" and theme ~= "elvui" and theme ~= "ellesmereui" and theme ~= "atrocity" and theme ~= "msuf" then return false end
 	end
 	local page = BFL.LegacySettingsCatalog.pages[definition.route]
+	if not page then return false end
 	local _, reason = review.settings:GetLegacyTabAvailability(page[1])
 	return reason ~= "client" and reason ~= "beta"
 end
 
 function Flags:IsUnread(id)
 	local state = BFL:GetModule("DB"):Get("settingsNewReadState")
-	return type(state) ~= "table" or state[id] ~= (self.definitions[id].revision or REVISION)
+	local definition = self.definitions[id]
+	return type(state) ~= "table" or state[definition.readKey or id] ~= (definition.revision or REVISION)
 end
 
 function Flags:RouteUnread(route, review)
@@ -181,7 +230,8 @@ function Flags:MarkRead(id, review)
 	local old = BFL:GetModule("DB"):Get("settingsNewReadState")
 	local state = {}
 	for key, value in pairs(type(old)=="table" and old or {}) do state[key]=value end
-	state[id] = self.definitions[id].revision or REVISION
+	local definition = self.definitions[id]
+	state[definition.readKey or id] = definition.revision or REVISION
 	BFL:GetModule("DB"):Set("settingsNewReadState", state)
 	for _, row in ipairs(review.controlRows or {}) do self:RefreshRow(row) end
 	self:RefreshNavigation(review)

@@ -8,7 +8,7 @@ LibSettingsDesigner: Upstream `0ca7ccebfa7220b3b8972d4c8da035e2b6cafe35`
 
 ## Kurzfassung
 
-BFL hat aktuell drei echte Beta-Bereiche:
+BetterFriendlist hat aktuell drei echte Beta-Bereiche:
 
 1. **New Settings Center**: eigener Schalter `enableSettingsCenterBeta`; unabhängig vom globalen Beta-Schalter.
 2. **QuickFilter & Sorter Editor**: über `enableBetaFeatures` sichtbar.
@@ -29,7 +29,7 @@ Der auffällig andere Darstellungsmodus von EnhanceQoL entsteht nicht durch eine
 - thematisierte Dropdowns und Eingabefelder;
 - feststehende Gruppen-/Tab-Navigation auf langen Seiten.
 
-EnhanceQoL vendort exakt den geprüften aktuellen Upstream der Library. BFL verwendete zuvor einen Stand vom Juni 2026 und hatte nur eine kleine lokale Erweiterung für dauerhaft sichtbare, farbige Beschreibungstexte.
+EnhanceQoL vendort exakt den geprüften aktuellen Upstream der Library. BetterFriendlist verwendete zuvor einen Stand vom Juni 2026 und hatte nur eine kleine lokale Erweiterung für dauerhaft sichtbare, farbige Beschreibungstexte.
 
 ### In v2.9.1 umgesetzt
 
@@ -38,7 +38,7 @@ EnhanceQoL vendort exakt den geprüften aktuellen Upstream der Library. BFL verw
 - Matrix-Zeilen, zweispaltige Controls sowie thematisierte Dropdowns und Inputs aktiviert.
 - BFLs umschaltbare Dichte bleibt erhalten; EnhanceQoL erzwingt dagegen dauerhaft `compact`.
 - `Advanced > Tools` verwendet bewusst weiterhin beschreibende Standardzeilen. Dadurch bleibt der rote Hinweis der External AddOn Menu Bridge unter der deaktivierten Checkbox sichtbar.
-- BFL-spezifische Logik verbleibt außerhalb der Library. Die einzige vendoring-nahe Erweiterung bleibt die generische Unterstützung für `alwaysShowDescription` und `descriptionColor`.
+- BetterFriendlist-spezifische Logik verbleibt außerhalb der Library. Die einzige vendoring-nahe Erweiterung bleibt die generische Unterstützung für `alwaysShowDescription` und `descriptionColor`.
 
 ### Empfehlung zur Stabilisierung
 
@@ -149,19 +149,19 @@ In `GuildInfoDocumentation.lua` ist keine der geprüften Guild-Funktionen als `P
 - optionale und Flavor-abhängige APIs capability-basiert prüfen;
 - keine Hooks, Attribute oder Frame-Veränderungen an geschützten Blizzard-Controls.
 
-| API/Quelle | Sinnvolle Nutzung in BFL | Bewertung |
+| API/Quelle | Sinnvolle Nutzung in BetterFriendlist | Bewertung |
 |---|---|---|
 | `C_Club.GetGuildClubId`, `GetClubMembers`, `GetMemberInfo` | GUID, Member-ID, Präsenz, Berufe, Notizen und Rank-Metadaten auflösen | Read-only; nicht protected. In Chat-Messaging-Lockdowns können Werte secret werden, daher weiterhin `pcall`/Secret-Guards. |
 | `C_GuildInfo.GuildRoster`, `CanViewOfficerNote`, `CanEditOfficerNote`, `IsGuildRankAssignmentAllowed` | Roster aktualisieren und UI anhand realer Rechte aufbauen | Nicht protected; capability- und permission-basiert verwenden. |
 | `C_GuildInfo.SetGuildRankOrder`, `SetNote`, `RemoveFromGuild` | Rang, öffentliche/Officer-Notiz und Entfernen | Restricted, aber nicht protected. Am sichersten über Blizzards eigene Member-Detail-UI. |
-| `C_GuildInfo.Promote`, `Demote`, `Uninvite`, `SetLeader` | bestehende Verwaltungsaktionen | Secret arguments nur untainted; BFL prüft Rechte und AddOn-Restrictions und fordert Bestätigung an. |
+| `C_GuildInfo.Promote`, `Demote`, `Uninvite`, `SetLeader` | bestehende Verwaltungsaktionen | Secret arguments nur untainted; BetterFriendlist prüft Rechte und AddOn-Restrictions und fordert Bestätigung an. |
 | `C_FriendList.AddFriend`, `AddOrDelIgnore` | Charakterfreund hinzufügen, ignorieren/entfernen | Restricted beziehungsweise untainted arguments; ausschließlich aus dem Kontextmenü und außerhalb eingeschränkter Zustände. |
-| `Blizzard_Communities` Member Detail | Notizen und Rang über Blizzard-UI bearbeiten | Bevorzugter Weg: BFL öffnet die native Oberfläche und verändert keine geschützten Frames. |
+| `Blizzard_Communities` Member Detail | Notizen und Rang über Blizzard-UI bearbeiten | Bevorzugter Weg: BetterFriendlist öffnet die native Oberfläche und verändert keine geschützten Frames. |
 | `Blizzard_HouseList` / `HouseListFrame:InitWithContextData` | Häuser eines Gildenmitglieds anzeigen | Retail-12.1-Feature; nur anzeigen, wenn die Oberfläche/API tatsächlich vorhanden ist. |
 | `C_GuildInfo.QueryGuildMemberRecipes` | Rezepte eines Mitglieds zu einem Beruf laden | Nicht protected; geeignet für einen späteren Beruf-/Rezept-Finder mit Event- und Cache-Steuerung. |
 | `C_GuildInfo.GetGuildNewsInfo` | kompakte Gilden-News oder Aktivitätsübersicht | Read-only und geeignet für eine optionale Infofläche; Secret-Werte weiter defensiv behandeln. |
 
-`TargetUnit` wurde bewusst nicht ergänzt. Blizzard zeigt diese Aktion nur in einem sicheren Kontext und außerhalb von Combat Lockdown; eine eigene BFL-Schaltfläche würde keinen verlässlichen taintfreien Mehrwert bieten.
+`TargetUnit` wurde bewusst nicht ergänzt. Blizzard zeigt diese Aktion nur in einem sicheren Kontext und außerhalb von Combat Lockdown; eine eigene BetterFriendlist-Schaltfläche würde keinen verlässlichen taintfreien Mehrwert bieten.
 
 ### In v2.9.1 umgesetztes Kontextmenü
 
@@ -172,7 +172,7 @@ Die redundante `Who`-Aktion wurde entfernt. Das Menü bietet nun capability-basi
 - Ignorieren beziehungsweise Ignorieren entfernen;
 - native Blizzard-Mitgliedsdetails öffnen, einschließlich der dort erlaubten Notiz- und Rangfunktionen;
 - Häuser anzeigen, wenn Retail die 12.1-Housing-Oberfläche bereitstellt;
-- BFL-Nickname setzen, Namen kopieren;
+- BetterFriendlist-Nickname setzen, Namen kopieren;
 - Befördern, Degradieren, aus der Gilde entfernen und Gildenleitung übertragen, sofern erlaubt.
 
 ### In v2.9.1 ergänzte Ausbaustufen
@@ -186,10 +186,10 @@ Die vorgeschlagenen Ausbaustufen wurden als gemeinsame, capability-basierte Werk
 2. **Native Mitgliedsdetails**
    - Jede Zeile besitzt ein dezentes Info-Icon.
    - Ein optionaler Doppelklick öffnet dieselbe native `Blizzard_Communities`-Mitgliedsdetailfläche wie das Kontextmenü.
-   - BFL verändert keine Secure-Attribute und implementiert keine eigene Schreiboberfläche für Rang oder Notizen.
+   - BetterFriendlist verändert keine Secure-Attribute und implementiert keine eigene Schreiboberfläche für Rang oder Notizen.
 3. **Ereignisgesteuerte Gilden-News-Karte**
    - Die Karte ist standardmäßig deaktiviert und kann in den Guild-Einstellungen aktiviert werden.
-   - Beim ersten Öffnen wird genau eine `QueryGuildNews`-Anforderung ausgelöst; danach reagiert BFL auf `GUILD_NEWS_UPDATE`.
+   - Beim ersten Öffnen wird genau eine `QueryGuildNews`-Anforderung ausgelöst; danach reagiert BetterFriendlist auf `GUILD_NEWS_UPDATE`.
    - Eine erneute Anfrage erfolgt ausschließlich über den News-Button. Es existiert kein Timer und kein Hintergrund-Polling.
 4. **MOTD-/Info-Header**
    - Die vorhandene MOTD bleibt Teil des kompakten Guild-Headers.

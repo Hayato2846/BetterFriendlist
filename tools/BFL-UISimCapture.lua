@@ -9,10 +9,23 @@ local profileID, profileDefinition = preview:GetProfileDefinition(profile)
 assert(profileDefinition, "Unknown BFL preview profile: " .. profile)
 
 A_Admin.SetManualClock(GetTime())
+if showTableSettings then BetterFriendlistDB.appearanceOnboardingVersion = BFL.APPEARANCE_ONBOARDING_VERSION end
+-- The kit predates the characterless-login capability queried by recent-ally search.
+if C_GameRules and not C_GameRules.IsCharacterlessLoginActive then C_GameRules.IsCharacterlessLoginActive = function() return false end end
+-- The prepared kit omits the trivial-level-range query used by native difficulty colors.
+if not UnitQuestTrivialLevelRange then UnitQuestTrivialLevelRange = function() return 10 end end
+if interfaceStyle then assert(BFL:GetModule("FriendsUI"):SetStyle(interfaceStyle), "Could not set interface style") end
 if hintStyle then
 	local friendsUI = assert(BFL:GetModule("FriendsUI"))
 	assert(friendsUI:SetStyle(hintStyle) and friendsUI:GetAppliedStyle() == hintStyle,
 		"Could not switch the simulator friends window to " .. hintStyle)
+end
+if profileDefinition.components and profileDefinition.components.recent_allies then
+	-- Rendering fixture only: the kit does not enable the recent-ally backend.
+	C_RecentAllies = C_RecentAllies or {}
+	C_RecentAllies.IsSystemEnabled = function() return true end
+	BFL.HasRecentAllies = true
+	BFL:GetModule("RecentAllies"):OnLoad(frame.RecentAlliesFrame)
 end
 local layout = settings:GetLayoutKey()
 local defaultWidth, height = settings:GetDefaultSize(layout)
@@ -57,7 +70,7 @@ local function restoreCardAlignment(parent)
 	end
 end
 
-if layout == "RetailModern" and #leftAlignedFields > 0 then
+if (layout == "RetailModern" or layout == "RetailTable") and #leftAlignedFields > 0 then
 	restoreCardAlignment(frame)
 end
 
@@ -751,14 +764,19 @@ if feedbackScene then
 	elseif feedbackScene == "theme" then
 		review:Navigate("theme")
 		Advance()
-		assert(review.sectionRows.SETTINGS_THEME_CUSTOM_HEADER:IsVisible(), "Custom settings are hidden after choosing Custom")
-		assert(not review.detailsOpen and review.detailsButton.label:GetText() == BFL.L.SETTINGS_THEME_BROKER_TOOLTIP_HEADER,
-			"The theme's collapsed options have the wrong label")
-		settingsUI:OnThemeChanged("dark")
-		Advance()
-		assert(review.sectionRows.SETTINGS_THEME_DARK_HEADER:IsVisible(), "Dark settings are hidden after choosing Dark")
-		settingsUI:OnThemeChanged("custom")
-		Advance()
+		if BFL:GetEffectiveTheme() == "msuf" then
+			local engine = BFL:GetModule("SkinEngine")
+			assert(engine:IsMSUFControl(frame.CloseButton, "close"), "The Settings close button missed the MSUF skin")
+		else
+			assert(review.sectionRows.SETTINGS_THEME_CUSTOM_HEADER:IsVisible(), "Custom settings are hidden after choosing Custom")
+			assert(not review.detailsOpen and review.detailsButton.label:GetText() == BFL.L.SETTINGS_THEME_BROKER_TOOLTIP_HEADER,
+				"The theme's collapsed options have the wrong label")
+			settingsUI:OnThemeChanged("dark")
+			Advance()
+			assert(review.sectionRows.SETTINGS_THEME_DARK_HEADER:IsVisible(), "Dark settings are hidden after choosing Dark")
+			settingsUI:OnThemeChanged("custom")
+			Advance()
+		end
 	elseif feedbackScene == "format-presets" then
 		local L = BFL.L
 		review:Navigate("rows", { key = "SETTINGS_NAME_FORMAT_HEADER" })
@@ -822,6 +840,10 @@ if feedbackScene then
 		CheckVisibility(true, true)
 		local nameColor = FindRow(L.SETTINGS_FORMAT_FIELD_COLOR, false, "SETTINGS_NAME_FORMAT_HEADER")
 		local infoColor = FindRow(L.SETTINGS_FORMAT_FIELD_COLOR, false, "SETTINGS_INFO_FORMAT_HEADER")
+		assert(nameColor.colorButton:GetText() == L.MENU_CHANGE_COLOR and nameColor.colorButton:IsEnabled(),
+			"Automatic color must offer a clearly labeled color picker")
+		assert(not nameColor.resetButton:IsShown() and not infoColor.resetButton:IsShown(),
+			"Reset should only be visible after a custom color is selected")
 		local showPicker, changeColor, cancelColor = BFL.ShowColorPicker
 		BFL.ShowColorPicker = function(r, g, b, _, apply, cancel)
 			changeColor, cancelColor = apply, cancel
@@ -832,7 +854,7 @@ if feedbackScene then
 		assert(not db:Get("friendFormatColors").name and not nameColor.resetButton:IsEnabled(),
 			"Opening and confirming the picker without edits saved a color")
 		changeColor(1, 0.5, 0)
-		assert(infoColor.currentColor.g == 0.5 and nameColor.resetButton:IsEnabled(),
+		assert(infoColor.currentColor.g == 0.5 and nameColor.resetButton:IsShown() and nameColor.resetButton:IsEnabled(),
 			"An actual color change did not update both swatches")
 		changeColor(1, 1, 1)
 		assert(db:Get("friendFormatColors").name.g == 1, "An explicit white color was ignored")
@@ -843,7 +865,7 @@ if feedbackScene then
 		db:Get("friendFormatColors").zone = { r = 0, g = 1, b = 0 }
 		infoColor.resetButton:Click()
 		assert(not db:Get("friendFormatColors").name and db:Get("friendFormatColors").zone.g == 1
-			and not nameColor.resetButton:IsEnabled(), "Reset did not restore only the selected field")
+			and not nameColor.resetButton:IsShown(), "Reset did not restore only the selected field")
 		BFL.ShowColorPicker = showPicker
 		OpenFormatSearch("SETTINGS_NAME_FORMAT_TOOLTIP", L.SETTINGS_NAME_FORMAT_TOOLTIP)
 		OpenFormatSearch("SETTINGS_INFO_FORMAT_TOOLTIP", L.SETTINGS_INFO_FORMAT_TOOLTIP)
@@ -1000,7 +1022,7 @@ if feedbackScene then
 				for _, field in ipairs({ "Input", "DropDown", "RightDropdown", "Slider", "checkBox", "LeftCheckbox" }) do
 					local control = row[field]
 					if control and control:IsVisible() then
-						assert(control.BFL_DarkBackdrop and control.BFL_DarkBackdrop:IsShown(),
+						assert(engine:IsMSUFControl(control) or control.BFL_DarkBackdrop and control.BFL_DarkBackdrop:IsShown(),
 							"Unstyled " .. field .. " before the first frame on " .. route)
 					end
 				end
@@ -1433,12 +1455,14 @@ if sideTabPosition and sideTabPosition ~= "" then
 		assert(friendsUI.selectedSection == originalSection, "Changing tab side changed the selected section")
 		for _, tab in ipairs(friendsUI.sideTabs) do
 			if tab:IsVisible() then
-				local layer, sublevel = tab.Icon:GetDrawLayer()
-				assert(tab.Icon:IsShown() and tab.Icon:GetAlpha() > 0 and layer == "OVERLAY" and sublevel >= 4,
+				local themedLayer = tab.BFL_ThemedIconLayer
+				local icon = themedLayer and themedLayer:IsShown() and themedLayer.Icon or tab.Icon
+				local layer, sublevel = icon:GetDrawLayer()
+				assert(icon:IsShown() and icon:GetAlpha() > 0 and layer == "OVERLAY" and sublevel >= 4,
 					"The tab icon is hidden or behind the mirrored tab artwork")
 				local point, _, relativePoint = tab:GetPoint()
 				assert(point == (side == "left" and "TOPRIGHT" or "TOPLEFT"), "The tab rail uses the wrong side")
-				local x = select(4, tab.Icon:GetPoint())
+				local x = select(4, icon:GetPoint())
 				if sideTabTheme ~= "dark" and sideTabTheme ~= "custom" then
 					assert(side == "left" and x > 0 or side == "right" and x < 0, "The icon did not follow the mirrored shell")
 				end
@@ -1480,6 +1504,24 @@ if sideTabPosition and sideTabPosition ~= "" then
 		AdvanceTabs()
 		frame = assert(BetterFriendlistSettingsFrame)
 	end
+end
+
+if showTableSettings then
+	local model = BFL:GetModule("TableView")
+	model.editorView = profileDefinition.components and profileDefinition.components.recent_allies and "recent_allies" or "friends"
+	model:CreateColumn()
+	model:Draft().title = "Details"
+	model:Draft().format = "%name% - %level%"
+	BFL:GetModule("Settings"):ShowLegacyReview()
+	BFL:GetModule("LegacySettingsReview"):Navigate("table")
+	local settingsFrame = assert(BetterFriendlistSettingsFrame)
+	if narrow then settingsFrame:SetSize(760, 620) end
+	settingsFrame:ClearAllPoints()
+	settingsFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 30, -30)
+	for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
+	local review = BFL:GetModule("LegacySettingsReview")
+	review.scroll:SetVerticalScroll(math.max(0, (review.controlsHeight or 0) - review.scroll:GetHeight()))
+	frame = UIParent
 end
 
 -- The screenshot command can exit zero after a Lua error. Its frame dump must include this marker.

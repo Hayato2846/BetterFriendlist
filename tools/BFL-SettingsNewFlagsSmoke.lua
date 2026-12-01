@@ -122,6 +122,19 @@ check(not padded.BFL_NewBadge.clipped and padded.BFL_NewBadge.width==44,"compact
 check(padded.BFL_NewBadge.NativeLabel.template=="NewFeatureLabelTemplate","Settings do not use the native New label")
 check(padded.BFL_NewBadge.NativeLabel.scale==.8 and padded.BFL_NewBadge.Label:GetText()==env.NEW_CAPS,"native badge changes its scale or localized text")
 check(not padded.BFL_NewBadge.mouse and not padded.BFL_NewBadge.NativeLabel.mouse,"new badge blocks setting clicks")
+-- Native anchors round coordinates to single precision. A fractional inset must
+-- still be applied once when a read-state refresh or screen resize runs again.
+local fractional=row("SETTINGS_THEME_DROPDOWN")
+fractional.DropDown:SetPoint("RIGHT",fractional,"RIGHT",.1,0)
+local nativeGetPoint=fractional.DropDown.GetPoint
+function fractional.DropDown:GetPoint(index)
+ local point,relative,relativePoint,x,y=nativeGetPoint(self,index)
+ return point,relative,relativePoint,string.unpack("f",string.pack("f",x)),y
+end
+flags:RefreshRow(fractional)
+for i=1,8 do flags:RefreshRow(fractional) end
+local _,_,_,fractionalX=fractional.DropDown:GetPoint(1)
+check(math.abs(fractionalX-(-49.9))<.001,"native anchor rounding accumulates badge padding on clicks")
 local sharedBadge=padded.BFL_NewBadge
 for _,name in ipairs({"blizzard","dark","custom","elvui","ellesmereui"}) do
  theme=name;flags:RefreshRow(padded)
@@ -152,6 +165,7 @@ review.route="automatic"
 review.subButtons={navigation("","automatic")}
 profile.enableBetaFeatures=false
 flags:MarkRead("friendTags.dynamicTagGroupFilter", review)
+flags:MarkRead("highestGroupOnly", review)
 local tertiaryToggle=row("SETTINGS_ENABLE_TERTIARY_SORT","SETTINGS_GROUP_MANAGEMENT")
 flags:RefreshNavigation(review)
 check(tertiaryToggle.BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,"third sort opt-in is missing its New badge")
@@ -178,6 +192,153 @@ check(profile.changelogReadState==changelogState,"reset changes changelog read s
 check(review.navButtons[4].BFL_NewBadgeShown,"reset does not immediately update category badges")
 review.active=false;flags:ResetCurrentReadState()
 check(flags:IsUnread("useThemedDialogs"),"reset requires open settings")
+-- Unread 3.2.0 options require their real client, style and editor context.
+review.active = true
+profile = { settingsNewReadState = { highestGroupOnly = "3.1.9" } }
+for id, definition in pairs(flags.definitions) do
+	if definition.revision ~= "3.2.0" then
+		profile.settingsNewReadState[id] = definition.revision or "3.1.2"
+	end
+end
+
+local function openRoute(route)
+	review.route = route
+	review.controlRows = {}
+	review.subButtons = { navigation("", route) }
+	flags:RefreshNavigation(review)
+end
+
+local function checkNewRow(key, id)
+	local option = row(key)
+	check(option.BFL_NewBadgeShown and option.BFL_NewSettingIDs[1] == id, key .. " lacks its NEW badge")
+	return option
+end
+
+openRoute("headers")
+local priority = checkNewRow("SETTINGS_HIGHEST_GROUP_ONLY", "highestGroupOnly")
+local rulesets = row("SETTINGS_RULESET_GROUPS")
+check(not rulesets.BFL_NewBadgeShown, "Ruleset Groups is badged outside Forever")
+check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,
+	"Groups navigation misses a default-off 3.2.0 option")
+function review:GetHoveredGuideRow() return priority end
+flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+check(profile.settingsNewReadState.highestGroupOnly == "3.2.0" and not priority.BFL_NewBadgeShown
+	and not review.subButtons[1].BFL_NewBadgeShown, "reading Group Priority does not clear the row and navigation")
+BFL.IsForever = true
+openRoute("headers")
+rulesets = checkNewRow("SETTINGS_RULESET_GROUPS", "enableRulesetGroups")
+check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,
+	"Forever Ruleset Groups has no aggregate badge")
+flags:MarkRead("enableRulesetGroups", review)
+check(not rulesets.BFL_NewBadgeShown and not review.navButtons[3].BFL_NewBadgeShown,
+	"reading the Forever option leaves the groups category marked")
+BFL.IsForever = false
+
+local selectable, tableActive = false, false
+modules.FriendsUI = {
+	IsTableStyleSelectable = function() return selectable end,
+	IsTableActive = function() return tableActive end,
+}
+openRoute("layout")
+local windowLockButton = checkNewRow("SETTINGS_SHOW_WINDOW_LOCK_BUTTON", "showWindowLockButton")
+check(review.navButtons[4].BFL_NewBadgeShown, "The window lock setting marks Appearance without Table support")
+flags:MarkRead("showWindowLockButton", review)
+check(not windowLockButton.BFL_NewBadgeShown and not review.navButtons[4].BFL_NewBadgeShown,
+	"unsupported Table style keeps Appearance marked after reading the lock button setting")
+selectable = true
+openRoute("layout")
+local style = checkNewRow("SETTINGS_FRIENDS_UI_STYLE", "tableInterfaceStyle")
+local styleSwitch = checkNewRow("TABLE_SHOW_STYLE_SWITCH", "showInterfaceStyleSwitch")
+flags:MarkRead("tableInterfaceStyle", review)
+check(not style.BFL_NewBadgeShown and styleSwitch.BFL_NewBadgeShown and review.subButtons[1].BFL_NewBadgeShown,
+	"reading the Table style badge also clears the separate header switch")
+flags:MarkRead("showInterfaceStyleSwitch", review)
+check(not review.navButtons[4].BFL_NewBadgeShown, "Appearance stays badged after reading both Layout settings")
+
+local availableThemes = {}
+modules.ThemeManager = { IsThemeAvailable = function(_, themeID) return availableThemes[themeID] end }
+openRoute("theme")
+check(not review.subButtons[1].BFL_NewBadgeShown, "unavailable theme choices mark the Theme page")
+for _, themeID in ipairs({ "atrocity", "msuf" }) do
+	availableThemes[themeID] = true
+	openRoute("theme")
+	checkNewRow("SETTINGS_THEME_DROPDOWN", "externalThemeChoices")
+	check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[4].BFL_NewBadgeShown,
+		themeID .. " does not mark the Theme navigation")
+	availableThemes[themeID] = nil
+end
+
+local column = { id = "status" }
+modules.TableView = {
+	EditorColumn = function() return column end,
+	CanWrap = function(_, entry) return entry.id ~= "status" end,
+}
+openRoute("table")
+check(not review.subButtons[1].BFL_NewBadgeShown, "inactive Table page has an unread badge")
+tableActive = true
+openRoute("table")
+checkNewRow("TABLE_COLUMNS", "table.columns")
+flags:MarkRead("table.columns", review)
+local savedViews = checkNewRow("TABLE_SAVED_VIEWS", "table.savedViews")
+check(review.subButtons[1].BFL_NewBadgeShown, "saved views mark the Table navigation")
+flags:MarkRead("table.savedViews", review)
+check(not savedViews.BFL_NewBadgeShown, "opening saved views clears its badge")
+local alignment = checkNewRow("TABLE_COLUMN_ALIGNMENT", "table.alignment")
+check(review.subButtons[1].BFL_NewBadgeShown, "alignment marks the Table page even for icon columns")
+flags:MarkRead("table.alignment", review)
+check(not alignment.BFL_NewBadgeShown and not review.subButtons[1].BFL_NewBadgeShown,
+	"reading alignment clears the row badge and the Table navigation badge")
+check(profile.settingsNewReadState["table.alignment"] == "3.2.0", "column alignment remembers its read state")
+column = { id = "name" }
+openRoute("table")
+checkNewRow("TABLE_TEXT_DISPLAY", "table.wrap")
+check(review.subButtons[1].BFL_NewBadgeShown, "selecting a wrappable column does not mark the Table page")
+flags:MarkRead("table.wrap", review)
+check(not review.subButtons[1].BFL_NewBadgeShown, "built-in column shows unread custom controls")
+column = { id = "tags" }
+openRoute("table")
+checkNewRow("TABLE_TAG_LAYOUT", "table.tagsWrap")
+check(not flags:IsAvailable(flags.definitions["table.wrap"], review), "the text badge is unavailable for Friend Tags")
+check(review.subButtons[1].BFL_NewBadgeShown, "unread Tag layout marks the Table page")
+flags:MarkRead("table.tagsWrap", review)
+check(profile.settingsNewReadState["table.tagsWrap"] == "3.2.0", "Tag layout remembers its read state")
+check(not review.subButtons[1].BFL_NewBadgeShown, "reading Tag layout clears the page badge")
+column = { id = "custom:1", format = "%name%" }
+openRoute("table")
+checkNewRow("TABLE_HEADING", "table.title")
+checkNewRow("TABLE_FORMAT", "table.format")
+checkNewRow("TABLE_SORT_FIELD", "table.sortfield")
+for _, id in ipairs({ "table.title", "table.format", "table.sortfield" }) do
+	flags:MarkRead(id, review)
+	check(profile.settingsNewReadState[id] == "3.2.0", id .. " has the wrong introduction revision")
+end
+check(not review.subButtons[1].BFL_NewBadgeShown and not review.navButtons[2].BFL_NewBadgeShown,
+	"reading the Table editor options does not clear its page and category")
+
+local packLoaded = false
+modules.ClassIconPacks = { HasChoices = function() return packLoaded end }
+openRoute("rows")
+check(not flags:IsAvailable(flags.definitions["rows.classIcons"], review), "class style requires a loaded pack")
+packLoaded = true
+openRoute("rows")
+checkNewRow("TABLE_CLASS_ICON_STYLE", "rows.classIcons")
+check(review.subButtons[1].BFL_NewBadgeShown, "class style marks Display Options")
+openRoute("table")
+checkNewRow("TABLE_CLASS_ICON_STYLE", "table.classIcons")
+openRoute("rows")
+flags:MarkRead("rows.classIcons", review)
+check(not flags:IsUnread("table.classIcons") and not flags:IsUnread("rows.classIcons"),
+	"both entries for the same class style share their read state")
+
+local modernTooltipsAvailable = false
+function BFL:CanUseModernFriendTooltip() return modernTooltipsAvailable end
+openRoute("rows")
+check(not flags:IsAvailable(flags.definitions.useLegacyFriendTooltip, review), "legacy-tooltip option is hidden in Legacy")
+modernTooltipsAvailable = true
+openRoute("rows")
+checkNewRow("SETTINGS_LEGACY_FRIEND_TOOLTIP", "useLegacyFriendTooltip")
+
 -- Menus attach through Blizzard's compositor rather than retaining custom
 -- child frames or skin markers on pooled menu rows.
 local pooled=region();pooled.GetTextWidth=function() return 24 end

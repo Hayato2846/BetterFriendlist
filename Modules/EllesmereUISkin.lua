@@ -684,6 +684,7 @@ function EllesmereUISkin:SkinModernChrome(frame, FriendsUI)
 	SafeCall(api, "Dropdown", guild and guild.SortDropdown)
 	SafeCall(api, "Dropdown", who and who.ColumnDropdown)
 	SafeCall(api, "Button", root.BattleNetBar and root.BattleNetBar.MenuButton, { "Icon" })
+	SafeCall(api, "Button", root.BattleNetBar and root.BattleNetBar.StyleSwitchButton, { "Icon" })
 	self:SkinFooterActionButton(root.BottomActionBar and root.BottomActionBar.AddFriendButton)
 	self:SkinActionButton(
 		root.RequestsFrame and root.RequestsFrame.RealIDWarning and root.RequestsFrame.RealIDWarning.ContinueButton

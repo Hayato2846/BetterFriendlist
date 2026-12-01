@@ -23,7 +23,6 @@ local STATUS_ICON_SIZE = 14
 local STATUS_TEX_AFK = _G.FRIENDS_TEXTURE_AFK or "Interface\\FriendsFrame\\StatusIcon-Away"
 local STATUS_TEX_DND = _G.FRIENDS_TEXTURE_DND or "Interface\\FriendsFrame\\StatusIcon-DnD"
 local STATUS_TEX_MOBILE = "Interface\\ChatFrame\\UI-ChatIcon-ArmoryChat"
-local CLASS_ICON_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 local ROSTER_REFRESH_THROTTLE = 10 -- seconds (WoW server enforces this)
 local GUILD_HEADER_CONTENT_HEIGHT = 82
 local GUILD_HEADER_CONTENT_TOP = -28
@@ -2143,7 +2142,6 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 	button.classIcon = button:CreateTexture(nil, "ARTWORK")
 	button.classIcon:SetSize(CLASS_ICON_SIZE, CLASS_ICON_SIZE)
 	button.classIcon:SetPoint("TOPLEFT", button, "TOPLEFT", CLASS_ICON_OFFSET, -8)
-	button.classIcon:SetTexture(CLASS_ICON_TEXTURE)
 
 	-- Primary name line
 	button.nameText = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2296,18 +2294,11 @@ function GuildFrame:UpdateMemberButton(button, member, dataIndex)
 	end
 
 	-- Class icon
-	local classCoords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[member.classFile]
-	if ShouldShowClassIcons(self.settingsSampleDB) and classCoords and button.classIcon then
-		button.classIcon:SetTexCoord(unpack(classCoords))
-		button.classIcon:Show()
-		if button.iconBorder then
-			button.iconBorder:Show()
-		end
-	elseif button.classIcon then
-		button.classIcon:Hide()
-		if button.iconBorder then
-			button.iconBorder:Hide()
-		end
+	if button.classIcon then
+		local shown = ShouldShowClassIcons(self.settingsSampleDB)
+			and BFL.ClassUtils:ApplyClassIcon(button.classIcon, member.classFile, self.settingsSampleDB)
+		button.classIcon:SetShown(not not shown)
+		if button.iconBorder then button.iconBorder:SetShown(not not shown) end
 	end
 
 	-- Name with class color
@@ -3005,6 +2996,9 @@ function GuildFrame:OnMemberEnter(button)
 		GameTooltip:AddLine(table.concat(professionLines, "  •  "), 0.75, 0.75, 0.75, true)
 	end
 
+	local known = BFL:GetModule("KnownCharacters")
+	if known then known:AddGuildTooltipLines(GameTooltip, member.fullName) end
+
 	-- Hints
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine(L and L.GUILD_TOOLTIP_HINT or "Right-click for options", 0.5, 0.5, 0.5)
@@ -3265,7 +3259,6 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 	panel.classIcon = panel:CreateTexture(nil, "ARTWORK")
 	panel.classIcon:SetSize(46, 46)
 	panel.classIcon:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 4, -10)
-	panel.classIcon:SetTexture(CLASS_ICON_TEXTURE)
 
 	-- Portrait border
 	panel.classIconBorder = panel:CreateTexture(nil, "OVERLAY")
@@ -3392,6 +3385,8 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 	end)
 
 	self._infoPanel = panel
+	local gamepad = BFL:GetModule("ForeverGamepad")
+	if gamepad then gamepad:WatchPanel(panel) end
 	return panel
 end
 
@@ -3454,15 +3449,9 @@ function GuildFrame:ShowMemberInfoPanel_Legacy(member)
 		panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 	end
 
-	-- Class icon (from the character-creation atlas)
-	local classFile = member.classFile or ""
-	if _G.CLASS_ICON_TCOORDS and _G.CLASS_ICON_TCOORDS[classFile] then
-		local coords = _G.CLASS_ICON_TCOORDS[classFile]
-		panel.classIcon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-		panel.classIcon:Show()
-	else
-		panel.classIcon:SetTexCoord(0, 1, 0, 1)
-	end
+	local hasClassIcon = BFL.ClassUtils:ApplyClassIcon(panel.classIcon, member.classFile)
+	panel.classIcon:SetShown(hasClassIcon)
+	panel.classIconBorder:SetShown(hasClassIcon)
 
 	-- Populate
 	local classColor = RAID_CLASS_COLORS and RAID_CLASS_COLORS[member.classFile]
@@ -3524,6 +3513,16 @@ function GuildFrame:ShowMemberInfoPanel_Legacy(member)
 	panel.nickBox:SetText(nick or "")
 
 	panel:Show()
+end
+
+function GuildFrame:RefreshClassIcons()
+	self:RefreshSettings()
+	local panel = self._infoPanel
+	if panel and panel:IsShown() and panel._currentMember then
+		local shown = BFL.ClassUtils:ApplyClassIcon(panel.classIcon, panel._currentMember.classFile)
+		panel.classIcon:SetShown(shown)
+		panel.classIconBorder:SetShown(shown)
+	end
 end
 
 function GuildFrame:HideMemberInfoPanel()

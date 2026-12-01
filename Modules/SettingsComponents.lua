@@ -548,6 +548,7 @@ local function CreateClassicDropdown(parent, entries, isSelectedCallback, onSele
 			labels = entryLabels,
 			values = entryValues,
 			getItemFontObject = GetItemFontObject,
+			preserveMenuFonts = entryFontPaths ~= nil,
 		}, isSelectedCallback, function(selectionValue)
 			onSelectionCallback(selectionValue)
 			UpdateDropdownText(selectionValue)
@@ -572,6 +573,7 @@ local function CreateClassicDropdown(parent, entries, isSelectedCallback, onSele
 				return entryLabels[1] or ""
 			end,
 			getItemFontObject = GetItemFontObject,
+			preserveMenuFonts = entryFontPaths ~= nil,
 		}, isSelectedCallback, function(selectionValue)
 			onSelectionCallback(selectionValue)
 			UpdateDropdownText(selectionValue)
@@ -812,8 +814,18 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 	label:SetText(labelText)
 
 	-- Color Button anchored RIGHT
-	local colorButton = CreateFrame("Button", nil, holder)
-	colorButton:SetSize(COLOR_SWATCH_BUTTON_SIZE, COLOR_SWATCH_BUTTON_SIZE)
+	local colorButton
+	if opts.actionText then
+		colorButton = self:CreateButton(holder, opts.actionText)
+		local text = colorButton:GetFontString()
+		colorButton:SetWidth(math.ceil(text:GetStringWidth()) + 46)
+		text:ClearAllPoints()
+		text:SetPoint("LEFT", colorButton, "LEFT", 10, 0)
+		text:SetPoint("RIGHT", colorButton, "RIGHT", -28, 0)
+	else
+		colorButton = CreateFrame("Button", nil, holder)
+		colorButton:SetSize(COLOR_SWATCH_BUTTON_SIZE, COLOR_SWATCH_BUTTON_SIZE)
+	end
 	colorButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	local resetButton
 	if opts.resetText then
@@ -823,18 +835,20 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 		holder.resetButton = resetButton
 	end
 
-	-- Dynamic Resizing Handler
-	holder:SetScript("OnSizeChanged", function(self, width, height)
-		-- Match the visual center of the neighboring checkbox column.
+	local function AnchorLabel()
+		label:ClearAllPoints()
+		label:SetPoint("LEFT", holder, "LEFT", 0, 0)
+		local leftmostControl = resetButton and resetButton:IsShown() and resetButton or colorButton
+		label:SetPoint("RIGHT", leftmostControl, "LEFT", -CONTROL_GAP, 0)
+	end
+
+	holder:SetScript("OnSizeChanged", function(self)
+		-- Match the neighboring checkbox column.
 		local checkboxWidth = BFL.IsClassic and 26 or 30
 		local offset = CHECKBOX_X_OFFSET + (COLOR_SWATCH_BUTTON_SIZE - checkboxWidth) / 2
 		colorButton:ClearAllPoints()
 		colorButton:SetPoint("RIGHT", self, "RIGHT", offset, 0)
-
-		-- Anchor Label Left and Right (to ColorButton)
-		label:ClearAllPoints()
-		label:SetPoint("LEFT", self, "LEFT", 0, 0)
-		label:SetPoint("RIGHT", resetButton or colorButton, "LEFT", -CONTROL_GAP, 0)
+		AnchorLabel()
 	end)
 
 	-- Trigger initial layout
@@ -847,14 +861,19 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 	colorBorder:SetColorTexture(0, 0, 0, 0)
 
 	local colorSwatch = colorButton:CreateTexture(nil, "ARTWORK")
-	colorSwatch:SetPoint("TOPLEFT", colorButton, "TOPLEFT", 3, -3)
-	colorSwatch:SetPoint("BOTTOMRIGHT", colorButton, "BOTTOMRIGHT", -3, 3)
+	if opts.actionText then
+		colorSwatch:SetSize(14, 14)
+		colorSwatch:SetPoint("RIGHT", colorButton, "RIGHT", -8, 0)
+	else
+		colorSwatch:SetPoint("TOPLEFT", colorButton, "TOPLEFT", 3, -3)
+		colorSwatch:SetPoint("BOTTOMRIGHT", colorButton, "BOTTOMRIGHT", -3, 3)
+	end
 
 	local automaticMark
 	if resetButton then
 		automaticMark = colorButton:CreateTexture(nil, "OVERLAY")
 		automaticMark:SetSize(10, 2)
-		automaticMark:SetPoint("CENTER")
+		automaticMark:SetPoint("CENTER", colorSwatch, "CENTER")
 		automaticMark:SetColorTexture(0.65, 0.65, 0.65, 1)
 	end
 
@@ -884,14 +903,17 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 			colorSwatch:SetColorTexture(0.12, 0.12, 0.12, 1)
 			automaticMark:Show()
 			resetButton:Disable()
+			if opts.actionText then resetButton:Hide() end
 		else
 			holder.currentColor = { r = r, g = g, b = b, a = a or 1 }
 			colorSwatch:SetColorTexture(r, g, b, a or 1)
 			if resetButton then
 				automaticMark:Hide()
 				resetButton:Enable()
+				resetButton:Show()
 			end
 		end
+		AnchorLabel()
 	end
 
 	if not initialColor and resetButton then
@@ -1200,6 +1222,7 @@ function Components:CreateButtonRow(parent, leftText, rightText, leftCallback, r
 
 	local template = self:GetActionButtonTemplate("UIPanelDynamicResizeButtonTemplate")
 	local leftButton = CreateFrame("Button", nil, holder, template)
+	leftButton.BFL_SettingsActionButton = true
 	leftButton:SetText(leftText)
 	leftButton:SetNormalFontObject("BetterFriendlistFontNormalSmall")
 	leftButton:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
@@ -1212,6 +1235,7 @@ function Components:CreateButtonRow(parent, leftText, rightText, leftCallback, r
 	-- Right Button (if provided)
 	if rightText and rightCallback then
 		local rightButton = CreateFrame("Button", nil, holder, template)
+		rightButton.BFL_SettingsActionButton = true
 		rightButton:SetText(rightText)
 		rightButton:SetNormalFontObject("BetterFriendlistFontNormalSmall")
 		rightButton:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
@@ -1263,7 +1287,8 @@ function Components:CreateListItem(
 	onDelete,
 	onCountColor,
 	onArrowColor,
-	initialColors
+	initialColors,
+	orderOptions
 )
 	local function ResolveAlpha(color, defaultAlpha)
 		if not color then
@@ -1287,16 +1312,38 @@ function Components:CreateListItem(
 	holder:SetPoint("LEFT", -2, 0)
 	holder:SetPoint("RIGHT", 5, 0)
 
-	-- Enable Drag
-	holder:RegisterForDrag("LeftButton")
+	local dragControl = holder
+	if orderOptions then
+		holder.BFL_SuppressSettingHover = true
+		holder.BFL_GroupOrderAtlas = orderOptions.section and "common-button-list-collapseExpand" or "friends-card-default"
+		dragControl = CreateFrame("Button", nil, holder)
+		dragControl:SetSize(22, 24)
+		dragControl:SetPoint("LEFT", 1, 0)
+		dragControl.BFL_SkipSkin = true
+		dragControl.BFL_DarkNoButtonChrome = true
+		dragControl:SetNormalTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\move")
+		local icon = dragControl:GetNormalTexture()
+		icon:ClearAllPoints()
+		icon:SetPoint("CENTER")
+		icon:SetSize(15, 15)
+		dragControl:SetShown(onDragStart ~= nil)
+	end
 
 	-- Drag Scripts
 	if onDragStart and onDragStop then
-		holder:SetScript("OnDragStart", function(self)
+		dragControl:RegisterForDrag("LeftButton")
+		dragControl:SetScript("OnDragStart", function()
+			local self = holder
+			holder.BFL_Dragging = true
 			-- Init Ghost
 			local ghost = BFL:GetDragGhost()
 			local accentR, accentG, accentB = GetAccentColor(1, 0.82, 0)
 			ghost.text:SetText(itemText)
+			if orderOptions then
+				if ghost.BFLFriendTabIcon then ghost.BFLFriendTabIcon:Hide() end
+				ghost.text:ClearAllPoints()
+				ghost.text:SetPoint("CENTER", 3, 0)
+			end
 
 			-- Calculate width based on text length + padding
 			local width = ghost.text:GetStringWidth() + 50
@@ -1316,28 +1363,27 @@ function Components:CreateListItem(
 				ghost.stripe:SetColorTexture(accentR, accentG, accentB) -- Default Gold
 			end
 
+			local function PositionGhost(frame)
+				local x, y = GetCursorPosition()
+				local scale = UIParent:GetEffectiveScale()
+				frame:ClearAllPoints()
+				if orderOptions then
+					frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale + 14, y / scale - 9)
+				else
+					frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
+				end
+			end
+			PositionGhost(ghost)
 			ghost:Show()
-			local cursorX, cursorY = GetCursorPosition()
-			local scale = UIParent:GetEffectiveScale()
-			ghost:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cursorX / scale, cursorY / scale)
-
-			-- Dim original
-			self:SetAlpha(0.0)
-
-			-- Start moving ghost
-			ghost:SetScript("OnUpdate", function(g)
-				local cX, cY = GetCursorPosition()
-				local s = UIParent:GetEffectiveScale()
-
-				-- Ensure ghost stays within reasonable bounds or just follows cursor
-				g:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cX / s, cY / s)
-			end)
+			self:SetAlpha(orderOptions and 0.42 or 0)
+			ghost:SetScript("OnUpdate", PositionGhost)
 
 			-- Call external handler (logic)
 			onDragStart(self)
 		end)
 
-		holder:SetScript("OnDragStop", function(self)
+		local function StopDrag()
+			holder.BFL_Dragging = nil
 			-- Hide Ghost
 			local ghost = BFL:GetDragGhost()
 			ghost:Hide()
@@ -1345,17 +1391,26 @@ function Components:CreateListItem(
 			ghost:ClearAllPoints()
 
 			-- Restore original
-			self:SetAlpha(1.0)
-
-			-- Call external handler (logic)
-			onDragStop(self)
+			holder:SetAlpha(1.0)
+		end
+		dragControl:SetScript("OnDragStop", function()
+			if not holder.BFL_Dragging then return end
+			StopDrag()
+			onDragStop(holder)
 		end)
+		if orderOptions then
+			holder:HookScript("OnHide", function()
+				if not holder.BFL_Dragging then return end
+				StopDrag()
+				orderOptions.cancel(holder)
+			end)
+		end
 	end
 
 	-- Background
 	holder.bg = holder:CreateTexture(nil, "BACKGROUND")
 	holder.bg:SetAllPoints()
-	if onColor then
+	if onColor or orderOptions then
 		function holder:SetGroupOrderHighlight(highlighted)
 			if modernReview then
 				self.bg:SetColorTexture(1, 1, 1, highlighted and 0.13 or 0.035)
@@ -1378,6 +1433,7 @@ function Components:CreateListItem(
 	holder.dragHandle:SetPoint("LEFT", 5, 0)
 	holder.dragHandle:SetText(":::")
 	holder.dragHandle:SetTextColor(0.5, 0.5, 0.5)
+	if orderOptions then holder.dragHandle:Hide() end
 
 	-- Order number
 	holder.orderText = holder:CreateFontString(nil, "OVERLAY", "BetterFriendlistFontNormal")
@@ -1437,14 +1493,14 @@ function Components:CreateListItem(
 			end
 		end)
 		holder.deleteButton:SetScript("OnEnter", function(self)
-			self.icon:SetVertexColor(1, 1, 1)
+			if not orderOptions then self.icon:SetVertexColor(1, 1, 1) end
 			BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
 			BFL_Tooltip:SetText(L.SETTINGS_DELETE_GROUP or "Delete Group", 1, 0.1, 0.1)
 			BFL_Tooltip:AddLine(L.SETTINGS_DELETE_GROUP_DESC or "Delete this custom group", 0.8, 0.8, 0.8, true)
 			BFL_Tooltip:Show()
 		end)
 		holder.deleteButton:SetScript("OnLeave", function(self)
-			self.icon:SetVertexColor(GetAccentColor(1, 0.82, 0, 1))
+			if not orderOptions then self.icon:SetVertexColor(GetAccentColor(1, 0.82, 0, 1)) end
 			BFL_Tooltip:Hide()
 		end)
 	end
@@ -1490,14 +1546,14 @@ function Components:CreateListItem(
 			end
 		end)
 		holder.renameButton:SetScript("OnEnter", function(self)
-			self.icon:SetVertexColor(1, 1, 1)
+			if not orderOptions then self.icon:SetVertexColor(1, 1, 1) end
 			BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
 			BFL_Tooltip:SetText(L.SETTINGS_RENAME_GROUP or "Rename", 1, 1, 1)
 			BFL_Tooltip:AddLine(L.TOOLTIP_RENAME_DESC or "Rename this group", 0.8, 0.8, 0.8, true)
 			BFL_Tooltip:Show()
 		end)
 		holder.renameButton:SetScript("OnLeave", function(self)
-			self.icon:SetVertexColor(GetAccentColor(1, 0.82, 0, 1))
+			if not orderOptions then self.icon:SetVertexColor(GetAccentColor(1, 0.82, 0, 1)) end
 			BFL_Tooltip:Hide()
 		end)
 	end
@@ -1673,52 +1729,54 @@ function Components:CreateListItem(
 		text:SetTextColor(1, 1, 1)
 	end
 
-	-- Color button (Main Group Color)
-	holder.colorButton = CreateFrame("Button", nil, holder)
-	holder.colorButton.BFL_DarkNoButtonChrome = true
-	holder.colorButton:SetSize(28, 28)
-	holder.colorButton:SetPoint("RIGHT", rightOffset, 0)
-	rightOffset = rightOffset - 35
+	if onColor then
+		-- Color button (Main Group Color)
+		holder.colorButton = CreateFrame("Button", nil, holder)
+		holder.colorButton.BFL_DarkNoButtonChrome = true
+		holder.colorButton:SetSize(28, 28)
+		holder.colorButton:SetPoint("RIGHT", rightOffset, 0)
+		rightOffset = rightOffset - 35
 
-	holder.colorBorder = holder.colorButton:CreateTexture(nil, "BACKGROUND")
-	holder.colorBorder:SetAllPoints(holder.colorButton)
-	holder.colorBorder:SetColorTexture(0, 0, 0, 0)
+		holder.colorBorder = holder.colorButton:CreateTexture(nil, "BACKGROUND")
+		holder.colorBorder:SetAllPoints(holder.colorButton)
+		holder.colorBorder:SetColorTexture(0, 0, 0, 0)
 
-	holder.colorSwatch = holder.colorButton:CreateTexture(nil, "ARTWORK")
-	holder.colorSwatch:SetPoint("TOPLEFT", holder.colorButton, "TOPLEFT", 3, -3)
-	holder.colorSwatch:SetPoint("BOTTOMRIGHT", holder.colorButton, "BOTTOMRIGHT", -3, 3)
-	holder.colorSwatch:SetColorTexture(1, 0.82, 0)
+		holder.colorSwatch = holder.colorButton:CreateTexture(nil, "ARTWORK")
+		holder.colorSwatch:SetPoint("TOPLEFT", holder.colorButton, "TOPLEFT", 3, -3)
+		holder.colorSwatch:SetPoint("BOTTOMRIGHT", holder.colorButton, "BOTTOMRIGHT", -3, 3)
+		holder.colorSwatch:SetColorTexture(1, 0.82, 0)
 
-	-- Removed highlight to prevent color distortion
-	-- holder.colorButton:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
-	holder.colorButton:SetScript("OnClick", function()
-		if onColor then
-			onColor(holder.colorSwatch)
-		end
-	end)
-	holder.colorButton:SetScript("OnEnter", function(self)
-		BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-		BFL_Tooltip:SetText(L.SETTINGS_GROUP_COLOR or "Group Color", GetAccentColor(1, 0.82, 0, 1))
-		BFL_Tooltip:AddLine(L.TOOLTIP_GROUP_COLOR_DESC or "Click to change color", 1, 1, 1, true)
-		BFL_Tooltip:Show()
-	end)
-	holder.colorButton:SetScript("OnLeave", function()
-		BFL_Tooltip:Hide()
-	end)
+		-- Removed highlight to prevent color distortion
+		-- holder.colorButton:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
+		holder.colorButton:SetScript("OnClick", function()
+			if onColor then
+				onColor(holder.colorSwatch)
+			end
+		end)
+		holder.colorButton:SetScript("OnEnter", function(self)
+			BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
+			BFL_Tooltip:SetText(L.SETTINGS_GROUP_COLOR or "Group Color", GetAccentColor(1, 0.82, 0, 1))
+			BFL_Tooltip:AddLine(L.TOOLTIP_GROUP_COLOR_DESC or "Click to change color", 1, 1, 1, true)
+			BFL_Tooltip:Show()
+		end)
+		holder.colorButton:SetScript("OnLeave", function()
+			BFL_Tooltip:Hide()
+		end)
 
-	-- Text overlay "Abc" (Group Name)
-	local nameIcon = holder.colorButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	nameIcon:SetPoint("CENTER", holder.colorSwatch, "CENTER", 1.5, 0)
-	nameIcon:SetJustifyH("CENTER")
-	nameIcon:SetJustifyV("MIDDLE")
-	nameIcon:SetWordWrap(false)
-	nameIcon:SetText("Abc")
+		-- Text overlay "Abc" (Group Name)
+		local nameIcon = holder.colorButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		nameIcon:SetPoint("CENTER", holder.colorSwatch, "CENTER", 1.5, 0)
+		nameIcon:SetJustifyH("CENTER")
+		nameIcon:SetJustifyV("MIDDLE")
+		nameIcon:SetWordWrap(false)
+		nameIcon:SetText("Abc")
 
-	-- Leave room for the outline and remove the inherited offset shadow.
-	local font, size = nameIcon:GetFont()
-	SafeSetFont(nameIcon, font, size - 1, GetResolvedFontFlags("OUTLINE"))
-	nameIcon:SetShadowColor(0, 0, 0, 0)
-	nameIcon:SetTextColor(1, 1, 1)
+		-- Leave room for the outline and remove the inherited offset shadow.
+		local font, size = nameIcon:GetFont()
+		SafeSetFont(nameIcon, font, size - 1, GetResolvedFontFlags("OUTLINE"))
+		nameIcon:SetShadowColor(0, 0, 0, 0)
+		nameIcon:SetTextColor(1, 1, 1)
+	end
 
 	-- Store order index
 	holder.orderIndex = orderIndex
@@ -1729,8 +1787,66 @@ function Components:CreateListItem(
 		holder.orderText:SetText(newIndex)
 	end
 
-	if modernReview then
-		holder.nameText:SetPoint("RIGHT", holder.colorButton, "LEFT", -8, 0)
+	if orderOptions then
+		holder:DisableDrawLayer("HIGHLIGHT")
+		for _, button in pairs({ dragControl, holder.colorButton, holder.countColorButton,
+			holder.arrowColorButton, holder.renameButton, holder.deleteButton }) do
+			button.BFL_SuppressSettingHover = true
+			button:DisableDrawLayer("HIGHLIGHT")
+		end
+		holder.orderText:ClearAllPoints()
+		holder.orderText:SetPoint("LEFT", holder, "LEFT", 23, 0)
+		holder.nameText:ClearAllPoints()
+		holder.nameText:SetJustifyH("LEFT")
+		holder.nameText:SetWordWrap(false)
+		if orderOptions.section then
+			holder.BFL_DarkNoButtonChrome = true
+			holder:SetHeight(30)
+			holder.orderText:Hide()
+			holder.bg:Hide()
+			holder.nameText:SetPoint("LEFT", holder, "LEFT", 28, 0)
+			holder.nameText:SetPoint("RIGHT", holder, "RIGHT", -10, 0)
+			holder.nameText:SetTextColor(GetAccentColor(1, 0.82, 0))
+			local line = holder:CreateTexture(nil, "BACKGROUND")
+			line:SetPoint("BOTTOMLEFT", 26, 2)
+			line:SetPoint("BOTTOMRIGHT", -7, 2)
+			line:SetHeight(1)
+			line:SetColorTexture(1, 1, 1, 0.24)
+		else
+			local profile = orderOptions.tagProfile
+			if profile or orderOptions.ruleset then
+				-- Keep the configured artwork above the row chrome in every skin.
+				local iconFrame = CreateFrame("Frame", nil, holder)
+				iconFrame:SetSize(16, 16)
+				iconFrame:SetPoint("LEFT", holder.orderText, "RIGHT", 7, 0)
+				iconFrame:SetFrameLevel(holder:GetFrameLevel() + 2)
+				iconFrame.BFL_SkipSkin = true
+				iconFrame.BFL_DarkManagedSubtree = true
+				local icon = iconFrame:CreateTexture(nil, "OVERLAY")
+				icon:SetAllPoints()
+				if orderOptions.ruleset then
+					BFL:GetModule("FriendsList"):SetForeverGroupIcon(icon, 16)
+				else
+					iconFrame:SetShown(profile.iconMode ~= "none" and BFL.ApplyIconProfile
+						and BFL.ApplyIconProfile(icon, profile) == true)
+				end
+			end
+			holder.nameText:SetPoint("LEFT", holder.orderText, "RIGHT", 29, 0)
+			local typeLabel = holder:CreateFontString(nil, "OVERLAY", "BetterFriendlistFontDisableSmall")
+			typeLabel:SetPoint("RIGHT", holder, "RIGHT", -182, 0)
+			typeLabel:SetWidth(90)
+			typeLabel:SetJustifyH("RIGHT")
+			typeLabel:SetWordWrap(false)
+			typeLabel:SetText(orderOptions.typeLabel)
+			holder.nameText:SetPoint("RIGHT", typeLabel, "LEFT", -8, 0)
+		end
+	elseif modernReview then
+		local rightControl = holder.colorButton or holder.renameButton
+		if rightControl then
+			holder.nameText:SetPoint("RIGHT", rightControl, "LEFT", -8, 0)
+		else
+			holder.nameText:SetPoint("RIGHT", holder, "RIGHT", -8, 0)
+		end
 		holder.nameText:SetWordWrap(false)
 	end
 
@@ -1742,6 +1858,7 @@ end
 -- ========================================
 function Components:CreateButton(parent, text, onClick, tooltip)
 	local button = CreateFrame("Button", nil, parent, self:GetActionButtonTemplate())
+	button.BFL_SettingsActionButton = true
 	button:SetSize(FIELD_WIDTH, 24)
 	button:SetText(text)
 	button.BFL_SettingDescriptions = tooltip and { tooltip }
@@ -1813,6 +1930,7 @@ function Components:CreateDoubleCheckbox(parent, leftData, rightData)
 		end
 
 		leftCheck:SetChecked(leftData.initialValue)
+		if leftData.disabled then leftCheck:Disable() end
 		leftCheck:SetScript("OnClick", function(self)
 			if leftData.callback then
 				leftData.callback(self:GetChecked())
@@ -2070,6 +2188,7 @@ function Components:CreateCheckboxDropdown(parent, checkboxData, dropdownData)
 						labels = entryLabels,
 						values = entryValues,
 						getItemFontObject = GetItemFontObject,
+						preserveMenuFonts = entryFontPaths ~= nil,
 					}, dropdownData.isSelectedCallback, function(selectionValue)
 						dropdownData.onSelectionCallback(selectionValue)
 						UpdateDropdownText(selectionValue)
@@ -2080,6 +2199,7 @@ function Components:CreateCheckboxDropdown(parent, checkboxData, dropdownData)
 						values = entryValues,
 						getSelectionText = GetSelectionText,
 						getItemFontObject = GetItemFontObject,
+						preserveMenuFonts = entryFontPaths ~= nil,
 					}, dropdownData.isSelectedCallback, function(selectionValue)
 						dropdownData.onSelectionCallback(selectionValue)
 						UpdateDropdownText(selectionValue)
@@ -2230,6 +2350,11 @@ function Components:CreateInput(parent, labelText, initialValue, callback, input
 	holder.Label = label
 	holder.Input = inputBox
 
+	function holder:SetValue(value)
+		initialValue = value or ""
+		inputBox:SetText(initialValue)
+	end
+
 	holder.SetTooltip = function(_, title, desc)
 		holder.BFL_SettingDescriptions = { desc or title }
 		inputBox:SetScript("OnEnter", function(self)
@@ -2268,6 +2393,34 @@ function Components:CreateLabel(parent, text, isSmall, color)
 	end
 
 	return label
+end
+
+function Components:CreateInstructionNotice(parent, titleText, steps)
+	local notice = CreateFrame("Frame", nil, parent)
+	notice.BFL_DarkManagedSubtree = true
+	notice:SetPoint("LEFT", PADDING_LEFT, 0)
+	notice:SetPoint("RIGHT", -PADDING_RIGHT, 0)
+
+	local surface = notice:CreateTexture(nil, "BACKGROUND")
+	surface:SetAllPoints(notice)
+	local accent = notice:CreateTexture(nil, "ARTWORK")
+	accent:SetPoint("TOPLEFT")
+	accent:SetPoint("BOTTOMLEFT")
+	accent:SetWidth(2)
+
+	local title = self:CreateLabel(notice, titleText)
+	title:SetPoint("TOP", 0, -12)
+	title:SetHeight(math.max(18, title:GetStringHeight()))
+
+	local instructions = self:CreateLabel(notice, steps)
+	instructions:SetPoint("TOP", title, "BOTTOM", 0, -8)
+	instructions:SetJustifyV("TOP")
+	local _, fontSize = instructions:GetFont()
+	local _, lineBreaks = steps:gsub("\n", "")
+	instructions:SetHeight((lineBreaks + 1) * ((fontSize or 12) + 3) + 5)
+	notice:SetHeight(title:GetHeight() + instructions:GetHeight() + 32)
+	notice.BFL_InstructionNotice = { surface = surface, accent = accent, title = title, instructions = instructions }
+	return notice
 end
 
 -- ========================================

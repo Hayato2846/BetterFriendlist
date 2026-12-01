@@ -107,6 +107,12 @@ local function RestoreClassicMenuIcon(button)
 end
 
 local function AddClassicMenuButton(info, level)
+	if info.BFL_GetMenuIconProfile then
+		local rowInfo = {}
+		for key, value in pairs(info) do rowInfo[key] = value end
+		ApplyIconProfileToClassicMenuItem(rowInfo, info.BFL_GetMenuIconProfile())
+		info = rowInfo
+	end
 	local list = _G["DropDownList" .. level]
 	local nextButton = list and _G[list:GetName() .. "Button" .. (list.numButtons + 1)]
 	if nextButton then RestoreClassicMenuIcon(nextButton) end
@@ -226,9 +232,13 @@ local function CreateClassicMenuDescription(parentItem, rootItems)
 		-- UIDropDownMenu has no equivalent scroll-mode description API.
 	end
 
-	function rootDescription:SetIconProfile(profile)
+	function rootDescription:SetIconProfile(profile, getIconProfile)
 		if parentItem then
-			ApplyIconProfileToClassicMenuItem(parentItem, profile)
+			if getIconProfile then
+				parentItem.BFL_GetMenuIconProfile = getIconProfile
+			else
+				ApplyIconProfileToClassicMenuItem(parentItem, profile)
+			end
 		end
 	end
 
@@ -316,6 +326,22 @@ local function CreateClassicMenuDescription(parentItem, rootItems)
 	return rootDescription, rootItems
 end
 
+function Compat.SkinOwnedMenu(description, preserveFont)
+	local skin = BFL.IsMainline and BFL:GetModule("MSUFSkin")
+	if skin then skin:SkinMenuDescription(description, preserveFont) end
+end
+
+function Compat.PrepareOwnedMenuDropdown(dropdown)
+	local skin = BFL.IsMainline and BFL:GetModule("MSUFSkin")
+	if skin and skin.PrepareMenuDropdown then skin:PrepareMenuDropdown(dropdown) end
+end
+
+local function SkinDropdownMenu(description, options)
+	local preserveFont = options.preserveMenuFonts
+	if preserveFont == nil then preserveFont = options.getItemFontObject ~= nil end
+	Compat.SkinOwnedMenu(description, preserveFont)
+end
+
 -- Create a context menu (right-click menus)
 -- @param owner: Frame that owns the menu
 -- @param menuGenerator: Function that returns menu items
@@ -323,6 +349,27 @@ end
 function Compat.CreateContextMenu(owner, menuGenerator)
 	if MenuUtil and MenuUtil.CreateContextMenu then
 		-- Retail: Modern Menu API
+		local skin = BFL.IsMainline and BFL:GetModule("MSUFSkin")
+		if skin and skin:CanSkinMenuDescriptions() then
+			local function Generate(menuOwner, description, ...)
+				menuGenerator(menuOwner, description, ...)
+				skin:SkinMenuDescription(description)
+			end
+			if skin.IsOwnedMenuAnchor and skin:IsOwnedMenuAnchor(owner) then
+				local original = owner.menuMixin
+				local base = original
+					or (MenuVariants and MenuVariants.GetDefaultContextMenuMixin and MenuVariants.GetDefaultContextMenuMixin())
+				local mixin = skin:GetMenuSurfaceMixin(base)
+				if mixin then
+					owner.menuMixin = mixin
+					local ok, menu = pcall(MenuUtil.CreateContextMenu, owner, Generate)
+					if owner.menuMixin == mixin then owner.menuMixin = original end
+					if not ok then error(menu, 0) end
+					return menu
+				end
+			end
+			return MenuUtil.CreateContextMenu(owner, Generate)
+		end
 		return MenuUtil.CreateContextMenu(owner, menuGenerator)
 	else
 		-- Classic: UIDropDownMenu fallback
@@ -335,7 +382,13 @@ function Compat.CreateContextMenu(owner, menuGenerator)
 			menuTable = classicMenuTable
 		end
 		if menuTable then
-			EasyMenu(menuTable, menuFrame, owner or "cursor", 0, 0, "MENU")
+			UIDropDownMenu_Initialize(menuFrame, function(_, level, menuList)
+				level = level or 1
+				for _, info in ipairs(level == 1 and menuTable or menuList or {}) do
+					AddClassicMenuButton(info, level)
+				end
+			end, "MENU")
+			ToggleDropDownMenu(1, nil, menuFrame, owner or "cursor", 0, 0)
 		end
 		return menuFrame
 	end
@@ -568,13 +621,19 @@ function Compat.StyleSimpleMenuCheckbox(element)
 	end)
 end
 
+local function GetSimpleMenuIconProfile(item)
+	if item.getIconProfile then
+		return item.getIconProfile()
+	end
+	return item.iconProfile
+end
+
 local function ApplySimpleMenuItemIcon(element, item)
-	local profile = item and item.iconProfile
-	if not (element and type(profile) == "table") then
+	if not (element and (item.getIconProfile or item.iconProfile)) then
 		return
 	end
 	if element.SetIconProfile then
-		element:SetIconProfile(profile)
+		element:SetIconProfile(item.iconProfile, item.getIconProfile)
 		return
 	end
 	if not element.AddInitializer then
@@ -585,6 +644,9 @@ local function ApplySimpleMenuItemIcon(element, item)
 		if not (button and button.AttachTexture) then
 			return
 		end
+		local profile = GetSimpleMenuIconProfile(item)
+		if not profile then return end
+
 		local texture = button:AttachTexture()
 		texture:SetSize(16, 16)
 		if button.leftTexture1 then
@@ -716,7 +778,7 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 	end
 
 	if MenuUtil and MenuUtil.CreateContextMenu then
-		MenuUtil.CreateContextMenu(owner or UIParent, function(_, rootDescription)
+		Compat.CreateContextMenu(owner or UIParent, function(_, rootDescription)
 			Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 		end)
 		return true
@@ -763,7 +825,7 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 				else
 					info.notCheckable = true
 				end
-				ApplyIconProfileToClassicMenuItem(info, item.iconProfile)
+				ApplyIconProfileToClassicMenuItem(info, GetSimpleMenuIconProfile(item))
 				local tooltip = ResolveSimpleMenuTooltip(item)
 				if tooltip then
 					info.tooltipTitle = item.tooltipTitle or item.text or ""
@@ -866,11 +928,29 @@ local function PrepareUnitPopupContext(menuType, contextData)
 
 end
 
+function Compat.OpenNativeUnitPopupMenu(menuType, contextData)
+	if not UnitPopup_OpenMenu then return end
+
+	-- Blizzard splits a complete character name using the current client's menu fields.
+	if menuType == "FRIEND" or menuType == "FRIEND_OFFLINE"
+		or menuType == "RECENT_ALLY" or menuType == "RECENT_ALLY_OFFLINE"
+	then
+		local fullName = Compat.GetUnitPopupCharacterName(contextData)
+		if fullName and fullName ~= contextData.name then
+			local nativeContext = {}
+			for key, value in pairs(contextData) do nativeContext[key] = value end
+			nativeContext.name = fullName
+			contextData = nativeContext
+		end
+	end
+	return UnitPopup_OpenMenu(menuType, contextData)
+end
+
 function Compat.OpenUnitPopupMenu(menuType, contextData)
 	PrepareUnitPopupContext(menuType, contextData)
 	if UnitPopup_OpenMenu then
 		-- Retail: Modern API
-		UnitPopup_OpenMenu(menuType, contextData)
+		Compat.OpenNativeUnitPopupMenu(menuType, contextData)
 	else
 		-- Classic: Legacy API with dropdown frame
 		local dropdown = _G["BFLUnitPopupDropdown"]
@@ -1046,6 +1126,7 @@ function Compat.InitializeDropdown(dropdown, options, getter, setter, scrollHeig
 				return GetDropdownSelectionText(options, selection and selection.data, selection and selection.text)
 			end)
 		end
+		Compat.PrepareOwnedMenuDropdown(dropdown)
 		dropdown:SetupMenu(function(dropdown, rootDescription)
 			if scrollHeight and rootDescription.SetScrollMode then
 				rootDescription:SetScrollMode(scrollHeight)
@@ -1083,6 +1164,7 @@ function Compat.InitializeDropdown(dropdown, options, getter, setter, scrollHeig
 					end
 				end
 			end
+			SkinDropdownMenu(rootDescription, options)
 		end)
 	else
 		-- Classic: UIDropDownMenu
@@ -1167,6 +1249,7 @@ end
 -- @param scrollHeight: Optional max pixel height before the dropdown scrolls (Retail only)
 function Compat.InitializeMultiSelectDropdown(dropdown, options, getter, setter, textFunc, scrollHeight)
 	if Compat.IsModernDropdown(dropdown) then
+		Compat.PrepareOwnedMenuDropdown(dropdown)
 		dropdown:SetupMenu(function(dropdown, rootDescription)
 			if scrollHeight and rootDescription.SetScrollMode then
 				rootDescription:SetScrollMode(scrollHeight)
@@ -1194,6 +1277,7 @@ function Compat.InitializeMultiSelectDropdown(dropdown, options, getter, setter,
 					end
 				end
 			end
+			SkinDropdownMenu(rootDescription, options)
 		end)
 		-- Use SetDefaultText as fallback, and SetSelectionText for dynamic updates.
 		if dropdown.SetDefaultText then
@@ -1674,6 +1758,21 @@ IsReadableGameAccountInfo = function(info)
 	return true
 end
 
+function Compat.GetTaleboundActivity(gameAccountInfo)
+	if not IsReadableGameAccountInfo(gameAccountInfo) then return nil end
+	local client, project = gameAccountInfo.clientProgram, gameAccountInfo.wowProjectID
+	local classID, online = gameAccountInfo.classID, gameAccountInfo.isOnline
+	if BFL.IsSecret and (BFL:IsSecret(client) or BFL:IsSecret(project) or BFL:IsSecret(classID) or BFL:IsSecret(online)) then
+		return nil
+	end
+	-- Blizzard's Retail FriendsListUtil maps class 15 to GameMode.WoWHack (Talebound).
+	if online == true and client == (BNET_CLIENT_WOW or "WoW")
+		and project == (WOW_PROJECT_MAINLINE or 1) and classID == 15
+	then
+		return BFL.L and BFL.L.ACTIVITY_TALEBOUND or "Talebound"
+	end
+end
+
 -- Camelot's ProjectConstants.lua defines 18. Retail does not necessarily load
 -- WOW_PROJECT_CAMELOT, but can still receive a Forever friend's game account.
 local FOREVER_PROJECT_ID = WOW_PROJECT_CAMELOT or 18
@@ -1742,18 +1841,26 @@ local function GetForeverRealmRuleset(realmName)
 end
 
 local function GetForeverPresenceRuleset(richPresence)
-	if not IsSafeNameValue(richPresence) then return nil end
+	if not IsSafeNameValue(richPresence) or #richPresence > 2048 or richPresence:find("[%c]") then return nil end
 	-- Retail also receives the user-observed "Forever · Normal · Ashenvale"
 	-- form without any realm fields. Read only its explicit ruleset segment.
-	if #richPresence <= 2048 and not richPresence:find("[%c]") then
-		local normalized = richPresence:gsub("%s+·%s+", " - ")
-		local prefix, ruleset, area = normalized:match("^%s*(.-)%s+%-%s+(.-)%s+%-%s+(.+)$")
-		if prefix and prefix:upper() == "FOREVER" and not area:find(" - ", 1, true) then
-			ruleset = ruleset:match("^%s*(.-)%s*$")
-			area = area:match("^%s*(.-)%s*$")
-			local token = FOREVER_PRESENCE_RULESET_TOKENS[ruleset:upper()]
-			if token and area ~= "" then return token, ruleset, area end
+	local prefix, ruleset, area = richPresence:match("^%s*(.-)%s+·%s+(.-)%s+·%s+(.+)$")
+	local separator = " · "
+	if not prefix then
+		prefix, ruleset, area = richPresence:match("^%s*(.-)%s+%-%s+(.-)%s+%-%s+(.+)$")
+		separator = " - "
+	end
+	if prefix and prefix:upper() == "FOREVER" then
+		ruleset = ruleset:match("^%s*(.-)%s*$")
+		area = area:match("^%s*(.-)%s*$")
+		local token = FOREVER_PRESENCE_RULESET_TOKENS[ruleset:upper()]
+		if not token and BFL.L then
+			for candidate, key in pairs(FOREVER_RULESET_LABEL_KEYS) do
+				if ruleset == BFL.L[key] then token = candidate; break end
+			end
 		end
+		if token and area ~= "" and not area:find(separator, 1, true) then return token, nil, area end
+		return nil
 	end
 	-- FriendsList already reads "Zone - Realm" from this target's own native
 	-- rich presence. Accept only a CAMWOW realm suffix, never arbitrary PvP text
@@ -1763,7 +1870,10 @@ local function GetForeverPresenceRuleset(richPresence)
 		or normalizedRealm:match("^CAMWOW[A-Z]+%d+REALM%d+"))
 	then
 		local token = GetForeverRealmRuleset(normalizedRealm)
-		if token then return token, richPresence:sub(start + 3) end
+		if token then
+			local area = richPresence:sub(1, start - 1):match("^%s*(.-)%s*$")
+			return token, richPresence:sub(start + 3), area ~= "" and area or nil
+		end
 	end
 	return nil
 end
@@ -1771,22 +1881,26 @@ end
 local function GetForeverAccountRuleset(gameAccountInfo)
 	local realm = gameAccountInfo.realmName
 	local token = GetForeverRealmRuleset(realm)
-	local area
 	if not token then
 		realm = gameAccountInfo.realmDisplayName
 		token = GetForeverRealmRuleset(realm)
 	end
-	if not token then
-		token, realm, area = GetForeverPresenceRuleset(gameAccountInfo.richPresence)
-	end
-	return token, realm, area
+	if token then return token, realm end
+	return GetForeverPresenceRuleset(gameAccountInfo.richPresence)
 end
 
 local function GetForeverDisplayRuleset(text)
 	if not IsSafeNameValue(text) then return nil end
 	local key = text:gsub(" ", " "):gsub(" ", " "):gsub("‐", "-"):gsub("‑", "-")
 		:gsub("–", "-"):gsub("—", "-"):gsub("[%s,%-]+", ""):upper()
-	return FOREVER_DISPLAY_RULESETS[key]
+	local token = FOREVER_DISPLAY_RULESETS[key]
+	if token then return token end
+	if BFL.L then
+		local label = text:match("^%s*(.-)%s*$")
+		for candidate, localeKey in pairs(FOREVER_RULESET_LABEL_KEYS) do
+			if label == BFL.L[localeKey] then return candidate end
+		end
+	end
 end
 
 Compat.GetForeverRulesetSearchToken = GetForeverDisplayRuleset
@@ -1911,11 +2025,12 @@ end
 
 local function GetForeverRulesetLabel(gameAccountInfo)
 	local presenceToken, presenceRealm, presenceArea, rawLabel = GetForeverDisplayPresence(gameAccountInfo.richPresence)
-	local realm = gameAccountInfo.realmName
-	local token = GetForeverDisplayShardRuleset(realm)
-	if not token then
-		-- An explicit presence ruleset takes precedence over a display label.
-		token, realm = presenceToken, presenceRealm
+	-- An explicit ruleset from the current status takes precedence over cached realm metadata.
+	local token, realm = presenceToken, presenceRealm
+	if not token or realm then
+		local shard = gameAccountInfo.realmName
+		local shardToken = GetForeverDisplayShardRuleset(shard)
+		if shardToken then token, realm = shardToken, shard end
 	end
 	if not token then
 		realm = gameAccountInfo.realmName
@@ -1929,13 +2044,34 @@ local function GetForeverRulesetLabel(gameAccountInfo)
 	-- the in-game addon environment. Use BFL's always-loaded locale catalog.
 	local key = token and FOREVER_RULESET_LABEL_KEYS[token]
 	local label = key and BFL.L and BFL.L[key]
-	if IsSafeNameValue(label) then return label, realm, presenceArea, token end
-	return rawLabel or "", nil, presenceArea, token
+	if IsSafeNameValue(label) then return label, realm, presenceArea, key, token end
+	return rawLabel or "", nil, presenceArea, key, token
 end
 
 local function IsReadableAccountID(value)
 	return not (BFL.IsSecret and BFL:IsSecret(value)) and type(value) == "number"
 		and value > 0 and value < math.huge and value % 1 == 0
+end
+
+function Compat.CountOnlineGameAccountsByClient(gameAccounts, representatives)
+	if not IsReadableGameAccountInfo(gameAccounts) then return nil end
+
+	local counts, seen = {}, {}
+	for _, account in ipairs(gameAccounts) do
+		if IsReadableGameAccountInfo(account) then
+			local client, online, id = account.clientProgram, account.isOnline, account.gameAccountID
+			if IsSafeNameValue(client) and client ~= (BNET_CLIENT_APP or "App") and client ~= "CLNT" and client ~= "BSAp"
+				and not (BFL.IsSecret and BFL:IsSecret(online)) and online ~= false
+				and IsReadableAccountID(id) and not seen[id] then
+				seen[id] = true
+				if representatives and not counts[client] then
+					representatives[#representatives + 1] = account
+				end
+				counts[client] = (counts[client] or 0) + 1
+			end
+		end
+	end
+	return counts
 end
 
 function Compat.IsBNetGameAccountOnSameRealm(gameAccountInfo, playerRealm)
@@ -2098,7 +2234,8 @@ end
 -- ruleset field; use that account's realm or structured presence. The optional
 -- third result is raw realm evidence. The fourth is a parsed area, which can
 -- be empty when a structured presence names the ruleset but has no zone.
--- The fifth result is a recognized ruleset token for social search and filters.
+-- The fifth result is the locale key used for stored character locations.
+-- The sixth result is the recognized ruleset token used by search and filters.
 function Compat.GetWoWAccountLocation(gameAccountInfo, fallbackRealm)
 	local kind = Compat.IsWoWAccountRulesetLocation(gameAccountInfo) and "ruleset" or "realm"
 	if BFL.IsSecret and BFL:IsSecret(gameAccountInfo) then
@@ -2117,9 +2254,9 @@ function Compat.GetWoWAccountLocation(gameAccountInfo, fallbackRealm)
 		end
 	end
 	if kind == "ruleset" then
-		local label, realm, area, token
-		if gameAccountInfo then label, realm, area, token = GetForeverRulesetLabel(gameAccountInfo) end
-		return label or "", kind, realm, area, token
+		local label, realm, area, key, token
+		if gameAccountInfo then label, realm, area, key, token = GetForeverRulesetLabel(gameAccountInfo) end
+		return label or "", kind, realm, area, key, token
 	end
 	if gameAccountInfo then
 		if IsSafeNameValue(gameAccountInfo.realmDisplayName) then
@@ -2320,6 +2457,28 @@ function Compat.NormalizePlayerName(name, realmOrSurname, fallbackRealm)
 	end
 	if realm then
 		return name .. "-" .. realm:gsub("%s+", "")
+	end
+	return name
+end
+
+function Compat.GetUnitPopupCharacterName(context)
+	if not IsReadableGameAccountInfo(context) then return nil end
+	local ok, name, surname, server, realmName, realm = pcall(function()
+		return context.name, context.surname, context.server, context.realmName, context.realm
+	end)
+	if not ok or not IsSafeNameValue(name) then return nil end
+	if Compat.AreRegionalUniqueNamesEnabled() then
+		if BFL.IsSecret and BFL:IsSecret(surname) then return nil end
+		return NormalizeRegionalName(name, TrimNameValue(surname))
+	end
+
+	if name:find("-", 1, true) then return Compat.NormalizePlayerName(name) end
+	local suffixes = { surname, server, realmName, realm }
+	for index = 1, 4 do
+		local value = suffixes[index]
+		if BFL.IsSecret and BFL:IsSecret(value) then return nil end
+		value = TrimNameValue(value)
+		if value then return Compat.NormalizePlayerName(name, value) end
 	end
 	return name
 end
@@ -4258,6 +4417,8 @@ end
 
 -- Context Menu (UnitPopup) - Used by many modules
 BFL.CreateContextMenu = Compat.CreateContextMenu
+BFL.SkinOwnedMenu = Compat.SkinOwnedMenu
+BFL.PrepareOwnedMenuDropdown = Compat.PrepareOwnedMenuDropdown
 BFL.OpenContextMenu = function(button, menuType, contextData, name)
 	if contextData then
 		contextData.bflOrigin = ADDON_NAME
@@ -4319,6 +4480,7 @@ BFL.GetForeverRulesetInviteRestriction = Compat.GetForeverRulesetInviteRestricti
 BFL.ValidateForeverInviteTarget = Compat.ValidateForeverInviteTarget
 Compat.IsReadableGameAccountInfo = IsReadableGameAccountInfo
 BFL.IsReadableGameAccountInfo = IsReadableGameAccountInfo
+BFL.GetTaleboundActivity = Compat.GetTaleboundActivity
 BFL.GetSafeFrameStrata = Compat.GetSafeFrameStrata
 BFL.HasBNetInviteRealmInfo = Compat.HasBNetInviteRealmInfo
 BFL.IsBNetInviteRealmRestricted = Compat.IsBNetInviteRealmRestricted
@@ -4352,6 +4514,7 @@ BFL.SplitPlayerName = Compat.SplitPlayerName
 BFL.GetPlayerNameWithoutRealm = Compat.GetPlayerNameWithoutRealm
 BFL.ReplaceSurnameSeparatorWithLinkSeparator = Compat.ReplaceSurnameSeparatorWithLinkSeparator
 BFL.NormalizePlayerIdentityName = Compat.NormalizePlayerName
+BFL.GetUnitPopupCharacterName = Compat.GetUnitPopupCharacterName
 BFL.AreTitleFriendsEnabled = Compat.AreTitleFriendsEnabled
 BFL.SendTitleFriendInviteByName = Compat.SendTitleFriendInviteByName
 BFL.SendBattleTagFriendInviteByID = Compat.SendBattleTagFriendInviteByID

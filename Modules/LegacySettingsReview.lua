@@ -4,6 +4,12 @@ local L = BFL.L
 local Catalog = BFL.LegacySettingsCatalog
 local Review = BFL:RegisterModule("LegacySettingsReview", {})
 
+local function IsRouteVisible(route)
+	if route ~= "table" then return true end
+	local ui = BFL:GetModule("FriendsUI")
+	return ui and ui:IsTableActive() or false
+end
+
 local function Text(key)
 	return L[key] or key
 end
@@ -124,6 +130,10 @@ function Review:ApplyModernSettingSelection(texture, alpha)
 end
 
 local function LayoutNavigationSelection(row)
+	local engine = BFL:GetModule("SkinEngine")
+	if engine and engine.SkinMSUFControl then
+		engine:SkinMSUFControl(row, "navigation", row.selected == true)
+	end
 	local modern = row.selected and Review:ApplyModernSettingSelection(row.selection)
 	local legacy = row.selected and not modern
 	row.selection:SetShown(modern)
@@ -357,7 +367,7 @@ end
 
 local sampleGroups = {
 	{ id = "favorites", label = "GROUP_FAVORITES", count = 1, total = 1 },
-	{ id = "ingame", label = "GROUP_INGAME", count = 1, online = 2, total = 3, collapsed = true },
+	{ id = "ingame", label = "GROUP_INGAME", count = 1, total = 1, onlineOnly = true, collapsed = true },
 	{ id = "recentlyadded", label = "GROUP_RECENTLY_ADDED", count = 1, total = 1 },
 	{ id = "nogroup", label = "GROUP_NO_GROUP", count = 0, total = 0 },
 }
@@ -449,6 +459,7 @@ local function BuildGroups(db, friends, automatic, targetID, renderer)
 			count = count,
 			onlineCount = online,
 			totalCount = total,
+			onlineOnly = group.onlineOnly or (style and style.onlineOnly),
 			collapsed = collapsed,
 			order = order[id] or (1000 + index),
 			sampleColors = {
@@ -608,11 +619,11 @@ function Review:RenderHeaderSample(width, sampleDB, sampleTop, sampleStreamer)
 		local native, bar = scene.native, scene.battleNet
 		tag:SetParent(bar)
 		scene.BattlenetFrame = tag
-		tag.Tag:SetText(friendsUI:FormatBattleTagDisplay(sampleTag, streamerActive, streamerText))
+		local palette, themed = friendsUI:GetModernThemeColors()
+		tag.Tag:SetText(BFL.FrameInitializer:FormatBattleTagDisplay(sampleTag, themed, streamerActive, streamerText))
 		tag.Tag:SetWidth(math.min(tag.Tag:GetUnboundedStringWidth() + 1, math.max(1, width - 210)))
 		friendsUI:ApplyModernPortrait(native, scene, simple)
 		friendsUI:LayoutBattleTagActions(bar, scene, toggle)
-		local palette, themed = friendsUI:GetModernThemeColors()
 		friendsUI:ApplyBattleNetHeaderTheme(bar, tag, scene.StatusDropdown, palette, themed)
 		friendsUI:ApplyModernContactSurfaceTheme(scene.topSurface, palette, themed)
 		local engine = themed and not palette.externalShell and BFL:GetModule("SkinEngine")
@@ -774,6 +785,7 @@ function Review:ReleaseSample()
 	self.guildBrokerSampleData = nil
 	BFL.LegacySettingsSocialSamples:Hide(self.preview)
 	if self.headerSample then self.headerSample:Hide() end
+	if self.preview.tableSampleHeader then self.preview.tableSampleHeader:Hide() end
 	if self.filterSampleLabel then self.filterSampleLabel:Hide() end
 	if self.sampleViewport then
 		self.sampleViewport:SetVerticalScroll(0)
@@ -794,12 +806,21 @@ function Review:GetSampleViewport()
 	return self.sampleViewport, self.sampleRows
 end
 
+local function GetTableSampleView(data)
+	local tableView = BFL:GetModule("TableView")
+	if not (tableView and tableView:IsActive()) then return end
+	for _, entry in ipairs(data) do
+		if entry.friend or (entry.exampleFriends and #entry.exampleFriends > 0) then return tableView end
+	end
+end
+
 function Review:RenderSample()
 	local FriendsList = BFL:GetModule("FriendsList")
 	local db = BFL:GetModule("DB")
 	if not (self.sample and FriendsList and db and self.preview:IsShown()) then
 		return
 	end
+	if self.preview.tableSampleHeader then self.preview.tableSampleHeader:Hide() end
 	local width = math.max(1, self.preview:GetWidth() - 16)
 	if self.sample == "broker" or self.sample == "guildBroker" then
 		self.previewNote:Hide()
@@ -851,6 +872,7 @@ function Review:RenderSample()
 			self.preview.legacyTabFonts:Hide()
 		end
 	end
+	local tableView = GetTableSampleView(data)
 	local note = filterNote
 	if hiddenEmpty then
 		note = L.SETTINGS_LEGACY_SAMPLE_EMPTY_HIDDEN:format(hiddenEmpty)
@@ -866,6 +888,8 @@ function Review:RenderSample()
 	self.previewNote:SetWidth(width)
 	self.previewNote:SetShown(note ~= nil)
 	local noteHeight = note and (self.previewNote:GetStringHeight() + 6) or 0
+	local headerY = y
+	if tableView then y = y + 26 end
 	local heightLimit = math.max(42, self.sampleHeightLimit - y - noteHeight - 7 - (frameInset or 0))
 	local entryHeights, totalHeight = {}, 0
 	for index, entry in ipairs(data) do
@@ -897,6 +921,12 @@ function Review:RenderSample()
 
 	local viewport, rows = self:GetSampleViewport()
 	local viewportParent = nativeFrame and self.headerSample.topSurface or self.preview
+	if tableView then
+		local header = tableView:RenderSettingsSampleHeader(self.preview, rowWidth)
+		if header:GetParent() ~= viewportParent then header:SetParent(viewportParent) end
+		header:ClearAllPoints()
+		header:SetPoint("TOPLEFT", self.preview, "TOPLEFT", 8 + (frameInset or 0), -headerY)
+	end
 	if viewport:GetParent() ~= viewportParent then
 		viewport:SetParent(viewportParent)
 		if viewport.ScrollBar then viewport.ScrollBar:SetParent(viewportParent) end
@@ -1985,6 +2015,13 @@ function Review:RenderComparisonLane(lane, guide, db, value, width, top)
 		label:Show()
 		top = top + label:GetStringHeight() + 5
 	end
+	local tableView = GetTableSampleView(data)
+	if tableView then
+		local header = tableView:RenderSettingsSampleHeader(lane, width)
+		header:ClearAllPoints()
+		header:SetPoint("TOPLEFT", 0, -top)
+		top = top + header:GetHeight() + 2
+	end
 	for _, entry in ipairs(data) do
 		Place(entry)
 		for _, member in ipairs(entry.exampleFriends or {}) do Place(member) end
@@ -2038,7 +2075,7 @@ function Review:LayoutComparisonEditor(control, guide, value, width, y)
 			elseif type(entry.examples[1]) == "number" then
 				value = tonumber(value)
 				if not value then return end
-				local bounds = entry.inputRange
+				local bounds = control.BFL_GeometryInputRange or entry.inputRange
 				if bounds then
 					value = math.max(bounds[1], math.min(bounds[2], value))
 					if not bounds[3] then value = math.floor(value + 0.5) end
@@ -2609,6 +2646,11 @@ function Review:HideSettingTooltip()
 	self.tooltipGuideRow, self.tooltipGuideEntry = nil, nil
 end
 
+function Review:ShouldHighlightSettingHover(row)
+	-- The sortable tab list keeps its own visibility/order hit targets.
+	return not row.BFL_SuppressSettingHover and (self.route ~= "friendTabs" or not row.BFL_SettingsExactSlots)
+end
+
 function Review:UpdateSettingTooltip()
 	local row = not self:IsHelpInteractionLocked() and self:GetHoveredGuideRow()
 	local slot = row and self:GetGuideSlot(row)
@@ -2628,7 +2670,11 @@ function Review:UpdateSettingTooltip()
 		local backing = BFL_Tooltip.BFL_DarkBackdrop
 		if backing then backing:SetFrameLevel(math.max(0, BFL_Tooltip:GetFrameLevel() - 1)) end
 	end
-	if self.route ~= "friendTabs" or not row.BFL_SettingsExactSlots then self:ShowSettingHelpHighlight(row, slot) end
+	if self:ShouldHighlightSettingHover(row) then
+		self:ShowSettingHelpHighlight(row, slot)
+	elseif self.hoverTint then
+		self.hoverTint:Hide()
+	end
 end
 
 function Review:UpdateSettingHelpHover()
@@ -2653,9 +2699,7 @@ function Review:UpdateSettingHelpHover()
 		if tint then tint:Hide() end
 		return
 	end
-	-- The sortable tab list keeps its own visibility/order hit targets and
-	-- highlights. Ordinary settings such as Tab Position use the standard row.
-	local highlight = self.route ~= "friendTabs" or not row.BFL_SettingsExactSlots
+	local highlight = self:ShouldHighlightSettingHover(row)
 	self:ShowSettingHelp(row, slot, highlight)
 	if not highlight or self.focusedRow == row or not row.BFL_SettingGuide[slot] then
 		if tint then tint:Hide() end
@@ -2936,6 +2980,11 @@ function Review:OnBuilt(tab)
 	local style = BFL:GetModule("LegacySettingsStyle")
 	if style then style:OnSectionsLaidOut(shown) end
 	self:Layout()
+	if route == "table" then
+		-- Selecting a different column can reveal or hide unread editor options.
+		local flags = BFL:GetModule("SettingsNewFlags")
+		if flags then flags:RefreshNavigation(self) end
+	end
 	if not self.guideEntry then
 		for _, row in ipairs(self.guideRows) do
 			if row.Input and row.Input:HasFocus() then
@@ -2950,12 +2999,18 @@ local function IsHiddenPage(reason)
 	return reason == "client" or reason == "beta"
 end
 
+function Review:RefreshNavigationSkin()
+	for _, row in ipairs(self.visibleNavRows or {}) do
+		LayoutNavigationSelection(row)
+	end
+end
+
 function Review:UpdateNavigation(category)
 	local pages = {}
 	for index = 3, #category do
 		local route = category[index]
 		local _, reason = self.settings:GetLegacyTabAvailability(Catalog.pages[route][1])
-		if not IsHiddenPage(reason) then
+		if not IsHiddenPage(reason) and IsRouteVisible(route) then
 			pages[#pages + 1] = route
 		end
 	end
@@ -2991,7 +3046,9 @@ function Review:UpdateAvailability()
 		self:ShowResults(self.search:GetText())
 	elseif self.route then
 		local _, reason = self.settings:GetLegacyTabAvailability(Catalog.pages[self.route][1])
-		if IsHiddenPage(reason) then
+		if reason == "client" or not IsRouteVisible(self.route) then
+			self:ShowHome()
+		elseif reason == "beta" then
 			self:Navigate(self.route)
 		else
 			self:UpdateNavigation(GetRouteCategory(self.route))
@@ -3322,7 +3379,7 @@ function Review:Navigate(route, hit)
 		return
 	end
 	local page = Catalog.pages[route]
-	if not page then
+	if not page or not IsRouteVisible(route) then
 		self:ShowHome()
 		return
 	end
@@ -3488,6 +3545,8 @@ function Review:ShowResults(query)
 		end
 	end
 	local hits = {}
+	local packs = BFL:GetModule("ClassIconPacks")
+	local hasClassIconChoices = packs and packs:HasChoices()
 	local currentTheme = BFL:GetEffectiveTheme()
 	local customFormatSections = {
 		SETTINGS_NAME_FORMAT_HEADER = db and db:Get("nameFormatPreset") == "custom",
@@ -3498,7 +3557,7 @@ function Review:ShowResults(query)
 			local route = category[index]
 			local page = Catalog.pages[route]
 			local _, reason = self.settings:GetLegacyTabAvailability(page[1])
-			if not IsHiddenPage(reason) then
+			if not IsHiddenPage(reason) and IsRouteVisible(route) then
 				local pageLabel = Text(page[2])
 				local categoryLabel = Text(category[2])
 				local path = categoryLabel .. " / " .. pageLabel
@@ -3522,7 +3581,10 @@ function Review:ShowResults(query)
 						local wrongClient = (ruleset and not BFL.IsForever) or (realm and BFL.IsForever)
 						local hiddenFormatColor = (key == "SETTINGS_FORMAT_COLOR_FIELD" or key == "SETTINGS_FORMAT_FIELD_COLOR")
 							and not customFormatSections[section]
-						if not wrongClient and not hiddenFormatColor and Matches(words, terms) then
+						local hiddenClassIconStyle = key == "TABLE_CLASS_ICON_STYLE" and not hasClassIconChoices
+						local hiddenLegacyTooltip = key == "SETTINGS_LEGACY_FRIEND_TOOLTIP"
+							and not (BFL.CanUseModernFriendTooltip and BFL:CanUseModernFriendTooltip())
+						if not wrongClient and not hiddenFormatColor and not hiddenClassIconStyle and not hiddenLegacyTooltip and Matches(words, terms) then
 							local score = math.max(10, SearchLabelScore(words, query, label))
 							local theme = Catalog.themeSections[section]
 							if theme == currentTheme then score = score + 1 end
@@ -3613,7 +3675,9 @@ function Review:Create(frame, settings)
 			end
 		end)
 	end
-	for index = 1, 4 do
+	local maxPages = 0
+	for _, category in ipairs(Catalog.categories) do maxPages = math.max(maxPages, #category - 2) end
+	for index = 1, maxPages do
 		self.subButtons[index] = NavigationRow(self.sidebar, "", function(row)
 			if row.route ~= self.route or self.pageFrame:IsShown() then
 				self:Navigate(row.route)

@@ -1657,10 +1657,23 @@
 				</Scripts>
 			</Frame>
 			
+			<Button parentKey="WindowLockButton" frameStrata="HIGH" frameLevel="10">
+				<Size x="24" y="24" />
+				<Anchors><Anchor point="RIGHT" relativeKey="$parent.CloseButton" relativePoint="LEFT" x="-3" /></Anchors>
+				<Layers>
+					<Layer level="OVERLAY">
+						<Texture parentKey="Icon" file="Interface\AddOns\BetterFriendlist\Textures\window-unlocked.tga">
+							<Size x="20" y="20" />
+							<Anchors><Anchor point="CENTER" /></Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+			</Button>
+
 			<!-- Streamer Mode Button -->
 			<Button parentKey="StreamerModeButton" inherits="BFLStreamerModeButtonVisualTemplate" hidden="false" frameStrata="HIGH" frameLevel="10">
 				<Anchors>
-					<Anchor point="RIGHT" relativeKey="$parent.CloseButton" relativePoint="LEFT" x="-4" y="0"/>
+					<Anchor point="RIGHT" relativeKey="$parent.WindowLockButton" relativePoint="LEFT" x="-1" y="0"/>
 				</Anchors>
 				<Scripts>
 					<OnShow>

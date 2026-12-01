@@ -406,7 +406,11 @@ local function GetPrimaryGameAccount(friendData)
 end
 
 local function GetSafeDisplayName(friendData)
-	if BFL and BFL.GetSafeAccountName then
+	if BFL.StreamerMode and BFL.StreamerMode:IsActive() then
+		local friends = BFL:GetModule("FriendsList")
+		return friends and friends:GetDisplayName(friendData) or UNKNOWN or "Unknown"
+	end
+	if BFL.GetSafeAccountName then
 		return BFL:GetSafeAccountName(SafeString(friendData.accountName, nil), SafeString(friendData.battleTag, nil))
 	end
 
@@ -490,6 +494,8 @@ local function FormatGameAccountAreaAndRuleset(area, ruleset)
 end
 
 local function GetSafeGameAccountPresence(gameAccountInfo)
+	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(gameAccountInfo)
+	if activity then return activity end
 	local presence = BFL.GetGameAccountRichPresence(gameAccountInfo) or ""
 	if not BFL.IsWoWAccountRulesetLocation(gameAccountInfo) then return presence end
 	local location, _, realmEvidence, presenceArea = BFL.GetWoWAccountLocation(gameAccountInfo)
@@ -521,6 +527,8 @@ local function GetSafeGameAccountPresence(gameAccountInfo)
 end
 
 local function GetSafeGameAccountAreaAndRuleset(gameAccountInfo)
+	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(gameAccountInfo)
+	if activity then return activity end
 	local location, _, _, presenceArea = BFL.GetWoWAccountLocation(gameAccountInfo)
 	local area = SafeString(GetGameAccountField(gameAccountInfo, "areaName", nil), "")
 	if area == "" then area = presenceArea or UNKNOWN or "" end
@@ -630,7 +638,8 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 
 	local text
 	local numGameAccounts = 0
-	local battleTag = SafeString(friendData.battleTag, nil)
+	local private = BFL.StreamerMode and BFL.StreamerMode:IsActive()
+	local battleTag = not private and SafeString(friendData.battleTag, nil) or nil
 	local gameAccountInfo = GetPrimaryGameAccount(friendData)
 	local connected = SafeBool(friendData.connected, false)
 	local isTitleFriend = BFL.IsTitleFriend and BFL.IsTitleFriend(friendData)
@@ -638,7 +647,7 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 		and (not isTitleFriend or (connected
 			and SafeBool(GetGameAccountField(gameAccountInfo, "isOnline", connected), false)
 			and SafeString(GetGameAccountField(gameAccountInfo, "characterName", nil), nil)))
-	local showTitleCharacter = isTitleFriend and showGameAccount
+	local showTitleCharacter = not private and isTitleFriend and showGameAccount
 
 	-- Title friends have no separate account identity to repeat above the character.
 	-- Keep the existing class-colored character details, without an empty header gap.
@@ -686,7 +695,7 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 		HideTooltipLine(FriendsTooltipGameAccount1Info)
 	end
 
-	local note = SafeString(friendData.note or friendData.notes, "")
+	local note = not private and SafeString(friendData.note or friendData.notes, "") or ""
 	if note ~= "" then
 		FriendsTooltipNoteIcon:Show()
 		anchor = SetTooltipLine(FriendsTooltipNoteText, anchor, note, -8)
@@ -695,7 +704,7 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 		HideTooltipLine(FriendsTooltipNoteText)
 	end
 
-	local customMessage = SafeString(friendData.customMessage, "")
+	local customMessage = not private and SafeString(friendData.customMessage, "") or ""
 	if customMessage ~= "" then
 		FriendsTooltipBroadcastIcon:Show()
 		local customMessageTime = SafeNumber(friendData.customMessageTime, 0) or 0
@@ -866,14 +875,307 @@ end
 
 EnsureClassicFriendsTooltipHook()
 
+local function ReadModernField(record, key, kind)
+	if IsSecret(record) or type(record) ~= "table" or (issecrettable and issecrettable(record)) then return nil end
+	local value = record[key]
+	if IsSecret(value) or type(value) ~= kind then return nil end
+	if kind == "table" and issecrettable and issecrettable(value) then return nil end
+	if kind == "string" and value == "" then return nil end
+	if kind == "number" and (value ~= value or value == math.huge or value == -math.huge) then return nil end
+	return value
+end
+
+function BFL:CanUseModernFriendTooltip()
+	local ui = self:GetModule("FriendsUI")
+	return ui and ui.IsModernActive and ui:IsModernActive() or false
+end
+
+function BFL:UsesModernFriendTooltip()
+	local db = self:GetModule("DB")
+	return self:CanUseModernFriendTooltip() and not (db and db:Get("useLegacyFriendTooltip", false))
+end
+
+local function AddModernSeparator(tooltip)
+	if SocialUIUtil and SocialUIUtil.AddSeparatorToTooltip and tooltip.AddTexture then
+		SocialUIUtil.AddSeparatorToTooltip(tooltip)
+	else
+		tooltip:AddLine(" ")
+	end
+end
+
+local function AddModernText(tooltip, text, color)
+	if not text or text == "" then return end
+	color = color or HIGHLIGHT_FONT_COLOR
+	tooltip:AddLine(text, color.r, color.g, color.b, true)
+end
+
+local TOOLTIP_MUTED = { r = .69, g = .74, b = .82 }
+local TOOLTIP_ACCOUNT = { r = .51, g = .77, b = 1 }
+local TOOLTIP_DANGER = { r = 1, g = .42, b = .38 }
+
+local function ModernClassIcon(classFile)
+	if not classFile then return "" end
+	local packs = BFL:GetModule("ClassIconPacks")
+	local markup = packs and packs:GetMarkup(classFile, 15)
+	if not markup and GetClassAtlas and BFL.GetAtlasOrTextureMarkup then
+		local atlas = GetClassAtlas(classFile)
+		if atlas then markup = BFL.GetAtlasOrTextureMarkup(atlas, nil, 15, 15) end
+	end
+	return markup or (BFL.BrokerUtils and BFL.BrokerUtils.GetClassIcon(classFile, 15)) or ""
+end
+
+local function WithTooltipIcon(text, icon)
+	return icon and icon ~= "" and (icon .. " " .. text) or text
+end
+
+local function ModernCharacterName(record, name)
+	local classUtils = BFL.ClassUtils
+	local classFile = classUtils and (classUtils:GetClassFileForFriend(record) or ReadModernField(record, "classFile", "string"))
+	local color = classUtils and classUtils:GetClassColorByFile(classFile)
+	return WithTooltipIcon(name, ModernClassIcon(classFile)), color or NORMAL_FONT_COLOR
+end
+
+local function AddModernCharacterDetails(tooltip, level, className, race, faction, area, location)
+	local details = {}
+	if level and level > 0 then details[#details + 1] = BFL.L.LEVEL_FORMAT:format(level) end
+	if className then details[#details + 1] = className end
+	if race then details[#details + 1] = race end
+	if faction == "Alliance" then faction = FACTION_ALLIANCE or faction end
+	if faction == "Horde" then faction = FACTION_HORDE or faction end
+	if faction then details[#details + 1] = faction end
+	if #details > 0 then AddModernText(tooltip, table.concat(details, " · "), TOOLTIP_MUTED) end
+	if area and location and location ~= "" then area = area .. " · " .. location end
+	AddModernText(tooltip, area or location)
+end
+
+local function AddModernAccount(tooltip, account, fallback, display, skipTitle)
+	local char = ReadModernField(account, "characterName", "string")
+		or ReadModernField(fallback, "characterName", "string")
+	if not char and ReadModernField(fallback, "type", "string") == "wow" then
+		char = ReadModernField(fallback, "name", "string")
+	end
+	local client = ReadModernField(account, "clientProgram", "string") or (BNET_CLIENT_WOW or "WoW")
+	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account)
+	if client == (BNET_CLIENT_WOW or "WoW") and char then
+		if not skipTitle then
+			local title, color = ModernCharacterName(account or fallback, char)
+			if ReadModernField(account, "timerunningSeasonID", "number") and TimerunningUtil and TimerunningUtil.AddSmallIcon then
+				title = TimerunningUtil.AddSmallIcon(title)
+			end
+			AddModernText(tooltip, title, color)
+		end
+		local location, kind, _, presenceArea
+		if account and BFL.GetWoWAccountLocation then location, kind, _, presenceArea = BFL.GetWoWAccountLocation(account) end
+		if kind == "ruleset" and location ~= "" then location = BFL.L.RULESET_LABEL .. " " .. location end
+		if ReadModernField(account, "isInCurrentRegion", "boolean") == false and kind ~= "ruleset" then
+			location = regionNames[ReadModernField(account, "regionID", "number")] or location
+		end
+		local area = activity or ReadModernField(account, "areaName", "string") or presenceArea
+			or ReadModernField(fallback, "area", "string") or ReadModernField(fallback, "areaName", "string")
+		local level = ReadModernField(account, "characterLevel", "number") or ReadModernField(fallback, "level", "number")
+		local class = ReadModernField(account, "className", "string") or ReadModernField(fallback, "className", "string")
+		AddModernCharacterDetails(tooltip, level, class, ReadModernField(account, "raceName", "string"),
+			ReadModernField(account, "factionName", "string"), area, location)
+		if not area and (not location or location == "") then
+			AddModernText(tooltip, ReadModernField(account, "richPresence", "string"))
+		end
+		if display and display.BuildAccountDisplay and account then
+			local data = display:BuildAccountDisplay(account)
+			AddModernText(tooltip, data and data.restrictionText, TOOLTIP_DANGER)
+		end
+	else
+		local presence = ReadModernField(account, "richPresence", "string")
+		local appStatus
+		if client == "BSAp" then
+			appStatus = BFL.L.STATUS_MOBILE
+		elseif client == (BNET_CLIENT_APP or "App") or client == (BNET_CLIENT_CLNT or "CLNT") then
+			appStatus = BFL.L.STATUS_IN_APP
+		end
+		local label = activity or appStatus or ReadModernField(fallback, "gameName", "string")
+			or ReadModernField(account, "gameName", "string")
+		local icon = BFL.GetClientEmbeddedIcon and BFL:GetClientEmbeddedIcon(client, 15,
+			ReadModernField(account, "subIcon", "string") or ReadModernField(account, "subIcon", "number"))
+		AddModernText(tooltip, WithTooltipIcon(label or presence or client, icon),
+			appStatus and HIGHLIGHT_FONT_COLOR or NORMAL_FONT_COLOR)
+		if label and presence and label ~= presence then AddModernText(tooltip, presence, TOOLTIP_MUTED) end
+	end
+end
+
+local function AddModernOtherAccounts(tooltip, friend, primary, display)
+	local accounts = ReadModernField(friend, "gameAccounts", "table")
+	if not accounts then return end
+	local primaryID = ReadModernField(primary, "gameAccountID", "number")
+	local shown, total, seen = 0, 0, {}
+	for _, account in ipairs(accounts) do
+		local client = ReadModernField(account, "clientProgram", "string")
+		local id = ReadModernField(account, "gameAccountID", "number")
+		if client and client ~= (BNET_CLIENT_APP or "App") and client ~= "CLNT" and client ~= "BSAp"
+			and id and id > 0 and id ~= primaryID and not seen[id] and account ~= primary
+			and ReadModernField(account, "isOnline", "boolean") ~= false then
+			seen[id] = true
+			total = total + 1
+			if shown < 4 then
+				if shown == 0 then
+					AddModernSeparator(tooltip)
+					AddModernText(tooltip, BFL.L.FRIEND_TOOLTIP_OTHER_ACCOUNTS, NORMAL_FONT_COLOR)
+				end
+				AddModernAccount(tooltip, account, nil, display)
+				shown = shown + 1
+			end
+		end
+	end
+	if total > shown then AddModernText(tooltip, BFL.L.FRIEND_TOOLTIP_MORE_ACCOUNTS:format(total - shown), TOOLTIP_MUTED) end
+end
+
+local function AddModernKnownCharacters(tooltip, friend)
+	local known = BFL:GetModule("KnownCharacters")
+	local entries, limit
+	if known and known.GetTooltipEntries then entries, limit = known:GetTooltipEntries(friend, tooltip) end
+	if not entries then return end
+
+	local screenHeight = UIParent and UIParent:GetHeight() or 0
+	if screenHeight > 0 and tooltip.NumLines then
+		-- Account for headings and wrapped text above the history, plus
+		-- room for each character's wrapped name and details.
+		local remainingHeight = screenHeight - 100 - tooltip:NumLines() * 23
+		limit = math.max(0, math.min(limit, math.floor(remainingHeight / 90)))
+	end
+	AddModernSeparator(tooltip)
+	AddModernText(tooltip, BFL.L.KC_TITLE, NORMAL_FONT_COLOR)
+	for index = 1, math.min(limit, #entries) do
+		local entry = entries[index]
+		local title = ModernCharacterName(entry, ClassColorTextForGameAccount(entry, entry.name))
+		if entry.isMain then title = BFL.L.KC_MAIN:format(title) end
+		if entry.source == "manual" then title = BFL.L.KC_MANUAL:format(title) end
+		if entry.lastSeen then
+			local dateOK, observedDate = pcall(date, "%x", entry.lastSeen)
+			if dateOK then title = BFL.L.KC_OBSERVED:format(title, observedDate) end
+		end
+		AddModernText(tooltip, title, TOOLTIP_MUTED)
+		local area = entry.zone
+		local ruleset = entry.rulesetKey and BFL.L[entry.rulesetKey]
+		AddModernCharacterDetails(tooltip, entry.level, entry.className, entry.raceName, entry.factionName,
+			area, ruleset and (BFL.L.RULESET_LABEL .. " " .. ruleset))
+	end
+	if #entries > limit then AddModernText(tooltip, BFL.L.KC_MORE:format(#entries - limit), TOOLTIP_MUTED) end
+end
+
+local MODERN_FRIEND_TOOLTIP_WIDTH = 330
+
+function BFL:BuildModernFriendTooltip(tooltip, friend)
+	if IsSecret(friend) or type(friend) ~= "table" or (issecrettable and issecrettable(friend)) then return end
+	local display = self:GetModule("FriendsList")
+	local isBNet = ReadModernField(friend, "type", "string") == "bnet"
+	local online = ReadModernField(friend, "connected", "boolean") == true
+	local private = self.StreamerMode and self.StreamerMode:IsActive()
+	local primary = ReadModernField(friend, "gameAccountInfo", "table")
+	local titleCharacter = online and isBNet and self.IsTitleFriend and self.IsTitleFriend(friend)
+		and ReadModernField(primary, "characterName", "string")
+	local title
+	if private then
+		title = display and display:GetDisplayName(friend) or UNKNOWN
+	else
+		title = isBNet and GetSafeDisplayName(friend) or ReadModernField(friend, "name", "string")
+	end
+	local titleColor = isBNet and TOOLTIP_ACCOUNT or HIGHLIGHT_FONT_COLOR
+	if not private and (titleCharacter or not isBNet) then
+		title, titleColor = ModernCharacterName(titleCharacter and primary or friend, titleCharacter or title or UNKNOWN or "")
+	end
+	title = title or UNKNOWN or ""
+
+	if isBNet and ReadModernField(friend, "isFavorite", "boolean") and self.GetAtlasOrTextureMarkup then
+		local star = self.GetAtlasOrTextureMarkup(online and "friends-icon-favorites" or "friends-icon-favorites-dis", nil, 15, 15)
+		tooltip:AddDoubleLine(title, star or "", titleColor.r, titleColor.g, titleColor.b, 1, 1, 1)
+	else
+		AddModernText(tooltip, title, titleColor)
+	end
+	AddModernSeparator(tooltip)
+
+	if online then
+		if primary or not isBNet then
+			local character = ReadModernField(primary, "characterName", "string") or ReadModernField(friend, "characterName", "string")
+			local characterInTitle = character and title:find(character, 1, true)
+			AddModernAccount(tooltip, primary, friend, display, not isBNet or characterInTitle)
+		else
+			AddModernText(tooltip, FRIENDS_LIST_ONLINE, TOOLTIP_MUTED)
+		end
+		local busy = ReadModernField(friend, "isDND", "boolean") or ReadModernField(friend, "dnd", "boolean")
+		local away = ReadModernField(friend, "isAFK", "boolean") or ReadModernField(friend, "afk", "boolean")
+		if busy or away then AddModernText(tooltip, busy and DND or AFK, busy and TOOLTIP_DANGER or NORMAL_FONT_COLOR) end
+	else
+		AddModernText(tooltip, GetSafeLastOnlineText(ReadModernField(friend, "lastOnlineTime", "number")), TOOLTIP_MUTED)
+	end
+	AddFriendLocalTimeTooltipLine(tooltip, friend)
+
+	local memory = self:GetModule("ContactMemory")
+	local friendTags = self:GetModule("FriendTags")
+	local chips = self:GetModule("TagChips")
+	local embedChips = friendTags and chips and chips:CanEmbedTooltipChips(tooltip)
+	local summary = memory and memory:GetTooltipSummaryForFriend(friend, not embedChips)
+	local note = not private and (ReadModernField(friend, "note", "string") or ReadModernField(friend, "notes", "string"))
+	local tags
+	if embedChips then
+		for _, tag in ipairs(friendTags:GetTagsForFriend(friend, "tooltip")) do
+			if not tag.legacy then
+				tags = tags or {}
+				tags[#tags + 1] = tag
+			end
+		end
+	end
+	if note or summary or tags then
+		AddModernSeparator(tooltip)
+		AddModernText(tooltip, self.L.CONTACT_MEMORY_TOOLTIP_TITLE, NORMAL_FONT_COLOR)
+		AddModernText(tooltip, note)
+		if summary and summary.note ~= note then AddModernText(tooltip, summary.note) end
+		if tags then
+			chips:AddFriendTooltipChips(tooltip, tags, MODERN_FRIEND_TOOLTIP_WIDTH - 20)
+		elseif not embedChips and summary then
+			AddModernText(tooltip, summary.tagsText, TOOLTIP_ACCOUNT)
+		end
+	end
+	local broadcast = not private and ReadModernField(friend, "customMessage", "string")
+	if broadcast then
+		AddModernSeparator(tooltip)
+		AddModernText(tooltip, self.L.FRIEND_TOOLTIP_BROADCAST, NORMAL_FONT_COLOR)
+		AddModernText(tooltip, broadcast, TOOLTIP_ACCOUNT)
+		local timestamp = ReadModernField(friend, "customMessageTime", "number")
+		if timestamp and timestamp > 0 and FriendsFrame_GetLastOnline and BNET_BROADCAST_SENT_TIME then
+			AddModernText(tooltip, BNET_BROADCAST_SENT_TIME:format(FriendsFrame_GetLastOnline(timestamp)), TOOLTIP_MUTED)
+		end
+	end
+	if online then AddModernOtherAccounts(tooltip, friend, primary, display) end
+	if not private then AddModernKnownCharacters(tooltip, friend) end
+	local level = ReadModernField(friend, "friendLevel", "number")
+	if isBNet and self.GetBNetFriendLevelLabel and level then
+		AddModernText(tooltip, self.GetBNetFriendLevelLabel(level), TOOLTIP_MUTED)
+	end
+end
+
+local function ShowModernFriendTooltip(owner, friend)
+	local tooltip = BFL_Tooltip
+	StopFriendClock(clockTooltip)
+	if FriendsTooltip then FriendsTooltip:Hide() end
+	tooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	if tooltip.SetMinimumWidth then
+		tooltip.bflFriendTooltipPreviousWidth = tooltip.GetMinimumWidth and tooltip:GetMinimumWidth() or 0
+		tooltip:SetMinimumWidth(MODERN_FRIEND_TOOLTIP_WIDTH)
+	end
+	BFL:BuildModernFriendTooltip(tooltip, friend)
+	tooltip:Show()
+end
+
 -- Button OnEnter handler
 function BetterFriendsList_Button_OnEnter(self)
 	if not self.friendIndex or not self.friendData then
 		return
 	end
 
-	SetPrimaryGameAccountNameAsHeader(false)
 	local friendData = self.friendData
+	if BFL:UsesModernFriendTooltip() then
+		ShowModernFriendTooltip(self, friendData)
+		return
+	end
+	SetPrimaryGameAccountNameAsHeader(false)
 	local tooltip = FriendsTooltip
 	local FriendsList = BFL and BFL:GetModule("FriendsList")
 
@@ -933,7 +1235,7 @@ function BetterFriendsList_Button_OnEnter(self)
 				HIGHLIGHT_FONT_COLOR.b
 			)
 		end
-		if friendData.note and friendData.note ~= "" then
+		if not (BFL.StreamerMode and BFL.StreamerMode:IsActive()) and friendData.note and friendData.note ~= "" then
 			BFL_Tooltip:AddLine(" ")
 			BFL_Tooltip:AddLine(friendData.note, 1, 0.82, 0, true)
 		end

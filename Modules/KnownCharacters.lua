@@ -2,18 +2,60 @@
 local _, BFL = ...
 local Known = BFL:RegisterModule("KnownCharacters", {})
 local MAX_CONTACTS, MAX_CHARACTERS = 200, 20
+local TEXT_DETAILS = { "className", "raceName", "factionName", "zone" }
+local RULESET_KEYS = { RULESET_TYPE_NORMAL = true, RULESET_TYPE_PVP = true, RULESET_TYPE_RP = true, RULESET_TYPE_RPPVP = true }
+local searchNames = setmetatable({}, { __mode = "k" })
+local visibleTooltips = setmetatable({}, { __mode = "k" })
 
 local function Secret(value) return BFL.IsSecret and BFL:IsSecret(value) end
-local function SafeTable(value) return not Secret(value) and type(value) == "table" end
-local function Text(value)
-	if Secret(value) or type(value) ~= "string" or #value > 128 or value:find("[|%c:#]") then return nil end
+local function SafeTable(value)
+	return not Secret(value) and type(value) == "table" and not (issecrettable and issecrettable(value))
+end
+local function PlainText(value)
+	if Secret(value) or type(value) ~= "string" or #value > 128 or value:find("[|%c]") then return nil end
 	value = value:match("^%s*(.-)%s*$")
 	return value ~= "" and value or nil
+end
+
+local function Text(value)
+	value = PlainText(value)
+	return value and not value:find("[:#]") and value or nil
 end
 local function Number(value)
 	return not Secret(value) and type(value) == "number" and value == value
 		and value > 0 and value < math.huge and value % 1 == 0 and value or nil
 end
+local function CopyDetails(entry, source)
+	if not SafeTable(source) then return end
+	for _, field in ipairs(TEXT_DETAILS) do
+		entry[field] = PlainText(source[field]) or entry[field]
+	end
+	local level = Number(source.level)
+	if level and level <= 2147483647 then entry.level = level end
+	local rulesetKey = PlainText(source.rulesetKey)
+	if RULESET_KEYS[rulesetKey] then entry.rulesetKey = rulesetKey end
+end
+
+local function ReadCharacter(entry)
+	if not SafeTable(entry) or Secret(entry.source) then return nil end
+	local name, stamp = Text(entry.name), Number(entry.lastSeen)
+	if not name or (entry.source ~= "manual" and (entry.source ~= "observed" or not stamp)) then return nil end
+	return name, stamp
+end
+
+local function InvalidateSearch(group)
+	if group then searchNames[group] = nil end
+	BFL.KnownCharactersSearchVersion = (BFL.KnownCharactersSearchVersion or 0) + 1
+end
+
+local function RefreshActiveSearch()
+	local friends = BFL:GetModule("FriendsList")
+	if friends and not Secret(friends.searchText) and type(friends.searchText) == "string"
+		and friends.searchText ~= "" and BFL.ScheduleFriendsListRefresh then
+		BFL:ScheduleFriendsListRefresh("search")
+	end
+end
+
 local function InCombat() return InCombatLockdown and InCombatLockdown() end
 local function Count(values) local count = 0; for _ in pairs(values) do count = count + 1 end; return count end
 local function Region()
@@ -24,7 +66,7 @@ end
 local function Scope()
 	local project, region = Number(WOW_PROJECT_ID), Region()
 	if not project or not region then return nil end
-	return (BFL.IsForever and "forever:" or "wow:") .. project .. ":" .. region
+	return (BFL.IsForever and "forever:" or "wow:") .. project .. ":" .. region, project, region
 end
 local function BattleTag(value)
 	if Secret(value) or type(value) ~= "string" or #value > 128 or value:find("[|%c:]") then return nil end
@@ -90,20 +132,22 @@ function Known:Sanitize(store)
 			local characterCount = 0
 			for _, entry in pairs(group.characters) do
 				characterCount = characterCount + 1; if characterCount > MAX_CHARACTERS then break end
-				if SafeTable(entry) and not Secret(entry.source) then
-					local name, stamp = Text(entry.name), Number(entry.lastSeen)
-					if name and (entry.source == "manual" or (entry.source == "observed" and stamp)) then
-						safe.characters[CharacterKey(name)] = { name = name, source = entry.source,
-							lastSeen = entry.source == "observed" and stamp or nil }
-					end
+				local name, stamp = ReadCharacter(entry)
+				if name then
+					local character = { name = name, source = entry.source, lastSeen = stamp }
+					CopyDetails(character, entry)
+					safe.characters[CharacterKey(name)] = character
 				end
 			end
+			local main = Text(group.main)
+			safe.main = main and safe.characters[main] and main or nil
 			contacts[owner] = safe
 		end
 	end
 	store.contacts = contacts
 	store.maxTooltipCharacters = math.min(10, Number(store.maxTooltipCharacters) or 3)
 	self.validatedStore, self.validatedContacts = store, contacts
+	InvalidateSearch()
 end
 
 function Known:GetStore(create)
@@ -153,8 +197,10 @@ function Known:HideSurfaces()
 	if FriendsTooltip and FriendsTooltip.KnownCharacterLines then
 		for _, line in ipairs(FriendsTooltip.KnownCharacterLines) do line:SetText(""); line:Hide() end
 	end
-	if self.tooltip and self.tooltip.GetOwner and self.tooltip:GetOwner() == self.tooltipOwner then self.tooltip:Hide() end
-	self.tooltip, self.tooltipOwner = nil, nil
+	for tooltip, owner in pairs(visibleTooltips) do
+		if tooltip:GetOwner() == owner then tooltip:Hide() end
+		visibleTooltips[tooltip] = nil
+	end
 end
 
 function Known:SetSetting(key, value)
@@ -168,8 +214,19 @@ function Known:SetSetting(key, value)
 		if not value then return false end
 		value = math.max(1, math.min(10, value))
 	else return false end
-	store[key] = value
-	self:HideSurfaces()
+	if Secret(store[key]) or store[key] ~= value then
+		store[key] = value
+		self:HideSurfaces()
+		if key == "enabled" then
+			InvalidateSearch()
+			RefreshActiveSearch()
+		end
+		if value == true and not Secret(store.observeBattleNet) and store.observeBattleNet == true
+			and self:CanUse() and BFL.ScheduleFriendsListRefresh
+		then
+			BFL:ScheduleFriendsListRefresh("known-characters")
+		end
+	end
 	return true
 end
 
@@ -218,19 +275,24 @@ function Known:EnsureGroup(owner)
 	return store.contacts[owner]
 end
 
-function Known:Put(owner, name, source, timestamp)
+function Known:Put(owner, name, source, timestamp, details)
 	local group = self:EnsureGroup(owner)
 	if not group then return false end
 	local key = CharacterKey(name)
-	local previous = group.characters[key]
-	if Secret(previous) then previous = nil end
-	if not previous and Count(group.characters) >= MAX_CHARACTERS then return false end
-	-- Explicit manual associations are never silently reclassified by observation.
-	if SafeTable(previous) and not Secret(previous.source) and previous.source == "manual" and source == "observed" then return true end
-	if SafeTable(previous) and not Secret(previous.name) and not Secret(previous.lastSeen) and not Secret(previous.source)
-		and previous.name == name and previous.lastSeen == timestamp and previous.source == source
-	then return true end
-	group.characters[key] = { name = name, source = source, lastSeen = timestamp }
+	local entry = group.characters[key]
+	local previousName, previousStamp = ReadCharacter(entry)
+	if not previousName then
+		if Count(group.characters) >= MAX_CHARACTERS then return false end
+		entry = { name = name, source = source }
+		group.characters[key] = entry
+		InvalidateSearch(group)
+	end
+	-- Observation enriches manual links without changing how they were established.
+	if source == "manual" then entry.source = "manual" end
+	if timestamp and (not previousStamp or timestamp >= previousStamp) then
+		entry.lastSeen = timestamp
+		CopyDetails(entry, details)
+	end
 	return true
 end
 
@@ -247,23 +309,33 @@ function Known:AddManual(friend, value)
 	if anchor then self:Put(owner, anchor, "manual") end
 	self:Put(owner, name, "manual")
 	self:HideSurfaces()
+	RefreshActiveSearch()
 	return true
 end
 
--- The atomic native friend snapshot ties its primary character to its BattleTag.
--- Separately indexed game-account rows are deliberately not accepted as proof.
--- No extra API requests, scans, timers or mutations.
-function Known:ObserveAccount(account)
-	if not self:CanUse() then return end
+local function ReadVisibleBattleTag(account)
+	if not SafeTable(account) or Secret(account._isMock) or account._isMock then return nil end
+	if Secret(account.isFriend) or account.isFriend == false or Secret(account.appearOffline) or account.appearOffline == true then return nil end
+	return BattleTag(account.battleTag)
+end
+
+local function ObservationOwner(self, account)
+	if not self:CanUse() then return nil end
 	local store = self:GetStore(false)
-	if Secret(store.observeBattleNet) or store.observeBattleNet ~= true or not SafeTable(account) then return end
-	if Secret(account._isMock) or account._isMock then return end
-	if Secret(account.isFriend) or account.isFriend == false or Secret(account.appearOffline) or account.appearOffline == true then return end
-	local tag, scope = BattleTag(account.battleTag), Scope()
-	if not tag or not scope then return end -- Never persist session-only account IDs.
+	if Secret(store.observeBattleNet) or store.observeBattleNet ~= true then return nil end
+	local tag = ReadVisibleBattleTag(account)
+	if not tag then return nil end
+	local scope, project, region = Scope()
+	if not scope then return nil end
 	local owner = "b:" .. scope .. ":" .. tag
 	local group = store.contacts[owner]
-	if SafeTable(group) and (Secret(group.blocked) or group.blocked == true) then return end
+	if SafeTable(group) and (Secret(group.blocked) or group.blocked == true) then return nil end
+	return owner, tag, project, region
+end
+
+local function ObserveAccount(self, account, indexedGames)
+	local owner, _, project, region = ObservationOwner(self, account)
+	if not owner then return end
 	local stamp
 	if type(GetServerTime) == "function" then
 		local ok, value = pcall(GetServerTime)
@@ -275,12 +347,69 @@ function Known:ObserveAccount(account)
 		if not SafeTable(game) or Secret(game.isOnline) or game.isOnline ~= true
 			or Secret(game.isAppearOffline) or game.isAppearOffline == true
 			or Secret(game.clientProgram) or game.clientProgram ~= "WoW"
-			or Number(game.wowProjectID) ~= Number(WOW_PROJECT_ID) or Number(game.regionID) ~= Region()
+			or Number(game.wowProjectID) ~= project or Number(game.regionID) ~= region
 		then return end
 		local name = Name(game.characterName, game.realmName)
-		if name then self:Put(owner, name, "observed", stamp) end
+		if not name then return end
+		local rulesetKey, area
+		if BFL.IsForever and BFL.GetWoWAccountLocation then
+			local _, kind, _, presenceArea, key = BFL.GetWoWAccountLocation(game)
+			if kind == "ruleset" then rulesetKey, area = key, presenceArea end
+		end
+		self:Put(owner, name, "observed", stamp, {
+			className = game.className, raceName = game.raceName, factionName = game.factionName,
+			level = game.characterLevel, zone = PlainText(game.areaName) or area, rulesetKey = rulesetKey,
+		})
 	end
 	Observe(account.gameAccountInfo)
+	if indexedGames then
+		for i = 1, #indexedGames do Observe(indexedGames[i]) end
+	end
+end
+
+function Known:ObserveAccount(account)
+	ObserveAccount(self, account)
+end
+
+-- Primary data is bound to the BattleTag in one snapshot. Indexed rows require
+-- the same readable BattleTag and session ID at both ends of a synchronous batch.
+function Known:BeginIndexedObservation(account, friendIndex)
+	local _, tag = ObservationOwner(self, account)
+	local id = tag and Number(account.bnetAccountID)
+	if not id or not Number(friendIndex) or type(BFL.GetBNetFriendInfo) ~= "function" then return nil end
+	local function Matches()
+		local ok, snapshot = pcall(BFL.GetBNetFriendInfo, friendIndex)
+		return ok and ReadVisibleBattleTag(snapshot) == tag and Number(snapshot.bnetAccountID) == id
+	end
+	if not Matches() then return nil end
+	return function(games)
+		if not SafeTable(games) or not Matches() then return false end
+		ObserveAccount(self, account, games)
+		return true
+	end
+end
+
+function Known:GetSearchNames(friend)
+	if not self:CanUse() then return nil end
+	local store = self:GetStore(false)
+	if not next(store.contacts) then return nil end
+	-- Search returns the owning contact. Reverse matches are for detail views.
+	local owner = self:ResolveIdentity(friend)
+	local group = owner and store.contacts[owner]
+	if not SafeGroup(group) then return nil end
+	local names = searchNames[group]
+	if names then return names end
+	names = {}
+	local compat = BFL.IntlCompat
+	for _, entry in pairs(group.characters) do
+		local name = ReadCharacter(entry)
+		if name then
+			names[#names + 1] = (compat and compat.NormalizeForSearch and compat.NormalizeForSearch(name))
+				or (BFL.StripAccents and BFL:StripAccents(name)) or name:lower()
+		end
+	end
+	searchNames[group] = names
+	return names
 end
 
 function Known:GetEntries(friend)
@@ -293,19 +422,34 @@ function Known:GetEntries(friend)
 	local scanned = 0
 	for _, entry in pairs(group.characters) do
 		scanned = scanned + 1; if scanned > MAX_CHARACTERS then break end
-		if SafeTable(entry) and not Secret(entry.source) then
-			local name = Text(entry.name)
-			local stamp = Number(entry.lastSeen)
-			if name and (entry.source == "manual" or (entry.source == "observed" and stamp)) then
-				entries[#entries + 1] = { name = name, source = entry.source, lastSeen = stamp }
-			end
+		local name, stamp = ReadCharacter(entry)
+		if name then
+			local character = { name = name, source = entry.source, lastSeen = stamp, isMain = Text(group.main) == CharacterKey(name) }
+			CopyDetails(character, entry)
+			entries[#entries + 1] = character
 		end
 	end
 	table.sort(entries, function(a, b)
+		if a.isMain ~= b.isMain then return a.isMain end
+		if a.lastSeen ~= b.lastSeen then return (a.lastSeen or 0) > (b.lastSeen or 0) end
 		if a.source ~= b.source then return a.source == "manual" end
-		return a.name:lower() < b.name:lower()
+		return CharacterKey(a.name) < CharacterKey(b.name)
 	end)
 	return entries
+end
+
+function Known:SetMain(friend, name)
+	if not self:CanUse() or InCombat() or Secret(name) then return false end
+	local owner = self:FindOwner(friend)
+	local group = owner and self:GetStore(false).contacts[owner]
+	if not SafeGroup(group) then return false end
+	if name ~= nil then
+		name = Name(name)
+		if not name or not ReadCharacter(group.characters[CharacterKey(name)]) then return false end
+	end
+	group.main = name and CharacterKey(name) or nil
+	self:HideSurfaces()
+	return true
 end
 
 function Known:Remove(friend, name)
@@ -315,10 +459,14 @@ function Known:Remove(friend, name)
 	local store = self:GetStore(false)
 	local group = owner and store and store.contacts[owner]
 	if not name or not SafeGroup(group) then return false end
-	group.characters[CharacterKey(name)] = nil
+	local key = CharacterKey(name)
+	group.characters[key] = nil
+	if Text(group.main) == key then group.main = nil end
+	InvalidateSearch(group)
 	group.blocked = true -- A deleted observation must not return at the next event.
 	if owner:sub(1, 2) == "p:" and next(group.characters) == nil then store.contacts[owner] = nil end
 	self:HideSurfaces()
+	RefreshActiveSearch()
 	return true
 end
 
@@ -328,22 +476,31 @@ function Known:ClearContact(friend)
 	local store = self:GetStore(false)
 	if owner and store and (owner:sub(1, 2) ~= "b:" or self:EnsureGroup(owner)) then
 		store.contacts[owner] = owner:sub(1, 2) == "b:" and { blocked = true, characters = {} } or nil
+		InvalidateSearch()
 	end
 	self:HideSurfaces()
+	RefreshActiveSearch()
 end
 
 function Known:ClearAll()
 	local store = self:GetStore(true)
-	if store then store.contacts, store.observeBattleNet = {}, false end
+	if store then
+		store.contacts, store.observeBattleNet = {}, false
+		InvalidateSearch()
+	end
 	self:HideSurfaces()
+	RefreshActiveSearch()
 end
 
-function Known:GetTooltipLines(friend)
+function Known:GetTooltipEntries(friend, tooltip)
 	-- A BFL hover uses the same already-read native snapshot. This makes an
 	-- explicit observation opt-in useful immediately, without fetching/scanning.
-	if self:CanUse() and SafeTable(friend) and not Secret(friend.type) and friend.type == "bnet" then
+	if self:CanUse() and SafeTable(friend) and not Secret(friend.type) and friend.type == "bnet"
+		and SafeTable(friend.knownCharacterPrimary) then
+		local version = BFL.KnownCharactersSearchVersion
 		self:ObserveAccount({ battleTag = friend.battleTag, gameAccountInfo = friend.knownCharacterPrimary,
 			appearOffline = friend.knownCharacterAppearOffline, isFriend = friend.knownCharacterIsFriend, _isMock = friend._isMock })
+		if version ~= BFL.KnownCharactersSearchVersion then RefreshActiveSearch() end
 	end
 	local entries = self:GetEntries(friend)
 	if #entries == 0 then return nil end
@@ -359,7 +516,13 @@ function Known:GetTooltipLines(friend)
 		if #entries == 0 then return nil end
 	end
 	local store = self:GetStore(false)
-	return self:FormatTooltipLines(entries, store.maxTooltipCharacters)
+	if tooltip and tooltip.GetOwner then visibleTooltips[tooltip] = tooltip:GetOwner() end
+	return entries, math.min(10, Number(store and store.maxTooltipCharacters) or 3)
+end
+
+function Known:GetTooltipLines(friend)
+	local entries, limit = self:GetTooltipEntries(friend)
+	if entries then return self:FormatTooltipLines(entries, limit) end
 end
 
 
@@ -368,11 +531,30 @@ function Known:FormatTooltipLines(entries, count)
 	local lines = { BFL.L.KC_TITLE }
 	for i = 1, math.min(limit, #entries) do
 		local entry = entries[i]
-		if entry.source == "manual" then lines[#lines + 1] = BFL.L.KC_MANUAL:format(entry.name)
-		else
+		local name = entry.name
+		if entry.isMain then name = BFL.L.KC_MAIN:format(name) end
+		if entry.source == "manual" then name = BFL.L.KC_MANUAL:format(name) end
+		if entry.lastSeen then
 			local ok, dateText = pcall(date, "%x", entry.lastSeen)
-			lines[#lines + 1] = BFL.L.KC_OBSERVED:format(entry.name, ok and dateText or "?")
+			name = BFL.L.KC_OBSERVED:format(name, ok and dateText or "?")
 		end
+		lines[#lines + 1] = name
+		local details = {}
+		if entry.level then details[#details + 1] = BFL.L.LEVEL_FORMAT:format(entry.level) end
+		if entry.raceName then details[#details + 1] = entry.raceName end
+		if entry.className then details[#details + 1] = entry.className end
+		local faction = entry.factionName
+		if faction == "Alliance" then faction = FACTION_ALLIANCE or faction end
+		if faction == "Horde" then faction = FACTION_HORDE or faction end
+		if faction then details[#details + 1] = faction end
+		if #details > 0 then lines[#lines + 1] = table.concat(details, " · ") end
+		local location = entry.zone and BFL.L.KC_LAST_ZONE:format(entry.zone)
+		local ruleset = entry.rulesetKey and BFL.L[entry.rulesetKey]
+		if ruleset then
+			local rulesetText = BFL.L.RULESET_LABEL .. " " .. ruleset
+			location = location and (location .. " · " .. rulesetText) or rulesetText
+		end
+		if location then lines[#lines + 1] = location end
 	end
 	if #entries > limit then lines[#lines + 1] = BFL.L.KC_MORE:format(#entries - limit) end
 	return lines
@@ -383,8 +565,13 @@ function Known:AddTooltipLines(tooltip, friend)
 	if not lines or not tooltip or not tooltip.AddLine then return false end
 	tooltip:AddLine(" ")
 	for index, text in ipairs(lines) do tooltip:AddLine(text, 1, index == 1 and 0.82 or 1, index == 1 and 0 or 1, true) end
-	self.tooltip, self.tooltipOwner = tooltip, tooltip.GetOwner and tooltip:GetOwner()
+	if tooltip.GetOwner then visibleTooltips[tooltip] = tooltip:GetOwner() end
 	return true
+end
+
+function Known:AddGuildTooltipLines(tooltip, fullName)
+	if Active(BFL:GetModule("PreviewMode"), "IsComponentEnabled", "guild") then return false end
+	return self:AddTooltipLines(tooltip, { type = "wow", name = fullName })
 end
 
 function Known:ShowDialog(friend, clearAll)
@@ -454,9 +641,17 @@ function Known:PopulateMenu(root, friend)
 		local entries = self:GetEntries(subject)
 		local items = { { type = "title", text = BFL.L.KC_TITLE },
 			{ text = BFL.L.KC_ADD, disabled = InCombat(), func = function() self:ShowDialog(subject) end } }
-		for _, entry in ipairs(entries) do
-			local name = entry.name
-			items[#items + 1] = { text = BFL.L.KC_REMOVE:format(name), destructive = true, func = function() self:Remove(subject, name) end }
+		if #entries > 0 then
+			local choices, hasMain = {}, false
+			for _, entry in ipairs(entries) do
+				local name = entry.name
+				hasMain = hasMain or entry.isMain
+				choices[#choices + 1] = { type = "radio", text = name, checked = entry.isMain,
+					func = function() self:SetMain(subject, name) end }
+				items[#items + 1] = { text = BFL.L.KC_REMOVE:format(name), destructive = true, func = function() self:Remove(subject, name) end }
+			end
+			choices[#choices + 1] = { text = BFL.L.KC_CLEAR_MAIN, disabled = not hasMain, func = function() self:SetMain(subject, nil) end }
+			table.insert(items, 3, { text = BFL.L.KC_SELECT_MAIN, children = choices })
 		end
 		items[#items + 1] = { text = BFL.L.KC_CLEAR_CONTACT, destructive = true, func = function() self:ClearContact(subject) end }
 		local store = self:GetStore(false)

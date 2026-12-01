@@ -18,8 +18,9 @@ $compatAllowedPathPatterns = @(
     # This standalone test runs Blizzard's native queue helpers in a mocked
     # environment. tools/ is excluded from deployment and release packages.
     '^tools/BFL-ContextMenuSectionsSmoke\.lua$',
-    # The raid smoke test mocks the native menu call in its own Lua environment.
+    # These smoke tests mock native menu calls within their own Lua environments.
     '^tools/BFL-RaidMenuSmoke\.lua$',
+    '^tools/BFL-RulesetLocationSmoke\.lua$',
     '^Libs/LibSettingsDesigner/'
 )
 

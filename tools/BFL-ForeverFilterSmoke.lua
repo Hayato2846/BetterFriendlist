@@ -132,6 +132,85 @@ local sampleGrouped = tooltipFilter({ nogroup = { multi, { type = "bnet", connec
 V:AssertEqual(#sampleGrouped.nogroup, 2, "A settings sample can compare the All Friends filter")
 V:AssertEqual(env.BetterFriendlistDB.quickFilter, "forever", "The sample filter leaves the live setting intact")
 
+env.IsPreviewFriendOnline = isBrokerFriendOnline
+local bucketFriends = execute(
+	[[return function(filter, friends)
+		local settings = { quickFilter = filter }
+		local groupsData = {}
+		local groupedFriends = { nogroup = {} }
+		local groupCounts = { nogroup = { total = 0, online = 0 } }
+	]]
+	.. between(brokerSource, "\t\tlocal groupIds, assignedGroups = {}, {}", "\n\t\tif sample then")
+	.. "\nfor _, friend in ipairs(friends) do ProcessFriend(friend) end\nreturn groupedFriends\nend",
+	"Broker grouped tooltip presence gate")
+local offlineCharacter = { type = "wow", connected = false }
+local onlineCharacter = { type = "wow", connected = true }
+local nonWoW = { clientProgram = "WTCG", isOnline = true }
+local altWoW = { type = "bnet", connected = true, gameAccountInfo = nonWoW, gameAccounts = { nonWoW, focused } }
+local offlineBNet = { type = "bnet", connected = false, client = "WoW", gameAccountInfo = { clientProgram = "WoW", isOnline = false } }
+local appOnly = { type = "bnet", connected = true, client = "App", gameAccountInfo = allAccounts[3][1] }
+local examples = { offlineCharacter, onlineCharacter, offlineBNet, altWoW, appOnly }
+local function showWoWList(filter)
+	local sample = { settings = { quickFilter = filter } }
+	return tooltipFilter(bucketFriends(filter, examples), sample).nogroup
+end
+local beforeFilter = env.BetterFriendlistDB.quickFilter
+env.BetterFriendlistDB.quickFilter = "all"
+for _, isForever in ipairs({ false, true }) do
+	BFL.IsForever = isForever
+	registry:InvalidateCaches()
+	local wowOnly, wowOnline = showWoWList("wow"), showWoWList("wowonline")
+	V:AssertEqual(#wowOnly, 3, "WoW Only lists online WoW friends and the offline character friend")
+	V:AssertEqual(#wowOnline, 2, "WoW Online keeps only online WoW friends")
+	V:Assert(wowOnly[1] == offlineCharacter and wowOnly[2] == onlineCharacter and wowOnly[3] == altWoW,
+		"The tooltip retains character friends and secondary WoW accounts")
+	V:Assert(wowOnline[1] == onlineCharacter and wowOnline[2] == altWoW,
+		"The tooltip excludes offline characters under WoW Online")
+end
+-- The native GameTooltip fallback also preserves the two WoW filter contracts.
+local fallback = execute(
+	between(brokerSource, "-- Modules/Broker.lua", "-- Tooltip Functions (GameTooltip fallback)")
+		.. between(brokerSource, "local function CreateAdvancedTooltip", "-- LibQTip-2.0 Tooltip")
+		.. "\nreturn CreateAdvancedTooltip", "Broker GameTooltip fallback")
+local savedConnected, savedFriendInfo = env.BNConnected, BFL.GetWoWFriendInfoByIndex
+local savedNormalize = BFL.NormalizeWoWFriendName
+BFL.NormalizeWoWFriendName = function(_, name) return name end
+env.BNConnected = function() return false end
+env.RAID_CLASS_COLORS = {}
+BFL.L.BROKER_ONLINE_FRIENDS_COUNT = "%d/%d"
+BFL.GetWoWFriendInfoByIndex = function(index)
+	return { name = index == 1 and "OnlineWoW" or "OfflineWoW", connected = index == 1 }
+end
+local group = { id = "nogroup", name = "Friends" }
+local savedGroups, savedFriends = BFL.modules.Groups, BFL.modules.FriendsList
+BFL.modules.Groups = {
+	GetDisplayGroups = function() return { nogroup = group } end,
+	GetDisplayOrder = function() return { group }, { nogroup = 1 } end,
+}
+BFL.modules.FriendsList = {
+	CreateDisplayGroupContext = function() return {} end,
+	CollectDisplayGroups = function(_, _, _, ids) ids[1] = "nogroup" end,
+}
+for _, isForever in ipairs({ false, true }) do
+	BFL.IsForever = isForever
+	registry:InvalidateCaches()
+	for _, filter in ipairs({ "wowonline", "wow" }) do
+		env.BetterFriendlistDB.quickFilter = filter
+		local names = {}
+		fallback({ AddLine = function() end, AddDoubleLine = function(_, left)
+			local name = left:match("^  (%w+) ")
+			if name then names[name] = true end
+		end })
+		V:Assert(names.OnlineWoW, "The broker fallback retains online character friends")
+		V:AssertEqual(names.OfflineWoW == true, filter == "wow", "Offline characters appear only under WoW Only")
+	end
+end
+env.BNConnected, BFL.GetWoWFriendInfoByIndex = savedConnected, savedFriendInfo
+BFL.NormalizeWoWFriendName = savedNormalize
+BFL.modules.Groups, BFL.modules.FriendsList = savedGroups, savedFriends
+env.BetterFriendlistDB.quickFilter = beforeFilter
+registry:InvalidateCaches()
+
 local mobile = { type = "bnet", connected = false, client = "BSAp",
 	gameAccountInfo = { clientProgram = "BSAp", isOnline = true }, gameAccounts = { secondary } }
 env.BetterFriendlistDB.treatMobileAsOffline = true
@@ -333,4 +412,60 @@ for _, filter in ipairs(registry:GetVisibleQuickFilters()) do
 end
 quickFilters:SetFilter("availableforqueue")
 V:AssertEqual(dataObject.text, "3", "The closed label falls back to the All Friends count")
+-- Exercise old profiles through startup, the real menu and the Broker click.
+do
+	local retired = { inqueue = true, availableforqueue = true }
+	local searches = 0
+	env.C_BattleNet.SearchFriends = function()
+		searches = searches + 1
+		error("The native friend search is restricted")
+	end
+	BFL.IsMainline = true
+	function BFL:ForceRefreshFriendsList() end
+	env.InCombatLockdown = function() return false end
+	BFL.modules.FriendsList = env.FriendsList
+	BFL.modules.DB = { Get = function() return env.BetterFriendlistDB end }
+	execute("local RequestFriendsListRefresh = function() end\n"
+		.. between(friendsSource, "function FriendsList:SetFilterMode(", "-- Set sort mode"), "FriendsList filter selection")
+	local main = read("BetterFriendlist.lua")
+	execute("local GetQuickFilters = function() return BFL:GetModule('QuickFilters') end\n"
+		.. between(main, "function BetterFriendsFrame_SetQuickFilter(", "-- GROUP MANAGEMENT"), "Shared filter setter")
+	local broker = BFL:GetModule("Broker")
+	execute("local Broker = BFL:GetModule('Broker')\n"
+		.. "local GetDB = function() return BFL:GetModule('DB') end\n"
+		.. between(brokerSource, "function Broker:OnClick(", "-- Public API"), "Broker filter click")
+	for id in pairs(retired) do
+		env.BetterFriendlistDB = {
+			enableBetaFeatures = true,
+			quickFilter = id,
+			quickFilterOrder = { "online", id, "all" },
+			quickFilterVisibility = { [id] = true },
+			quickFilterTags = { team = true },
+		}
+		registry:Initialize()
+		quickFilters:Initialize()
+		local db = env.BetterFriendlistDB
+		V:AssertEqual(db.quickFilter, "all", "Startup saves All in place of " .. id)
+		V:AssertEqual(env.FriendsList.filterMode, "all", "The friends list restores All")
+		V:Assert(db.quickFilterTags.team, "The saved tag filter selection survives")
+		V:AssertEqual(db.quickFilterOrder[2], "all", "The retired slot is removed from the saved order")
+		V:AssertEqual(db.quickFilterVisibility[id], nil, "The retired visibility setting is removed")
+
+		local filtersMenu = menu()
+		quickFilters:PopulateMenu(filtersMenu)
+		V:AssertEqual(filtersMenu.children[1].radios[1].id, "online", "The menu keeps the customized filter order")
+		for _, radio in ipairs(filtersMenu.children[1].radios) do
+			V:Assert(not retired[radio.id], "The menu excludes retired filters")
+		end
+		db.quickFilter = id
+		broker:OnClick(nil, "MiddleButton")
+		V:AssertEqual(db.quickFilter, "all", "An old selection falls back to All even when Online is first")
+		for _ = 1, #registry:GetVisibleQuickFilters() do
+			broker:OnClick(nil, "MiddleButton")
+			V:Assert(not retired[db.quickFilter], "The Broker skips retired filters throughout a full cycle")
+		end
+		V:AssertEqual(db.quickFilter, "all", "The Broker wraps back to All after one full cycle")
+	end
+	V:AssertEqual(searches, 0, "Startup, the menu and Broker never call the restricted Blizzard search")
+end
 io.write("[OK] Forever filter smoke: " .. assertions .. " assertions, including real menu, list, broker count and tooltip paths\n")

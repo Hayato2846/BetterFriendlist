@@ -78,6 +78,12 @@ local CUSTOM_COLOR_KEYS = {
 	iconColor = true,
 }
 
+local ATROCITY_COLOR_KEYS = {
+	panel = "window", popup = "window", panelSoft = "panel", inset = "panel",
+	control = "control", tab = "control", border = "border", controlBorder = "border",
+	borderSoft = "border", borderMuted = "border", rowHover = "hover",
+}
+
 local function Clamp(value, minValue, maxValue)
 	value = tonumber(value)
 	if value == nil then
@@ -140,7 +146,7 @@ local function ToArray(color, fallback)
 	if not color then
 		return fallback and CopyArray(fallback) or nil
 	end
-	return { color.r, color.g, color.b, color.a ~= nil and color.a or 1 }
+	return { color.r or color[1], color.g or color[2], color.b or color[3], color.a or color[4] or 1 }
 end
 
 local function WithAlpha(color, alpha)
@@ -590,6 +596,40 @@ function ThemePalette:ApplyToColors(colors, baseColors, sample)
 	end
 
 	local theme = sample and sample.theme or (BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or "blizzard")
+	if theme == "atrocity" then
+		local skin = BFL:GetModule("AtrocitySkin")
+		local palette, settings
+		if skin then palette, settings = skin:GetPalette() end
+		if not palette then return end
+		for token, key in pairs(ATROCITY_COLOR_KEYS) do
+			local color = settings and (key == "window" and settings.BackdropColor or key == "border" and settings.BorderColor)
+			colors[token] = ToArray(color or palette[key], baseColors[token])
+		end
+		local accent = ToArray(palette.brand, baseColors.accent)
+		local selected = Clamp(tonumber(palette.selectedA) or 0.35, 0, 1)
+		colors.accent = WithAlpha(accent, 0.90)
+		colors.accentSoft = WithAlpha(accent, 0.22)
+		colors.accentState = WithAlpha(accent, selected)
+		colors.gold = WithAlpha(Lighten(accent, 0.28), 1)
+		colors.icon = WithAlpha(accent, 0.90)
+		colors.iconHover = WithAlpha(Lighten(accent, 0.28), 1)
+		colors.iconDown = WithAlpha(Darken(accent, 0.18), 1)
+		colors.controlBorderHover = WithAlpha(accent, 0.75)
+		colors.controlHover = ToArray(MixColor(colors.control, colors.rowHover, 0.14), colors.control)
+		colors.controlDown = ToArray(MixColor(colors.control, accent, selected), colors.control)
+		colors.tabHover = colors.controlHover
+		colors.rowDown = colors.accentState
+		colors.sliderThumb = colors.accent
+		colors.scrollThumb = colors.accentState
+		colors.scrollThumbHover = WithAlpha(accent, 0.64)
+		colors.scrollThumbDown = colors.accent
+		return
+	end
+	if theme == "msuf" then
+		local MSUFSkin = BFL:GetModule("MSUFSkin")
+		if MSUFSkin then MSUFSkin:ApplyPalette(colors) end
+		return
+	end
 	if theme ~= "dark" and theme ~= "custom" then
 		return
 	end

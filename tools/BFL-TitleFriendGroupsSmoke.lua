@@ -20,6 +20,7 @@ local env = setmetatable({
 	Enum = { BattleNetFriendLevel = { Title = 3 } },
 	BetterFriendlistDB = {
 		titleFriendNotes = store,
+		nicknames = { bnet_77 = "Unverified old alias", bnet_unknown = "Unverified shared alias" },
 		friendGroups = { bnet_150 = { "orphan" }, [legacyKey] = { "group2" },
 			["bnet_title_name:Old Name"] = { "orphan" }, ["bnet_Friend#1234"] = { "regular" } },
 	},
@@ -119,11 +120,12 @@ env.BetterFriendlistDB.nicknames = { bnet_77 = "Unverified previous-session nick
 local blankToken = token(blank)
 check(db:AddFriendToGroup("bnet_77", "group1"), "assign a group by ID")
 check(env.BetterFriendlistDB.friendGroups["bnet_title_" .. blankToken][1] == "group1", "persist the group against the marker")
-check(db:GetNickname("bnet_77") == nil, "a session-only ID cannot supply an old nickname")
-check(db:SetNickname("bnet_unknown", "Wrong target") == false, "an unknown contact cannot receive a shared nickname")
+check(db:GetNickname("bnet_77") == nil and db:GetNickname("bnet_unknown") == nil,
+	"old session-only and unknown keys never supply an alias")
+check(db:SetNickname("bnet_unknown", "Wrong target") == false, "an unknown contact cannot receive a shared alias")
 local blankNicknameKey = db:GetNicknameKey("bnet_77")
-check(db:SetNickname("bnet_77", "Verified nickname", blankNicknameKey), "save the nickname with the same unique marker")
-check(db:GetNickname("bnet_77") == "Verified nickname", "the verified Title Friend displays its nickname")
+check(db:SetNickname("bnet_77", "Verified alias", blankNicknameKey), "save the nickname with the same unique marker")
+check(db:GetNickname("bnet_77") == "Verified alias", "the verified Title Friend displays its alias")
 
 titleNotes = relog()
 long.bnetAccountID, blank.bnetAccountID = 199, 150
@@ -143,12 +145,11 @@ titleNotes = relog()
 check(notes.GetBNetDisplayNote(long) == fullNote, "recover exact original text from the previously saved backup")
 titleNotes:Process()
 check(db:GetFriendGroups("bnet_150")[1] == "group1" and #db:GetFriendGroups("bnet_199") == 0, "new session IDs don't change group identity")
-check(db:GetNickname("bnet_150") == "Verified nickname" and db:GetNickname("bnet_199") == nil,
-	"the nickname follows the Title Friend across session ID changes")
+check(db:GetNickname("bnet_150") == "Verified alias" and db:GetNickname("bnet_199") == nil,
+	"the alias follows the Title Friend across session ID changes")
 check(db:SetNickname("bnet_199", "Wrong contact", blankNicknameKey) == false,
-	"confirming the edit cannot overwrite a different Title Friend's nickname")
-check(env.BetterFriendlistDB.nicknames.bnet_77 == "Unverified previous-session nickname",
-	"ambiguous old nicknames stay stored")
+	"a popup carrying an older identity cannot rename a different Title Friend")
+check(env.BetterFriendlistDB.nicknames.bnet_77 == "Unverified previous-session nickname", "ambiguous old nicknames stay stored")
 check(env.BetterFriendlistDB.friendGroups.bnet_150[1] == "orphan", "keep ambiguous old data for recovery")
 check(notes.GetBNetDisplayNote(regular) == "unrelated", "normal friends keep their native notes")
 check(titleNotes:ShowEditor(199, "Title Friend"), "normal menu opens the BFL note editor")

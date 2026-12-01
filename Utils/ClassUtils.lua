@@ -5,6 +5,12 @@ local ClassUtils = {}
 BFL.ClassUtils = ClassUtils
 
 local FALLBACK_COLOR = { r = 1, g = 1, b = 1 }
+local CLASS_ATLAS_OPTIONS = { resetTexCoords = true }
+
+function ClassUtils:ApplyClassAtlas(texture, classFile)
+	local atlas = classFile and GetClassAtlas and GetClassAtlas(classFile)
+	return atlas and BFL.HasAtlas(atlas) and BFL.SetTextureOrAtlas(texture, atlas, nil, false, CLASS_ATLAS_OPTIONS)
+end
 local CLASS_ID_TO_FILE = {
 	[1] = "WARRIOR", [2] = "PALADIN", [3] = "HUNTER", [4] = "ROGUE", [5] = "PRIEST",
 	[6] = "DEATHKNIGHT", [7] = "SHAMAN", [8] = "MAGE", [9] = "WARLOCK", [10] = "MONK",
@@ -16,6 +22,18 @@ local MAX_CLASS_ID = 13
 
 local function IsSecret(value)
 	return BFL.IsSecret and BFL:IsSecret(value)
+end
+
+function ClassUtils:ApplyClassIcon(texture, classFile, settings, preferAtlas, fallbackTexture)
+	if IsSecret(classFile) or type(classFile) ~= "string" or classFile == "" then return false end
+	local packs = BFL:GetModule("ClassIconPacks")
+	if packs and packs:Apply(texture, classFile, settings) then return true end
+	if preferAtlas and self:ApplyClassAtlas(texture, classFile) then return true end
+	local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
+	if not coords then return false end
+	texture:SetTexture(fallbackTexture or "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+	texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+	return true
 end
 
 local function IsReadableTable(value)

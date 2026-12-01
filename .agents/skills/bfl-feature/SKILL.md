@@ -1,6 +1,6 @@
 ---
 name: bfl-feature
-description: Implement and hand off BetterFriendlist features and fixes, or prepare BFL releases and client deployments. Includes visual verification when the UI changes.
+description: Implement and hand off BetterFriendlist features and fixes, write or review player-facing changelogs, and prepare BFL releases and client deployments. Includes visual verification when the UI changes.
 ---
 
 # BFL Feature

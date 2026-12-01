@@ -34,9 +34,9 @@ local function ClearDefinition(frame)
 	surface.nativeClearBackdrop(frame)
 end
 
-local function SetDefinition(frame, definition)
+local function SetDefinition(frame, definition, separateEdges)
 	local surface = frame.BFL_SlicedBackdrop
-	if not CanSlice(definition) then
+	if separateEdges or not CanSlice(definition) then
 		if surface.definition then
 			ClearDefinition(frame)
 		end
@@ -162,13 +162,17 @@ local function Install(frame)
 end
 
 -- Opt in only at BFL-owned surface creation sites, before applying the flat style.
-function BFL.SetOwnedBackdrop(frame, definition)
-	if not frame.BFL_SlicedBackdrop and sliceAvailable ~= false and CanSlice(definition)
+function BFL.SetOwnedBackdrop(frame, definition, separateEdges)
+	if not separateEdges and not frame.BFL_SlicedBackdrop and sliceAvailable ~= false and CanSlice(definition)
 		and frame.CreateTexture and frame.ClearBackdrop and frame.GetBackdrop
 		and frame.GetBackdropColor and frame.GetBackdropBorderColor
 		and (not InCombatLockdown or not InCombatLockdown()) and IsAccessible(frame)
 	then
 		Install(frame)
 	end
-	frame:SetBackdrop(definition)
+	if separateEdges and frame.BFL_SlicedBackdrop then
+		SetDefinition(frame, definition, true)
+	else
+		frame:SetBackdrop(definition)
+	end
 end

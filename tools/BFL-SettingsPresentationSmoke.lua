@@ -26,6 +26,45 @@ check(env.BetterFriendlistDB.enableSettingsCenterBeta==true,"routing rewrote an 
 local toc=read("BetterFriendlist.toc")
 check(not toc:find("LibSettingsDesigner",1,true) and not toc:find("Modules\\SettingsDesigner.lua",1,true),"retired Center still loads")
 check(not read("Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
+-- Table routes through the existing Settings window without creating general controls.
+do
+ local oldReview=modules.LegacySettingsReview
+ local oldTable=modules.TableView
+ local previous={Hide=function(self) self.hidden=true end}
+ local current={Hide=function(self) self.hidden=true end}
+ local tab={components={previous}}
+ local collects,layouts=0,0
+ local editor={}
+ function editor:Build(parent,rows,onLayoutChanged)
+  check(parent==tab,"the Table editor uses the active General tab container")
+  collects=collects+1
+  rows[1]=current
+  self.onLayoutChanged=onLayoutChanged
+ end
+ modules.TableView={IsActive=function() return true end}
+ modules.TableSettings=editor
+ modules.LegacySettingsReview={active=true,route="table"}
+ local pageSettings={}
+ function pageSettings:ShowLegacy(category,anchor) self.anchor=anchor end
+ local pageEnv=setmetatable({
+  BFL=BFL,Settings=pageSettings,settingsFrame={ContentScrollFrame={Content={GeneralTab=tab}}},
+  Components=setmetatable({},{__index=function() error("Table opened an unrelated Settings control") end}),
+  GetDB=function() return {} end,
+  NotifyLegacyReviewTabBuilt=function(parent)
+   check(parent==tab and tab.components[1]==current,"only current Table rows reach the shared Settings layout")
+   layouts=layouts+1
+  end,
+ },{__index=_G})
+ for _,n in ipairs({"ShowLegacyReview","RefreshTablePage","RefreshGeneralTab"}) do method("Modules/Settings.lua","Settings",n,pageEnv) end
+ pageSettings:ShowLegacyReview("table")
+ check(pageSettings.anchor=="table","the direct Table route skips the Settings home page")
+ check(pageSettings:RefreshGeneralTab() and previous.hidden,"the Table route replaces visible general controls")
+ check(pageSettings:RefreshGeneralTab() and not current.hidden and collects==2,"reopening retains displayed Table rows")
+ editor.onLayoutChanged()
+ check(layouts==3,"editor layout changes use the same shared Settings route")
+ modules.TableSettings=nil
+ modules.TableView,modules.LegacySettingsReview=oldTable,oldReview
+end
 local hints={frame={Hide=function() end}}
 local hintEnv=setmetatable({BFL=BFL,FeatureHints=hints,HasAction=function() return true end},{__index=_G})
 method("Modules/FeatureHints.lua","FeatureHints","OpenEntry",hintEnv)
@@ -132,14 +171,24 @@ review.active=true;review.guideRowsByFrame={};review.route="friendTabs"
 review.IsHelpInteractionLocked=function() return false end
 review.GetHoveredGuideRow=function() return hoverRow end
 review.GetGuideSlot=function() return 1 end
-review.ShowSettingHelp=function() end
+review.ShowSettingHelp=function(self, _, _, highlight) self.previewHighlighted=highlight end
 review.ShowSettingHelpHighlight=function() review.highlighted=true end
+method("Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
 method("Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
 review:UpdateSettingHelpHover()
 check(review.highlighted,"Friend Tabs settings suppress their hover highlight")
 review.highlighted=false;hoverRow.BFL_SettingsExactSlots=true
 review:UpdateSettingHelpHover()
 check(not review.highlighted,"sortable tab visibility/order fields lost their deliberate hover exception")
+review.route = "headers"
+hoverRow.BFL_SuppressSettingHover = true
+tint:Show()
+review:UpdateSettingHelpHover()
+check(not review.highlighted and not tint.shown and review.previewHighlighted == false,
+	"group controls display a hover highlight in the list or preview")
+hoverRow.BFL_SuppressSettingHover = nil
+review:UpdateSettingHelpHover()
+check(review.highlighted and review.previewHighlighted,"ordinary settings on the groups page lost their hover highlight")
 -- Layout/reopening restores native portrait corners even after the first skin.
 local elvSource=read("Modules/ElvUISkin.lua")
 local headerStart=assert(elvSource:find("local function SkinSettingsPreviewHeader(",1,true))
@@ -212,4 +261,72 @@ for _,mode in ipairs({{true,true},{true,false},{false,false}}) do
  toggle.normal.alpha=1;style:SkinActions({toggle})
  check(toggle.normal.alpha==0 and toggle.surfaceShown,"preview skin is lost on a repeated refresh")
 end
+-- Welcome text uses the same formatter in chat and in its Settings comparison.
+method("Core.lua","BFL","GetWelcomeMessage",env)
+BFL.VERSION="3.2.0"
+BFL.L.CORE_LOADED="|cff00ff00BetterFriendlist v%s%s|r. Report on Discord"
+function BFL:GetThemeAccentColorCode(fallback) return theme=="custom" and "|cff00ccaa" or "|cff"..fallback end
+theme="custom"
+check(BFL:GetWelcomeMessage(" (WoW Forever)")=="|cff00ccaaBetterFriendlist v3.2.0 (WoW Forever)|r. Report on Discord",
+ "welcome text keeps a hardcoded green in Custom")
+theme="blizzard"
+check(BFL:GetWelcomeMessage():find("|cff00ff00",1,true)==1,"Blizzard welcome text loses its original color")
+check(read("Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
+
+-- The basic filter and sort choices are available without Beta Features.
+local settingsSource = read("Modules/Settings.lua")
+local favorites = assert(settingsSource:find('RegisterLegacySection(self, "showFavoritesGroup"', 1, true))
+local first = assert(settingsSource:find('\n\tif IsLegacyReviewActive()', favorites, true))
+local last = assert(settingsSource:find('\n\t-- Recently Added Group checkbox', first, true))
+local beta, tertiary = false, false
+local inline = {
+	allFrames = {},
+	tab = {},
+	self = settings,
+	L = setmetatable({}, { __index = function(_, key) return key end }),
+	IsLegacyReviewActive = function() return true end,
+}
+inline.DB = { Get = function(_, key, fallback)
+	if key == "enableBetaFeatures" then return beta end
+	return fallback
+end }
+inline.Components = {
+	CreateDropdown = function(_, _, label, _, _, setter)
+		return { label = label, setter = setter, SetTooltip = function() end }
+	end,
+	CreateCheckbox = function(_, _, opts) return { label = opts.label, setter = opts.callback } end,
+}
+local friends = {
+	sortMode = "status",
+	secondarySort = "name",
+	filterMode = "all",
+	SetFilterMode = function(self, id) self.filterMode = id end,
+	IsTertiarySortEnabled = function() return tertiary end,
+}
+local registry = {
+	GetVisibleSorters = function() return { { name = "Name", id = "name" } } end,
+	GetVisibleQuickFilters = function() return { { name = "Retail Only", id = "retail" } } end,
+}
+inline.BFL = { GetModule = function(_, name)
+	if name == "FriendsList" then return friends end
+	if name == "FilterSortRegistry" then return registry end
+end }
+function settings:RefreshGeneralTab() self.inlineRefreshed = true end
+local build = assert(load(settingsSource:sub(first, last - 1), "Inline filter controls", "t", setmetatable(inline, { __index = _G })))
+build()
+check(#inline.allFrames == 4 and inline.allFrames[4].label == "SETTINGS_QUICK_FILTER",
+	"the basic sort controls and QuickFilter are available with beta disabled")
+inline.allFrames = {}
+beta = true
+build()
+check(#inline.allFrames == 4 and inline.allFrames[4].label == "SETTINGS_QUICK_FILTER",
+	"the basic controls stay available with beta enabled")
+inline.allFrames = {}
+tertiary = true
+build()
+check(#inline.allFrames == 5 and inline.allFrames[4].label == "SORT_TERTIARY_LABEL",
+	"the third sorter appears when it is enabled")
+inline.allFrames[5].setter("retail")
+check(friends.filterMode == "retail" and settings.inlineRefreshed, "visible QuickFilter applies its selection")
+check(inline.DB:Get("enableInGameGroup", false) == false, "QuickFilter unexpectedly changes In-Game group membership")
 io.write(string.format("PASS: Settings retirement, private dialog themes, Assist All and list icons (%d checks)\n",checks))

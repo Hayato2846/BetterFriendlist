@@ -6,6 +6,7 @@ local whoRows = {}
 local brokerLayers = {}
 local messageLayers = {}
 local menuLinks = {}
+local menuGamepadClicks = {}
 local heldLinks, linkLayers = {}, {}
 local watchesRelease = false
 local dragTracker, linkDrag
@@ -41,6 +42,10 @@ local rowsByLayer = {}
 local linkText = string.rep("M", 64)
 local DOUBLE_CLICK_WINDOW = 0.3
 
+function FriendMenu:GetGamepadRow(control)
+	return rowsByLayer[control]
+end
+
 local function IsStreamerChatLinkClick()
 	local streamer = BFL.StreamerMode
 	return streamer and streamer:IsActive() and IsModifiedClick and IsModifiedClick("CHATLINK") == true
@@ -59,11 +64,15 @@ local function BindCharacterLink(text, name)
 	text:SetFormattedText("|Hplayer:%s|h%s|h", name, linkText)
 end
 
+local function IsBattleNetAccountID(id)
+	return not BFL:IsSecret(id) and type(id) == "number" and id > 0 and id < math.huge and id % 1 == 0
+end
+
 local function BindLink(friends, friend, text, isBroker)
 	if not friends:IsReadableInviteRecord(friend) or friend._isMock then return false end
 	if friend.type == "bnet" then
 		local id, name = friend.bnetAccountID, friend.accountName
-		if BFL:IsSecret(id) or type(id) ~= "number" or id <= 0 or id >= math.huge or id % 1 ~= 0 then return false end
+		if not IsBattleNetAccountID(id) then return false end
 		if isBroker then
 			-- The broker display name can be a fallback label. Use the API name for the link.
 			local account = friend.accountInfo
@@ -224,7 +233,7 @@ local function CreateLinkLayer(row, template)
 	text:SetAlpha(0)
 	text:SetPoint("TOPLEFT", hit, "TOPLEFT")
 	text:SetPoint("BOTTOMRIGHT", hit, "BOTTOMRIGHT")
-	local state = { hit = hit, text = text }
+	local state = { hit = hit, text = text, owner = row }
 	linkLayers[hit] = state
 	linkLayers[text] = state
 	if hit.HookScript then
@@ -491,6 +500,20 @@ function FriendMenu:ShowWhisperUnavailable()
 	end
 end
 
+local function ClearGamepadLink(button)
+	local click = menuGamepadClicks[button]
+	if not click then return end
+	if button.OnSmartNavClick == click.handler then button.OnSmartNavClick = click.previous end
+	if click.catch and click.catch.OnSmartNavClick == click.handler then click.catch.OnSmartNavClick = nil end
+	menuGamepadClicks[button] = nil
+end
+
+function FriendMenu:IsGamepadSendMessageControl(panel, button)
+	local send = panel.SendMessageButton
+	local state = send and messageLayers[send]
+	return send == button or (state and (state.catch == button or state.hit == button))
+end
+
 local function RefreshMenuLink(state)
 	if state.menu and CanRouteLink() and CanUseLink(state) and not (IsModifiedClick and IsModifiedClick("CHATLINK"))
 		and (not BFL.CanSendWhisper or BFL.CanSendWhisper())
@@ -521,26 +544,34 @@ local function CreateMenuLink(button)
 	return state
 end
 
-local function AddWhisperMenuItem(self, root, label, bindLink, identity)
+local function AddWhisperMenuItem(self, root, label, bindLink, identity, friend, isCharacterContext)
 	local canWhisper = not BFL.CanSendWhisper or BFL.CanSendWhisper()
 	local restriction = not canWhisper and BFL.GetAgeVerificationRestrictionTooltip
 		and BFL.GetAgeVerificationRestrictionTooltip()
-	local element = BFL.CreateMenuButton(root, label, function() self:ShowWhisperUnavailable() end, {
+	local element = BFL.CreateMenuButton(root, label, function(_, input, menu)
+		if BFL.IsForever and GAMEPAD_FACE_BOTTOM and input and input.buttonName == GAMEPAD_FACE_BOTTOM then
+			local gamepad = BFL:GetModule("ForeverGamepad")
+			if gamepad and gamepad:WhisperFromMenu(menu, friend, isCharacterContext, identity) then return end
+			return MenuResponse.Open
+		end
+		self:ShowWhisperUnavailable()
+	end, {
 		enabled = canWhisper,
 		tooltip = restriction,
 		tooltipTitle = label,
 	})
-	if not canWhisper or type(SetItemRef) ~= "function" or not element
+	if not canWhisper or not element
 		or not element.AddInitializer or not element.AddResetter
 	then return end
 
 	element:AddInitializer(function(button, _, menu)
+		ClearGamepadLink(button)
 		local state = menuLinks[button]
 		if state then
 			state.menu = nil
 			HideClickLayers(state)
 		end
-		if not CanRouteLink() or not menu or not menu.Close then return end
+		if type(SetItemRef) ~= "function" or not CanRouteLink() or not menu or not menu.Close then return end
 		if state == nil then
 			local ok, created = pcall(CreateMenuLink, button)
 			state = ok and created or false
@@ -559,9 +590,28 @@ local function AddWhisperMenuItem(self, root, label, bindLink, identity)
 		state.menu = menu
 		RefreshMenuLink(state)
 	end)
+	if BFL.IsForever and GAMEPAD_FACE_BOTTOM and MenuInputContext and MenuResponse then
+		element:AddInitializer(function(button, description, menu)
+			local gamepad = BFL:GetModule("ForeverGamepad")
+			if not gamepad or not gamepad:IsActive() or not gamepad:OwnsMenu(menu) or not description.Pick then return end
+			local state = menuLinks[button]
+			local catch = state and state.catch
+			local function OnGamepadClick()
+				if not gamepad:IsActive() then return end
+				-- Pick uses the menu responder and its normal close path. The
+				-- button name tags this input without clicking the mouse layer.
+				description:Pick(MenuInputContext.MouseButton, GAMEPAD_FACE_BOTTOM)
+			end
+			menuGamepadClicks[button] = { handler = OnGamepadClick, previous = button.OnSmartNavClick, catch = catch }
+			button.OnSmartNavClick = OnGamepadClick
+			if catch then catch.OnSmartNavClick = OnGamepadClick end
+		end)
+	end
 	element:AddResetter(function(button)
+		ClearGamepadLink(button)
 		local state = menuLinks[button]
 		if state then
+			SetLinkIdentity(state, nil)
 			state.menu = nil
 			HideClickLayers(state)
 		end
@@ -573,7 +623,7 @@ function FriendMenu:AddCharacterWhisperMenuItem(root, name, label)
 		if not SafeName(name) then return false end
 		BindCharacterLink(text, name)
 		return true
-	end)
+	end, nil, { type = "wow", name = name }, true)
 end
 
 function FriendMenu:AddFriendWhisperMenuItem(root, friend, isBroker, label, identity)
@@ -588,7 +638,7 @@ function FriendMenu:AddFriendWhisperMenuItem(root, friend, isBroker, label, iden
 		end
 		BindCharacterLink(text, identity.name)
 		return true
-	end, identity)
+	end, identity, friend)
 end
 
 local function CreateMessageLayers(button)
@@ -714,6 +764,56 @@ function FriendMenu:UpdateBrokerRow(row, friend, whisperOnly)
 	state.friend = friend
 	state.whisperOnly = whisperOnly
 	RefreshBrokerLayer(state)
+end
+
+function FriendMenu:GetGamepadWhisperTarget(friend, isCharacterContext, identity)
+	local friends = BFL:GetModule("FriendsList")
+	if not friends or not friends:IsReadableInviteRecord(friend) or BFL:IsSecret(friend._isMock)
+		or friend._isMock or not ChatFrameUtil
+	then return false end
+	local kind = friends:GetReadableInviteField(friend, "type")
+	if (kind ~= "wow" and kind ~= "bnet") or not CanWhisper(friend, isCharacterContext and kind == "wow") then return false end
+	local resolved
+	if not isCharacterContext then
+		if identity == nil then identity = BFL.FriendActions.Capture(friend) end
+		resolved = BFL.FriendActions.Resolve(identity)
+		if not resolved or identity.kind ~= kind then return false end
+	end
+	if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then
+		local restricted = C_ChatInfo.InChatMessagingLockdown()
+		if BFL:IsSecret(restricted) or restricted then return false end
+	end
+
+	if kind == "wow" and ChatFrameUtil.SendTell then
+		local name = isCharacterContext and friends:GetReadableInviteField(friend, "name") or identity and identity.name
+		if not SafeName(name) then return false end
+		return ChatFrameUtil.SendTell, name
+	end
+	if kind ~= "bnet" or not ChatFrameUtil.SendBNetTell or not BNet_GetBNetIDAccount
+		or not (C_BattleNet and C_BattleNet.GetAccountInfoByID)
+	then return false end
+
+	local accountID = identity and identity.id
+	if not IsBattleNetAccountID(accountID) then return false end
+	local account = resolved
+	local name = friends:GetReadableInviteField(account, "accountName")
+	local resolvedID = SafeName(name) and BNet_GetBNetIDAccount(name)
+	if BFL:IsSecret(resolvedID) or resolvedID ~= accountID then
+		-- Blizzard accepts plain BattleTags, but names can be shared.
+		local tag = friends:GetReadableInviteField(account, "battleTag")
+		if not SafeName(tag) then return false end
+		name = tag:match("^(.+)#%d+$")
+		resolvedID = SafeName(name) and BNet_GetBNetIDAccount(name)
+	end
+	if BFL:IsSecret(resolvedID) or resolvedID ~= accountID then return false end
+	return ChatFrameUtil.SendBNetTell, name
+end
+
+function FriendMenu:OpenGamepadWhisper(friend, isCharacterContext, identity)
+	local sendTell, name = self:GetGamepadWhisperTarget(friend, isCharacterContext, identity)
+	if not sendTell then return false end
+	sendTell(name)
+	return true
 end
 
 function FriendMenu:UpdateRow(friends, row, friend, isWho)
@@ -846,13 +946,15 @@ function FriendMenu:GetMenuFriend(context, isBNet)
 	if not friend then return end
 
 	if isBNet and friend.type == "bnet" then
-		local id = context.bnetIDAccount
-		if BFL:IsSecret(id) or (type(id) ~= "number" and type(id) ~= "string") then return nil, nil, true end
-		local account = friends:GetReadableInviteField(context, "accountInfo")
+		local id = friends:GetReadableInviteField(context, "bnetIDAccount")
+		if type(id) ~= "number" and type(id) ~= "string" then return nil, nil, true end
+		id = tonumber(id)
+		if not IsBattleNetAccountID(id) or id ~= friends:GetReadableInviteField(friend, "bnetAccountID") then return nil, nil, true end
 		local tag = friends:GetReadableInviteField(context, "battleTag")
-			or (account and friends:GetReadableInviteField(account, "battleTag"))
-		if SafeName(tag) and tag ~= friends:GetReadableInviteField(friend, "battleTag") then return nil, nil, true end
-		if tonumber(id) == friend.bnetAccountID then return row, friend end
+			or friends:GetReadableInviteField(friends:GetReadableInviteField(context, "accountInfo"), "battleTag")
+		local friendTag = friends:GetReadableInviteField(friend, "battleTag")
+		if SafeName(tag) and tag ~= friendTag then return nil, nil, true end
+		return row, friend
 	elseif not isBNet and friend.type == "wow" then
 		local name = context.name
 		if SafeName(name) then
@@ -912,11 +1014,14 @@ function FriendMenu:Initialize()
 						for _, held in pairs(heldLinks) do if held == state then return end end
 						state.blocked = nil
 						local friends = BFL:GetModule("FriendsList")
-						if friends then
-							friends:RenderDisplay()
-							friends:UpdateSendMessageButton()
+						local owner = state.owner
+						if friends and layers[owner] == state then
+							local friend = owner.friendData
+							if owner:IsVisible() and friend then self:UpdateRow(friends, owner, friend) end
+						else
+							if friends and messageLayers[owner] == state then friends:UpdateSendMessageButton() end
+							self:RefreshClickRouting()
 						end
-						self:RefreshClickRouting()
 					end)
 				end
 			end

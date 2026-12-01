@@ -910,115 +910,12 @@ end
 	This hides the user's real BattleTag for screenshots
 ]]
 function PreviewMode:ApplyMockBattleTag()
-	local bnetFrame = self:GetBattleNetFrame()
-	if not bnetFrame or not bnetFrame.Tag then
-		-- BFL:DebugPrint("|cffff0000PreviewMode:|r BattleNetFrame not found!")
-		return
-	end
-	local StreamerMode = BFL:GetModule("StreamerMode")
-	if StreamerMode and StreamerMode.IsActive and StreamerMode:IsActive() then
-		if StreamerMode.UpdateState then
-			StreamerMode:UpdateState()
-		end
-		return
-	end
-
-	-- Store original BattleTag text for restoration
-	if not self.originalBattleTag then
-		self.originalBattleTag = bnetFrame.Tag:GetText()
-	end
-
-	-- Format mock BattleTag like the original (with colored suffix)
-	local mockTag = self.MOCK_BATTLETAG
-	local symbol = string.find(mockTag, "#")
-	if symbol then
-		local suffix = string.sub(mockTag, symbol)
-		mockTag = string.sub(mockTag, 1, symbol - 1) .. "|cff416380" .. suffix .. "|r"
-	end
-
-	-- Apply mock BattleTag
-	bnetFrame.Tag:SetText(mockTag)
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	if FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() and FriendsUI.RefreshBattleTag then
-		FriendsUI:RefreshBattleTag()
-	end
-
-	-- Hook the FrameInitializer to prevent it from overwriting our mock tag
-	local FrameInitializer = BFL:GetModule("FrameInitializer")
-	if FrameInitializer and not self.originalInitializeBattlenetFrame then
-		self.originalInitializeBattlenetFrame = FrameInitializer.InitializeBattlenetFrame
-
-		FrameInitializer.InitializeBattlenetFrame = function(initSelf, frame)
-			-- Call original function first
-			if PreviewMode.originalInitializeBattlenetFrame then
-				PreviewMode.originalInitializeBattlenetFrame(initSelf, frame)
-			end
-
-			-- Only the BattleTag fixture owns this text. Other isolated preview
-			-- profiles must leave the real account header untouched.
-			if PreviewMode:IsComponentEnabled("battletag") then
-				local StreamerMode = BFL:GetModule("StreamerMode")
-				if StreamerMode and StreamerMode.IsActive and StreamerMode:IsActive() then
-					if StreamerMode.UpdateState then
-						StreamerMode:UpdateState()
-					end
-					return
-				end
-				local bnFrame = PreviewMode:GetBattleNetFrame()
-				if bnFrame and bnFrame.Tag then
-					local mockTag = PreviewMode.MOCK_BATTLETAG
-					local sym = string.find(mockTag, "#")
-					if sym then
-						local suf = string.sub(mockTag, sym)
-						mockTag = string.sub(mockTag, 1, sym - 1) .. "|cff416380" .. suf .. "|r"
-					end
-					bnFrame.Tag:SetText(mockTag)
-				end
-			end
-		end
-	end
-
-	-- BFL:DebugPrint("|cff00ffffPreviewMode:|r Applied mock BattleTag: " .. self.MOCK_BATTLETAG)
+	if BFL.FrameInitializer then BFL.FrameInitializer:RefreshBattleTag(BetterFriendsFrame) end
 end
 
---[[
-	Restore the original BattleTag
-]]
 function PreviewMode:RestoreBattleTag()
-	local bnetFrame = self:GetBattleNetFrame()
-	if not bnetFrame or not bnetFrame.Tag then
-		return
-	end
-
-	-- Restore original InitializeBattlenetFrame function
-	local FrameInitializer = BFL:GetModule("FrameInitializer")
-	if FrameInitializer and self.originalInitializeBattlenetFrame then
-		FrameInitializer.InitializeBattlenetFrame = self.originalInitializeBattlenetFrame
-		self.originalInitializeBattlenetFrame = nil
-	end
-
-	-- Restore original BattleTag if we saved it
-	if self.originalBattleTag then
-		bnetFrame.Tag:SetText(self.originalBattleTag)
-		self.originalBattleTag = nil
-		-- BFL:DebugPrint("|cff00ffffPreviewMode:|r Restored original BattleTag")
-	else
-		-- If we don't have the original, refresh from API
-		local _, battleTag = BNGetInfo()
-		if battleTag then
-			local symbol = string.find(battleTag, "#")
-			if symbol then
-				local suffix = string.sub(battleTag, symbol)
-				battleTag = string.sub(battleTag, 1, symbol - 1) .. "|cff416380" .. suffix .. "|r"
-			end
-			bnetFrame.Tag:SetText(battleTag)
-		end
-	end
-
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	if FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() and FriendsUI.RefreshBattleTag then
-		FriendsUI:RefreshBattleTag()
-	end
+	self.activeComponents.battletag = nil
+	if BFL.FrameInitializer then BFL.FrameInitializer:RefreshBattleTag(BetterFriendsFrame) end
 end
 
 -- ============================================
