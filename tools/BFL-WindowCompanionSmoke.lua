@@ -120,6 +120,20 @@ addons = { BetterFriendlist_RaidTools = "DISABLED" }
 BFL, loads = NewCore(addons)
 check(not BFL:IsWindowAvailable("RaidTools") and BFL:GetWindow("RaidTools") == nil, "a disabled window companion is unavailable")
 
+-- Settings and the tag editor call the icon picker through core, which loads it on first use.
+local shown
+addons = { BetterFriendlist_IconSelector = "demand" }
+BFL = NewCore(addons, {
+	BetterFriendlist_IconSelector = function(B)
+		B:RegisterModule("IconSelector", { Show = function(_, ...) shown = { ... } end })
+	end,
+})
+BFL.ShowIconSelector("owner", "icon", "callback")
+check(shown and shown[1] == "owner" and shown[3] == "callback", "BFL.ShowIconSelector opens the picker from its companion")
+addons.BetterFriendlist_IconSelector = "DISABLED"
+check(NewCore(addons).ShowIconSelector("owner") == nil, "BFL.ShowIconSelector does nothing when the picker is disabled")
+check(not read("BetterFriendlist_IconSelector/Modules/IconSelector.lua"):find("function BFL%."), "the picker defines no BFL functions that core callers need before it loads")
+
 -- Packaging: every registered window is a LoadOnDemand companion that core no longer loads.
 local mainToc = read("BetterFriendlist.toc")
 local pkgmeta = read(".pkgmeta")

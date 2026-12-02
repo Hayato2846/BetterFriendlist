@@ -75,7 +75,6 @@ Modules\TagChips.lua
 Modules\FriendTagEditor.lua
 Modules\ContactMemory.lua
 Modules\FilterSortRegistry.lua
-Modules\IconSelector.lua
 Modules\NewFeatureBadge.lua
 Modules\Changelog.lua
 Modules\FrameSettings.lua

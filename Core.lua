@@ -2178,6 +2178,7 @@ end
 -- Windows that only open on request ship as LoadOnDemand companions.
 BFL.WINDOW_ADDONS = {
 	HelpFrame = "BetterFriendlist_Help",
+	IconSelector = "BetterFriendlist_IconSelector",
 	NoteCleanupWizard = "BetterFriendlist_NoteCleanup",
 	RaidTools = "BetterFriendlist_RaidTools",
 }
@@ -2193,6 +2194,13 @@ end
 
 function BFL:IsWindowAvailable(name)
 	return self:IsOnDemandAddOnAvailable(self.WINDOW_ADDONS[name])
+end
+
+function BFL.ShowIconSelector(owner, initialIcon, callback, options)
+	local selector = BFL:GetWindow("IconSelector")
+	if selector then
+		return selector:Show(owner, initialIcon, callback, options)
+	end
 end
 
 -- Each companion is tried once, so a disabled one is not retried on every ADDON_LOADED.

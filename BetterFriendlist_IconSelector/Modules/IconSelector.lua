@@ -1,7 +1,7 @@
 -- Modules/IconSelector.lua
 -- Icon selector for BFL icon references and Blizzard macro icons.
 
-local ADDON_NAME, BFL = ...
+local _, BFL = ...
 
 local IconSelector = BFL:RegisterModule("IconSelector", {})
 
@@ -789,14 +789,6 @@ function IconSelector:Show(owner, initialIcon, callback, options)
 end
 
 function IconSelector:FormatIcon(iconRef, size)
-	return FormatIcon(iconRef, size)
-end
-
-function BFL.ShowIconSelector(owner, initialIcon, callback, options)
-	return IconSelector:Show(owner, initialIcon, callback, options)
-end
-
-function BFL.FormatIcon(iconRef, size)
 	return FormatIcon(iconRef, size)
 end
 

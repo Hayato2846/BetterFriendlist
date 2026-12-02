@@ -1937,7 +1937,7 @@ function FriendTagEditor:CreateIconControls(parent)
 	button:SetPoint("TOPRIGHT", remove, "TOPLEFT", -6, 0)
 	button:SetPoint("BOTTOMRIGHT", remove, "BOTTOMLEFT", -6, 0)
 	row.label:SetPoint("RIGHT", button, "LEFT", -8, 0)
-	button:SetEnabled(BFL.ShowIconSelector ~= nil)
+	button:SetEnabled(BFL:IsWindowAvailable("IconSelector"))
 	self.iconSelectButton = button
 	local chips = GetTagChips()
 	button.chip = chips and chips:CreateStandaloneChip(button)

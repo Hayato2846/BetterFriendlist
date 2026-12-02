@@ -427,7 +427,7 @@ elseif tagScene then
 	end
 	if tagScene == "tag-picker" or tagScene == "custom-picker" then
 		editor.iconSelectButton:Click()
-		local picker = BFL:GetModule("IconSelector")
+		local picker = BFL:GetWindow("IconSelector")
 		frame = picker.frame
 		assert(frame:IsShown() and frame.customPath:IsShown(), "The picker has no visible custom path option")
 		local path = [[Interface\Icons\INV_Misc_QuestionMark]]

@@ -3154,6 +3154,7 @@ local function RegisterBuiltInTests()
 			V:AssertType(Editor.OpenIconSelector, "function", "FriendTagEditor should open the icon library directly")
 			V:AssertType(Editor.SetIconMode, "function", "The editor can change icon mode independently of the library")
 			V:AssertType(BFL.ShowIconSelector, "function", "The library uses BFL's shared icon explorer")
+			V:AssertNotNil(BFL:GetWindow("IconSelector"), "The icon explorer companion should load")
 			V:AssertType(BFL.BFLIconCatalog, "table", "Icon explorer should expose BFL's custom icon catalog")
 			V:Assert(#BFL.BFLIconCatalog > 0, "BFL custom icons should be available to the icon explorer")
 		end,
