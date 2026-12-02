@@ -103,7 +103,7 @@ Personal groups, custom tags, private notes, nicknames, and settings are stored 
 
 BetterFriendlist includes dedicated support for several popular UI and social addons, including:
 
-- ElvUI, EllesmereUI, AddOnSkins, and LibSharedMedia
+- ElvUI, EllesmereUI, and LibSharedMedia
 - CustomNames and FriendListColors
 - Global Ignore List and EnhanceQoL's Ignore List
 - Total RP 3

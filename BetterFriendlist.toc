@@ -131,7 +131,6 @@ Modules\ElvUISkin.lua
 Modules\EllesmereUISkin.lua
 Modules\MSUFSkin.lua
 Modules\AppearanceOnboarding.lua [AllowLoadGameType mainline]
-Modules\AddOnSkins.lua [AllowLoadGameType mainline]
 Modules\Compat_NorthernSkyRaidTools.lua [AllowLoadGameType mainline]
 Modules\Compat_GlobalIgnoreList.lua
 Modules\Compat_EnhanceQoL.lua
