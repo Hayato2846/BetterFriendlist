@@ -2108,6 +2108,7 @@ BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
 BFL.OPTIONS_ADDON = "BetterFriendlist_Options"
 BFL.ELVUI_ADDON = "BetterFriendlist_ElvUI"
 BFL.ELLESMEREUI_ADDON = "BetterFriendlist_EllesmereUI"
+BFL.MSUF_ADDON = "BetterFriendlist_MSUF"
 
 -- Third-party skins ship as LoadOnDemand companions so users without the host
 -- addon never load them. Hosts are detected rather than declared as TOC
@@ -2123,6 +2124,12 @@ local skinCompanions = {
 		addon = BFL.ELLESMEREUI_ADDON,
 		isHostLoaded = function()
 			return type(_G.EllesmereUI) == "table"
+		end,
+	},
+	{
+		addon = BFL.MSUF_ADDON,
+		isHostLoaded = function()
+			return BFL.IsMainline and C_AddOns.IsAddOnLoaded("MSUF_Suite_Skin")
 		end,
 	},
 }

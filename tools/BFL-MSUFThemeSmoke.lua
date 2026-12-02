@@ -37,8 +37,8 @@ local function flush()
 	timers = {}
 	for _, callback in ipairs(pending) do callback() end
 end
-for _, name in ipairs({ "ThemeManager", "ThemePalette", "MSUFSkin", "Settings", "SkinEngine" }) do
-	assert(loadfile(root .. "/Modules/" .. name .. ".lua"))("BetterFriendlist", BFL)
+for _, path in ipairs({ "Modules/ThemeManager", "Modules/ThemePalette", "BetterFriendlist_MSUF/Modules/MSUFSkin", "Modules/Settings", "Modules/SkinEngine" }) do
+	assert(loadfile(root .. "/" .. path .. ".lua"))(path:match("^(BetterFriendlist_%w+)/") or "BetterFriendlist", BFL)
 end
 modules.DB = {
 	Get = function(_, key, default)

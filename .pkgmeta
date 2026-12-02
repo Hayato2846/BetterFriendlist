@@ -11,6 +11,7 @@ move-folders:
   BetterFriendlist/BetterFriendlist_Options: BetterFriendlist_Options
   BetterFriendlist/BetterFriendlist_ElvUI: BetterFriendlist_ElvUI
   BetterFriendlist/BetterFriendlist_EllesmereUI: BetterFriendlist_EllesmereUI
+  BetterFriendlist/BetterFriendlist_MSUF: BetterFriendlist_MSUF
 
 # External libraries
 # externals:

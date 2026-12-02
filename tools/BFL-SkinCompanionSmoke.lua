@@ -104,6 +104,17 @@ globals.EllesmereUI = {}
 BFL:LoadSkinCompanions()
 check(#loads == 1 and loads[1] == "BetterFriendlist_EllesmereUI", "EllesmereUI companion loads alone")
 
+-- MSUF integration is mainline-only; its host is the MSUF_Suite_Skin addon.
+for _, mainline in ipairs({ false, true }) do
+	addons = { BetterFriendlist_MSUF = "demand", MSUF_Suite_Skin = "loaded" }
+	BFL, loads = NewCore(addons, {})
+	BFL.IsMainline = mainline
+	function BFL:IsElvUIAvailable() return false end
+	BFL:LoadSkinCompanions()
+	check(#loads == (mainline and 1 or 0) and (not mainline or loads[1] == "BetterFriendlist_MSUF"),
+		"MSUF companion loads with MSUF_Suite_Skin on mainline only")
+end
+
 -- Event wiring: hosts loaded first are handled before the module init loop; later hosts on their ADDON_LOADED.
 local handler = between(core, 'if event == "ADDON_LOADED" then', 'elseif event == "PLAYER_LOGIN" then')
 local early = handler:find("BFL:LoadSkinCompanions()", 1, true)
@@ -158,6 +169,7 @@ check(skin and skin:IsSkinEnabled() == T:IsElvUISkinActive(), "ElvUISkin:IsSkinE
 local mainToc = read("BetterFriendlist.toc")
 check(not mainToc:find("ElvUISkin.lua", 1, true), "main TOC does not load the ElvUI skin")
 check(not mainToc:find("EllesmereUISkin.lua", 1, true), "main TOC does not load the EllesmereUI skin")
+check(not mainToc:find("MSUFSkin.lua", 1, true), "main TOC does not load the MSUF skin")
 check(not read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"):find("function BFL:", 1, true),
 	"the EllesmereUI skin defines no core API that callers need before it loads")
 

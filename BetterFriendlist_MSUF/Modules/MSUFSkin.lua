@@ -1,4 +1,6 @@
-local ADDON_NAME, BFL = ...
+local _, BFL = ...
+-- MSUF keys the integration and titles the window by this name, so keep the main addon's, not the companion's.
+local ADDON_NAME = "BetterFriendlist"
 local MSUFSkin = BFL:RegisterModule("MSUFSkin", {})
 local CAPTION_SIZE = 22
 
