@@ -446,7 +446,7 @@ eui:SkinSettingsComparison(fakeComparison)
 check(euiPicker == picker and euiInput == input and euiScroll == scrollBar,
 	"EllesmereUI skins the live comparison selector, editor and scrollbar with steppers")
 
-assert(loadfile(root .. "/Modules/ElvUISkin.lua"))("BetterFriendlist", BFL)
+assert(loadfile(root .. "/BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"))("BetterFriendlist", BFL)
 local elv = modules.ElvUISkin
 function elv:IsSkinEnabled() return true end
 function elv:IsModernFriendsUIActive() return false end

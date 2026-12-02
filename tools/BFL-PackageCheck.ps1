@@ -317,7 +317,7 @@ if ($menuBridgeLuaText -notmatch 'BetterFriendlist_MenuBridgeCaptures') {
     throw 'Companion Lua must publish BetterFriendlist_MenuBridgeCaptures for BetterFriendlist import.'
 }
 
-$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Options')
+$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Options', 'BetterFriendlist_ElvUI')
 foreach ($companion in $onDemandCompanions) {
     $companionTocPath = Join-Path (Join-Path (Get-Location) $companion) "$companion.toc"
     if (-not (Test-Path -LiteralPath $companionTocPath -PathType Leaf)) {

@@ -47,7 +47,7 @@ local elvEnv = setmetatable({
 	EnsureTransparentBackdrop = function(target) target.transparent = true end,
 	SkinScrollBar = function(_, target) target.styled = true end,
 }, { __index = _G })
-assert(load(Method(Read("Modules/ElvUISkin.lua"), "ElvUISkin", "SkinSettingsWindow"), "@production ElvUI window", "t", elvEnv))()
+assert(load(Method(Read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"), "ElvUISkin", "SkinSettingsWindow"), "@production ElvUI window", "t", elvEnv))()
 modules.ElvUISkin = elv
 local help = {}
 local helpEnv = setmetatable({ HelpFrame = help, BFL = BFL }, { __index = _G })

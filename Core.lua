@@ -2106,6 +2106,19 @@ end
 
 BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
 BFL.OPTIONS_ADDON = "BetterFriendlist_Options"
+BFL.ELVUI_ADDON = "BetterFriendlist_ElvUI"
+
+-- Third-party skins ship as LoadOnDemand companions so users without the host
+-- addon never load them. Hosts are detected rather than declared as TOC
+-- dependencies: ElvUI is found by its engine, whatever its folder is called.
+local skinCompanions = {
+	{
+		addon = BFL.ELVUI_ADDON,
+		isHostLoaded = function()
+			return BFL:IsElvUIAvailable()
+		end,
+	},
+}
 
 -- Whether a companion is loaded or can still be loaded, without loading it.
 function BFL:IsOnDemandAddOnAvailable(name)
@@ -2136,6 +2149,16 @@ function BFL:LoadOnDemandAddOn(name)
 		end
 	end
 	return true
+end
+
+-- Each companion is tried once, so a disabled one is not retried on every ADDON_LOADED.
+function BFL:LoadSkinCompanions()
+	for _, companion in ipairs(skinCompanions) do
+		if not companion.attempted and companion.isHostLoaded() then
+			companion.attempted = true
+			self:LoadOnDemandAddOn(companion.addon)
+		end
+	end
 end
 
 -- 12.0.0+ Secret Values compatibility
@@ -2735,6 +2758,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			DetectOptionalFeatures()
 			EnsureSeparateClassicGuildWindow()
 
+			-- Hosts that loaded first get their skin before init, so it initializes with the other modules.
+			BFL:LoadSkinCompanions()
+
 			-- Initialize all modules
 			for name, module in pairs(BFL.Modules) do
 				if name ~= "DB" and module.Initialize then
@@ -2785,6 +2811,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		elseif addonName == "Blizzard_FriendsFrame" then
 			EnsureSeparateClassicGuildWindow()
 			BFL:InstallFriendsFrameRedirects()
+		elseif not addonName:find("BetterFriendlist", 1, true) then
+			-- Our own companions are skipped: they load nested inside LoadSkinCompanions.
+			BFL:LoadSkinCompanions()
 		end
 	elseif event == "PLAYER_LOGIN" then
 		-- Check for native event callbacks (12.0.0+)

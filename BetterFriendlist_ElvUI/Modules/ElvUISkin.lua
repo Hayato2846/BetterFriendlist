@@ -2792,31 +2792,7 @@ function ElvUISkin:InstallClassicPortraitGuard()
 end
 
 function ElvUISkin:IsSkinEnabled()
-	if BFL.IsThemeActive and BFL:IsThemeActive("elvui") then
-		return true
-	end
-	if not (BFL.IsElvUIAvailable and BFL:IsElvUIAvailable()) then
-		return false
-	end
-
-	local theme
-	local legacyEnabled = false
-	local DB = BFL:GetModule("DB")
-	if DB and DB.Get then
-		theme = DB:Get("theme", nil)
-		legacyEnabled = DB:Get("enableElvUISkin", false) == true
-	elseif BetterFriendlistDB then
-		theme = BetterFriendlistDB.theme
-		legacyEnabled = BetterFriendlistDB.enableElvUISkin == true
-	end
-
-	if theme == "elvui" then
-		return true
-	end
-	if theme and theme ~= "blizzard" then
-		return false
-	end
-	return legacyEnabled == true
+	return BFL:IsElvUISkinActive()
 end
 
 local function GetElvUIColor(color, fallbackR, fallbackG, fallbackB, fallbackA)

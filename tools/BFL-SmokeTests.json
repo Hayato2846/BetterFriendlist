@@ -64,6 +64,7 @@
     { "file": "BFL-SettingsScrollSmoke.lua", "arguments": ["{repo}", "{live}"] },
     { "file": "BFL-SideTabContentSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-SideTabPositionSmoke.lua", "arguments": ["{repo}", "{live}", "{forever}"] },
+    { "file": "BFL-SkinCompanionSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-SlicedBackdropSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-SmoothScrollSettingsSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-SmoothScrollSmoke.lua", "arguments": ["{repo}", "{references}"] },

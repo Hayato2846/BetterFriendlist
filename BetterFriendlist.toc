@@ -127,7 +127,6 @@ Modules\ThemeManager.lua
 Modules\ScrollbarStyle.lua
 Modules\SkinEngine.lua
 Modules\DarkTheme.lua
-Modules\ElvUISkin.lua
 Modules\EllesmereUISkin.lua
 Modules\MSUFSkin.lua
 Modules\AppearanceOnboarding.lua [AllowLoadGameType mainline]

@@ -54,7 +54,7 @@ function Resolve-BFLClients {
 
 # Companion AddOns live in repository subfolders and deploy as sibling AddOn folders.
 function Get-BFLCompanionAddonNames {
-    return @('!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools', 'BetterFriendlist_Options')
+    return @('!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools', 'BetterFriendlist_Options', 'BetterFriendlist_ElvUI')
 }
 
 function Get-BFLClientInfo {

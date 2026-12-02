@@ -88,7 +88,7 @@ function elv:SkinModernEditBox(_,w) if w then w.theme=theme end end
 function elv:SkinModernButton(_,w) w.theme=theme end
 local elvEnv=setmetatable({ElvUISkin=elv,GetActiveSettingsSkin=function() return theme=="elvui" and {} end,
  EnsureTransparentBackdrop=function(w) w.backdrop={} end,ApplyModernElvUIBackdrop=function(_,w) w.theme=theme end},{__index=_G})
-method("Modules/ElvUISkin.lua","ElvUISkin","SkinInputDialog",elvEnv)
+method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinInputDialog",elvEnv)
 modules.ElvUISkin=elv
 modules.SkinEngine={IsActive=function() return BFL:UsesDarkSkinTheme() end,RestoreFrame=function(w) w.theme=nil end}
 for _,key in ipairs({"SkinFrame","SkinEditBox","SkinButton"}) do modules.SkinEngine[key]=function(_,w) w.theme=theme end end
@@ -193,7 +193,7 @@ hoverRow.BFL_SuppressSettingHover = nil
 review:UpdateSettingHelpHover()
 check(review.highlighted and review.previewHighlighted,"ordinary settings on the groups page lost their hover highlight")
 -- Layout/reopening restores native portrait corners even after the first skin.
-local elvSource=read("Modules/ElvUISkin.lua")
+local elvSource=read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua")
 local headerStart=assert(elvSource:find("local function SkinSettingsPreviewHeader(",1,true))
 local headerEnd=assert(elvSource:find("local function SkinSettingsPreviewScene(",headerStart,true))
 local skins=0
@@ -247,8 +247,8 @@ local stateStart=assert(elvSource:find("local function HideButtonStateTextures("
 local stateEnd=assert(elvSource:find("local function HideModernNativeChrome(",stateStart,true))
 assert(load(elvSource:sub(stateStart,stateEnd-1).."\nHideButtonStateTexturesExport=HideButtonStateTextures","native states","t",elvEnv))()
 elvEnv.HideButtonStateTextures=elvEnv.HideButtonStateTexturesExport
-method("Modules/ElvUISkin.lua","ElvUISkin","SkinModernButton",elvEnv)
-method("Modules/ElvUISkin.lua","ElvUISkin","SkinSettingsActions",elvEnv)
+method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinModernButton",elvEnv)
+method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinSettingsActions",elvEnv)
 theme="elvui"
 for _,mode in ipairs({{true,true},{true,false},{false,false}}) do
  BFL.IsMainline=mode[1];modules.FriendsUI={IsModernActive=function() return mode[2] end}
