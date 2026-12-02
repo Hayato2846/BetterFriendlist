@@ -78,7 +78,6 @@ Modules\FilterSortRegistry.lua
 Modules\IconSelector.lua
 Modules\NewFeatureBadge.lua
 Modules\Changelog.lua
-Modules\HelpFrame.lua
 Modules\FrameSettings.lua
 Modules\FriendsUI.lua [AllowLoadGameType mainline]
 Modules\NativeFriendsSearch.lua [AllowLoadGameType mainline]

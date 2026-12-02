@@ -6723,8 +6723,9 @@ end
 
 -- Help button click handler - shows detailed help about raid roster features
 function BetterFriendsFrame_HelpButton_OnClick(self) -- Toggle help frame visibility
-	if BFL.HelpFrame then
-		BFL.HelpFrame:Toggle()
+	local HelpFrame = BFL:GetWindow("HelpFrame")
+	if HelpFrame then
+		HelpFrame:Toggle()
 	end
 end
 

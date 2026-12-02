@@ -51,7 +51,7 @@ assert(load(Method(Read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"), "ElvUIS
 modules.ElvUISkin = elv
 local help = {}
 local helpEnv = setmetatable({ HelpFrame = help, BFL = BFL }, { __index = _G })
-assert(load(Method(Read("Modules/HelpFrame.lua"), "HelpFrame", "RefreshAppearance"), "@production Help appearance", "t", helpEnv))()
+assert(load(Method(Read("BetterFriendlist_Help/Modules/HelpFrame.lua"), "HelpFrame", "RefreshAppearance"), "@production Help appearance", "t", helpEnv))()
 help:RefreshAppearance() -- A theme change must not create a closed help window.
 for _, nextTheme in ipairs({ "blizzard", "dark", "custom", "elvui", "ellesmereui" }) do
 	theme = nextTheme

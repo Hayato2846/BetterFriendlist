@@ -5,6 +5,11 @@ local Compat = BFL:RegisterModule("Compat_GlobalIgnoreList", {})
 -- Supports opening GIL alongside BetterFriendlist and smart anchoring
 
 function Compat:Initialize()
+	BFL:OnDemandAddOnLoaded(function()
+		if self.setupDone then
+			self:HookHelpFrameModule()
+		end
+	end)
 	-- Check if GlobalIgnoreList is loaded or wait for it
 	if C_AddOns.IsAddOnLoaded("GlobalIgnoreList") then
 		self:Setup()
@@ -40,29 +45,9 @@ function Compat:Setup()
 		hooksecurefunc(Settings, "Hide", function() self:UpdateAnchor() end)
 	end
 	
-	-- Hook HelpFrame Module
-    -- HelpFrame does not use RegisterModule, so it is located at BFL.HelpFrame
-	local HelpFrame = BFL.HelpFrame
-	if HelpFrame then
-		-- Hook Show/Toggle to capture frame creation
-		if HelpFrame.Show then
-			hooksecurefunc(HelpFrame, "Show", function() 
-				self:HookHelpFrame()
-				self:UpdateAnchor() 
-			end)
-		end
-		if HelpFrame.Toggle then
-			hooksecurefunc(HelpFrame, "Toggle", function() 
-				self:HookHelpFrame()
-				self:UpdateAnchor() 
-			end)
-		end
-		
-		if HelpFrame.Hide then
-			hooksecurefunc(HelpFrame, "Hide", function() self:UpdateAnchor() end)
-		end
-	end
-	
+	self.setupDone = true
+	self:HookHelpFrameModule()
+
 	-- Hook RaidFrame Module's RaidInfo Button
 	-- RaidInfoFrame is loaded lazily via BetterRaidFrame_RaidInfoButton_OnClick global
 	if _G.BetterRaidFrame_RaidInfoButton_OnClick then
@@ -74,6 +59,32 @@ function Compat:Setup()
 	
 	-- Hook IgnoreList Module
 	self:HookIgnoreListFrame()
+end
+
+-- The help window ships in a LoadOnDemand companion, so this also runs when it loads later.
+function Compat:HookHelpFrameModule()
+	local HelpFrame = BFL.HelpFrame
+	if not HelpFrame or self.helpFrameModuleHooked then
+		return
+	end
+	self.helpFrameModuleHooked = true
+	-- Hook Show/Toggle to capture frame creation
+	if HelpFrame.Show then
+		hooksecurefunc(HelpFrame, "Show", function()
+			self:HookHelpFrame()
+			self:UpdateAnchor()
+		end)
+	end
+	if HelpFrame.Toggle then
+		hooksecurefunc(HelpFrame, "Toggle", function()
+			self:HookHelpFrame()
+			self:UpdateAnchor()
+		end)
+	end
+
+	if HelpFrame.Hide then
+		hooksecurefunc(HelpFrame, "Hide", function() self:UpdateAnchor() end)
+	end
 end
 
 function Compat:HookSettingsFrame()

@@ -159,6 +159,8 @@ check(windowCount > 0, "window registry is not empty")
 local raidCallbacks = read("UI/RaidFrameCallbacks.lua")
 check(between(raidCallbacks, "function BetterRaidFrame_RaidToolsButton_OnClick(", "\nend\n"):find('BFL:GetWindow("RaidTools")', 1, true),
 	"Raid Tools button loads its companion")
+check(between(read("BetterFriendlist.lua"), "function BetterFriendsFrame_HelpButton_OnClick(", "\nend\n"):find('BFL:GetWindow("HelpFrame")', 1, true),
+	"Help button loads its companion")
 
 -- DarkTheme: window hooks are re-installed when a window loads after the theme hooked everything else.
 do
@@ -186,6 +188,12 @@ do
 	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidTools") end
 	modules.RaidTools:CreateFrame()
 	check(#skinned == 1 and skinned[1] == "raidFrame", "DarkTheme skins a window loaded after its hooks, once")
+	fakeBFL.HelpFrame = { CreateFrame = function() return "helpFrame" end }
+	for _ = 1, 2 do
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_Help") end
+	end
+	check(fakeBFL.HelpFrame:CreateFrame() == "helpFrame" and #skinned == 2 and skinned[2] == "help",
+		"DarkTheme skins the help window loaded after its hooks, once")
 	local installHooks = Method(read("Modules/DarkTheme.lua"), "DarkTheme", "InstallHooks")
 	local _, count = installHooks:gsub("self:InstallWindowHooks%(%)", "")
 	check(count == 2, "DarkTheme:InstallHooks installs window hooks on first and repeat runs")
@@ -253,6 +261,30 @@ do
 	modules.RaidTools:CreateFrame()
 	check(#applied == 1 and applied[1] == "RaidTools:CreateFrame", "EllesmereUI skins a window loaded after its hooks, once")
 	check(Method(read(path), "EllesmereUISkin", "InstallHooks"):find("self:InstallWindowHooks()", 1, true), "EllesmereUI hook pass installs window hooks")
+end
+
+-- Ignore-list compat modules anchor next to the help window, so they hook it when it loads later.
+for _, path in ipairs({ "Modules/Compat_EnhanceQoL.lua", "Modules/Compat_GlobalIgnoreList.lua" }) do
+	local fakeBFL = { onDemandLoadCallbacks = {} }
+	fakeBFL.OnDemandAddOnLoaded = function(self, callback) table.insert(self.onDemandLoadCallbacks, callback) end
+	local Compat, anchored = {}, 0
+	function Compat:UpdateAnchor() anchored = anchored + 1 end
+	function Compat:HookHelpFrame() end
+	function Compat:Setup() self.setupDone = true; self:HookHelpFrameModule() end
+	local env = setmetatable({
+		BFL = fakeBFL, Compat = Compat, hooksecurefunc = hooksecurefunc,
+		C_AddOns = { IsAddOnLoaded = function() return true end },
+	}, { __index = _G })
+	LoadMethods(path, "Compat", { "Initialize", "HookHelpFrameModule" }, env)
+	Compat:Initialize()
+	check(Method(read(path), "Compat", "Setup"):find("self:HookHelpFrameModule()", 1, true), path .. ": setup hooks the help window")
+	fakeBFL.HelpFrame = { Show = function() end, Toggle = function() end, Hide = function() end }
+	for _ = 1, 2 do
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_Help") end
+	end
+	fakeBFL.HelpFrame:Toggle()
+	fakeBFL.HelpFrame:Hide()
+	check(anchored == 2, path .. ": re-anchors around a help window loaded later, hooked once")
 end
 
 io.write(string.format("[OK] Window companion smoke: %d checks\n", checks))
