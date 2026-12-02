@@ -762,7 +762,7 @@ end
 do
 	local BFL, env, execute = make()
 	execute("Modules/FriendTagEditor.lua")
-	local source = read("Modules/TestSuite.lua"):gsub("return TestSuite%s*$", "RegisterBuiltInTests(); return TestSuite")
+	local source = read("BetterFriendlist_DevTools/Modules/TestSuite.lua"):gsub("return TestSuite%s*$", "RegisterBuiltInTests(); return TestSuite")
 	local suite = assert(load(source, "@production existing tag contracts", "t", env))("BetterFriendlist", BFL)
 	local contracts = 0
 	local requiresNativeLayout = {

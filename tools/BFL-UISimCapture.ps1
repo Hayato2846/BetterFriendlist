@@ -115,8 +115,12 @@ Write-Host "[BFL UI] Capturing $runLabel in $run"
 
 Get-ChildItem -LiteralPath $source -File | Where-Object Extension -in '.lua', '.xml', '.toc' |
     Copy-Item -Destination $staging
-foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'TestData', 'Textures', 'UI', 'Utils') {
+foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'Textures', 'UI', 'Utils') {
     Copy-CaptureTree (Join-Path $source $folder) (Join-Path $staging $folder)
+}
+$companionAddons = @('BetterFriendlist_DevTools')
+foreach ($companion in $companionAddons) {
+    Copy-CaptureTree (Join-Path $source $companion) (Join-Path $addons $companion)
 }
 
 # Only enable the simulator override for fields the current template declares as left-aligned.
@@ -135,6 +139,9 @@ if (-not $RawTextAlignment) {
 
 $enableFile = Join-Path $run 'AddOns.txt'
 Set-Content -LiteralPath $enableFile -Value 'BetterFriendlist: enabled' -Encoding utf8NoBOM
+foreach ($companion in $companionAddons) {
+    Add-Content -LiteralPath $enableFile -Value "${companion}: enabled" -Encoding utf8NoBOM
+}
 foreach ($extraPath in $ExtraAddonPath) {
     $extra = Get-Item -LiteralPath $extraPath
     Copy-CaptureTree $extra.FullName (Join-Path $addons $extra.Name)

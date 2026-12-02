@@ -14032,6 +14032,12 @@ function TestSuite:Initialize()
 	self:RegisterForeverQuickFilterTests()
 	self:Register1215CompatibilityTests()
 	self:RegisterLateUITests(); self:RegisterRaidInteractionTest(); self:RegisterPreviewFriendTagsTest(); self:RegisterGuildNewsRefreshTest(); self:RegisterGuildHeaderLayoutTest()
+	-- This addon loads on demand, after core modules tried to register their tests.
+	for name, module in pairs(BFL.Modules) do
+		if name ~= "TestSuite" and type(module.RegisterTests) == "function" then
+			module:RegisterTests()
+		end
+	end
 	BFL:DebugPrint("|cff00ccff[BFL TestSuite]|r Initialized with " .. self:GetTestCount() .. " tests")
 end
 

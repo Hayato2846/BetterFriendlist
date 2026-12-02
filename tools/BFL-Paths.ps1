@@ -52,6 +52,11 @@ function Resolve-BFLClients {
     return $Client
 }
 
+# Companion AddOns live in repository subfolders and deploy as sibling AddOn folders.
+function Get-BFLCompanionAddonNames {
+    return @('!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools')
+}
+
 function Get-BFLClientInfo {
     param(
         [Parameter(Mandatory = $true)][string]$Client,
@@ -69,9 +74,16 @@ function Get-BFLClientInfo {
     $folderName = $map[$Client]
     $clientRoot = Join-Path $wowRootPath $folderName
     $addOnsRoot = Join-Path $clientRoot 'Interface\AddOns'
-    $deployPath = Join-Path (Join-Path $rootPath "deploy\$Client") 'BetterFriendlist'
-    $menuBridgeAddonName = '!BetterFriendlist_MenuBridge'
-    $menuBridgeDeployPath = Join-Path (Join-Path $rootPath "deploy\$Client") $menuBridgeAddonName
+    $deployRoot = Join-Path $rootPath "deploy\$Client"
+    $deployPath = Join-Path $deployRoot 'BetterFriendlist'
+    $companions = @(foreach ($name in Get-BFLCompanionAddonNames) {
+        [PSCustomObject]@{
+            Name = $name
+            TocFile = "$name.toc"
+            AddOnPath = Join-Path $addOnsRoot $name
+            DeployPath = Join-Path $deployRoot $name
+        }
+    })
 
     [PSCustomObject]@{
         Key = $Client
@@ -80,8 +92,7 @@ function Get-BFLClientInfo {
         AddOnsRoot = $addOnsRoot
         AddOnPath = Join-Path $addOnsRoot 'BetterFriendlist'
         DeployPath = $deployPath
-        MenuBridgeAddOnPath = Join-Path $addOnsRoot $menuBridgeAddonName
-        MenuBridgeDeployPath = $menuBridgeDeployPath
+        Companions = $companions
         SavedVariablesRoot = Join-Path $clientRoot 'WTF\Account'
     }
 }

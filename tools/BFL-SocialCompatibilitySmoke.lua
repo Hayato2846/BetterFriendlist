@@ -27,7 +27,7 @@ execute(read("Utils/ClassUtils.lua"), "Utils/ClassUtils.lua")
 env.WhoFrame = {}
 execute(between(read("Modules/WhoFrame.lua"), "function WhoFrame:GetWhoClassFilters()", "function WhoFrame:GetWhoRaceFilters()"), "WHO class filters")
 BFL.modules.WhoFrame = env.WhoFrame
-local suite = execute(read("Modules/TestSuite.lua"), "Modules/TestSuite.lua")
+local suite = execute(read("BetterFriendlist_DevTools/Modules/TestSuite.lua"), "BetterFriendlist_DevTools/Modules/TestSuite.lua")
 local tests = {}
 function suite:RegisterTest(_, name, test) tests[name] = test end
 suite:RegisterForeverSocialCompatibilityTests()

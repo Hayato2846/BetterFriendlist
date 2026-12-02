@@ -13,7 +13,7 @@ Write-Host '[BFL] Compatibility guard'
 $compatApiPattern = 'UIDropDownMenu_|EasyMenu\s*\(|ToggleDropDownMenu\s*\(|MenuUtil\.|UnitPopup_OpenMenu|UnitPopup_ShowMenu'
 $compatAllowedPathPatterns = @(
     '^Utils/ClassicCompat\.lua$',
-    '^Modules/TestSuite\.lua$',
+    '^BetterFriendlist_DevTools/Modules/TestSuite\.lua$',
     '^Modules/MenuBridge\.lua$',
     # This standalone test runs Blizzard's native queue helpers in a mocked
     # environment. tools/ is excluded from deployment and release packages.
@@ -92,7 +92,7 @@ $atlasApiPattern = 'SetAtlas\s*\(|C_Texture\.GetAtlasInfo|CreateAtlasMarkup|\|A:
 $atlasAllowedPathPatterns = @(
     '^Core\.lua$',
     '^Utils/ClassicCompat\.lua$',
-    '^Modules/TestSuite\.lua$',
+    '^BetterFriendlist_DevTools/Modules/TestSuite\.lua$',
     '^Libs/LibSettingsDesigner/'
 )
 
@@ -315,6 +315,34 @@ if ($menuBridgeTocText -notmatch '(?m)^!BetterFriendlist_MenuBridge\.lua\s*$') {
 $menuBridgeLuaText = Get-Content -LiteralPath $menuBridgeLuaPath -Raw
 if ($menuBridgeLuaText -notmatch 'BetterFriendlist_MenuBridgeCaptures') {
     throw 'Companion Lua must publish BetterFriendlist_MenuBridgeCaptures for BetterFriendlist import.'
+}
+
+$onDemandCompanions = @('BetterFriendlist_DevTools')
+foreach ($companion in $onDemandCompanions) {
+    $companionTocPath = Join-Path (Join-Path (Get-Location) $companion) "$companion.toc"
+    if (-not (Test-Path -LiteralPath $companionTocPath -PathType Leaf)) {
+        throw "Companion TOC is missing: $companion\$companion.toc"
+    }
+    $companionTocText = Get-Content -LiteralPath $companionTocPath -Raw
+    if ($companionTocText -notmatch '(?m)^## LoadOnDemand:\s*1\s*$') {
+        throw "$companion must be LoadOnDemand."
+    }
+    if ($companionTocText -notmatch '(?m)^## Dependencies:\s*BetterFriendlist\s*$') {
+        throw "$companion must depend on BetterFriendlist."
+    }
+    if ($companionTocText -match '(?m)^##\s*SavedVariables') {
+        throw "$companion must not define SavedVariables."
+    }
+    if ($companionTocText -notmatch '(?m)^Namespace\.lua\s*$') {
+        throw "$companion must load Namespace.lua first to share the BetterFriendlist namespace."
+    }
+    if ($mainTocText -match "(?m)^$([regex]::Escape($companion))\\") {
+        throw "BetterFriendlist.toc must not load files from $companion."
+    }
+    $moveFolderPattern = "(?m)^\s*BetterFriendlist/$([regex]::Escape($companion))\s*:\s*[""']?$([regex]::Escape($companion))[""']?\s*$"
+    if ($pkgmetaText -notmatch $moveFolderPattern) {
+        throw ".pkgmeta must move BetterFriendlist/$companion to a sibling $companion addon folder."
+    }
 }
 
 Write-Host '[OK] Companion addon metadata is release-ready.'

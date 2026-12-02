@@ -70,7 +70,7 @@ local currentForever = BFL.ResolveClientFlavor(16001, 18, 1, 2, 18)
 V:Assert(currentForever.isMainline and currentForever.isForever and not currentForever.isClassic,
 	"Camelot project 18 must resolve as Forever/Mainline, not Classic Era")
 function BFL:RegisterModule(_, module) return module end
-local suite = execute(read(repoRoot, "Modules/TestSuite.lua"), "Modules/TestSuite.lua")
+local suite = execute(read(repoRoot, "BetterFriendlist_DevTools/Modules/TestSuite.lua"), "BetterFriendlist_DevTools/Modules/TestSuite.lua")
 local tests = {}
 function suite:RegisterTest(_, name, test) tests[name] = test end
 suite:RegisterForeverCompatibilityTests()

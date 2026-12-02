@@ -29,7 +29,7 @@ execute(read("Utils/ClassicCompat.lua"), "ClassicCompat")
 execute(read("Utils/FriendNotes.lua"), "FriendNotes")
 execute(read("Modules/FilterSortRegistry.lua"), "FilterSortRegistry")
 local registry = BFL.modules.FilterSortRegistry
-local suite = execute(read("Modules/TestSuite.lua"), "TestSuite")
+local suite = execute(read("BetterFriendlist_DevTools/Modules/TestSuite.lua"), "TestSuite")
 local tests = {}
 function suite:RegisterTest(_, name, test) tests[name] = test end
 suite:RegisterForeverQuickFilterTests()

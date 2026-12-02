@@ -2,6 +2,7 @@
 -- Load through wow-sim --exec-lua only. This file is excluded from the addon package.
 assert(A_Admin and A_Admin.SetManualClock and A_Admin.AdvanceTime, "WoW UI Simulator is required")
 local slash = assert(SlashCmdList.BETTERFRIENDLIST, "BetterFriendlist did not register /bfl")
+assert(BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON), "BetterFriendlist_DevTools could not be loaded")
 local preview = assert(BFL:GetModule("PreviewMode"))
 local settings = assert(BFL:GetModule("FrameSettings"))
 local frame = assert(BetterFriendsFrame)

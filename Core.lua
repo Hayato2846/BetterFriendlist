@@ -2092,12 +2092,40 @@ function BFL:RegisterModule(name, module)
 		error(string.format("Module '%s' is already registered!", name))
 	end
 	self.Modules[name] = module
+	if self.modulesInitialized then
+		self.lateModules = self.lateModules or {}
+		table.insert(self.lateModules, module)
+	end
 	return module
 end
 
 -- Get a module
 function BFL:GetModule(name)
 	return self.Modules[name]
+end
+
+BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
+
+-- Load a LoadOnDemand companion and run the lifecycle hooks its modules missed.
+function BFL:LoadOnDemandAddOn(name)
+	if C_AddOns.IsAddOnLoaded(name) then
+		return true
+	end
+	local loaded, reason = C_AddOns.LoadAddOn(name)
+	if not loaded then
+		return false, reason
+	end
+	local modules = self.lateModules
+	self.lateModules = nil
+	for _, module in ipairs(modules or {}) do
+		if module.Initialize then
+			module:Initialize()
+		end
+		if self.playerLoggedIn and module.OnPlayerLogin then
+			module:OnPlayerLogin()
+		end
+	end
+	return true
 end
 
 -- 12.0.0+ Secret Values compatibility
@@ -2685,6 +2713,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			end
 
 			-- Restore real data if preview mode was active during /reload
+			if BetterFriendlistDB and BetterFriendlistDB.previewBackup then
+				BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
+			end
 			local PreviewMode = BFL:GetModule("PreviewMode")
 			if PreviewMode and PreviewMode.RestorePersistedState then
 				PreviewMode:RestorePersistedState()
@@ -2700,6 +2731,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 					module:Initialize()
 				end
 			end
+			BFL.modulesInitialized = true
 
 			-- Best Practice: Register LibSharedMedia callbacks (modern approach)
 			-- Ensures fonts update immediately if a new font is registered (e.g. by another addon)
@@ -2760,6 +2792,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		BFL:InstallBetterFriendsFrameEscapeHandler()
 
 		-- Late initialization for modules that need PLAYER_LOGIN
+		BFL.playerLoggedIn = true
 		for name, module in pairs(BFL.Modules) do
 			if module.OnPlayerLogin then
 				module:OnPlayerLogin()
@@ -2976,6 +3009,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- Preview Mode Commands (for screenshots)
 	-- ==========================================
 	elseif msg:match("^preview") then
+		BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
 		local PreviewMode = BFL:GetModule("PreviewMode")
 		if PreviewMode then
 			local fullArgs = msg:match("^preview%s*(.*)") or ""
@@ -2988,12 +3022,13 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- Test Suite Commands (for QA/Development)
 	-- ==========================================
 	elseif msg == "test" or msg:match("^test%s") then
+		local _, reason = BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
 		local TestSuite = BFL:GetModule("TestSuite")
 		if TestSuite then
 			local fullArgs = msg:match("^test%s*(.*)") or ""
 			TestSuite:HandleCommand(fullArgs)
 		else
-			print("|cffff0000BetterFriendlist:|r TestSuite module not loaded")
+			print("|cffff0000BetterFriendlist:|r TestSuite module not loaded" .. (reason and (" (" .. reason .. ")") or ""))
 		end
 
 	-- Switch Locale (Debug)
