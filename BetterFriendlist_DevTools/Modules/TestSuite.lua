@@ -2893,7 +2893,7 @@ local function RegisterBuiltInTests()
 					icon = fallbackTexture,
 					texture = fallbackTexture,
 				}), "Texture icon mode should save")
-				local Editor = BFL:GetModule("FriendTagEditor")
+				local Editor = BFL:GetWindow("FriendTagEditor")
 				Editor:LoadState(FriendTags:GetTagDefinition(tagId))
 				V:AssertEqual(
 					Editor.editState.iconMode,
@@ -3049,7 +3049,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "FriendTagEditor_DraftInputAndTargetedIconRefresh", {
 		description = "Editor input releases focus without applying drafts and navigation icons refresh in place",
 			action = function(V)
-				local Editor = BFL:GetModule("FriendTagEditor")
+				local Editor = BFL:GetWindow("FriendTagEditor")
 				local FriendTags = BFL:GetModule("FriendTags")
 				local handlers = {}
 				local focusClears = 0
@@ -3110,7 +3110,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "FriendTagEditor_RefreshesRuntimeAndSelection", {
 		description = "Editor reorder, reset, and delete callbacks refresh friend rows and recover a valid selection",
 			action = function(V)
-				local Editor = BFL:GetModule("FriendTagEditor")
+				local Editor = BFL:GetWindow("FriendTagEditor")
 				local oldSelectedTagId = Editor.selectedTagId
 				local oldEnsureFrame = Editor.EnsureFrame
 			local oldGetSelectedDefinition = Editor.GetSelectedDefinition
@@ -3149,7 +3149,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "FriendTagEditor_UsesSharedIconExplorer", {
 		description = "The tag editor opens the shared searchable icon library directly",
 		action = function(V)
-			local Editor = BFL:GetModule("FriendTagEditor")
+			local Editor = BFL:GetWindow("FriendTagEditor")
 			V:AssertNotNil(Editor, "FriendTagEditor module should exist")
 			V:AssertType(Editor.OpenIconSelector, "function", "FriendTagEditor should open the icon library directly")
 			V:AssertType(Editor.SetIconMode, "function", "The editor can change icon mode independently of the library")

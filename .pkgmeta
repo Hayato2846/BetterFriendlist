@@ -16,6 +16,7 @@ move-folders:
   BetterFriendlist/BetterFriendlist_Help: BetterFriendlist_Help
   BetterFriendlist/BetterFriendlist_NoteCleanup: BetterFriendlist_NoteCleanup
   BetterFriendlist/BetterFriendlist_IconSelector: BetterFriendlist_IconSelector
+  BetterFriendlist/BetterFriendlist_TagEditor: BetterFriendlist_TagEditor
 
 # External libraries
 # externals:

@@ -3412,8 +3412,8 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 		items[#items + 1] = {
 			text = T("FRIEND_TAGS_MANAGE", "Manage Tags"),
 			func = function()
-				local Editor = BFL:GetModule("FriendTagEditor")
-				if Editor and Editor.Show then
+				local Editor = BFL:GetWindow("FriendTagEditor")
+				if Editor then
 					Editor:Show()
 				else
 					self:OpenSettings()

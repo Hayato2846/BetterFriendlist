@@ -2177,6 +2177,7 @@ end
 
 -- Windows that only open on request ship as LoadOnDemand companions.
 BFL.WINDOW_ADDONS = {
+	FriendTagEditor = "BetterFriendlist_TagEditor",
 	HelpFrame = "BetterFriendlist_Help",
 	IconSelector = "BetterFriendlist_IconSelector",
 	NoteCleanupWizard = "BetterFriendlist_NoteCleanup",

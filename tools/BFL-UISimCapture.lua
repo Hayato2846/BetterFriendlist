@@ -240,7 +240,7 @@ if tagScene == "settings" or tagScene == "settings-dark-de" then
 	end
 elseif tagScene then
 	local tags = assert(BFL:GetModule("FriendTags"))
-	local editor = assert(BFL:GetModule("FriendTagEditor"))
+	local editor = assert(BFL:GetWindow("FriendTagEditor"))
 	local german = germanTagScene
 	local id = assert(tags:CreateCustomTag(german and "Gemeinsame Schlachtzugsabende" or "Raid Nights"))
 	local otherId = assert(tags:CreateCustomTag("Dungeons Together"))
@@ -612,7 +612,7 @@ if feedbackScene then
 		end
 		assert(list:GetInvitableCount("tag:" .. id) <= #target, "The invite count uses a different group")
 		local sectionID = tags:GetChipProfile(id).section
-		local editor = BFL:GetModule("FriendTagEditor")
+		local editor = BFL:GetWindow("FriendTagEditor")
 		editor:Show(id)
 		Advance()
 		local function SectionVisibilityButton()
@@ -1106,7 +1106,7 @@ if feedbackScene then
 			assert(friendsUI.root.TopFade:IsShown() == (theme == "blizzard"), "The header gradient has the wrong theme visibility")
 		end
 	elseif feedbackScene == "input-layer" then
-		local editor = BFL:GetModule("FriendTagEditor")
+		local editor = BFL:GetWindow("FriendTagEditor")
 		editor:Show()
 		Advance()
 		frame = assert(BFL.ShowInputDialog("BFL_FRIEND_TAG_EDITOR_CREATE_SECTION"))
@@ -1370,7 +1370,7 @@ if feedbackScene then
 		end
 	elseif feedbackScene == "input" then
 		local dialogs = BFL:GetModule("Dialogs")
-		local editor = BFL:GetModule("FriendTagEditor")
+		local editor = BFL:GetWindow("FriendTagEditor")
 		if withFrameColor then
 			C_AddOns.EnableAddOn("FrameColor")
 			local loaded, reason = C_AddOns.LoadAddOn("FrameColor")

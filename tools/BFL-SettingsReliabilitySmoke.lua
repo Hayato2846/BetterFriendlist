@@ -14,6 +14,9 @@ BFL.Modules = BFL.modules
 BFL.L = setmetatable({}, { __index = function(_, key) return key end })
 function BFL:RegisterModule(name, module) self.modules[name] = module; return module end
 function BFL:GetModule(name) return self.modules[name] end
+-- Window companions are executed by the tests that need them.
+function BFL:GetWindow(name) return self.modules[name] end
+function BFL:IsWindowAvailable() return true end
 function BFL:RegisterLocale() end
 BFL.DebugPrint = function() end
 function BFL:ForceRefreshFriendsList() end

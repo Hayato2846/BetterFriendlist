@@ -175,6 +175,11 @@ check(between(raidCallbacks, "function BetterRaidFrame_RaidToolsButton_OnClick("
 	"Raid Tools button loads its companion")
 check(between(read("BetterFriendlist.lua"), "function BetterFriendsFrame_HelpButton_OnClick(", "\nend\n"):find('BFL:GetWindow("HelpFrame")', 1, true),
 	"Help button loads its companion")
+for _, path in ipairs({ "Modules/FriendTags.lua", "Modules/FriendTagHints.lua", "BetterFriendlist_Options/Modules/SettingsTabs.lua" }) do
+	check(read(path):find('BFL:GetWindow("FriendTagEditor")', 1, true), path .. ": tag editor opener loads the companion")
+end
+-- The hint is offered while the editor is still unloaded.
+check(read("Modules/FriendTagHints.lua"):find('BFL:IsWindowAvailable("FriendTagEditor")', 1, true), "tag hint offers the editor before it loads")
 for path, count in pairs({ ["Modules/Settings.lua"] = 2, ["BetterFriendlist_Options/Modules/SettingsTabs.lua"] = 2 }) do
 	local source = read(path)
 	local _, opens = source:gsub('BFL:GetWindow%("NoteCleanupWizard"%)', "")

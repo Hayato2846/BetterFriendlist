@@ -1,6 +1,6 @@
 -- Shared Friend Tags & Chips editor for legacy settings and Settings Center.
 
-local ADDON_NAME, BFL = ...
+local _, BFL = ...
 
 local FriendTagEditor = BFL:RegisterModule("FriendTagEditor", { drafts = {} })
 

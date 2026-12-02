@@ -2200,8 +2200,8 @@ function Settings:RefreshGeneralTab()
 end
 
 local function OpenLegacyFriendTagEditor(tagId)
-	local Editor = BFL:GetModule("FriendTagEditor")
-	if Editor and Editor.Show then
+	local Editor = BFL:GetWindow("FriendTagEditor")
+	if Editor then
 		Editor:Show(tagId)
 		return true
 	end

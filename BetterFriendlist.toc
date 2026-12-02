@@ -72,7 +72,6 @@ Modules\FriendLocalTime.lua
 Modules\KnownCharacters.lua
 Modules\FriendTags.lua
 Modules\TagChips.lua
-Modules\FriendTagEditor.lua
 Modules\ContactMemory.lua
 Modules\FilterSortRegistry.lua
 Modules\NewFeatureBadge.lua
