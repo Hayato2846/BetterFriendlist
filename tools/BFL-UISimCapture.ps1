@@ -148,6 +148,7 @@ foreach ($extraPath in $ExtraAddonPath) {
     Add-Content -LiteralPath $enableFile -Value "$($extra.Name): enabled" -Encoding utf8NoBOM
 }
 $scene = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'BFL-UISimCapture.lua') -Raw
+$germanLocale = Get-Content -LiteralPath (Join-Path $source 'Locales\deDE.lua') -Raw
 foreach ($captureVariant in $variants) {
     $narrow = ($captureVariant -eq 'skin-hover' -or $captureVariant -eq 'narrow' -or $captureVariant.EndsWith('-narrow')).ToString().ToLowerInvariant()
     $hintStyle = if ($Scenario -eq 'nickname_hint') { "'$($captureVariant.Split('-')[0])'" } else { 'nil' }
@@ -193,6 +194,7 @@ foreach ($captureVariant in $variants) {
     $log = Join-Path $run "$captureVariant.log"
     $configuration += "`nlocal interfaceStyle = " + $(if ($InterfaceStyle) { "'$InterfaceStyle'" } else { 'nil' })
     $configuration += "`nlocal showTableSettings = $($ShowTableSettings.IsPresent.ToString().ToLowerInvariant())"
+    $configuration += "`nlocal germanLocaleSource = [==[`n$germanLocale]==]"
     $tabConfiguration = "local sideTabPosition, sideTabTheme, showFriendTabSettings, showFriendDrag, friendDragTheme, showBorrowedSearchSkin = '$SideTabPosition', '$SideTabTheme', $($ShowFriendTabSettings.IsPresent.ToString().ToLowerInvariant()), $($ShowFriendDrag.IsPresent.ToString().ToLowerInvariant()), '$FriendDragTheme', $($ShowBorrowedSearchSkin.IsPresent.ToString().ToLowerInvariant())"
     [IO.File]::WriteAllText($lua, "$configuration`n$tabConfiguration`n$scene")
 

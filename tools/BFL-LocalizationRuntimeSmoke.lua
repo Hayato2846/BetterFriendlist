@@ -26,16 +26,22 @@ end
 
 local BFL = {}
 loadAddonFile("Locales/Locales.lua", BFL)
-loadAddonFile("Locales/enUS.lua", BFL)
+
+-- The addon loads only the client locale, so emulate each client by rebuilding the tables.
+function BFL:SetLocale(locale)
+	BFL_LOCALE, BFL_LOCALE_ENUS = {}, {}
+	self.ConfiguredLocale = locale
+	loadAddonFile("Locales/enUS.lua", self)
+	if locale ~= "enUS" then
+		loadAddonFile("Locales/" .. locale .. ".lua", self)
+	end
+end
+BFL:SetLocale("enUS")
 
 local translatedLocales = {
 	"deDE", "esES", "esMX", "frFR", "itIT",
 	"ptBR", "ruRU", "koKR", "zhCN", "zhTW",
 }
-
-for _, locale in ipairs(translatedLocales) do
-	loadAddonFile("Locales/" .. locale .. ".lua", BFL)
-end
 
 local expectedKeys = {}
 for key in pairs(BFL_LOCALE_ENUS) do
@@ -80,9 +86,26 @@ for _, locale in ipairs(translatedLocales) do
 	for _, key in ipairs(criticalKeys) do
 		assert(BFL_LOCALE[key] ~= nil, locale .. "/" .. key .. " was not loaded into the active locale")
 	end
+	assert(next(BFL_LOCALE_ENUS) == nil, locale .. " covers every key, so the enUS fallback must be released")
 
 	io.write(string.format("[OK] %s: %d keys, no runtime fallback\n", locale, loadedCount))
 end
+
+-- An incomplete locale keeps the enUS fallback; other locales' loaders never run.
+BFL:SetLocale("enUS")
+BFL.ConfiguredLocale = "xxXX"
+local dropped = expectedKeys[1]
+local foreignRan = false
+BFL:RegisterLocale("deDE", function() foreignRan = true end)
+BFL:RegisterLocale("xxXX", function()
+	for key in pairs(BFL_LOCALE_ENUS) do
+		if key ~= dropped then
+			BFL_LOCALE[key] = "x"
+		end
+	end
+end)
+assert(not foreignRan, "a locale other than the client's must not load")
+assert(BFL_LOCALE_ENUS[dropped] ~= nil and BFL.L[dropped] == BFL_LOCALE_ENUS[dropped], "an incomplete locale keeps the enUS fallback")
 
 io.write(string.format(
 	"[OK] Localization runtime smoke passed for %d translated locales and %d keys.\n",

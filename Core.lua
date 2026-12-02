@@ -3085,17 +3085,6 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 			print("|cffff0000BetterFriendlist:|r TestSuite module not loaded" .. (reason and (" (" .. reason .. ")") or ""))
 		end
 
-	-- Switch Locale (Debug)
-	elseif msg:match("^locale%s+") then
-		local newLocale = msg:match("^locale%s+(%S+)")
-		if newLocale then
-			if BFL.SetLocale then
-				BFL:SetLocale(newLocale)
-			else
-				Reply("|cffff0000BetterFriendlist:|r SetLocale function not found!")
-			end
-		end
-
 	-- Reset Frame Position
 	elseif msg == "reset" then
 		local FrameSettings = BFL:GetModule("FrameSettings")

@@ -19,7 +19,16 @@ function wipe(t) for key in pairs(t) do t[key] = nil end end
 local function loadFile(path) return assert(loadfile(root .. "/" .. path))("BetterFriendlist", BFL) end
 loadFile("Locales/Locales.lua")
 local locales = { "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR", "ruRU", "koKR", "zhCN", "zhTW" }
-for _, locale in ipairs(locales) do loadFile("Locales/" .. locale .. ".lua") end
+-- The addon loads only the client locale, so emulate each client by rebuilding the tables.
+function BFL:SetLocale(locale)
+	BFL_LOCALE, BFL_LOCALE_ENUS = {}, {}
+	self.ConfiguredLocale = locale
+	loadFile("Locales/enUS.lua")
+	if locale ~= "enUS" then
+		loadFile("Locales/" .. locale .. ".lua")
+	end
+end
+BFL:SetLocale("enUS")
 
 local function equal(actual, expected, message)
 	assert(actual == expected, message .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))

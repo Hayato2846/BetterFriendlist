@@ -32,9 +32,16 @@ end
 
 Load("Locales/Locales.lua")
 local locales = { "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }
-for _, locale in ipairs(locales) do
-	Load("Locales/" .. locale .. ".lua")
+-- The addon loads only the client locale, so emulate each client by rebuilding the tables.
+function BFL:SetLocale(locale)
+	BFL_LOCALE, BFL_LOCALE_ENUS = {}, {}
+	self.ConfiguredLocale = locale
+	Load("Locales/enUS.lua")
+	if locale ~= "enUS" then
+		Load("Locales/" .. locale .. ".lua")
+	end
 end
+BFL:SetLocale("enUS")
 Load("BetterFriendlist_Options/Data/LegacySettingsCatalog.lua")
 local catalog = BFL.LegacySettingsCatalog
 local pages, keys, hits = {}, {}, {}

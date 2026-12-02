@@ -12729,57 +12729,32 @@ local function RegisterBuiltInTests()
 		end,
 	})
 
-	local localeTestState
+	-- Only the client locale is loaded; tools/BFL-LocalizationCheck.ps1 covers every locale offline.
 	TS:RegisterTest("issues", "Locales_RequiredKeys", {
-		description = "Every enUS localization key must exist in every registered locale",
-		setup = function()
-			localeTestState = { locale = BFL.ConfiguredLocale, missingKeys = BFL.MissingKeys }
-			BFL.MissingKeys = {}
-		end,
+		description = "The client locale resolves every key without the enUS fallback",
 		action = function(V)
-			V:Assert(BFL.L and BFL.Locales, "Localization system should exist")
-			V:AssertNotNil(BFL_LOCALE_ENUS, "enUS fallback table should exist")
-
-			local expectedKeys, localeNames = {}, {}
-			for key in pairs(BFL_LOCALE_ENUS) do table.insert(expectedKeys, key) end
-			table.sort(expectedKeys)
-			V:Assert(#expectedKeys > 0, "enUS fallback table should contain localization keys")
-			for localeName in pairs(BFL.Locales) do table.insert(localeNames, localeName) end
-			table.sort(localeNames)
-
-			local findingCount, affectedLocales = 0, 0
-			for _, localeName in ipairs(localeNames) do
-				local findings = {}
-				local switchOk, switchError = pcall(BFL.SetLocale, BFL, localeName)
-				if not switchOk then table.insert(findings, "locale load failed: " .. tostring(switchError)) else
-					local localeTable = localeName == "enUS" and BFL_LOCALE_ENUS or BFL_LOCALE
-					for _, key in ipairs(expectedKeys) do
-						local value = localeTable and rawget(localeTable, key)
-						if type(value) ~= "string" or value == "" then
-							local reason = value == nil and "missing" or value == "" and "empty" or "non-string"
-							table.insert(findings, key .. " (" .. reason .. ")")
-						end
-					end
+			V:Assert(BFL.L ~= nil, "Localization system should exist")
+			if BFL.ConfiguredLocale == "enUS" then
+				local count = 0
+				for key, value in pairs(BFL_LOCALE_ENUS) do
+					count = count + 1
+					V:Assert(type(value) == "string" and value ~= "", "enUS:" .. key .. " should be a non-empty string")
 				end
-				if #findings == 0 then
-					TS.Reporter:Info(string.format("%s: %d keys checked, no findings", localeName, #expectedKeys))
-				else
-					affectedLocales = affectedLocales + 1; findingCount = findingCount + #findings
-					TS.Reporter:Warn(string.format("%s: %d localization finding(s)", localeName, #findings))
-					for _, finding in ipairs(findings) do TS.Reporter:Warn("  " .. localeName .. ":" .. finding) end
+				V:Assert(count > 0, "enUS table should contain localization keys")
+				return
+			end
+			-- RegisterLocale keeps the enUS table only when the client locale lacks keys.
+			local missing = {}
+			for key in pairs(BFL_LOCALE_ENUS) do
+				if BFL_LOCALE[key] == nil then
+					table.insert(missing, key)
 				end
 			end
-
-			V:Assert(findingCount == 0, string.format("%d localization finding(s) across %d locale(s); complete report shown above", findingCount, affectedLocales))
-		end,
-		teardown = function()
-			if localeTestState and localeTestState.locale then
-				BFL:SetLocale(localeTestState.locale)
+			table.sort(missing)
+			for _, key in ipairs(missing) do
+				TS.Reporter:Warn("  " .. BFL.ConfiguredLocale .. ":" .. key .. " (missing)")
 			end
-			if localeTestState then
-				BFL.MissingKeys = localeTestState.missingKeys
-			end
-			localeTestState = nil
+			V:Assert(next(BFL_LOCALE_ENUS) == nil, string.format("%s is missing %d enUS key(s); list shown above", BFL.ConfiguredLocale, #missing))
 		end,
 	})
 

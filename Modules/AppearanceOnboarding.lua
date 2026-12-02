@@ -1673,10 +1673,10 @@ function AppearanceOnboarding:RegisterTests()
 					"Every registered theme has resolved onboarding copy"
 				)
 			end
-			local enUS = _G.BFL_LOCALE_ENUS or {}
+			local L = BFL.L
 			for _, key in ipairs(REQUIRED_LOCALIZATION_KEYS) do
 				V:Assert(
-					type(enUS[key]) == "string" and enUS[key] ~= "" and enUS[key] ~= key,
+					type(L[key]) == "string" and L[key] ~= "" and L[key] ~= key,
 					"Onboarding locale contract resolves " .. key
 				)
 			end

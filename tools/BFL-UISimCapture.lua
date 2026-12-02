@@ -9,6 +9,14 @@ local frame = assert(BetterFriendsFrame)
 local profileID, profileDefinition = preview:GetProfileDefinition(profile)
 assert(profileDefinition, "Unknown BFL preview profile: " .. profile)
 
+-- The addon loads only the client's locale, so German scenes run the deDE file the runner embeds.
+local function UseGermanLocale()
+	BFL_LOCALE = {}
+	BFL.ConfiguredLocale = "deDE"
+	assert(loadstring(germanLocaleSource, "@Locales/deDE.lua"))("BetterFriendlist", BFL)
+	BFL:UpdateBindingGlobals()
+end
+
 A_Admin.SetManualClock(GetTime())
 if showTableSettings then BetterFriendlistDB.appearanceOnboardingVersion = BFL.APPEARANCE_ONBOARDING_VERSION end
 -- The kit predates the characterless-login capability queried by recent-ally search.
@@ -216,7 +224,7 @@ if customTagScene then
 	BFL:GetModule("ThemeManager"):SetTheme("custom", "tag-editor-settings-reference")
 end
 if germanTagScene then
-	BFL:SetLocale("deDE")
+	UseGermanLocale()
 	BFL:GetModule("ThemeManager"):SetTheme("dark", "tag-editor-settings-reference")
 end
 if tagScene == "settings" or tagScene == "settings-dark-de" then
@@ -508,7 +516,7 @@ if feedbackScene then
 	local themes = BFL:GetModule("ThemeManager")
 	if feedbackScene == "window-fonts" or feedbackScene == "input" or feedbackScene == "scroll"
 		or ((feedbackScene == "filters" or feedbackScene == "diagnostics" or feedbackScene == "diagnostics-warning"
-			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "format-presets") and narrow) then BFL:SetLocale("deDE") end
+			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "format-presets") and narrow) then UseGermanLocale() end
 	local function Advance()
 		for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
 	end
@@ -1486,7 +1494,7 @@ if sideTabPosition and sideTabPosition ~= "" then
 		end
 	end
 	if showFriendTabSettings then
-		BFL:SetLocale("deDE")
+		UseGermanLocale()
 		BFL:GetModule("Settings"):ShowLegacyReview()
 		if narrow then BetterFriendlistSettingsFrame:SetSize(760, 620) end
 		local review = BFL:GetModule("LegacySettingsReview")

@@ -6,7 +6,6 @@ local ADDON_NAME, BFL = ...
 -- Initialize locale tables
 BFL_LOCALE = {}          -- Current locale
 BFL_LOCALE_ENUS = {}     -- English fallback
-BFL.Locales = {}         -- Registry for locale functions
 
 -- Get initial WoW locale
 local initialLocale = GetLocale()
@@ -49,60 +48,22 @@ local L = setmetatable({}, {
 _G["BFL_L"] = L
 BFL.L = L
 
--- Register a locale function
+-- Runs only the client's locale and keeps no reference to the loader, so its
+-- string constants are not held twice.
 function BFL:RegisterLocale(localeName, loadFunc)
-	self.Locales[localeName] = loadFunc
-	
-	-- Immediately load if this matches our initial locale
-	if localeName == self.ConfiguredLocale then
-		loadFunc()
+	if localeName ~= self.ConfiguredLocale then
+		return
 	end
-end
+	loadFunc()
 
--- Switch locale at runtime (for testing)
-function BFL:SetLocale(newLocale)
-	-- Normalize input to handle case-insensitivity (e.g. "frfr" -> "frFR")
-	local targetKey = newLocale
-	
-	-- If exact match not found, try case-insensitive search
-	if not self.Locales[targetKey] then
-		local lowerTarget = newLocale:lower()
-		for key, _ in pairs(self.Locales) do
-			if key:lower() == lowerTarget then
-				targetKey = key
-				break
-			end
+	-- The localization check requires every enUS key in every locale, so a
+	-- complete client locale never falls back and the English table can go.
+	for key in pairs(BFL_LOCALE_ENUS) do
+		if BFL_LOCALE[key] == nil then
+			return
 		end
 	end
-
-	if not self.Locales[targetKey] and targetKey ~= "enUS" then 
-		print("|cffff0000BFL:|r Locale " .. newLocale .. " not found!")
-		return 
-	end
-
-	self.ConfiguredLocale = targetKey
-	
-	-- Safety: If BFL_LOCALE points to BFL_LOCALE_ENUS (reference equality), 
-	-- do NOT wipe it, instead point to a new table.
-	if BFL_LOCALE == BFL_LOCALE_ENUS then
-		BFL_LOCALE = {}
-	else
-		wipe(BFL_LOCALE)
-	end
-	
-	-- Run the registered function for the new locale
-	if self.Locales[targetKey] then
-		self.Locales[targetKey]()
-	else
-		-- Fallback if we switch to a locale with no file but it is valid? 
-		-- Should not happen with our setup.
-	end
-
-	if self.UpdateBindingGlobals then
-		self:UpdateBindingGlobals()
-	end
-	
-	print("|cff00ff00BFL:|r Leveled up! Switched locale to " .. targetKey)
+	BFL_LOCALE_ENUS = {}
 end
 
 -- Developer Tool: Show Missing Translations Frame
