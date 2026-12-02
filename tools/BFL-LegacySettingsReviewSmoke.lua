@@ -56,7 +56,7 @@ for number, tab in ipairs(catalog.tabs) do
 	local route = assert(catalog.tabRoutes[number], "Missing old route for " .. tab)
 	assert(catalog.pages[route][1] == number, "Old route opens the wrong native tab " .. tab)
 end
-local settings = assert(io.open(root .. "/Modules/Settings.lua", "rb"))
+local settings = assert(io.open(root .. "/BetterFriendlist_Options/Modules/SettingsTabs.lua", "rb"))
 local source = settings:read("*a")
 settings:close()
 for anchor in source:gmatch('RegisterLegacySection%(self, "([^"]+)"') do

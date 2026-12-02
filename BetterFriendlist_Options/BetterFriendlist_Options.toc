@@ -20,6 +20,7 @@
 ## Category-zhTW: 使用者介面
 
 Namespace.lua
+Modules\SettingsTabs.lua
 Data\LegacySettingsCatalog.lua
 Modules\LegacySettingsSocialSamples.lua
 Modules\SettingsNewFlags.lua

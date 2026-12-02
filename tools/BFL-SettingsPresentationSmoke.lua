@@ -46,8 +46,10 @@ do
  modules.LegacySettingsReview={active=true,route="table"}
  local pageSettings={}
  function pageSettings:ShowLegacy(category,anchor) self.anchor=anchor end
+ local pageFrame={ContentScrollFrame={Content={GeneralTab=tab}}}
+ function pageSettings:GetLegacyFrame() return pageFrame end
  local pageEnv=setmetatable({
-  BFL=BFL,Settings=pageSettings,settingsFrame={ContentScrollFrame={Content={GeneralTab=tab}}},
+  BFL=BFL,Settings=pageSettings,
   Components=setmetatable({},{__index=function() error("Table opened an unrelated Settings control") end}),
   GetDB=function() return {} end,
   NotifyLegacyReviewTabBuilt=function(parent)
@@ -55,7 +57,8 @@ do
    layouts=layouts+1
   end,
  },{__index=_G})
- for _,n in ipairs({"ShowLegacyReview","RefreshTablePage","RefreshGeneralTab"}) do method("Modules/Settings.lua","Settings",n,pageEnv) end
+ method("Modules/Settings.lua","Settings","ShowLegacyReview",pageEnv)
+ for _,n in ipairs({"RefreshTablePage","RefreshGeneralTab"}) do method("BetterFriendlist_Options/Modules/SettingsTabs.lua","Settings",n,pageEnv) end
  pageSettings:ShowLegacyReview("table")
  check(pageSettings.anchor=="table","the direct Table route skips the Settings home page")
  check(pageSettings:RefreshGeneralTab() and previous.hidden,"the Table route replaces visible general controls")
@@ -113,7 +116,7 @@ BFL.GetAtlasOrTextureMarkup=function(atlas,_,height,width) return string.format(
 check(registry:GetQuickFilterIcon("wowonline")==registry:GetQuickFilterIcon("wow"),"WoW Online and WoW Only use different built-in icons")
 BFL.Compat={GetAtlasInfo=function() return {width=96,height=64} end}
 check(registry:FormatIcon("logo-wow-forever",24):find(":27:18",1,true),"Forever icon loses its native aspect ratio or remains undersized")
-local source=read("Modules/Settings.lua")
+local source=read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
 local first=assert(source:find('\t\tlocal iconButton = CreateFrame("Button", nil, row)',1,true))
 local last=assert(source:find('\n\t\tlocal name = row:CreateFontString',first,true))
 for _,ref in ipairs({"logo-wow-retail","logo-wow-forever","friends-status-online","Interface\\Icons\\INV_Misc_QuestionMark",12345}) do
@@ -274,7 +277,7 @@ check(BFL:GetWelcomeMessage():find("|cff00ff00",1,true)==1,"Blizzard welcome tex
 check(read("BetterFriendlist_Options/Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
 
 -- The basic filter and sort choices are available without Beta Features.
-local settingsSource = read("Modules/Settings.lua")
+local settingsSource = read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
 local favorites = assert(settingsSource:find('RegisterLegacySection(self, "showFavoritesGroup"', 1, true))
 local first = assert(settingsSource:find('\n\tif IsLegacyReviewActive()', favorites, true))
 local last = assert(settingsSource:find('\n\t-- Recently Added Group checkbox', first, true))

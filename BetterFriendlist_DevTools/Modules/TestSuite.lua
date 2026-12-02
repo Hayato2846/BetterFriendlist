@@ -1699,6 +1699,7 @@ local function RegisterBuiltInTests()
 		description = "Friend-tag sliders update rows and caches without reconstructing the active Legacy Settings page",
 		action = function(V)
 			WithTemporaryDatabase({ friendTagSettings = { enabled = true } }, function()
+				BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
 				local Settings = BFL:GetModule("Settings")
 				local FriendTags = BFL:GetModule("FriendTags")
 				local tab = Settings and Settings.GetFriendTagsTabHost and Settings:GetFriendTagsTabHost()

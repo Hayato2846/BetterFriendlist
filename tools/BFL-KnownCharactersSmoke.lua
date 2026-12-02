@@ -328,7 +328,7 @@ combat = false
 legacy[6].callback(); known.dialog.save.scripts.OnClick()
 equal(known:GetStore(false).observeBattleNet, false, "Legacy erase callback revokes automatic observation")
 BFL.ForceRefreshFriendsList = originalRefresh
-local legacyIntegration = between(read("Modules/Settings.lua"), '\tlocal KnownCharacters = BFL:GetModule("KnownCharacters")\n', '\tComponents:AnchorChain(allFrames, -5)')
+local legacyIntegration = between(read("BetterFriendlist_Options/Modules/SettingsTabs.lua"), '\tlocal KnownCharacters = BFL:GetModule("KnownCharacters")\n', '\tComponents:AnchorChain(allFrames, -5)')
 env.tab, env.Components, env.allFrames = parent, components, {}
 execute(legacyIntegration, "Legacy settings integration")
 equal(#env.allFrames, 6, "The default settings tab actually registers the known-character section")

@@ -328,7 +328,7 @@ guild:SetSort("name", true)
 assert(guild.filterMode == "offline" and guild.sortMode == "name", "Legacy's live guild setters must apply the same values")
 
 -- Execute the real legacy UI wiring, capturing native-independent callbacks.
-local settingsFile = assert(io.open(root .. "/Modules/Settings.lua", "rb"))
+local settingsFile = assert(io.open(root .. "/BetterFriendlist_Options/Modules/SettingsTabs.lua", "rb"))
 local settingsSource = settingsFile:read("*a"):gsub("\r\n", "\n"); settingsFile:close()
 local function between(source, first, last)
 	local start = assert(source:find(first, 1, true), first)

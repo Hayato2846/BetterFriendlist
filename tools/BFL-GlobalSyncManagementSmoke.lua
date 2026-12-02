@@ -241,9 +241,10 @@ local componentLast = assert(componentSource:find("-- DOUBLE CHECKBOX ROW", comp
 env.FIELD_WIDTH = 180
 assert(load(componentSource:sub(componentFirst, componentLast - 1), "@production settings button", "t", env))()
 local settingsSource = read("Modules/Settings.lua")
-local reviewFirst = assert(settingsSource:find("local function IsLegacyReviewActive(", 1, true))
-local reviewLast = assert(settingsSource:find("local function DisableLegacyDropdown(", reviewFirst, true))
-env.IsLegacyReviewActive = assert(load(settingsSource:sub(reviewFirst, reviewLast - 1)
+local tabsSource = read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
+local reviewFirst = assert(tabsSource:find("local function IsLegacyReviewActive(", 1, true))
+local reviewLast = assert(tabsSource:find("local function DisableLegacyDropdown(", reviewFirst, true))
+env.IsLegacyReviewActive = assert(load(tabsSource:sub(reviewFirst, reviewLast - 1)
 	.. "\nreturn IsLegacyReviewActive", "@production legacy review state", "t", env))()
 local availabilityFirst = assert(settingsSource:find("local function IsTabAvailableForClient(", 1, true))
 local availabilityLast = assert(settingsSource:find("function Settings:ShowLegacyReview(", availabilityFirst, true))
@@ -257,12 +258,12 @@ check(not visible and reason == "client", "Title Friends must hide Global Sync")
 check(Settings:GetLegacyTabAvailability(1), "Title Friends must leave other settings accessible")
 titleEnabled, legacyEnabled = false, false
 check(not Settings:GetLegacyTabAvailability(6), "unavailable native friend list must hide Global Sync")
-local first = assert(settingsSource:find("function Settings:ShowGlobalSyncDeleteAllConfirmation()", 1, true))
-local last = assert(settingsSource:find("-- Refresh Streamer Mode Tab", first, true))
+local first = assert(tabsSource:find("function Settings:ShowGlobalSyncDeleteAllConfirmation()", 1, true))
+local last = assert(tabsSource:find("-- Refresh Streamer Mode Tab", first, true))
 env.StaticPopupDialogs = {}
 local shownPopup
 env.StaticPopup_Show = function(name) shownPopup = name end
-assert(load(settingsSource:sub(first, last - 1), "@production Global Sync settings", "t", env))()
+assert(load(tabsSource:sub(first, last - 1), "@production Global Sync settings", "t", env))()
 local function rowButtons()
 	local rows = {}
 	for _, value in ipairs(widgets) do
