@@ -74,6 +74,7 @@
     { "file": "BFL-WhoNativeRoutingSmoke.lua", "arguments": ["{repo}", "{forever}"] },
     { "file": "BFL-WhoOwnershipSmoke.lua", "arguments": ["{repo}", "{forever}"] },
     { "file": "BFL-WhoResultsSmoke.lua", "arguments": ["{repo}"] },
+    { "file": "BFL-WindowCompanionSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-WindowGeometrySmoke.lua", "arguments": ["{repo}"] }
   ]
 }

@@ -12,6 +12,7 @@ move-folders:
   BetterFriendlist/BetterFriendlist_ElvUI: BetterFriendlist_ElvUI
   BetterFriendlist/BetterFriendlist_EllesmereUI: BetterFriendlist_EllesmereUI
   BetterFriendlist/BetterFriendlist_MSUF: BetterFriendlist_MSUF
+  BetterFriendlist/BetterFriendlist_RaidTools: BetterFriendlist_RaidTools
 
 # External libraries
 # externals:

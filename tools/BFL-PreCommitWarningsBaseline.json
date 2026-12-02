@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-02T21:33:07.1843880+01:00",
+  "generatedAt": "2026-12-02T22:11:10.3459649+01:00",
   "source": "Utils/pre-commit-check.py",
-  "warningCount": 696,
+  "warningCount": 697,
   "warnings": [
     {
       "Type": "CLASSIC-GUARD",
@@ -26,6 +26,12 @@
       "Path": "BetterFriendlist.lua",
       "Line": 1984,
       "Signature": "DEBUG-PRINT|BetterFriendlist.lua|1984"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "BFL-WindowCompanionSmoke.lua",
+      "Line": 199,
+      "Signature": "DEBUG-PRINT|BFL-WindowCompanionSmoke.lua|199"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -78,128 +84,128 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2331,
-      "Signature": "DEBUG-PRINT|Core.lua|2331"
+      "Line": 2359,
+      "Signature": "DEBUG-PRINT|Core.lua|2359"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2366,
-      "Signature": "DEBUG-PRINT|Core.lua|2366"
+      "Line": 2394,
+      "Signature": "DEBUG-PRINT|Core.lua|2394"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2972,
-      "Signature": "DEBUG-PRINT|Core.lua|2972"
+      "Line": 3000,
+      "Signature": "DEBUG-PRINT|Core.lua|3000"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2992,
-      "Signature": "DEBUG-PRINT|Core.lua|2992"
+      "Line": 3020,
+      "Signature": "DEBUG-PRINT|Core.lua|3020"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3012,
-      "Signature": "DEBUG-PRINT|Core.lua|3012"
+      "Line": 3040,
+      "Signature": "DEBUG-PRINT|Core.lua|3040"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3019,
-      "Signature": "DEBUG-PRINT|Core.lua|3019"
+      "Line": 3047,
+      "Signature": "DEBUG-PRINT|Core.lua|3047"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3072,
-      "Signature": "DEBUG-PRINT|Core.lua|3072"
+      "Line": 3100,
+      "Signature": "DEBUG-PRINT|Core.lua|3100"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3085,
-      "Signature": "DEBUG-PRINT|Core.lua|3085"
+      "Line": 3113,
+      "Signature": "DEBUG-PRINT|Core.lua|3113"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3094,
-      "Signature": "DEBUG-PRINT|Core.lua|3094"
+      "Line": 3122,
+      "Signature": "DEBUG-PRINT|Core.lua|3122"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3102,
-      "Signature": "DEBUG-PRINT|Core.lua|3102"
+      "Line": 3130,
+      "Signature": "DEBUG-PRINT|Core.lua|3130"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3114,
-      "Signature": "DEBUG-PRINT|Core.lua|3114"
+      "Line": 3142,
+      "Signature": "DEBUG-PRINT|Core.lua|3142"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3478,
-      "Signature": "DEBUG-PRINT|Core.lua|3478"
+      "Line": 3506,
+      "Signature": "DEBUG-PRINT|Core.lua|3506"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3479,
-      "Signature": "DEBUG-PRINT|Core.lua|3479"
+      "Line": 3507,
+      "Signature": "DEBUG-PRINT|Core.lua|3507"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3480,
-      "Signature": "DEBUG-PRINT|Core.lua|3480"
+      "Line": 3508,
+      "Signature": "DEBUG-PRINT|Core.lua|3508"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3481,
-      "Signature": "DEBUG-PRINT|Core.lua|3481"
+      "Line": 3509,
+      "Signature": "DEBUG-PRINT|Core.lua|3509"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3482,
-      "Signature": "DEBUG-PRINT|Core.lua|3482"
+      "Line": 3510,
+      "Signature": "DEBUG-PRINT|Core.lua|3510"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3483,
-      "Signature": "DEBUG-PRINT|Core.lua|3483"
+      "Line": 3511,
+      "Signature": "DEBUG-PRINT|Core.lua|3511"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3484,
-      "Signature": "DEBUG-PRINT|Core.lua|3484"
+      "Line": 3512,
+      "Signature": "DEBUG-PRINT|Core.lua|3512"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3485,
-      "Signature": "DEBUG-PRINT|Core.lua|3485"
+      "Line": 3513,
+      "Signature": "DEBUG-PRINT|Core.lua|3513"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3492,
-      "Signature": "DEBUG-PRINT|Core.lua|3492"
+      "Line": 3520,
+      "Signature": "DEBUG-PRINT|Core.lua|3520"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3493,
-      "Signature": "DEBUG-PRINT|Core.lua|3493"
+      "Line": 3521,
+      "Signature": "DEBUG-PRINT|Core.lua|3521"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -246,122 +252,98 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1045,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1045"
+      "Line": 1050,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1050"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1269,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1269"
+      "Line": 1274,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1274"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1328,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1328"
+      "Line": 1333,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1333"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1348,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1348"
+      "Line": 1353,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1353"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1388,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1388"
+      "Line": 1393,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1393"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1392,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1392"
+      "Line": 1397,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1397"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1400,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1400"
+      "Line": 1405,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1405"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1404,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1404"
+      "Line": 1409,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1409"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1407,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1407"
+      "Line": 1412,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1412"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1411,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1411"
+      "Line": 1418,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1418"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1415,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1415"
+      "Line": 1422,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1422"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1419,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1419"
+      "Line": 1426,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1426"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1423,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1423"
+      "Line": 1430,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1430"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1427,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1427"
+      "Line": 1434,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1434"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1431,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1431"
+      "Line": 1438,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1438"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1435,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1435"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "ElvUISkin.lua",
-      "Line": 1439,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1439"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "ElvUISkin.lua",
-      "Line": 1443,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1443"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "ElvUISkin.lua",
-      "Line": 1447,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1447"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "ElvUISkin.lua",
-      "Line": 1451,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1451"
+      "Line": 1448,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1448"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -378,110 +360,134 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1472,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1472"
+      "Line": 1474,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1474"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1487,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1487"
+      "Line": 2087,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2087"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1497,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1497"
+      "Line": 2091,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2091"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 1506,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|1506"
+      "Line": 2095,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2095"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 2127,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2127"
+      "Line": 2099,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2099"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 2225,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2225"
+      "Line": 2103,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2103"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 2273,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2273"
+      "Line": 2107,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2107"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 2321,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2321"
+      "Line": 2118,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2118"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 2381,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2381"
+      "Line": 2138,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2138"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 683,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|683"
+      "Line": 2238,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2238"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 704,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|704"
+      "Line": 2286,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2286"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 760,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|760"
+      "Line": 2334,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2334"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 778,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|778"
+      "Line": 2395,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|2395"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 782,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|782"
+      "Line": 688,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|688"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 788,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|788"
+      "Line": 709,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|709"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 838,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|838"
+      "Line": 765,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|765"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 881,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|881"
+      "Line": 783,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|783"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "ElvUISkin.lua",
-      "Line": 929,
-      "Signature": "DEBUG-PRINT|ElvUISkin.lua|929"
+      "Line": 787,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|787"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "ElvUISkin.lua",
+      "Line": 793,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|793"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "ElvUISkin.lua",
+      "Line": 843,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|843"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "ElvUISkin.lua",
+      "Line": 886,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|886"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "ElvUISkin.lua",
+      "Line": 934,
+      "Signature": "DEBUG-PRINT|ElvUISkin.lua|934"
     },
     {
       "Type": "DEBUG-PRINT",

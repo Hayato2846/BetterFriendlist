@@ -2162,7 +2162,35 @@ function BFL:LoadOnDemandAddOn(name)
 			module:OnPlayerLogin()
 		end
 	end
+	for _, callback in ipairs(self.onDemandLoadCallbacks) do
+		callback(name)
+	end
 	return true
+end
+
+-- Skins and compat code hook windows once at startup; windows that load later
+-- reach them through this, so those hooks must tolerate running again.
+BFL.onDemandLoadCallbacks = {}
+function BFL:OnDemandAddOnLoaded(callback)
+	table.insert(self.onDemandLoadCallbacks, callback)
+end
+
+-- Windows that only open on request ship as LoadOnDemand companions.
+BFL.WINDOW_ADDONS = {
+	RaidTools = "BetterFriendlist_RaidTools",
+}
+
+-- Loads the window's companion and returns its module, or nil when the companion is disabled.
+function BFL:GetWindow(name)
+	if not self:LoadOnDemandAddOn(self.WINDOW_ADDONS[name]) then
+		return nil
+	end
+	-- HelpFrame and NoteCleanupWizard predate the module registry and live on BFL.
+	return self.Modules[name] or self[name]
+end
+
+function BFL:IsWindowAvailable(name)
+	return self:IsOnDemandAddOnAvailable(self.WINDOW_ADDONS[name])
 end
 
 -- Each companion is tried once, so a disabled one is not retried on every ADDON_LOADED.

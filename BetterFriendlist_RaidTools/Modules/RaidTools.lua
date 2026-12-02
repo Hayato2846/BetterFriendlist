@@ -1,7 +1,7 @@
 -- Modules/RaidTools.lua
 -- Raid Tools: Sort, Split, and Utility functions for raid management
 
-local ADDON_NAME, BFL = ...
+local _, BFL = ...
 local RaidTools = BFL:RegisterModule("RaidTools", {})
 
 local L
@@ -2067,12 +2067,4 @@ end
 
 function RaidTools:IsShown()
 	return toolsFrame and toolsFrame:IsShown()
-end
-
--- Global Click Handler (called from XML)
-function BetterRaidFrame_RaidToolsButton_OnClick(self)
-	local RT = BFL:GetModule("RaidTools")
-	if RT then
-		RT:Toggle()
-	end
 end

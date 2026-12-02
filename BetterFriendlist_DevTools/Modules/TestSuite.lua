@@ -15293,7 +15293,7 @@ function TestSuite:Register1215CompatibilityTests()
 	self:RegisterTest("data", "DamageMeter_ConditionalSecretSources", {
 		description = "12.1.5 meter snapshots keep visible rows and skip secret names or GUIDs without table access",
 		action = function(V)
-			local RaidTools = BFL:GetModule("RaidTools")
+			local RaidTools = BFL:GetWindow("RaidTools")
 			V:AssertNotNil(RaidTools, "RaidTools module should exist")
 			local originalIsSecret = BFL.IsSecret
 			local secretName = {}
