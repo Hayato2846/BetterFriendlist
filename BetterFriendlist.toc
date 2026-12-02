@@ -139,7 +139,6 @@ UI\QuickJoinCallbacks.lua [AllowLoadGameType mainline]
 BetterFriendlist.lua
 BetterFriendlist.xml [AllowLoadGameType mainline]
 BetterFriendlist_Modern.xml [AllowLoadGameType mainline]
-BetterFriendlist_Onboarding.xml [AllowLoadGameType mainline]
 BetterFriendlist_Classic.xml [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
 BetterFriendlist_InviteTemplates.xml
 BetterFriendlist_Tooltip.lua

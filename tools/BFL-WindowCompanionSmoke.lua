@@ -311,4 +311,62 @@ for _, path in ipairs({ "Modules/Compat_EnhanceQoL.lua", "Modules/Compat_GlobalI
 	check(anchored == 2, path .. ": re-anchors around a help window loaded later, hooked once")
 end
 
+-- Onboarding: core decides when it is due and loads the dialog only then.
+local function NewOnboarding(state)
+	local modules, callbacks, loads = {}, {}, 0
+	local fakeBFL = { IsRetail = state.retail ~= false }
+	function fakeBFL:RegisterModule(name, module) modules[name] = module; return module end
+	function fakeBFL:GetModule(name)
+		if name == "DB" then return { Get = function() return state.completed or 0 end } end
+		return modules[name]
+	end
+	function fakeBFL:RegisterEventCallback(event, callback) callbacks[event] = callback end
+	function fakeBFL:GetWindow(name)
+		assert(name == "AppearanceOnboarding", name)
+		loads = loads + 1
+		local module = modules.AppearanceOnboarding
+		module.frame = module.frame or {}
+		module.Begin = function(self) self.active = true; return true end
+		module.RefreshStep = function() end
+		module.RegisterDialogTests = function() state.testsRegistered = true end
+		return module
+	end
+	local frameShown = true
+	local env = setmetatable({
+		BetterFriendsFrame = { IsShown = function() return frameShown end, HookScript = function() end },
+		InCombatLockdown = function() return state.combat == true end,
+		C_Timer = { After = function(_, fn) fn() end },
+	}, { __index = _G })
+	assert(loadfile(root .. "/Modules/AppearanceOnboarding.lua", "t", env))("BetterFriendlist", fakeBFL)
+	local onboarding = modules.AppearanceOnboarding
+	modules.FriendsUI = { IsSocialUIAvailable = function() return true end }
+	onboarding:Initialize()
+	onboarding.playerLoggedIn = true
+	return onboarding, function() return loads end, callbacks
+end
+
+local state = { completed = 3 }
+local onboarding, loadCount, callbacks = NewOnboarding(state)
+check(not onboarding:TryShow("friends-frame-show") and loadCount() == 0, "a finished profile never loads the onboarding dialog")
+callbacks.PLAYER_REGEN_ENABLED()
+check(loadCount() == 0, "leaving combat before the dialog loads is harmless")
+
+state = { completed = 0, combat = true }
+onboarding, loadCount = NewOnboarding(state)
+check(not onboarding:TryShow("friends-frame-show") and loadCount() == 0 and onboarding.pendingShow, "onboarding waits for combat to end before loading")
+state.combat = false
+check(onboarding:TryShow("combat-ended") and loadCount() == 1 and onboarding.active, "due onboarding loads the dialog and opens it")
+
+state = { completed = 0 }
+onboarding, loadCount = NewOnboarding(state)
+onboarding:RegisterTests()
+check(state.testsRegistered and loadCount() == 1, "DevTools loads the dialog to register its tests")
+state = { completed = 0, retail = false }
+onboarding, loadCount = NewOnboarding(state)
+onboarding:RegisterTests()
+check(not state.testsRegistered and loadCount() == 0, "Classic never loads the Retail onboarding dialog")
+check(read("Modules/FriendsUI.lua"):find("BFL.APPEARANCE_ONBOARDING_VERSION", 1, true)
+	and read("Modules/AppearanceOnboarding.lua"):find("BFL.APPEARANCE_ONBOARDING_VERSION = ONBOARDING_VERSION", 1, true),
+	"the onboarding version that picks the login style stays in core")
+
 io.write(string.format("[OK] Window companion smoke: %d checks\n", checks))
