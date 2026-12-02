@@ -6,6 +6,11 @@ local Compat = BFL:RegisterModule("Compat_EnhanceQoL", {})
 -- Mirrors the Global Ignore List compat pattern
 
 function Compat:Initialize()
+	BFL:OnDemandAddOnLoaded(function()
+		if self.setupDone then
+			self:HookHelpFrameModule()
+		end
+	end)
 	-- Check if EnhanceQoL is loaded or wait for it
 	if C_AddOns.IsAddOnLoaded("EnhanceQoL") then
 		self:Setup()
@@ -81,28 +86,8 @@ function Compat:Setup()
 		end)
 	end
 
-	-- Hook HelpFrame Module
-	-- HelpFrame does not use RegisterModule, so it is located at BFL.HelpFrame
-	local HelpFrame = BFL.HelpFrame
-	if HelpFrame then
-		if HelpFrame.Show then
-			hooksecurefunc(HelpFrame, "Show", function()
-				self:HookHelpFrame()
-				self:UpdateAnchor()
-			end)
-		end
-		if HelpFrame.Toggle then
-			hooksecurefunc(HelpFrame, "Toggle", function()
-				self:HookHelpFrame()
-				self:UpdateAnchor()
-			end)
-		end
-		if HelpFrame.Hide then
-			hooksecurefunc(HelpFrame, "Hide", function()
-				self:UpdateAnchor()
-			end)
-		end
-	end
+	self.setupDone = true
+	self:HookHelpFrameModule()
 
 	-- Hook RaidFrame Module's RaidInfo Button
 	if _G.BetterRaidFrame_RaidInfoButton_OnClick then
@@ -114,6 +99,32 @@ function Compat:Setup()
 
 	-- Hook IgnoreList Module
 	self:HookIgnoreListFrame()
+end
+
+-- The help window ships in a LoadOnDemand companion, so this also runs when it loads later.
+function Compat:HookHelpFrameModule()
+	local HelpFrame = BFL.HelpFrame
+	if not HelpFrame or self.helpFrameModuleHooked then
+		return
+	end
+	self.helpFrameModuleHooked = true
+	if HelpFrame.Show then
+		hooksecurefunc(HelpFrame, "Show", function()
+			self:HookHelpFrame()
+			self:UpdateAnchor()
+		end)
+	end
+	if HelpFrame.Toggle then
+		hooksecurefunc(HelpFrame, "Toggle", function()
+			self:HookHelpFrame()
+			self:UpdateAnchor()
+		end)
+	end
+	if HelpFrame.Hide then
+		hooksecurefunc(HelpFrame, "Hide", function()
+			self:UpdateAnchor()
+		end)
+	end
 end
 
 function Compat:HookSettingsFrame()

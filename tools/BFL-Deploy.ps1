@@ -233,7 +233,7 @@ function Expand-BFLReleaseZip {
     param(
         [Parameter(Mandatory = $true)][string]$ZipPath,
         [Parameter(Mandatory = $true)][string]$To,
-        [string]$MenuBridgeTo,
+        [object[]]$Companions = @(),
         [Parameter(Mandatory = $true)][string]$BFLRoot
     )
 
@@ -246,23 +246,23 @@ function Expand-BFLReleaseZip {
     try {
         Expand-Archive -LiteralPath $ZipPath -DestinationPath $tempRoot -Force
         $candidateRoot = Find-BFLAddonRootInExpandedZip -TempRoot $tempRoot -TocFile 'BetterFriendlist.toc' -Required
-        Copy-BFLAddon -From $candidateRoot -To $To -BFLRoot $BFLRoot -ExtraExcludeDirs @('!BetterFriendlist_MenuBridge')
+        Copy-BFLAddon -From $candidateRoot -To $To -BFLRoot $BFLRoot -ExtraExcludeDirs @($Companions | ForEach-Object Name)
 
-        $menuBridgeDeployed = $false
-        if (-not [string]::IsNullOrWhiteSpace($MenuBridgeTo)) {
-            $menuBridgeRoot = Find-BFLAddonRootInExpandedZip -TempRoot $tempRoot -TocFile '!BetterFriendlist_MenuBridge.toc'
-            if ($menuBridgeRoot) {
+        $deployedCompanions = @()
+        foreach ($companion in $Companions) {
+            $companionRoot = Find-BFLAddonRootInExpandedZip -TempRoot $tempRoot -TocFile $companion.TocFile
+            if ($companionRoot) {
                 Copy-BFLAddon `
-                    -From $menuBridgeRoot `
-                    -To $MenuBridgeTo `
+                    -From $companionRoot `
+                    -To $companion.DeployPath `
                     -BFLRoot $BFLRoot `
-                    -TocFile '!BetterFriendlist_MenuBridge.toc'
-                $menuBridgeDeployed = $true
+                    -TocFile $companion.TocFile
+                $deployedCompanions += $companion.Name
             }
         }
 
         return [PSCustomObject]@{
-            MenuBridgeDeployed = $menuBridgeDeployed
+            DeployedCompanions = $deployedCompanions
         }
     }
     finally {
@@ -329,48 +329,55 @@ foreach ($clientName in $clients) {
         continue
     }
 
+    $companionNames = @($info.Companions | ForEach-Object Name)
+    $sourceRoot = [System.IO.Path]::GetFullPath($Source)
+
     switch ($Mode) {
         'CleanCopy' {
-            $menuBridgeSource = Join-Path ([System.IO.Path]::GetFullPath($Source)) '!BetterFriendlist_MenuBridge'
             if (Test-BFLDirectClientMirrorTarget -Path $info.AddOnPath) {
                 Write-Host "Mirroring CleanCopy directly to existing client AddOn folder: $($info.AddOnPath)"
                 Copy-BFLAddonToClientPath `
                     -From $Source `
                     -To $info.AddOnPath `
                     -ExpectedPath $info.AddOnPath `
-                    -ExtraExcludeDirs @('!BetterFriendlist_MenuBridge')
-                Write-Host "Mirroring CleanCopy directly to companion AddOn folder: $($info.MenuBridgeAddOnPath)"
-                Copy-BFLAddonToClientPath `
-                    -From $menuBridgeSource `
-                    -To $info.MenuBridgeAddOnPath `
-                    -ExpectedPath $info.MenuBridgeAddOnPath `
-                    -TocFile '!BetterFriendlist_MenuBridge.toc'
+                    -ExtraExcludeDirs $companionNames
+                foreach ($companion in $info.Companions) {
+                    Write-Host "Mirroring CleanCopy directly to companion AddOn folder: $($companion.AddOnPath)"
+                    Copy-BFLAddonToClientPath `
+                        -From (Join-Path $sourceRoot $companion.Name) `
+                        -To $companion.AddOnPath `
+                        -ExpectedPath $companion.AddOnPath `
+                        -TocFile $companion.TocFile
+                }
                 continue
             }
 
-            Copy-BFLAddon -From $Source -To $info.DeployPath -BFLRoot $rootPath -ExtraExcludeDirs @('!BetterFriendlist_MenuBridge')
+            Copy-BFLAddon -From $Source -To $info.DeployPath -BFLRoot $rootPath -ExtraExcludeDirs $companionNames
             Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $info.DeployPath -Type $LinkType -Force:$Force
-            Copy-BFLAddon `
-                -From $menuBridgeSource `
-                -To $info.MenuBridgeDeployPath `
-                -BFLRoot $rootPath `
-                -TocFile '!BetterFriendlist_MenuBridge.toc'
-            Set-BFLAddonLink `
-                -LinkPath $info.MenuBridgeAddOnPath `
-                -TargetPath $info.MenuBridgeDeployPath `
-                -Type $LinkType `
-                -TocFile '!BetterFriendlist_MenuBridge.toc' `
-                -Force:$Force
+            foreach ($companion in $info.Companions) {
+                Copy-BFLAddon `
+                    -From (Join-Path $sourceRoot $companion.Name) `
+                    -To $companion.DeployPath `
+                    -BFLRoot $rootPath `
+                    -TocFile $companion.TocFile
+                Set-BFLAddonLink `
+                    -LinkPath $companion.AddOnPath `
+                    -TargetPath $companion.DeployPath `
+                    -Type $LinkType `
+                    -TocFile $companion.TocFile `
+                    -Force:$Force
+            }
         }
         'Link' {
-            $menuBridgeSource = Join-Path ([System.IO.Path]::GetFullPath($Source)) '!BetterFriendlist_MenuBridge'
             Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $Source -Type $LinkType -Force:$Force
-            Set-BFLAddonLink `
-                -LinkPath $info.MenuBridgeAddOnPath `
-                -TargetPath $menuBridgeSource `
-                -Type $LinkType `
-                -TocFile '!BetterFriendlist_MenuBridge.toc' `
-                -Force:$Force
+            foreach ($companion in $info.Companions) {
+                Set-BFLAddonLink `
+                    -LinkPath $companion.AddOnPath `
+                    -TargetPath (Join-Path $sourceRoot $companion.Name) `
+                    -Type $LinkType `
+                    -TocFile $companion.TocFile `
+                    -Force:$Force
+            }
         }
         'Zip' {
             if ([string]::IsNullOrWhiteSpace($Zip)) {
@@ -379,18 +386,20 @@ foreach ($clientName in $clients) {
             $zipDeploy = Expand-BFLReleaseZip `
                 -ZipPath $Zip `
                 -To $info.DeployPath `
-                -MenuBridgeTo $info.MenuBridgeDeployPath `
+                -Companions $info.Companions `
                 -BFLRoot $rootPath
             Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $info.DeployPath -Type $LinkType -Force:$Force
-            if ($zipDeploy.MenuBridgeDeployed) {
-                Set-BFLAddonLink `
-                    -LinkPath $info.MenuBridgeAddOnPath `
-                    -TargetPath $info.MenuBridgeDeployPath `
-                    -Type $LinkType `
-                    -TocFile '!BetterFriendlist_MenuBridge.toc' `
-                    -Force:$Force
-            } else {
-                Write-Warning "ZIP does not contain !BetterFriendlist_MenuBridge; companion deployment skipped for $($info.Key)."
+            foreach ($companion in $info.Companions) {
+                if ($zipDeploy.DeployedCompanions -contains $companion.Name) {
+                    Set-BFLAddonLink `
+                        -LinkPath $companion.AddOnPath `
+                        -TargetPath $companion.DeployPath `
+                        -Type $LinkType `
+                        -TocFile $companion.TocFile `
+                        -Force:$Force
+                } else {
+                    Write-Warning "ZIP does not contain $($companion.Name); companion deployment skipped for $($info.Key)."
+                }
             }
         }
     }

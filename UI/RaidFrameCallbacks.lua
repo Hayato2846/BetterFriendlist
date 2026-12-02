@@ -251,6 +251,13 @@ function BetterRaidFrame_OnHide(self)
 	end
 end
 
+function BetterRaidFrame_RaidToolsButton_OnClick(self)
+	local RaidTools = BFL:GetWindow("RaidTools")
+	if RaidTools then
+		RaidTools:Toggle()
+	end
+end
+
 -- Update: Render raid member list and control panel
 function BetterRaidFrame_Update()
 	local frame = BetterFriendsFrame and BetterFriendsFrame.RaidFrame

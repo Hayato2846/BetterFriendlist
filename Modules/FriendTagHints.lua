@@ -100,13 +100,17 @@ function FriendTagHints:GetGuidance(friend, tagIds)
 	local tooltipAllowed = tags:ShouldIncludeTagOnSurface(firstHiddenTag, "tooltip")
 	local brokerAllowed = tags:ShouldIncludeTagOnSurface(firstHiddenTag, "broker")
 	if row or tooltip or broker or not (rowAllowed or tooltipAllowed or (brokerEnabled and brokerAllowed)) then
-		local editor = BFL:GetModule("FriendTagEditor")
-		if editor then
+		if BFL:IsWindowAvailable("FriendTagEditor") then
 			local id = firstHiddenTag.id
 			return "editor", {
 				text = L.FRIEND_TAG_HINT_EDITOR,
 				path = Path(L.FRIEND_TAGS_EDITOR_TITLE, L.FRIEND_TAGS_EDITOR_VISIBLE),
-				onClick = function() editor:Show(id) end,
+				onClick = function()
+					local editor = BFL:GetWindow("FriendTagEditor")
+					if editor then
+						editor:Show(id)
+					end
+				end,
 			}, L.FRIEND_TAGS_EDITOR_OPEN
 		end
 	end

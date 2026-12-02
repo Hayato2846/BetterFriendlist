@@ -115,8 +115,12 @@ Write-Host "[BFL UI] Capturing $runLabel in $run"
 
 Get-ChildItem -LiteralPath $source -File | Where-Object Extension -in '.lua', '.xml', '.toc' |
     Copy-Item -Destination $staging
-foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'TestData', 'Textures', 'UI', 'Utils') {
+foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'Textures', 'UI', 'Utils') {
     Copy-CaptureTree (Join-Path $source $folder) (Join-Path $staging $folder)
+}
+$companionAddons = @('BetterFriendlist_DevTools', 'BetterFriendlist_Options', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+foreach ($companion in $companionAddons) {
+    Copy-CaptureTree (Join-Path $source $companion) (Join-Path $addons $companion)
 }
 
 # Only enable the simulator override for fields the current template declares as left-aligned.
@@ -135,12 +139,16 @@ if (-not $RawTextAlignment) {
 
 $enableFile = Join-Path $run 'AddOns.txt'
 Set-Content -LiteralPath $enableFile -Value 'BetterFriendlist: enabled' -Encoding utf8NoBOM
+foreach ($companion in $companionAddons) {
+    Add-Content -LiteralPath $enableFile -Value "${companion}: enabled" -Encoding utf8NoBOM
+}
 foreach ($extraPath in $ExtraAddonPath) {
     $extra = Get-Item -LiteralPath $extraPath
     Copy-CaptureTree $extra.FullName (Join-Path $addons $extra.Name)
     Add-Content -LiteralPath $enableFile -Value "$($extra.Name): enabled" -Encoding utf8NoBOM
 }
 $scene = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'BFL-UISimCapture.lua') -Raw
+$germanLocale = Get-Content -LiteralPath (Join-Path $source 'Locales\deDE.lua') -Raw
 foreach ($captureVariant in $variants) {
     $narrow = ($captureVariant -eq 'skin-hover' -or $captureVariant -eq 'narrow' -or $captureVariant.EndsWith('-narrow')).ToString().ToLowerInvariant()
     $hintStyle = if ($Scenario -eq 'nickname_hint') { "'$($captureVariant.Split('-')[0])'" } else { 'nil' }
@@ -186,6 +194,7 @@ foreach ($captureVariant in $variants) {
     $log = Join-Path $run "$captureVariant.log"
     $configuration += "`nlocal interfaceStyle = " + $(if ($InterfaceStyle) { "'$InterfaceStyle'" } else { 'nil' })
     $configuration += "`nlocal showTableSettings = $($ShowTableSettings.IsPresent.ToString().ToLowerInvariant())"
+    $configuration += "`nlocal germanLocaleSource = [==[`n$germanLocale]==]"
     $tabConfiguration = "local sideTabPosition, sideTabTheme, showFriendTabSettings, showFriendDrag, friendDragTheme, showBorrowedSearchSkin = '$SideTabPosition', '$SideTabTheme', $($ShowFriendTabSettings.IsPresent.ToString().ToLowerInvariant()), $($ShowFriendDrag.IsPresent.ToString().ToLowerInvariant()), '$FriendDragTheme', $($ShowBorrowedSearchSkin.IsPresent.ToString().ToLowerInvariant())"
     [IO.File]::WriteAllText($lua, "$configuration`n$tabConfiguration`n$scene")
 

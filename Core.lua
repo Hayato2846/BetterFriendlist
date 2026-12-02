@@ -2092,12 +2092,127 @@ function BFL:RegisterModule(name, module)
 		error(string.format("Module '%s' is already registered!", name))
 	end
 	self.Modules[name] = module
+	if self.modulesInitialized then
+		self.lateModules = self.lateModules or {}
+		table.insert(self.lateModules, module)
+	end
 	return module
 end
 
 -- Get a module
 function BFL:GetModule(name)
 	return self.Modules[name]
+end
+
+BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
+BFL.OPTIONS_ADDON = "BetterFriendlist_Options"
+BFL.ELVUI_ADDON = "BetterFriendlist_ElvUI"
+BFL.ELLESMEREUI_ADDON = "BetterFriendlist_EllesmereUI"
+BFL.MSUF_ADDON = "BetterFriendlist_MSUF"
+
+-- Third-party skins ship as LoadOnDemand companions so users without the host
+-- addon never load them. Hosts are detected rather than declared as TOC
+-- dependencies: ElvUI is found by its engine, whatever its folder is called.
+local skinCompanions = {
+	{
+		addon = BFL.ELVUI_ADDON,
+		isHostLoaded = function()
+			return BFL:IsElvUIAvailable()
+		end,
+	},
+	{
+		addon = BFL.ELLESMEREUI_ADDON,
+		isHostLoaded = function()
+			return type(_G.EllesmereUI) == "table"
+		end,
+	},
+	{
+		addon = BFL.MSUF_ADDON,
+		isHostLoaded = function()
+			return BFL.IsMainline and C_AddOns.IsAddOnLoaded("MSUF_Suite_Skin")
+		end,
+	},
+}
+
+-- Whether a companion is loaded or can still be loaded, without loading it.
+function BFL:IsOnDemandAddOnAvailable(name)
+	if C_AddOns.IsAddOnLoaded(name) then
+		return true
+	end
+	local loadable, reason = C_AddOns.IsAddOnLoadable(name, nil, true)
+	return loadable or reason == "DEMAND_LOADED"
+end
+
+-- Load a LoadOnDemand companion and run the lifecycle hooks its modules missed.
+function BFL:LoadOnDemandAddOn(name)
+	if C_AddOns.IsAddOnLoaded(name) then
+		return true
+	end
+	local loaded, reason = C_AddOns.LoadAddOn(name)
+	if not loaded then
+		return false, reason
+	end
+	local modules = self.lateModules
+	self.lateModules = nil
+	for _, module in ipairs(modules or {}) do
+		if module.Initialize then
+			module:Initialize()
+		end
+		if self.playerLoggedIn and module.OnPlayerLogin then
+			module:OnPlayerLogin()
+		end
+	end
+	for _, callback in ipairs(self.onDemandLoadCallbacks) do
+		callback(name)
+	end
+	return true
+end
+
+-- Skins and compat code hook windows once at startup; windows that load later
+-- reach them through this, so those hooks must tolerate running again.
+BFL.onDemandLoadCallbacks = {}
+function BFL:OnDemandAddOnLoaded(callback)
+	table.insert(self.onDemandLoadCallbacks, callback)
+end
+
+-- Windows that only open on request ship as LoadOnDemand companions.
+BFL.WINDOW_ADDONS = {
+	AppearanceOnboarding = "BetterFriendlist_Onboarding",
+	FriendTagEditor = "BetterFriendlist_TagEditor",
+	HelpFrame = "BetterFriendlist_Help",
+	IconSelector = "BetterFriendlist_IconSelector",
+	NoteCleanupWizard = "BetterFriendlist_NoteCleanup",
+	RaidTools = "BetterFriendlist_RaidTools",
+}
+
+-- Loads the window's companion and returns its module, or nil when the companion is disabled.
+function BFL:GetWindow(name)
+	if not self:LoadOnDemandAddOn(self.WINDOW_ADDONS[name]) then
+		return nil
+	end
+	-- HelpFrame and NoteCleanupWizard predate the module registry and live on BFL.
+	return self.Modules[name] or self[name]
+end
+
+function BFL:IsWindowAvailable(name)
+	return self:IsOnDemandAddOnAvailable(self.WINDOW_ADDONS[name])
+end
+
+function BFL.ShowIconSelector(owner, initialIcon, callback, options)
+	local selector = BFL:GetWindow("IconSelector")
+	if selector then
+		return selector:Show(owner, initialIcon, callback, options)
+	end
+end
+
+-- Each companion is tried once, so a disabled one is not retried on every ADDON_LOADED.
+function BFL:LoadSkinCompanions()
+	for _, companion in ipairs(skinCompanions) do
+		if not companion.attempted and companion.isHostLoaded() then
+			companion.attempted = true
+			self:LoadOnDemandAddOn(companion.addon)
+		end
+	end
 end
 
 -- 12.0.0+ Secret Values compatibility
@@ -2685,6 +2800,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			end
 
 			-- Restore real data if preview mode was active during /reload
+			if BetterFriendlistDB and BetterFriendlistDB.previewBackup then
+				BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
+			end
 			local PreviewMode = BFL:GetModule("PreviewMode")
 			if PreviewMode and PreviewMode.RestorePersistedState then
 				PreviewMode:RestorePersistedState()
@@ -2694,12 +2812,16 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			DetectOptionalFeatures()
 			EnsureSeparateClassicGuildWindow()
 
+			-- Hosts that loaded first get their skin before init, so it initializes with the other modules.
+			BFL:LoadSkinCompanions()
+
 			-- Initialize all modules
 			for name, module in pairs(BFL.Modules) do
 				if name ~= "DB" and module.Initialize then
 					module:Initialize()
 				end
 			end
+			BFL.modulesInitialized = true
 
 			-- Best Practice: Register LibSharedMedia callbacks (modern approach)
 			-- Ensures fonts update immediately if a new font is registered (e.g. by another addon)
@@ -2743,6 +2865,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		elseif addonName == "Blizzard_FriendsFrame" then
 			EnsureSeparateClassicGuildWindow()
 			BFL:InstallFriendsFrameRedirects()
+		elseif not addonName:find("BetterFriendlist", 1, true) then
+			-- Our own companions are skipped: they load nested inside LoadSkinCompanions.
+			BFL:LoadSkinCompanions()
 		end
 	elseif event == "PLAYER_LOGIN" then
 		-- Check for native event callbacks (12.0.0+)
@@ -2760,6 +2885,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		BFL:InstallBetterFriendsFrameEscapeHandler()
 
 		-- Late initialization for modules that need PLAYER_LOGIN
+		BFL.playerLoggedIn = true
 		for name, module in pairs(BFL.Modules) do
 			if module.OnPlayerLogin then
 				module:OnPlayerLogin()
@@ -2936,6 +3062,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 		local Settings = BFL:GetModule("Settings")
 		if Settings then Settings:ResetRedesignHintForReload() end
 	elseif msg == "testnewflags" then
+		BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
 		local flags = BFL:GetModule("SettingsNewFlags")
 		if flags then flags:ResetCurrentReadState() end
 	elseif msg:match("^forcemodern") then
@@ -2976,6 +3103,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- Preview Mode Commands (for screenshots)
 	-- ==========================================
 	elseif msg:match("^preview") then
+		BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
 		local PreviewMode = BFL:GetModule("PreviewMode")
 		if PreviewMode then
 			local fullArgs = msg:match("^preview%s*(.*)") or ""
@@ -2988,23 +3116,13 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- Test Suite Commands (for QA/Development)
 	-- ==========================================
 	elseif msg == "test" or msg:match("^test%s") then
+		local _, reason = BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
 		local TestSuite = BFL:GetModule("TestSuite")
 		if TestSuite then
 			local fullArgs = msg:match("^test%s*(.*)") or ""
 			TestSuite:HandleCommand(fullArgs)
 		else
-			print("|cffff0000BetterFriendlist:|r TestSuite module not loaded")
-		end
-
-	-- Switch Locale (Debug)
-	elseif msg:match("^locale%s+") then
-		local newLocale = msg:match("^locale%s+(%S+)")
-		if newLocale then
-			if BFL.SetLocale then
-				BFL:SetLocale(newLocale)
-			else
-				Reply("|cffff0000BetterFriendlist:|r SetLocale function not found!")
-			end
+			print("|cffff0000BetterFriendlist:|r TestSuite module not loaded" .. (reason and (" (" .. reason .. ")") or ""))
 		end
 
 	-- Reset Frame Position

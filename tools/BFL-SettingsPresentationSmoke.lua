@@ -25,7 +25,7 @@ check(settings.opens==3,"settings/changelog/compatibility link did not open stan
 check(env.BetterFriendlistDB.enableSettingsCenterBeta==true,"routing rewrote an imported profile")
 local toc=read("BetterFriendlist.toc")
 check(not toc:find("LibSettingsDesigner",1,true) and not toc:find("Modules\\SettingsDesigner.lua",1,true),"retired Center still loads")
-check(not read("Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
+check(not read("BetterFriendlist_Options/Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
 -- Table routes through the existing Settings window without creating general controls.
 do
  local oldReview=modules.LegacySettingsReview
@@ -46,8 +46,10 @@ do
  modules.LegacySettingsReview={active=true,route="table"}
  local pageSettings={}
  function pageSettings:ShowLegacy(category,anchor) self.anchor=anchor end
+ local pageFrame={ContentScrollFrame={Content={GeneralTab=tab}}}
+ function pageSettings:GetLegacyFrame() return pageFrame end
  local pageEnv=setmetatable({
-  BFL=BFL,Settings=pageSettings,settingsFrame={ContentScrollFrame={Content={GeneralTab=tab}}},
+  BFL=BFL,Settings=pageSettings,
   Components=setmetatable({},{__index=function() error("Table opened an unrelated Settings control") end}),
   GetDB=function() return {} end,
   NotifyLegacyReviewTabBuilt=function(parent)
@@ -55,7 +57,8 @@ do
    layouts=layouts+1
   end,
  },{__index=_G})
- for _,n in ipairs({"ShowLegacyReview","RefreshTablePage","RefreshGeneralTab"}) do method("Modules/Settings.lua","Settings",n,pageEnv) end
+ method("Modules/Settings.lua","Settings","ShowLegacyReview",pageEnv)
+ for _,n in ipairs({"RefreshTablePage","RefreshGeneralTab"}) do method("BetterFriendlist_Options/Modules/SettingsTabs.lua","Settings",n,pageEnv) end
  pageSettings:ShowLegacyReview("table")
  check(pageSettings.anchor=="table","the direct Table route skips the Settings home page")
  check(pageSettings:RefreshGeneralTab() and previous.hidden,"the Table route replaces visible general controls")
@@ -78,14 +81,14 @@ local eui={IsSkinEnabled=function() return theme=="ellesmereui" end}
 eui.facade={Shell=function(w) w.theme=theme end,EditBox=function(w) w.theme=theme end}
 function eui:SkinActionButton(w) if w then w.theme=theme end end
 local euiEnv=setmetatable({EllesmereUISkin=eui,SafeCall=function(api,key,...) return api[key](...) end},{__index=_G})
-method("Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinInputDialog",euiEnv)
+method("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinInputDialog",euiEnv)
 modules.EllesmereUISkin=eui
 local elv={}
 function elv:SkinModernEditBox(_,w) if w then w.theme=theme end end
 function elv:SkinModernButton(_,w) w.theme=theme end
 local elvEnv=setmetatable({ElvUISkin=elv,GetActiveSettingsSkin=function() return theme=="elvui" and {} end,
  EnsureTransparentBackdrop=function(w) w.backdrop={} end,ApplyModernElvUIBackdrop=function(_,w) w.theme=theme end},{__index=_G})
-method("Modules/ElvUISkin.lua","ElvUISkin","SkinInputDialog",elvEnv)
+method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinInputDialog",elvEnv)
 modules.ElvUISkin=elv
 modules.SkinEngine={IsActive=function() return BFL:UsesDarkSkinTheme() end,RestoreFrame=function(w) w.theme=nil end}
 for _,key in ipairs({"SkinFrame","SkinEditBox","SkinButton"}) do modules.SkinEngine[key]=function(_,w) w.theme=theme end end
@@ -101,7 +104,7 @@ end
 local styled={}
 function eui:SkinCheckbox(w) if w then styled[w]=true end end
 function eui:SkinIconButton() end
-method("Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinRequestedActionControls",euiEnv)
+method("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinRequestedActionControls",euiEnv)
 theme="ellesmereui"
 local assist={};eui:SkinRequestedActionControls({RaidFrame={ControlPanel={EveryoneAssistCheckbox=assist}}})
 check(styled[assist],"EUI Assist All checkbox was skipped")
@@ -113,7 +116,7 @@ BFL.GetAtlasOrTextureMarkup=function(atlas,_,height,width) return string.format(
 check(registry:GetQuickFilterIcon("wowonline")==registry:GetQuickFilterIcon("wow"),"WoW Online and WoW Only use different built-in icons")
 BFL.Compat={GetAtlasInfo=function() return {width=96,height=64} end}
 check(registry:FormatIcon("logo-wow-forever",24):find(":27:18",1,true),"Forever icon loses its native aspect ratio or remains undersized")
-local source=read("Modules/Settings.lua")
+local source=read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
 local first=assert(source:find('\t\tlocal iconButton = CreateFrame("Button", nil, row)',1,true))
 local last=assert(source:find('\n\t\tlocal name = row:CreateFontString',first,true))
 for _,ref in ipairs({"logo-wow-retail","logo-wow-forever","friends-status-online","Interface\\Icons\\INV_Misc_QuestionMark",12345}) do
@@ -125,7 +128,7 @@ for _,ref in ipairs({"logo-wow-retail","logo-wow-forever","friends-status-online
  check(icon.text==registry:FormatIcon(ref,24),"Settings list disagrees with the shared menu icon formatter")
 end
 -- Use the actual EUI state binder for both Modern buttons and Classic dropdowns.
-local euiSource=read("Modules/EllesmereUISkin.lua")
+local euiSource=read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua")
 local a=assert(euiSource:find("local function ReflectControlState(",1,true))
 local b=assert(euiSource:find("local function SkinWidget(",a,true))
 local stateEnv=setmetatable({EllesmereUISkin=eui},{__index=_G})
@@ -162,7 +165,7 @@ function tint:Show() self.shown=true end
 function tint:Hide() self.shown=false end
 review.hoverTint=tint
 local hoverEnv=setmetatable({Review=review,BFL=BFL},{__index=_G})
-method("Modules/LegacySettingsReview.lua","Review","ShowSettingHelpHighlight",hoverEnv)
+method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","ShowSettingHelpHighlight",hoverEnv)
 review:ShowSettingHelpHighlight({BFL_SettingDisabled=true,GetWidth=function() return 300 end,GetFrameLevel=function() return 10 end},1)
 check(tint.shown,"disabled setting rows suppress their hover highlight")
 -- The real hover callback must not exclude Tab Position or any Friend Tabs slot.
@@ -173,8 +176,8 @@ review.GetHoveredGuideRow=function() return hoverRow end
 review.GetGuideSlot=function() return 1 end
 review.ShowSettingHelp=function(self, _, _, highlight) self.previewHighlighted=highlight end
 review.ShowSettingHelpHighlight=function() review.highlighted=true end
-method("Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
-method("Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
+method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
+method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
 review:UpdateSettingHelpHover()
 check(review.highlighted,"Friend Tabs settings suppress their hover highlight")
 review.highlighted=false;hoverRow.BFL_SettingsExactSlots=true
@@ -190,7 +193,7 @@ hoverRow.BFL_SuppressSettingHover = nil
 review:UpdateSettingHelpHover()
 check(review.highlighted and review.previewHighlighted,"ordinary settings on the groups page lost their hover highlight")
 -- Layout/reopening restores native portrait corners even after the first skin.
-local elvSource=read("Modules/ElvUISkin.lua")
+local elvSource=read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua")
 local headerStart=assert(elvSource:find("local function SkinSettingsPreviewHeader(",1,true))
 local headerEnd=assert(elvSource:find("local function SkinSettingsPreviewScene(",headerStart,true))
 local skins=0
@@ -234,7 +237,7 @@ end
 method("Modules/SettingsComponents.lua","Components","GetActionButtonTemplate",creationEnv)
 method("Modules/SettingsComponents.lua","Components","CreateButton",creationEnv)
 local dock={};creationEnv.Dock=dock
-method("Modules/SettingsPreviewDock.lua","Dock","CreateToggle",creationEnv)
+method("BetterFriendlist_Options/Modules/SettingsPreviewDock.lua","Dock","CreateToggle",creationEnv)
 local style={};local styleEnv=setmetatable({BFL=BFL,LegacySettingsStyle=style},{__index=_G})
 method("Modules/LegacySettingsStyle.lua","LegacySettingsStyle","SkinActions",styleEnv)
 elvEnv.SetTextureAlpha=function(t,v) if t then t:SetAlpha(v) end end
@@ -244,8 +247,8 @@ local stateStart=assert(elvSource:find("local function HideButtonStateTextures("
 local stateEnd=assert(elvSource:find("local function HideModernNativeChrome(",stateStart,true))
 assert(load(elvSource:sub(stateStart,stateEnd-1).."\nHideButtonStateTexturesExport=HideButtonStateTextures","native states","t",elvEnv))()
 elvEnv.HideButtonStateTextures=elvEnv.HideButtonStateTexturesExport
-method("Modules/ElvUISkin.lua","ElvUISkin","SkinModernButton",elvEnv)
-method("Modules/ElvUISkin.lua","ElvUISkin","SkinSettingsActions",elvEnv)
+method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinModernButton",elvEnv)
+method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinSettingsActions",elvEnv)
 theme="elvui"
 for _,mode in ipairs({{true,true},{true,false},{false,false}}) do
  BFL.IsMainline=mode[1];modules.FriendsUI={IsModernActive=function() return mode[2] end}
@@ -271,10 +274,10 @@ check(BFL:GetWelcomeMessage(" (WoW Forever)")=="|cff00ccaaBetterFriendlist v3.2.
  "welcome text keeps a hardcoded green in Custom")
 theme="blizzard"
 check(BFL:GetWelcomeMessage():find("|cff00ff00",1,true)==1,"Blizzard welcome text loses its original color")
-check(read("Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
+check(read("BetterFriendlist_Options/Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
 
 -- The basic filter and sort choices are available without Beta Features.
-local settingsSource = read("Modules/Settings.lua")
+local settingsSource = read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
 local favorites = assert(settingsSource:find('RegisterLegacySection(self, "showFavoritesGroup"', 1, true))
 local first = assert(settingsSource:find('\n\tif IsLegacyReviewActive()', favorites, true))
 local last = assert(settingsSource:find('\n\t-- Recently Added Group checkbox', first, true))

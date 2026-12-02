@@ -37,16 +37,7 @@ Utils\BFL_Tooltip.lua
 # Localization
 Locales\Locales.lua
 Locales\enUS.lua
-Locales\deDE.lua
-Locales\esES.lua
-Locales\esMX.lua
-Locales\frFR.lua
-Locales\itIT.lua
-Locales\koKR.lua
-Locales\ptBR.lua
-Locales\ruRU.lua
-Locales\zhCN.lua
-Locales\zhTW.lua
+Locales\[TextLocale].lua [AllowLoadTextLocale deDE, frFR, zhCN, esES, esMX, koKR, ruRU, itIT, ptBR, zhTW]
 
 # Utilities
 Data\ClassColors.lua
@@ -81,13 +72,10 @@ Modules\FriendLocalTime.lua
 Modules\KnownCharacters.lua
 Modules\FriendTags.lua
 Modules\TagChips.lua
-Modules\FriendTagEditor.lua
 Modules\ContactMemory.lua
 Modules\FilterSortRegistry.lua
-Modules\IconSelector.lua
 Modules\NewFeatureBadge.lua
 Modules\Changelog.lua
-Modules\HelpFrame.lua
 Modules\FrameSettings.lua
 Modules\FriendsUI.lua [AllowLoadGameType mainline]
 Modules\NativeFriendsSearch.lua [AllowLoadGameType mainline]
@@ -120,44 +108,21 @@ Modules\SettingsComponents.lua
 Modules\AutoRaidAssist.lua
 Modules\SettingsScroll.lua
 Modules\Settings.lua
-Data\LegacySettingsCatalog.lua
-Modules\LegacySettingsSocialSamples.lua
-Modules\SettingsNewFlags.lua
-Modules\SettingsPreviewDock.lua
-Modules\LegacySettingsReview.lua
 Modules\LegacySettingsStyle.lua
 Modules\NoteSync.lua
-Modules\NoteCleanupWizard.lua
 Modules\GlobalSync.lua
 Modules\Dialogs.lua
 Modules\RAF.lua [AllowLoadGameType mainline]
 Modules\RaidFrame.lua
-Modules\RaidTools.lua
 Modules\GuildDetails.lua [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
 BetterFriendlist_QuickJoin.xml [AllowLoadGameType mainline]
 Modules\QuickJoin.lua [AllowLoadGameType mainline]
-Modules\PreviewMode.lua
-
-# Test Framework
-TestData\TestConstants.lua
-TestData\CharacterNames.lua
-TestData\MockDataProvider.lua
-TestData\ScenarioManager.lua
-TestData\EventSimulator.lua
-TestData\StateValidator.lua
-TestData\PerformanceBenchmark.lua
-TestData\RegressionTests.lua
-Modules\TestSuite.lua
 Modules\AtrocitySkin.lua
 Modules\ThemeManager.lua
 Modules\ScrollbarStyle.lua
 Modules\SkinEngine.lua
 Modules\DarkTheme.lua
-Modules\ElvUISkin.lua
-Modules\EllesmereUISkin.lua
-Modules\MSUFSkin.lua
 Modules\AppearanceOnboarding.lua [AllowLoadGameType mainline]
-Modules\AddOnSkins.lua [AllowLoadGameType mainline]
 Modules\Compat_NorthernSkyRaidTools.lua [AllowLoadGameType mainline]
 Modules\Compat_GlobalIgnoreList.lua
 Modules\Compat_EnhanceQoL.lua
@@ -174,7 +139,6 @@ UI\QuickJoinCallbacks.lua [AllowLoadGameType mainline]
 BetterFriendlist.lua
 BetterFriendlist.xml [AllowLoadGameType mainline]
 BetterFriendlist_Modern.xml [AllowLoadGameType mainline]
-BetterFriendlist_Onboarding.xml [AllowLoadGameType mainline]
 BetterFriendlist_Classic.xml [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
 BetterFriendlist_InviteTemplates.xml
 BetterFriendlist_Tooltip.lua

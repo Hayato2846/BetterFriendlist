@@ -1212,6 +1212,24 @@ function EllesmereUISkin:RegisterWithEllesmereUI()
 	return self.registrationSucceeded
 end
 
+-- Windows ship in LoadOnDemand companions, so this also runs when one loads later.
+function EllesmereUISkin:InstallWindowHooks()
+	local function HookObject(object, label, methodName)
+		local hookKey = "BFL_EllesmereHook_" .. methodName
+		if object and type(object[methodName]) == "function" and not object[hookKey] then
+			object[hookKey] = true
+			hooksecurefunc(object, methodName, function()
+				self:ScheduleApply(label .. ":" .. methodName)
+			end)
+		end
+	end
+
+	HookObject(BFL.HelpFrame, "HelpFrame", "CreateFrame")
+	HookObject(BFL.NoteCleanupWizard, "NoteCleanupWizard", "CreateWizardFrame")
+	HookObject(BFL.NoteCleanupWizard, "NoteCleanupWizard", "CreateBackupViewerFrame")
+	HookObject(BFL:GetModule("RaidTools"), "RaidTools", "CreateFrame")
+end
+
 function EllesmereUISkin:InstallHooks()
 	if self.hooksInstalled or not hooksecurefunc then
 		return
@@ -1234,12 +1252,9 @@ function EllesmereUISkin:InstallHooks()
 	end
 
 	HookMainFrameObject(BFL:GetModule("FriendsUI"), "FriendsUI", "ApplyModernContentLayout")
-	HookObject(BFL.HelpFrame, "HelpFrame", "CreateFrame")
 	HookObject(BFL:GetModule("Settings"), "Settings", "CreateExportFrame")
 	HookObject(BFL:GetModule("Settings"), "Settings", "CreateImportFrame")
-	HookObject(BFL.NoteCleanupWizard, "NoteCleanupWizard", "CreateWizardFrame")
-	HookObject(BFL.NoteCleanupWizard, "NoteCleanupWizard", "CreateBackupViewerFrame")
-	HookObject(BFL:GetModule("RaidTools"), "RaidTools", "CreateFrame")
+	self:InstallWindowHooks()
 	HookObject(BFL:GetModule("WhoFrame"), "WhoFrame", "CreateSearchBuilder")
 	HookObject(BFL:GetModule("WhoFrame"), "WhoFrame", "ToggleSearchBuilder")
 	local Settings = BFL:GetModule("Settings")
@@ -1291,15 +1306,15 @@ end
 function EllesmereUISkin:Initialize()
 	self.paletteVersion = self.paletteVersion or 0
 	self:RegisterWithEllesmereUI()
+	BFL:OnDemandAddOnLoaded(function()
+		if self.hooksInstalled then
+			self:InstallWindowHooks()
+		end
+	end)
 end
 
 function EllesmereUISkin:OnPlayerLogin()
 	self:ScheduleApply("player-login")
-end
-
-function BFL:IsEllesmereUIAvailable()
-	local skin = self.GetModule and self:GetModule("EllesmereUISkin")
-	return skin and skin.IsAvailable and skin:IsAvailable() == true or false
 end
 
 return EllesmereUISkin

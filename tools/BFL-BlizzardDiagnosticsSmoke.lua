@@ -147,7 +147,7 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 	equal(replacement.showBlizzardOption, false, flavor .. " a pre-import popup cannot enable the imported profile")
 end
 local catalogBFL = {}
-assert(loadfile(root .. "/Data/LegacySettingsCatalog.lua"))("BetterFriendlist", catalogBFL)
+assert(loadfile(root .. "/BetterFriendlist_Options/Data/LegacySettingsCatalog.lua"))("BetterFriendlist", catalogBFL)
 local catalog = catalogBFL.LegacySettingsCatalog
 local found = false
 for _, key in ipairs(catalog.search.advanced.SETTINGS_LEGACY_DIAGNOSTICS) do if key == "SETTINGS_SHOW_BLIZZARD" then found = true end end

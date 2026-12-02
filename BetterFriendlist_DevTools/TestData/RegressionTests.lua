@@ -543,7 +543,7 @@ function RegressionTests:RegisterBuiltInTests()
             if issecurevariable then
                 local tainted, source = issecurevariable("_G", "FriendsMicroButton")
                 if tainted ~= nil then
-                    V:Assert(not tainted or source ~= ADDON_NAME, 
+                    V:Assert(not tainted or source ~= "BetterFriendlist",
                         "Addon should not taint FriendsMicroButton")
                 end
             else

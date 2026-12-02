@@ -25,7 +25,8 @@ function Settings:RefreshAdvancedTab() refreshes = refreshes + 1 end
 local BFL = { GetModule = function(_, name) return modules[name] end }
 local DB = { Set = function(_, key, value) profile[key] = value end }
 modules.DB = DB
-BFL.NoteCleanupWizard = { Show = function() wizardShows = wizardShows + 1 end }
+local wizard = { Show = function() wizardShows = wizardShows + 1 end }
+function BFL:GetWindow(name) return name == "NoteCleanupWizard" and wizard or nil end
 local env = setmetatable({ BFL = BFL, Settings = Settings, NoteSync = NoteSync, L = {}, StaticPopupDialogs = dialogs,
 	StaticPopup_Show = function(name) shown = name end,
 	GetDBModule = function() return DB end,
@@ -38,7 +39,7 @@ local lifecycle = between(syncSource, "function NoteSync:CancelWork()", "functio
 	.. between(syncSource, "function NoteSync:Disable()", "function NoteSync:Enable(")
 assert(load(lifecycle, "@production note-sync disable lifecycle", "t", env))()
 local settings = read("Modules/Settings.lua")
-assert(load(between(settings, "function Settings:InvalidatePendingNoteSyncConfirmation()", "-- Refresh Advanced Tab"),
+assert(load(between(settings, "function Settings:InvalidatePendingNoteSyncConfirmation()", "function Settings:GetLegacyFrame()"),
 	"@production shared note-sync setting", "t", env))()
 local designer = read("Modules/SettingsDesigner.lua")
 local source = between(designer, "local function SetDB(key, value, after)", "local function RefreshFriends()")
@@ -67,8 +68,9 @@ equal(profile.syncGroupsToNote, false, "Disabled state is stored before cleanup 
 equal(shown, "BETTERFRIENDLIST_SYNC_GROUPS_DISABLE", "Cleanup is offered only after disabling")
 dialogs[shown].OnAccept()
 equal(wizardShows, 1, "Cleanup still opens after the real Disable increments the work version")
-local legacyAnchor = settings:find("local syncNoteToggle = Components:CreateCheckbox(", 1, true)
-local legacySource = between(settings:sub(legacyAnchor), "\t\tfunction(checked)", "\n\t)\n\tsyncNoteToggle:SetTooltip(")
+local tabs = read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
+local legacyAnchor = tabs:find("local syncNoteToggle = Components:CreateCheckbox(", 1, true)
+local legacySource = between(tabs:sub(legacyAnchor), "\t\tfunction(checked)", "\n\t)\n\tsyncNoteToggle:SetTooltip(")
 local legacyCallback = assert(load("return " .. legacySource, "@production legacy toggle", "t", env))()
 legacyCallback(true)
 equal(#calls, 2, "Legacy toggle also waits for confirmation")

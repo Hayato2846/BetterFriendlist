@@ -14,6 +14,9 @@ BFL.Modules = BFL.modules
 BFL.L = setmetatable({}, { __index = function(_, key) return key end })
 function BFL:RegisterModule(name, module) self.modules[name] = module; return module end
 function BFL:GetModule(name) return self.modules[name] end
+-- Window companions are executed by the tests that need them.
+function BFL:GetWindow(name) return self.modules[name] end
+function BFL:IsWindowAvailable() return true end
 function BFL:RegisterLocale() end
 BFL.DebugPrint = function() end
 function BFL:ForceRefreshFriendsList() end
@@ -328,7 +331,7 @@ guild:SetSort("name", true)
 assert(guild.filterMode == "offline" and guild.sortMode == "name", "Legacy's live guild setters must apply the same values")
 
 -- Execute the real legacy UI wiring, capturing native-independent callbacks.
-local settingsFile = assert(io.open(root .. "/Modules/Settings.lua", "rb"))
+local settingsFile = assert(io.open(root .. "/BetterFriendlist_Options/Modules/SettingsTabs.lua", "rb"))
 local settingsSource = settingsFile:read("*a"):gsub("\r\n", "\n"); settingsFile:close()
 local function between(source, first, last)
 	local start = assert(source:find(first, 1, true), first)

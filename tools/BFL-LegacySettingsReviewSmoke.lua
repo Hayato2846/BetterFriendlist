@@ -23,8 +23,8 @@ end
 
 for _, layout in ipairs({ "BetterFriendlist.xml", "BetterFriendlist_Classic.xml" }) do
 	local xml = Read(layout)
-	for _, module in ipairs({ "LegacySettingsReview", "LegacySettingsSocialSamples", "Changelog" }) do
-		for font in Read("Modules/" .. module .. ".lua"):gmatch('"(BetterFriendlist[%w_]*Font[%w_]*)"') do
+	for _, module in ipairs({ "BetterFriendlist_Options/Modules/LegacySettingsReview", "BetterFriendlist_Options/Modules/LegacySettingsSocialSamples", "Modules/Changelog" }) do
+		for font in Read(module .. ".lua"):gmatch('"(BetterFriendlist[%w_]*Font[%w_]*)"') do
 			assert(xml:find('<Font name="' .. font .. '"', 1, true), layout .. ": missing " .. font .. " used by " .. module)
 		end
 	end
@@ -32,10 +32,17 @@ end
 
 Load("Locales/Locales.lua")
 local locales = { "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }
-for _, locale in ipairs(locales) do
-	Load("Locales/" .. locale .. ".lua")
+-- The addon loads only the client locale, so emulate each client by rebuilding the tables.
+function BFL:SetLocale(locale)
+	BFL_LOCALE, BFL_LOCALE_ENUS = {}, {}
+	self.ConfiguredLocale = locale
+	Load("Locales/enUS.lua")
+	if locale ~= "enUS" then
+		Load("Locales/" .. locale .. ".lua")
+	end
 end
-Load("Data/LegacySettingsCatalog.lua")
+BFL:SetLocale("enUS")
+Load("BetterFriendlist_Options/Data/LegacySettingsCatalog.lua")
 local catalog = BFL.LegacySettingsCatalog
 local pages, keys, hits = {}, {}, {}
 for _, category in ipairs(catalog.categories) do
@@ -56,7 +63,7 @@ for number, tab in ipairs(catalog.tabs) do
 	local route = assert(catalog.tabRoutes[number], "Missing old route for " .. tab)
 	assert(catalog.pages[route][1] == number, "Old route opens the wrong native tab " .. tab)
 end
-local settings = assert(io.open(root .. "/Modules/Settings.lua", "rb"))
+local settings = assert(io.open(root .. "/BetterFriendlist_Options/Modules/SettingsTabs.lua", "rb"))
 local source = settings:read("*a")
 settings:close()
 for anchor in source:gmatch('RegisterLegacySection%(self, "([^"]+)"') do
@@ -107,7 +114,7 @@ function BFL:RegisterModule(_, module)
 	return module
 end
 function BFL:GetEffectiveTheme() return "custom" end
-Load("Modules/LegacySettingsReview.lua")
+Load("BetterFriendlist_Options/Modules/LegacySettingsReview.lua")
 local function NoOp() end
 local function CheckComparison(route, section, key, expected, helpOnly)
 	local comparison = { "setting", helpOnly = helpOnly }

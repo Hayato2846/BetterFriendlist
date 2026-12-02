@@ -271,7 +271,7 @@ check(not env.LFGParentFrame.shown, "normal LFG toggle still closes Group Finder
 
 -- The in-addon temporary-policy test must also run on a Forever host without
 -- changing its persistent ownership or losing its already-isolated listeners.
-local suite = readFile(repo .. "/Modules/TestSuite.lua")
+local suite = readFile(repo .. "/BetterFriendlist_DevTools/Modules/TestSuite.lua")
 local first = assert(suite:find('self:RegisterTest("data", "WhoResultListenerIsolation",', 1, true))
 local last = assert(suite:find('self:RegisterTest("data", "Forever_WhoUsesLegacyAddonOwnedSearch",', first + 1, true))
 local registered

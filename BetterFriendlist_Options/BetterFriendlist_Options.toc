@@ -1,0 +1,28 @@
+## Interface: 120107, 120105, 120100, 120007, 120005, 120001, 120000, 110207, 50504, 50503, 50500, 40402, 38002, 38000, 30405, 20506, 20505, 20504, 16001, 11509, 11508
+## Title: BetterFriendlist Options
+## Notes: Settings window for BetterFriendlist. Loaded on demand when the settings open.
+## Author: Hayato2846
+## Version: 3.2.0
+## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
+## Dependencies: BetterFriendlist
+## LoadOnDemand: 1
+
+## Category: User Interface
+## Category-deDE: Benutzerinterface
+## Category-esES: Interfaz de usuario
+## Category-esMX: Interfaz de usuario
+## Category-frFR: Interface utilisateur
+## Category-itIT: Interfaccia utente
+## Category-koKR: 사용자 인터페이스
+## Category-ptBR: Interface do usuário
+## Category-ruRU: Интерфейс пользователя
+## Category-zhCN: 用户界面
+## Category-zhTW: 使用者介面
+
+Namespace.lua
+Modules\SettingsTabs.lua
+Data\LegacySettingsCatalog.lua
+Modules\LegacySettingsSocialSamples.lua
+Modules\SettingsNewFlags.lua
+Modules\SettingsPreviewDock.lua
+Modules\LegacySettingsReview.lua

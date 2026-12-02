@@ -8,8 +8,8 @@ local theme="dark";function BFL:GetEffectiveTheme() return theme end
 local db={Get=function(_,k) return profile[k] end,Set=function(_,k,v) profile[k]=v end};modules.DB=db
 modules.Changelog={GetNewBadge=function() error("Settings still use an inline badge texture") end}
 local env=setmetatable({BFL=BFL},{__index=_G})
-assert(loadfile(root.."/Data/LegacySettingsCatalog.lua","t",env))("BFL",BFL)
-assert(loadfile(root.."/Modules/SettingsNewFlags.lua","t",env))("BFL",BFL)
+assert(loadfile(root.."/BetterFriendlist_Options/Data/LegacySettingsCatalog.lua","t",env))("BFL",BFL)
+assert(loadfile(root.."/BetterFriendlist_Options/Modules/SettingsNewFlags.lua","t",env))("BFL",BFL)
 local flags=modules.SettingsNewFlags
 function flags:EnsureListener() end
 local function region(parent,kind)

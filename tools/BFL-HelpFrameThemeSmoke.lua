@@ -36,7 +36,7 @@ eui.facade = {
 }
 function eui:SkinScrollBar(target) target.styled = true end
 local euiEnv = setmetatable({ EllesmereUISkin = eui, SafeCall = function(api, key, ...) return api[key](...) end }, { __index = _G })
-assert(load(Method(Read("Modules/EllesmereUISkin.lua"), "EllesmereUISkin", "SkinSettingsWindow"), "@production EUI window", "t", euiEnv))()
+assert(load(Method(Read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"), "EllesmereUISkin", "SkinSettingsWindow"), "@production EUI window", "t", euiEnv))()
 modules.EllesmereUISkin = eui
 local elv = {}
 local elvEnv = setmetatable({
@@ -47,11 +47,11 @@ local elvEnv = setmetatable({
 	EnsureTransparentBackdrop = function(target) target.transparent = true end,
 	SkinScrollBar = function(_, target) target.styled = true end,
 }, { __index = _G })
-assert(load(Method(Read("Modules/ElvUISkin.lua"), "ElvUISkin", "SkinSettingsWindow"), "@production ElvUI window", "t", elvEnv))()
+assert(load(Method(Read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"), "ElvUISkin", "SkinSettingsWindow"), "@production ElvUI window", "t", elvEnv))()
 modules.ElvUISkin = elv
 local help = {}
 local helpEnv = setmetatable({ HelpFrame = help, BFL = BFL }, { __index = _G })
-assert(load(Method(Read("Modules/HelpFrame.lua"), "HelpFrame", "RefreshAppearance"), "@production Help appearance", "t", helpEnv))()
+assert(load(Method(Read("BetterFriendlist_Help/Modules/HelpFrame.lua"), "HelpFrame", "RefreshAppearance"), "@production Help appearance", "t", helpEnv))()
 help:RefreshAppearance() -- A theme change must not create a closed help window.
 for _, nextTheme in ipairs({ "blizzard", "dark", "custom", "elvui", "ellesmereui" }) do
 	theme = nextTheme

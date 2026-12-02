@@ -444,6 +444,11 @@ local function HookNamedTabs(prefix, count)
 end
 
 function ElvUISkin:Initialize()
+	BFL:OnDemandAddOnLoaded(function()
+		if self.windowHooksInstalled and self:IsSkinEnabled() then
+			self:InstallWindowHooks(self.ElvUIEngine, self.ElvUISkinProxy)
+		end
+	end)
 	-- Check if ElvUI is loaded immediately
 	self:RegisterTests(); if BFL.IsElvUIAvailable and BFL:IsElvUIAvailable() then
 		self:RegisterSkin()
@@ -1407,13 +1412,7 @@ function ElvUISkin:SkinFrames(E, S)
 		BFL:DebugPrint("ElvUISkin: Error skinning Changelog: " .. tostring(err))
 	end)
 
-	-- Skin HelpFrame
-	BFL:DebugPrint("ElvUISkin: Skinning HelpFrame")
-	xpcall(function()
-		self:SkinHelpFrame(E, S)
-	end, function(err)
-		BFL:DebugPrint("ElvUISkin: Error skinning HelpFrame: " .. tostring(err))
-	end)
+	self:InstallWindowHooks(E, S)
 
 	-- Skin Export Frame
 	BFL:DebugPrint("ElvUISkin: Skinning ExportFrame")
@@ -1429,22 +1428,6 @@ function ElvUISkin:SkinFrames(E, S)
 		self:SkinImportFrame(E, S)
 	end, function(err)
 		BFL:DebugPrint("ElvUISkin: Error skinning ImportFrame: " .. tostring(err))
-	end)
-
-	-- Skin Note Cleanup Wizard
-	BFL:DebugPrint("ElvUISkin: Skinning NoteCleanupWizard")
-	xpcall(function()
-		self:SkinNoteCleanupWizard(E, S)
-	end, function(err)
-		BFL:DebugPrint("ElvUISkin: Error skinning NoteCleanupWizard: " .. tostring(err))
-	end)
-
-	-- Skin Backup Viewer
-	BFL:DebugPrint("ElvUISkin: Skinning BackupViewer")
-	xpcall(function()
-		self:SkinBackupViewer(E, S)
-	end, function(err)
-		BFL:DebugPrint("ElvUISkin: Error skinning BackupViewer: " .. tostring(err))
 	end)
 
 	-- Skin Search Builder (WHO frame)
@@ -1473,21 +1456,6 @@ function ElvUISkin:SkinFrames(E, S)
 				end)
 			end)
 			self.SearchBuilderHookInstalled = true
-		end
-	end
-
-	-- Hook RaidTools (lazy frame creation)
-	if not self.RaidToolsHookInstalled then
-		local RaidToolsModule = BFL:GetModule("RaidTools")
-		if RaidToolsModule and RaidToolsModule.CreateFrame then
-			hooksecurefunc(RaidToolsModule, "CreateFrame", function()
-				xpcall(function()
-					self:SkinRaidTools(E, S)
-				end, function(err)
-					BFL:DebugPrint("ElvUISkin: Error skinning RaidTools: " .. tostring(err))
-				end)
-			end)
-			self.RaidToolsHookInstalled = true
 		end
 	end
 
@@ -2112,6 +2080,49 @@ function ElvUISkin:SkinAppearanceOnboarding(frame, onboarding)
 	return true
 end
 
+-- Windows ship in LoadOnDemand companions, so this also runs when one loads later.
+function ElvUISkin:InstallWindowHooks(E, S)
+	self.windowHooksInstalled = true
+
+	BFL:DebugPrint("ElvUISkin: Skinning HelpFrame")
+	xpcall(function()
+		self:SkinHelpFrame(E, S)
+	end, function(err)
+		BFL:DebugPrint("ElvUISkin: Error skinning HelpFrame: " .. tostring(err))
+	end)
+
+	-- Skin Note Cleanup Wizard
+	BFL:DebugPrint("ElvUISkin: Skinning NoteCleanupWizard")
+	xpcall(function()
+		self:SkinNoteCleanupWizard(E, S)
+	end, function(err)
+		BFL:DebugPrint("ElvUISkin: Error skinning NoteCleanupWizard: " .. tostring(err))
+	end)
+
+	-- Skin Backup Viewer
+	BFL:DebugPrint("ElvUISkin: Skinning BackupViewer")
+	xpcall(function()
+		self:SkinBackupViewer(E, S)
+	end, function(err)
+		BFL:DebugPrint("ElvUISkin: Error skinning BackupViewer: " .. tostring(err))
+	end)
+
+	-- Hook RaidTools (lazy frame creation)
+	if not self.RaidToolsHookInstalled then
+		local RaidToolsModule = BFL:GetModule("RaidTools")
+		if RaidToolsModule and RaidToolsModule.CreateFrame then
+			hooksecurefunc(RaidToolsModule, "CreateFrame", function()
+				xpcall(function()
+					self:SkinRaidTools(E, S)
+				end, function(err)
+					BFL:DebugPrint("ElvUISkin: Error skinning RaidTools: " .. tostring(err))
+				end)
+			end)
+			self.RaidToolsHookInstalled = true
+		end
+	end
+end
+
 function ElvUISkin:SkinHelpFrame(E, S)
 	local HelpFrame = BFL.HelpFrame or BFL:GetModule("HelpFrame")
 	if not HelpFrame then
@@ -2151,10 +2162,12 @@ function ElvUISkin:SkinHelpFrame(E, S)
 		frame.isSkinned = true
 	end
 
-	-- Hook creation
-	hooksecurefunc(HelpFrame, "CreateFrame", Skin)
-	-- Hook toggle as well just in case CreateFrame returns early but we missed skinning
-	hooksecurefunc(HelpFrame, "Toggle", Skin)
+	if not HelpFrame.BFL_ElvHooked then
+		HelpFrame.BFL_ElvHooked = true
+		hooksecurefunc(HelpFrame, "CreateFrame", Skin)
+		-- Hook toggle as well just in case CreateFrame returns early but we missed skinning
+		hooksecurefunc(HelpFrame, "Toggle", Skin)
+	end
 
 	-- Try to skin immediately if it exists
 	if _G.BetterFriendlistHelpFrame then
@@ -2354,11 +2367,12 @@ function ElvUISkin:SkinNoteCleanupWizard(E, S)
 		frame.isSkinned = true
 	end
 
-	-- Hook creation
-	hooksecurefunc(NoteCleanupWizard, "CreateWizardFrame", Skin)
-
-	-- Also hook Show in case frame was already created
-	hooksecurefunc(NoteCleanupWizard, "Show", Skin)
+	if not NoteCleanupWizard.BFL_ElvWizardHooked then
+		NoteCleanupWizard.BFL_ElvWizardHooked = true
+		hooksecurefunc(NoteCleanupWizard, "CreateWizardFrame", Skin)
+		-- Also hook Show in case frame was already created
+		hooksecurefunc(NoteCleanupWizard, "Show", Skin)
+	end
 
 	-- Try to skin immediately if it exists
 	if _G.BetterFriendlistNoteCleanupWizard then
@@ -2415,10 +2429,12 @@ function ElvUISkin:SkinBackupViewer(E, S)
 	end
 
 	-- Hook creation
-	hooksecurefunc(NoteCleanupWizard, "CreateBackupViewerFrame", Skin)
-
-	-- Also hook ShowBackupViewer in case frame was already created
-	hooksecurefunc(NoteCleanupWizard, "ShowBackupViewer", Skin)
+	if not NoteCleanupWizard.BFL_ElvViewerHooked then
+		NoteCleanupWizard.BFL_ElvViewerHooked = true
+		hooksecurefunc(NoteCleanupWizard, "CreateBackupViewerFrame", Skin)
+		-- Also hook ShowBackupViewer in case frame was already created
+		hooksecurefunc(NoteCleanupWizard, "ShowBackupViewer", Skin)
+	end
 
 	-- Try to skin immediately if it exists
 	if _G.BetterFriendlistNoteBackupViewer then
@@ -2792,31 +2808,7 @@ function ElvUISkin:InstallClassicPortraitGuard()
 end
 
 function ElvUISkin:IsSkinEnabled()
-	if BFL.IsThemeActive and BFL:IsThemeActive("elvui") then
-		return true
-	end
-	if not (BFL.IsElvUIAvailable and BFL:IsElvUIAvailable()) then
-		return false
-	end
-
-	local theme
-	local legacyEnabled = false
-	local DB = BFL:GetModule("DB")
-	if DB and DB.Get then
-		theme = DB:Get("theme", nil)
-		legacyEnabled = DB:Get("enableElvUISkin", false) == true
-	elseif BetterFriendlistDB then
-		theme = BetterFriendlistDB.theme
-		legacyEnabled = BetterFriendlistDB.enableElvUISkin == true
-	end
-
-	if theme == "elvui" then
-		return true
-	end
-	if theme and theme ~= "blizzard" then
-		return false
-	end
-	return legacyEnabled == true
+	return BFL:IsElvUISkinActive()
 end
 
 local function GetElvUIColor(color, fallbackR, fallbackG, fallbackB, fallbackA)

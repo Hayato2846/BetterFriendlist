@@ -91,15 +91,32 @@ function Test-TocReferences {
             continue
         }
 
-        $entry = [regex]::Replace($line, '\s+\[AllowLoadGameType\s+[^\]]+\]\s*$', '').Trim()
+        $locales = @()
+        $localeMatch = [regex]::Match($line, '\[AllowLoadTextLocale\s+([^\]]+)\]')
+        if ($localeMatch.Success) {
+            $locales = @($localeMatch.Groups[1].Value -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        }
+
+        $entry = [regex]::Replace($line, '\s+\[AllowLoad(GameType|TextLocale)\s+[^\]]+\]', '').Trim()
         if ([string]::IsNullOrWhiteSpace($entry)) {
             continue
         }
 
-        $relativePath = $entry -replace '/', '\'
-        $absolutePath = Join-Path $RepoRoot $relativePath
-        if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
-            $missing += $entry
+        $entries = @($entry)
+        if ($entry.Contains('[TextLocale]')) {
+            if ($locales.Count -eq 0) {
+                Add-Failure "TOC entry uses [TextLocale] without [AllowLoadTextLocale ...]: $entry"
+                continue
+            }
+            $entries = @($locales | ForEach-Object { $entry.Replace('[TextLocale]', $_) })
+        }
+
+        foreach ($candidate in $entries) {
+            $relativePath = $candidate -replace '/', '\'
+            $absolutePath = Join-Path $RepoRoot $relativePath
+            if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
+                $missing += $candidate
+            }
         }
     }
 
@@ -271,10 +288,23 @@ function Get-ChangedLineLookup {
     $lineLookup = @{}
     $diffSpecs = @()
     if (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
-        $diffSpecs += @{ Args = @('diff', '-U0', "$BaseRef...HEAD", '--', $File) }
+        $diffSpecs += @{ Args = @('diff', '-U0', '-M', "$BaseRef...HEAD") }
     }
-    $diffSpecs += @{ Args = @('diff', '-U0', '--cached', '--', $File) }
-    $diffSpecs += @{ Args = @('diff', '-U0', '--', $File) }
+    $diffSpecs += @{ Args = @('diff', '-U0', '-M', '--cached') }
+    $diffSpecs += @{ Args = @('diff', '-U0', '-M') }
+
+    # Moved files only report their edited lines when the old path is in the pathspec.
+    foreach ($spec in $diffSpecs) {
+        $paths = @($File)
+        $renames = @(& git @($spec.Args | Where-Object { $_ -ne '-U0' }) '--name-status' '--diff-filter=R' 2>$null)
+        foreach ($rename in $renames) {
+            $parts = $rename -split "`t"
+            if ($parts.Count -ge 3 -and $parts[2] -eq $File) {
+                $paths += $parts[1]
+            }
+        }
+        $spec.Args = @($spec.Args) + @('--') + $paths
+    }
 
     foreach ($spec in $diffSpecs) {
         $diffLines = @(& git @($spec.Args) 2>$null)

@@ -1699,6 +1699,7 @@ local function RegisterBuiltInTests()
 		description = "Friend-tag sliders update rows and caches without reconstructing the active Legacy Settings page",
 		action = function(V)
 			WithTemporaryDatabase({ friendTagSettings = { enabled = true } }, function()
+				BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
 				local Settings = BFL:GetModule("Settings")
 				local FriendTags = BFL:GetModule("FriendTags")
 				local tab = Settings and Settings.GetFriendTagsTabHost and Settings:GetFriendTagsTabHost()
@@ -2892,7 +2893,7 @@ local function RegisterBuiltInTests()
 					icon = fallbackTexture,
 					texture = fallbackTexture,
 				}), "Texture icon mode should save")
-				local Editor = BFL:GetModule("FriendTagEditor")
+				local Editor = BFL:GetWindow("FriendTagEditor")
 				Editor:LoadState(FriendTags:GetTagDefinition(tagId))
 				V:AssertEqual(
 					Editor.editState.iconMode,
@@ -3048,7 +3049,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "FriendTagEditor_DraftInputAndTargetedIconRefresh", {
 		description = "Editor input releases focus without applying drafts and navigation icons refresh in place",
 			action = function(V)
-				local Editor = BFL:GetModule("FriendTagEditor")
+				local Editor = BFL:GetWindow("FriendTagEditor")
 				local FriendTags = BFL:GetModule("FriendTags")
 				local handlers = {}
 				local focusClears = 0
@@ -3109,7 +3110,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "FriendTagEditor_RefreshesRuntimeAndSelection", {
 		description = "Editor reorder, reset, and delete callbacks refresh friend rows and recover a valid selection",
 			action = function(V)
-				local Editor = BFL:GetModule("FriendTagEditor")
+				local Editor = BFL:GetWindow("FriendTagEditor")
 				local oldSelectedTagId = Editor.selectedTagId
 				local oldEnsureFrame = Editor.EnsureFrame
 			local oldGetSelectedDefinition = Editor.GetSelectedDefinition
@@ -3148,11 +3149,12 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "FriendTagEditor_UsesSharedIconExplorer", {
 		description = "The tag editor opens the shared searchable icon library directly",
 		action = function(V)
-			local Editor = BFL:GetModule("FriendTagEditor")
+			local Editor = BFL:GetWindow("FriendTagEditor")
 			V:AssertNotNil(Editor, "FriendTagEditor module should exist")
 			V:AssertType(Editor.OpenIconSelector, "function", "FriendTagEditor should open the icon library directly")
 			V:AssertType(Editor.SetIconMode, "function", "The editor can change icon mode independently of the library")
 			V:AssertType(BFL.ShowIconSelector, "function", "The library uses BFL's shared icon explorer")
+			V:AssertNotNil(BFL:GetWindow("IconSelector"), "The icon explorer companion should load")
 			V:AssertType(BFL.BFLIconCatalog, "table", "Icon explorer should expose BFL's custom icon catalog")
 			V:Assert(#BFL.BFLIconCatalog > 0, "BFL custom icons should be available to the icon explorer")
 		end,
@@ -12728,57 +12730,32 @@ local function RegisterBuiltInTests()
 		end,
 	})
 
-	local localeTestState
+	-- Only the client locale is loaded; tools/BFL-LocalizationCheck.ps1 covers every locale offline.
 	TS:RegisterTest("issues", "Locales_RequiredKeys", {
-		description = "Every enUS localization key must exist in every registered locale",
-		setup = function()
-			localeTestState = { locale = BFL.ConfiguredLocale, missingKeys = BFL.MissingKeys }
-			BFL.MissingKeys = {}
-		end,
+		description = "The client locale resolves every key without the enUS fallback",
 		action = function(V)
-			V:Assert(BFL.L and BFL.Locales, "Localization system should exist")
-			V:AssertNotNil(BFL_LOCALE_ENUS, "enUS fallback table should exist")
-
-			local expectedKeys, localeNames = {}, {}
-			for key in pairs(BFL_LOCALE_ENUS) do table.insert(expectedKeys, key) end
-			table.sort(expectedKeys)
-			V:Assert(#expectedKeys > 0, "enUS fallback table should contain localization keys")
-			for localeName in pairs(BFL.Locales) do table.insert(localeNames, localeName) end
-			table.sort(localeNames)
-
-			local findingCount, affectedLocales = 0, 0
-			for _, localeName in ipairs(localeNames) do
-				local findings = {}
-				local switchOk, switchError = pcall(BFL.SetLocale, BFL, localeName)
-				if not switchOk then table.insert(findings, "locale load failed: " .. tostring(switchError)) else
-					local localeTable = localeName == "enUS" and BFL_LOCALE_ENUS or BFL_LOCALE
-					for _, key in ipairs(expectedKeys) do
-						local value = localeTable and rawget(localeTable, key)
-						if type(value) ~= "string" or value == "" then
-							local reason = value == nil and "missing" or value == "" and "empty" or "non-string"
-							table.insert(findings, key .. " (" .. reason .. ")")
-						end
-					end
+			V:Assert(BFL.L ~= nil, "Localization system should exist")
+			if BFL.ConfiguredLocale == "enUS" then
+				local count = 0
+				for key, value in pairs(BFL_LOCALE_ENUS) do
+					count = count + 1
+					V:Assert(type(value) == "string" and value ~= "", "enUS:" .. key .. " should be a non-empty string")
 				end
-				if #findings == 0 then
-					TS.Reporter:Info(string.format("%s: %d keys checked, no findings", localeName, #expectedKeys))
-				else
-					affectedLocales = affectedLocales + 1; findingCount = findingCount + #findings
-					TS.Reporter:Warn(string.format("%s: %d localization finding(s)", localeName, #findings))
-					for _, finding in ipairs(findings) do TS.Reporter:Warn("  " .. localeName .. ":" .. finding) end
+				V:Assert(count > 0, "enUS table should contain localization keys")
+				return
+			end
+			-- RegisterLocale keeps the enUS table only when the client locale lacks keys.
+			local missing = {}
+			for key in pairs(BFL_LOCALE_ENUS) do
+				if BFL_LOCALE[key] == nil then
+					table.insert(missing, key)
 				end
 			end
-
-			V:Assert(findingCount == 0, string.format("%d localization finding(s) across %d locale(s); complete report shown above", findingCount, affectedLocales))
-		end,
-		teardown = function()
-			if localeTestState and localeTestState.locale then
-				BFL:SetLocale(localeTestState.locale)
+			table.sort(missing)
+			for _, key in ipairs(missing) do
+				TS.Reporter:Warn("  " .. BFL.ConfiguredLocale .. ":" .. key .. " (missing)")
 			end
-			if localeTestState then
-				BFL.MissingKeys = localeTestState.missingKeys
-			end
-			localeTestState = nil
+			V:Assert(next(BFL_LOCALE_ENUS) == nil, string.format("%s is missing %d enUS key(s); list shown above", BFL.ConfiguredLocale, #missing))
 		end,
 	})
 
@@ -13021,7 +12998,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("integration", "NoteCleanupWizard_Module_Exists", {
 		description = "NoteCleanupWizard module loads without error",
 		action = function(V)
-			local NCW = BFL:GetModule("NoteCleanupWizard")
+			local NCW = BFL:GetWindow("NoteCleanupWizard")
 			V:AssertNotNil(NCW, "NoteCleanupWizard module should be loaded")
 		end,
 	})
@@ -14032,6 +14009,12 @@ function TestSuite:Initialize()
 	self:RegisterForeverQuickFilterTests()
 	self:Register1215CompatibilityTests()
 	self:RegisterLateUITests(); self:RegisterRaidInteractionTest(); self:RegisterPreviewFriendTagsTest(); self:RegisterGuildNewsRefreshTest(); self:RegisterGuildHeaderLayoutTest()
+	-- This addon loads on demand, after core modules tried to register their tests.
+	for name, module in pairs(BFL.Modules) do
+		if name ~= "TestSuite" and type(module.RegisterTests) == "function" then
+			module:RegisterTests()
+		end
+	end
 	BFL:DebugPrint("|cff00ccff[BFL TestSuite]|r Initialized with " .. self:GetTestCount() .. " tests")
 end
 
@@ -15311,7 +15294,7 @@ function TestSuite:Register1215CompatibilityTests()
 	self:RegisterTest("data", "DamageMeter_ConditionalSecretSources", {
 		description = "12.1.5 meter snapshots keep visible rows and skip secret names or GUIDs without table access",
 		action = function(V)
-			local RaidTools = BFL:GetModule("RaidTools")
+			local RaidTools = BFL:GetWindow("RaidTools")
 			V:AssertNotNil(RaidTools, "RaidTools module should exist")
 			local originalIsSecret = BFL.IsSecret
 			local secretName = {}

@@ -2,11 +2,20 @@
 -- Load through wow-sim --exec-lua only. This file is excluded from the addon package.
 assert(A_Admin and A_Admin.SetManualClock and A_Admin.AdvanceTime, "WoW UI Simulator is required")
 local slash = assert(SlashCmdList.BETTERFRIENDLIST, "BetterFriendlist did not register /bfl")
+assert(BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON), "BetterFriendlist_DevTools could not be loaded")
 local preview = assert(BFL:GetModule("PreviewMode"))
 local settings = assert(BFL:GetModule("FrameSettings"))
 local frame = assert(BetterFriendsFrame)
 local profileID, profileDefinition = preview:GetProfileDefinition(profile)
 assert(profileDefinition, "Unknown BFL preview profile: " .. profile)
+
+-- The addon loads only the client's locale, so German scenes run the deDE file the runner embeds.
+local function UseGermanLocale()
+	BFL_LOCALE = {}
+	BFL.ConfiguredLocale = "deDE"
+	assert(loadstring(germanLocaleSource, "@Locales/deDE.lua"))("BetterFriendlist", BFL)
+	BFL:UpdateBindingGlobals()
+end
 
 A_Admin.SetManualClock(GetTime())
 if showTableSettings then BetterFriendlistDB.appearanceOnboardingVersion = BFL.APPEARANCE_ONBOARDING_VERSION end
@@ -215,7 +224,7 @@ if customTagScene then
 	BFL:GetModule("ThemeManager"):SetTheme("custom", "tag-editor-settings-reference")
 end
 if germanTagScene then
-	BFL:SetLocale("deDE")
+	UseGermanLocale()
 	BFL:GetModule("ThemeManager"):SetTheme("dark", "tag-editor-settings-reference")
 end
 if tagScene == "settings" or tagScene == "settings-dark-de" then
@@ -231,7 +240,7 @@ if tagScene == "settings" or tagScene == "settings-dark-de" then
 	end
 elseif tagScene then
 	local tags = assert(BFL:GetModule("FriendTags"))
-	local editor = assert(BFL:GetModule("FriendTagEditor"))
+	local editor = assert(BFL:GetWindow("FriendTagEditor"))
 	local german = germanTagScene
 	local id = assert(tags:CreateCustomTag(german and "Gemeinsame Schlachtzugsabende" or "Raid Nights"))
 	local otherId = assert(tags:CreateCustomTag("Dungeons Together"))
@@ -418,7 +427,7 @@ elseif tagScene then
 	end
 	if tagScene == "tag-picker" or tagScene == "custom-picker" then
 		editor.iconSelectButton:Click()
-		local picker = BFL:GetModule("IconSelector")
+		local picker = BFL:GetWindow("IconSelector")
 		frame = picker.frame
 		assert(frame:IsShown() and frame.customPath:IsShown(), "The picker has no visible custom path option")
 		local path = [[Interface\Icons\INV_Misc_QuestionMark]]
@@ -507,7 +516,7 @@ if feedbackScene then
 	local themes = BFL:GetModule("ThemeManager")
 	if feedbackScene == "window-fonts" or feedbackScene == "input" or feedbackScene == "scroll"
 		or ((feedbackScene == "filters" or feedbackScene == "diagnostics" or feedbackScene == "diagnostics-warning"
-			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "format-presets") and narrow) then BFL:SetLocale("deDE") end
+			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "format-presets") and narrow) then UseGermanLocale() end
 	local function Advance()
 		for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
 	end
@@ -603,7 +612,7 @@ if feedbackScene then
 		end
 		assert(list:GetInvitableCount("tag:" .. id) <= #target, "The invite count uses a different group")
 		local sectionID = tags:GetChipProfile(id).section
-		local editor = BFL:GetModule("FriendTagEditor")
+		local editor = BFL:GetWindow("FriendTagEditor")
 		editor:Show(id)
 		Advance()
 		local function SectionVisibilityButton()
@@ -1097,7 +1106,7 @@ if feedbackScene then
 			assert(friendsUI.root.TopFade:IsShown() == (theme == "blizzard"), "The header gradient has the wrong theme visibility")
 		end
 	elseif feedbackScene == "input-layer" then
-		local editor = BFL:GetModule("FriendTagEditor")
+		local editor = BFL:GetWindow("FriendTagEditor")
 		editor:Show()
 		Advance()
 		frame = assert(BFL.ShowInputDialog("BFL_FRIEND_TAG_EDITOR_CREATE_SECTION"))
@@ -1361,7 +1370,7 @@ if feedbackScene then
 		end
 	elseif feedbackScene == "input" then
 		local dialogs = BFL:GetModule("Dialogs")
-		local editor = BFL:GetModule("FriendTagEditor")
+		local editor = BFL:GetWindow("FriendTagEditor")
 		if withFrameColor then
 			C_AddOns.EnableAddOn("FrameColor")
 			local loaded, reason = C_AddOns.LoadAddOn("FrameColor")
@@ -1485,7 +1494,7 @@ if sideTabPosition and sideTabPosition ~= "" then
 		end
 	end
 	if showFriendTabSettings then
-		BFL:SetLocale("deDE")
+		UseGermanLocale()
 		BFL:GetModule("Settings"):ShowLegacyReview()
 		if narrow then BetterFriendlistSettingsFrame:SetSize(760, 620) end
 		local review = BFL:GetModule("LegacySettingsReview")

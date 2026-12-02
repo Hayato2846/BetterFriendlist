@@ -20,7 +20,7 @@ for _, migrated in ipairs({ false, true }) do
 	end
 	local tags = BFL.modules.FriendTags
 	tags:Initialize()
-	execute("Modules/FriendTagEditor.lua")
+	execute("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
 	local editor = BFL.modules.FriendTagEditor
 	local frame = {
 		IsShown = function(self) return self.shown == true end,
@@ -212,7 +212,7 @@ for _, migrated in ipairs({ false, true }) do
 	equal(restored:GetChipProfile(id).chipLabel, "", "fresh session retains Icon Only")
 	equal(restored:GetChipProfile(second).chipLabel, "Helper :)", "fresh session preserves the other tag independently")
 	equal(restored:GetChipProfile("blizzard:damager").iconValue, chosenRoleIcon, "fresh session does not migrate away an explicit role icon")
-	execute("Modules/FriendTagEditor.lua")
+	execute("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
 	local reopened = BFL.modules.FriendTagEditor
 	reopened.selectedTagId = id
 	reopened:LoadState(restored:GetTagDefinition(id))
@@ -316,7 +316,7 @@ end
 -- Hover tracks the row, a row click pins it, and hovering a second row preserves the pin.
 do
 	local BFL, env, execute = make()
-	execute("Modules/FriendTagEditor.lua")
+	execute("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
 	local editor = BFL.modules.FriendTagEditor
 	local function NoOp() end
 	local function Row()
@@ -360,7 +360,7 @@ do
 	local BFL, env, execute = make()
 	local tags = BFL.modules.FriendTags
 	tags:Initialize()
-	execute("Modules/FriendTagEditor.lua")
+	execute("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
 	local editor = BFL.modules.FriendTagEditor
 	local frame = {
 		shown = false,
@@ -761,8 +761,8 @@ end
 -- Keep existing model/migration contracts in the offline regression gate too.
 do
 	local BFL, env, execute = make()
-	execute("Modules/FriendTagEditor.lua")
-	local source = read("Modules/TestSuite.lua"):gsub("return TestSuite%s*$", "RegisterBuiltInTests(); return TestSuite")
+	execute("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
+	local source = read("BetterFriendlist_DevTools/Modules/TestSuite.lua"):gsub("return TestSuite%s*$", "RegisterBuiltInTests(); return TestSuite")
 	local suite = assert(load(source, "@production existing tag contracts", "t", env))("BetterFriendlist", BFL)
 	local contracts = 0
 	local requiresNativeLayout = {
@@ -848,7 +848,7 @@ do
 end
 do
 	local _, env = make()
-	local source = read("Modules/FriendTagEditor.lua")
+	local source = read("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
 	local first = assert(source:find("local function NormalizeIconZoom", 1, true))
 	local last = assert(source:find("local function CopyIconProfile", first, true))
 	local resolve = assert(load(source:sub(first, last - 1) .. "\nreturn ResolveStoredIconMode", "@custom icon reopening", "t", env))()

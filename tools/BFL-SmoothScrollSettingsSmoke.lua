@@ -55,7 +55,7 @@ env.Components = { CreateCheckbox = function(_, _, label, value, callback)
 	checkbox = { label = label, value = value, callback = callback, SetTooltip = function() end }
 	return checkbox
 end }
-local fragment = between(settingsSource, "\t\t\tlocal smoothScroll = Components:CreateCheckbox(", "\n\t\tend\n\t\ttable.insert(allFrames, Components:CreateSpacer(tab))")
+local fragment = between(read("BetterFriendlist_Options/Modules/SettingsTabs.lua"), "\t\t\tlocal smoothScroll = Components:CreateCheckbox(", "\n\t\tend\n\t\ttable.insert(allFrames, Components:CreateSpacer(tab))")
 env.self, env.DB = Settings, DB
 assert(load(fragment, "@production legacy smooth-scroll checkbox", "t", env))()
 check(checkbox.value == false, "legacy checkbox does not reflect the disabled default")

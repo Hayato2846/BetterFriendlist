@@ -21,11 +21,19 @@ BFL.THEMES = {
 }
 
 local function IsElvUIAvailable()
-	return BFL.IsElvUIAvailable and BFL:IsElvUIAvailable()
+	-- The skin ships in a companion; without it the theme would apply with no skin code.
+	return BFL.IsElvUIAvailable and BFL:IsElvUIAvailable() and BFL:IsOnDemandAddOnAvailable(BFL.ELVUI_ADDON)
+end
+
+-- EllesmereUI hands its skin API only to the registered skin, so the theme
+-- needs the skin companion loaded, not just EllesmereUI.
+function BFL:IsEllesmereUIAvailable()
+	local skin = self:GetModule("EllesmereUISkin")
+	return skin and skin:IsAvailable() == true or false
 end
 
 local function IsEllesmereUIAvailable()
-	return BFL.IsEllesmereUIAvailable and BFL:IsEllesmereUIAvailable()
+	return BFL:IsEllesmereUIAvailable()
 end
 
 local function IsAtrocityAvailable()
@@ -211,13 +219,33 @@ function BFL:IsThemeActive(theme)
 	return self:GetEffectiveTheme() == NormalizeTheme(theme)
 end
 
+-- Lives in core because callers ask before the ElvUI skin companion has loaded.
 function BFL:IsElvUISkinActive()
-	local ElvUISkin = self.GetModule and self:GetModule("ElvUISkin")
-	if ElvUISkin and ElvUISkin.IsSkinEnabled then
-		return ElvUISkin:IsSkinEnabled() == true
+	if self:IsThemeActive("elvui") then
+		return true
+	end
+	if not IsElvUIAvailable() then
+		return false
 	end
 
-	return self:IsThemeActive("elvui") or IsLegacyElvUISkinEnabled()
+	local theme
+	local legacyEnabled = false
+	local DB = self:GetModule("DB")
+	if DB and DB.Get then
+		theme = DB:Get("theme", nil)
+		legacyEnabled = DB:Get("enableElvUISkin", false) == true
+	elseif BetterFriendlistDB then
+		theme = BetterFriendlistDB.theme
+		legacyEnabled = BetterFriendlistDB.enableElvUISkin == true
+	end
+
+	if theme == "elvui" then
+		return true
+	end
+	if theme and theme ~= "blizzard" then
+		return false
+	end
+	return legacyEnabled == true
 end
 
 function BFL:IsEllesmereUISkinActive()

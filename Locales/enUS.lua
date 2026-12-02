@@ -1,6 +1,6 @@
 -- Locales/enUS.lua
 -- English (US) Localization
--- This file is ALWAYS loaded as fallback for all locales
+-- Always loaded as the fallback; BFL:RegisterLocale releases it once a client locale covers every key
 
 local ADDON_NAME, BFL = ...
 
@@ -2724,8 +2724,4 @@ local function LoadEnUS()
 
 end
 
--- Always load enUS immediately to ensure fallback strings exist
 LoadEnUS()
-
--- Register for locale system
-BFL:RegisterLocale("enUS", LoadEnUS)

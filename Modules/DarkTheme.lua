@@ -834,6 +834,11 @@ function DarkTheme:Initialize()
 	if BFL.UsesDarkSkinTheme and BFL:UsesDarkSkinTheme() then
 		self:InstallHooks()
 	end
+	BFL:OnDemandAddOnLoaded(function()
+		if self.hooksInstalled then
+			self:InstallWindowHooks()
+		end
+	end)
 end
 
 function DarkTheme:OnPlayerLogin()
@@ -1302,7 +1307,7 @@ function DarkTheme:LayoutSettingsContentChrome(engine, frame)
 		return
 	end
 	-- The redesigned settings place the scroll frame beside or below the preview.
-	if BFL:GetModule("LegacySettingsReview") then return end
+	if BFL:IsOnDemandAddOnAvailable(BFL.OPTIONS_ADDON) then return end
 
 	local scrollFrame = frame.ContentScrollFrame
 	local scrollBar = GetScrollFrameScrollBar(scrollFrame)
@@ -2804,14 +2809,14 @@ end
 function DarkTheme:InstallHooks()
 	if self.hooksInstalled then
 		self:InstallSettingsComponentHooks()
-		self:InstallNoteCleanupWizardHooks()
+		self:InstallWindowHooks()
 		self:InstallGlobalTabHooks()
 		return
 	end
 	self.hooksInstalled = true
 
 	self:InstallSettingsComponentHooks()
-	self:InstallNoteCleanupWizardHooks()
+	self:InstallWindowHooks()
 	self:InstallGlobalTabHooks()
 
 	if not self.portraitVisibilityHooked and hooksecurefunc and type(BFL.UpdatePortraitVisibility) == "function" then
@@ -2987,6 +2992,14 @@ function DarkTheme:InstallHooks()
 		self:SkinCreatedFrame(frame or _G.BetterFriendlistFilterSortEditorFrame)
 	end)
 
+	self:WrapModuleMethod("GuildFrame", "CreateMemberInfoPanel", function(_, frame)
+		self:SkinCreatedFrame(frame or _G.BFL_GuildMemberInfoPanel)
+	end)
+end
+
+-- Windows ship in LoadOnDemand companions, so this also runs when one loads later.
+function DarkTheme:InstallWindowHooks()
+	self:InstallNoteCleanupWizardHooks()
 	self:WrapModuleMethod("RaidTools", "CreateFrame", function(_, frame)
 		self:SkinCreatedFrame(frame or _G.BetterFriendlistRaidToolsFrame)
 	end)
@@ -2996,10 +3009,6 @@ function DarkTheme:InstallHooks()
 	self:WrapModuleMethod("NoteCleanupWizard", "CreateBackupViewerFrame", function(_, frame)
 		self:SkinCreatedFrame(frame or _G.BetterFriendlistNoteBackupViewer)
 	end)
-	self:WrapModuleMethod("GuildFrame", "CreateMemberInfoPanel", function(_, frame)
-		self:SkinCreatedFrame(frame or _G.BFL_GuildMemberInfoPanel)
-	end)
-
 	if BFL.HelpFrame and type(BFL.HelpFrame.CreateFrame) == "function" and not BFL.HelpFrame.BFL_DarkHook_CreateFrame then
 		BFL.HelpFrame.BFL_DarkHook_CreateFrame = true
 		local original = BFL.HelpFrame.CreateFrame

@@ -7,6 +7,17 @@ release-type: release
 
 move-folders:
   BetterFriendlist/!BetterFriendlist_MenuBridge: "!BetterFriendlist_MenuBridge"
+  BetterFriendlist/BetterFriendlist_DevTools: BetterFriendlist_DevTools
+  BetterFriendlist/BetterFriendlist_Options: BetterFriendlist_Options
+  BetterFriendlist/BetterFriendlist_ElvUI: BetterFriendlist_ElvUI
+  BetterFriendlist/BetterFriendlist_EllesmereUI: BetterFriendlist_EllesmereUI
+  BetterFriendlist/BetterFriendlist_MSUF: BetterFriendlist_MSUF
+  BetterFriendlist/BetterFriendlist_RaidTools: BetterFriendlist_RaidTools
+  BetterFriendlist/BetterFriendlist_Help: BetterFriendlist_Help
+  BetterFriendlist/BetterFriendlist_NoteCleanup: BetterFriendlist_NoteCleanup
+  BetterFriendlist/BetterFriendlist_IconSelector: BetterFriendlist_IconSelector
+  BetterFriendlist/BetterFriendlist_TagEditor: BetterFriendlist_TagEditor
+  BetterFriendlist/BetterFriendlist_Onboarding: BetterFriendlist_Onboarding
 
 # External libraries
 # externals:
