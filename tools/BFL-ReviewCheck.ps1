@@ -91,15 +91,32 @@ function Test-TocReferences {
             continue
         }
 
-        $entry = [regex]::Replace($line, '\s+\[AllowLoadGameType\s+[^\]]+\]\s*$', '').Trim()
+        $locales = @()
+        $localeMatch = [regex]::Match($line, '\[AllowLoadTextLocale\s+([^\]]+)\]')
+        if ($localeMatch.Success) {
+            $locales = @($localeMatch.Groups[1].Value -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        }
+
+        $entry = [regex]::Replace($line, '\s+\[AllowLoad(GameType|TextLocale)\s+[^\]]+\]', '').Trim()
         if ([string]::IsNullOrWhiteSpace($entry)) {
             continue
         }
 
-        $relativePath = $entry -replace '/', '\'
-        $absolutePath = Join-Path $RepoRoot $relativePath
-        if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
-            $missing += $entry
+        $entries = @($entry)
+        if ($entry.Contains('[TextLocale]')) {
+            if ($locales.Count -eq 0) {
+                Add-Failure "TOC entry uses [TextLocale] without [AllowLoadTextLocale ...]: $entry"
+                continue
+            }
+            $entries = @($locales | ForEach-Object { $entry.Replace('[TextLocale]', $_) })
+        }
+
+        foreach ($candidate in $entries) {
+            $relativePath = $candidate -replace '/', '\'
+            $absolutePath = Join-Path $RepoRoot $relativePath
+            if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
+                $missing += $candidate
+            }
         }
     }
 
