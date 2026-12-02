@@ -25,7 +25,7 @@ check(settings.opens==3,"settings/changelog/compatibility link did not open stan
 check(env.BetterFriendlistDB.enableSettingsCenterBeta==true,"routing rewrote an imported profile")
 local toc=read("BetterFriendlist.toc")
 check(not toc:find("LibSettingsDesigner",1,true) and not toc:find("Modules\\SettingsDesigner.lua",1,true),"retired Center still loads")
-check(not read("Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
+check(not read("BetterFriendlist_Options/Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
 -- Table routes through the existing Settings window without creating general controls.
 do
  local oldReview=modules.LegacySettingsReview
@@ -162,7 +162,7 @@ function tint:Show() self.shown=true end
 function tint:Hide() self.shown=false end
 review.hoverTint=tint
 local hoverEnv=setmetatable({Review=review,BFL=BFL},{__index=_G})
-method("Modules/LegacySettingsReview.lua","Review","ShowSettingHelpHighlight",hoverEnv)
+method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","ShowSettingHelpHighlight",hoverEnv)
 review:ShowSettingHelpHighlight({BFL_SettingDisabled=true,GetWidth=function() return 300 end,GetFrameLevel=function() return 10 end},1)
 check(tint.shown,"disabled setting rows suppress their hover highlight")
 -- The real hover callback must not exclude Tab Position or any Friend Tabs slot.
@@ -173,8 +173,8 @@ review.GetHoveredGuideRow=function() return hoverRow end
 review.GetGuideSlot=function() return 1 end
 review.ShowSettingHelp=function(self, _, _, highlight) self.previewHighlighted=highlight end
 review.ShowSettingHelpHighlight=function() review.highlighted=true end
-method("Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
-method("Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
+method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
+method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
 review:UpdateSettingHelpHover()
 check(review.highlighted,"Friend Tabs settings suppress their hover highlight")
 review.highlighted=false;hoverRow.BFL_SettingsExactSlots=true
@@ -234,7 +234,7 @@ end
 method("Modules/SettingsComponents.lua","Components","GetActionButtonTemplate",creationEnv)
 method("Modules/SettingsComponents.lua","Components","CreateButton",creationEnv)
 local dock={};creationEnv.Dock=dock
-method("Modules/SettingsPreviewDock.lua","Dock","CreateToggle",creationEnv)
+method("BetterFriendlist_Options/Modules/SettingsPreviewDock.lua","Dock","CreateToggle",creationEnv)
 local style={};local styleEnv=setmetatable({BFL=BFL,LegacySettingsStyle=style},{__index=_G})
 method("Modules/LegacySettingsStyle.lua","LegacySettingsStyle","SkinActions",styleEnv)
 elvEnv.SetTextureAlpha=function(t,v) if t then t:SetAlpha(v) end end
@@ -271,7 +271,7 @@ check(BFL:GetWelcomeMessage(" (WoW Forever)")=="|cff00ccaaBetterFriendlist v3.2.
  "welcome text keeps a hardcoded green in Custom")
 theme="blizzard"
 check(BFL:GetWelcomeMessage():find("|cff00ff00",1,true)==1,"Blizzard welcome text loses its original color")
-check(read("Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
+check(read("BetterFriendlist_Options/Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
 
 -- The basic filter and sort choices are available without Beta Features.
 local settingsSource = read("Modules/Settings.lua")

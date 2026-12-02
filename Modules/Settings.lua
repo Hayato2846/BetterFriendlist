@@ -788,6 +788,7 @@ end
 
 -- Open the settings based on the legacy XML window, including old tab links.
 function Settings:ShowLegacy(categoryID, focusSection)
+	BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
 	if not settingsFrame then
 		settingsFrame = BetterFriendlistSettingsFrame
 	end

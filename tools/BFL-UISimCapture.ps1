@@ -118,7 +118,7 @@ Get-ChildItem -LiteralPath $source -File | Where-Object Extension -in '.lua', '.
 foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'Textures', 'UI', 'Utils') {
     Copy-CaptureTree (Join-Path $source $folder) (Join-Path $staging $folder)
 }
-$companionAddons = @('BetterFriendlist_DevTools')
+$companionAddons = @('BetterFriendlist_DevTools', 'BetterFriendlist_Options')
 foreach ($companion in $companionAddons) {
     Copy-CaptureTree (Join-Path $source $companion) (Join-Path $addons $companion)
 }

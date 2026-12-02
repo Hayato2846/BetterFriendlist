@@ -33,7 +33,7 @@ local env = setmetatable({ BFL=BFL, UIParent=screen, BFL_Tooltip=tooltip }, {__i
 env._G=env
 assert(loadfile(root .. "/Utils/WindowGeometry.lua", "t", env))("BetterFriendlist",BFL)
 assert(loadfile(root .. "/Modules/FrameSettings.lua", "t", env))("BetterFriendlist",BFL)
-assert(loadfile(root .. "/Modules/SettingsPreviewDock.lua", "t", env))("BetterFriendlist",BFL)
+assert(loadfile(root .. "/BetterFriendlist_Options/Modules/SettingsPreviewDock.lua", "t", env))("BetterFriendlist",BFL)
 local dock, geometry = BFL.modules.SettingsPreviewDock, BFL.WindowGeometry
 local function region(parent, width, height)
 	local f = {parent=parent,width=width or 360,height=height or 600,shown=true,points={},level=10}
@@ -109,7 +109,7 @@ function review:LayoutSupport() end
 function review:QueueSample() self.renderRequests=(self.renderRequests or 0)+1 end
 function review:RefreshHeight() end
 function review:LayoutSettingHelp() self.helpLayouts=(self.helpLayouts or 0)+1; self.hoverHelp:SetShown(self.helpVisible) end
-local file=assert(io.open(root .. "/Modules/LegacySettingsReview.lua","rb"))
+local file=assert(io.open(root .. "/BetterFriendlist_Options/Modules/LegacySettingsReview.lua","rb"))
 local source=file:read("*a"):gsub("\r\n","\n");file:close()
 env.Review=review
 for _,name in ipairs({"Layout","LayoutPreview","HideSettingTooltip","ShouldHighlightSettingHover","UpdateSettingTooltip","UpdateSettingHelpHover"}) do

@@ -2105,6 +2105,16 @@ function BFL:GetModule(name)
 end
 
 BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
+BFL.OPTIONS_ADDON = "BetterFriendlist_Options"
+
+-- Whether a companion is loaded or can still be loaded, without loading it.
+function BFL:IsOnDemandAddOnAvailable(name)
+	if C_AddOns.IsAddOnLoaded(name) then
+		return true
+	end
+	local loadable, reason = C_AddOns.IsAddOnLoadable(name, nil, true)
+	return loadable or reason == "DEMAND_LOADED"
+end
 
 -- Load a LoadOnDemand companion and run the lifecycle hooks its modules missed.
 function BFL:LoadOnDemandAddOn(name)
@@ -2969,6 +2979,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 		local Settings = BFL:GetModule("Settings")
 		if Settings then Settings:ResetRedesignHintForReload() end
 	elseif msg == "testnewflags" then
+		BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
 		local flags = BFL:GetModule("SettingsNewFlags")
 		if flags then flags:ResetCurrentReadState() end
 	elseif msg:match("^forcemodern") then

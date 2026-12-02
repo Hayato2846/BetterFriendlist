@@ -8,6 +8,7 @@ release-type: release
 move-folders:
   BetterFriendlist/!BetterFriendlist_MenuBridge: "!BetterFriendlist_MenuBridge"
   BetterFriendlist/BetterFriendlist_DevTools: BetterFriendlist_DevTools
+  BetterFriendlist/BetterFriendlist_Options: BetterFriendlist_Options
 
 # External libraries
 # externals:

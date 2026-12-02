@@ -23,8 +23,8 @@ end
 
 for _, layout in ipairs({ "BetterFriendlist.xml", "BetterFriendlist_Classic.xml" }) do
 	local xml = Read(layout)
-	for _, module in ipairs({ "LegacySettingsReview", "LegacySettingsSocialSamples", "Changelog" }) do
-		for font in Read("Modules/" .. module .. ".lua"):gmatch('"(BetterFriendlist[%w_]*Font[%w_]*)"') do
+	for _, module in ipairs({ "BetterFriendlist_Options/Modules/LegacySettingsReview", "BetterFriendlist_Options/Modules/LegacySettingsSocialSamples", "Modules/Changelog" }) do
+		for font in Read(module .. ".lua"):gmatch('"(BetterFriendlist[%w_]*Font[%w_]*)"') do
 			assert(xml:find('<Font name="' .. font .. '"', 1, true), layout .. ": missing " .. font .. " used by " .. module)
 		end
 	end
@@ -35,7 +35,7 @@ local locales = { "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR"
 for _, locale in ipairs(locales) do
 	Load("Locales/" .. locale .. ".lua")
 end
-Load("Data/LegacySettingsCatalog.lua")
+Load("BetterFriendlist_Options/Data/LegacySettingsCatalog.lua")
 local catalog = BFL.LegacySettingsCatalog
 local pages, keys, hits = {}, {}, {}
 for _, category in ipairs(catalog.categories) do
@@ -107,7 +107,7 @@ function BFL:RegisterModule(_, module)
 	return module
 end
 function BFL:GetEffectiveTheme() return "custom" end
-Load("Modules/LegacySettingsReview.lua")
+Load("BetterFriendlist_Options/Modules/LegacySettingsReview.lua")
 local function NoOp() end
 local function CheckComparison(route, section, key, expected, helpOnly)
 	local comparison = { "setting", helpOnly = helpOnly }

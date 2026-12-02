@@ -1760,7 +1760,7 @@ do
 end
 do
 	local context=setup({})
-	local reviewSource=read("Modules/LegacySettingsReview.lua")
+	local reviewSource=read("BetterFriendlist_Options/Modules/LegacySettingsReview.lua")
 	local first=assert(reviewSource:find("local function BuildTagGroupComparison",1,true))
 	local last=assert(reviewSource:find("function Review:RenderComparisonLane",first,true))
 	local env=setmetatable({Text=function(key)return key end},{__index=_G})

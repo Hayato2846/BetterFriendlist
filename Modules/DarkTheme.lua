@@ -1302,7 +1302,7 @@ function DarkTheme:LayoutSettingsContentChrome(engine, frame)
 		return
 	end
 	-- The redesigned settings place the scroll frame beside or below the preview.
-	if BFL:GetModule("LegacySettingsReview") then return end
+	if BFL:IsOnDemandAddOnAvailable(BFL.OPTIONS_ADDON) then return end
 
 	local scrollFrame = frame.ContentScrollFrame
 	local scrollBar = GetScrollFrameScrollBar(scrollFrame)

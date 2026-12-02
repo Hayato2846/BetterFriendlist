@@ -111,11 +111,6 @@ Modules\SettingsComponents.lua
 Modules\AutoRaidAssist.lua
 Modules\SettingsScroll.lua
 Modules\Settings.lua
-Data\LegacySettingsCatalog.lua
-Modules\LegacySettingsSocialSamples.lua
-Modules\SettingsNewFlags.lua
-Modules\SettingsPreviewDock.lua
-Modules\LegacySettingsReview.lua
 Modules\LegacySettingsStyle.lua
 Modules\NoteSync.lua
 Modules\NoteCleanupWizard.lua

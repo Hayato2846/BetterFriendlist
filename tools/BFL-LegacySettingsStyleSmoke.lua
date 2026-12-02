@@ -27,6 +27,7 @@ local palettes = {
 local BFL = { IsMainline = true, HasModernScrollBox = true }
 function BFL:RegisterModule(name, module) modules[name] = module; return module end
 function BFL:GetModule(name) return modules[name] end
+function BFL:IsOnDemandAddOnAvailable() return modules.LegacySettingsReview ~= nil end
 function BFL:GetEffectiveTheme() return theme end
 function BFL:IsElvUISkinActive() return theme == "elvui" or legacyElvUISkin end
 function BFL:UsesDarkSkinTheme(value) return value == "dark" or value == "custom" or value == "msuf" end
