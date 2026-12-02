@@ -81,7 +81,7 @@ local eui={IsSkinEnabled=function() return theme=="ellesmereui" end}
 eui.facade={Shell=function(w) w.theme=theme end,EditBox=function(w) w.theme=theme end}
 function eui:SkinActionButton(w) if w then w.theme=theme end end
 local euiEnv=setmetatable({EllesmereUISkin=eui,SafeCall=function(api,key,...) return api[key](...) end},{__index=_G})
-method("Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinInputDialog",euiEnv)
+method("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinInputDialog",euiEnv)
 modules.EllesmereUISkin=eui
 local elv={}
 function elv:SkinModernEditBox(_,w) if w then w.theme=theme end end
@@ -104,7 +104,7 @@ end
 local styled={}
 function eui:SkinCheckbox(w) if w then styled[w]=true end end
 function eui:SkinIconButton() end
-method("Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinRequestedActionControls",euiEnv)
+method("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinRequestedActionControls",euiEnv)
 theme="ellesmereui"
 local assist={};eui:SkinRequestedActionControls({RaidFrame={ControlPanel={EveryoneAssistCheckbox=assist}}})
 check(styled[assist],"EUI Assist All checkbox was skipped")
@@ -128,7 +128,7 @@ for _,ref in ipairs({"logo-wow-retail","logo-wow-forever","friends-status-online
  check(icon.text==registry:FormatIcon(ref,24),"Settings list disagrees with the shared menu icon formatter")
 end
 -- Use the actual EUI state binder for both Modern buttons and Classic dropdowns.
-local euiSource=read("Modules/EllesmereUISkin.lua")
+local euiSource=read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua")
 local a=assert(euiSource:find("local function ReflectControlState(",1,true))
 local b=assert(euiSource:find("local function SkinWidget(",a,true))
 local stateEnv=setmetatable({EllesmereUISkin=eui},{__index=_G})

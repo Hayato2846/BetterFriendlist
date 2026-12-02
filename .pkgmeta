@@ -10,6 +10,7 @@ move-folders:
   BetterFriendlist/BetterFriendlist_DevTools: BetterFriendlist_DevTools
   BetterFriendlist/BetterFriendlist_Options: BetterFriendlist_Options
   BetterFriendlist/BetterFriendlist_ElvUI: BetterFriendlist_ElvUI
+  BetterFriendlist/BetterFriendlist_EllesmereUI: BetterFriendlist_EllesmereUI
 
 # External libraries
 # externals:

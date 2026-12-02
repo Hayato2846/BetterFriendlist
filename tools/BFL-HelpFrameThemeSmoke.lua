@@ -36,7 +36,7 @@ eui.facade = {
 }
 function eui:SkinScrollBar(target) target.styled = true end
 local euiEnv = setmetatable({ EllesmereUISkin = eui, SafeCall = function(api, key, ...) return api[key](...) end }, { __index = _G })
-assert(load(Method(Read("Modules/EllesmereUISkin.lua"), "EllesmereUISkin", "SkinSettingsWindow"), "@production EUI window", "t", euiEnv))()
+assert(load(Method(Read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"), "EllesmereUISkin", "SkinSettingsWindow"), "@production EUI window", "t", euiEnv))()
 modules.EllesmereUISkin = eui
 local elv = {}
 local elvEnv = setmetatable({

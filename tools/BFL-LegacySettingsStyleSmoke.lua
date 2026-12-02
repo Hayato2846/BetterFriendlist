@@ -432,7 +432,7 @@ local fakeComparison = {
 	hoverHelp = { scroll = { ScrollBar = scrollBar } },
 }
 
-assert(loadfile(root .. "/Modules/EllesmereUISkin.lua"))("BetterFriendlist", BFL)
+assert(loadfile(root .. "/BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"))("BetterFriendlist", BFL)
 local eui = modules.EllesmereUISkin
 function eui:IsSkinEnabled() return true end
 picker.modernDropdown = true

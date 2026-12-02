@@ -25,8 +25,15 @@ local function IsElvUIAvailable()
 	return BFL.IsElvUIAvailable and BFL:IsElvUIAvailable() and BFL:IsOnDemandAddOnAvailable(BFL.ELVUI_ADDON)
 end
 
+-- EllesmereUI hands its skin API only to the registered skin, so the theme
+-- needs the skin companion loaded, not just EllesmereUI.
+function BFL:IsEllesmereUIAvailable()
+	local skin = self:GetModule("EllesmereUISkin")
+	return skin and skin:IsAvailable() == true or false
+end
+
 local function IsEllesmereUIAvailable()
-	return BFL.IsEllesmereUIAvailable and BFL:IsEllesmereUIAvailable()
+	return BFL:IsEllesmereUIAvailable()
 end
 
 local function IsAtrocityAvailable()

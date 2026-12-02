@@ -26,9 +26,11 @@ end
 local core = read("Core.lua")
 local moduleApi = between(core, "-- Register a module\n", "-- 12.0.0+ Secret Values compatibility")
 
-local function NewCore(addons)
+local function NewCore(addons, globals)
 	local loads = {}
-	local env = setmetatable({
+	local env = setmetatable(globals or {}, { __index = _G })
+	env._G = env
+	for key, value in pairs({
 		C_AddOns = {
 			IsAddOnLoaded = function(name) return addons[name] == "loaded" end,
 			IsAddOnLoadable = function(name)
@@ -43,7 +45,9 @@ local function NewCore(addons)
 				return true
 			end,
 		},
-	}, { __index = _G })
+	}) do
+		env[key] = value
+	end
 	local BFL = { Modules = {} }
 	env.BFL = BFL
 	assert(load("local BFL = ...\n" .. moduleApi, "@Core.lua module API", "t", env))(BFL)
@@ -89,6 +93,17 @@ BFL:LoadSkinCompanions()
 check(#loads == 1, "a companion that failed to load is not retried")
 check(not BFL:IsOnDemandAddOnAvailable(BFL.ELVUI_ADDON), "a disabled companion is unavailable")
 
+-- EllesmereUI is detected by its global; only the matching companion loads.
+local globals = {}
+addons = { BetterFriendlist_ElvUI = "demand", BetterFriendlist_EllesmereUI = "demand" }
+BFL, loads = NewCore(addons, globals)
+function BFL:IsElvUIAvailable() return false end
+BFL:LoadSkinCompanions()
+check(#loads == 0, "EllesmereUI companion waits for EllesmereUI")
+globals.EllesmereUI = {}
+BFL:LoadSkinCompanions()
+check(#loads == 1 and loads[1] == "BetterFriendlist_EllesmereUI", "EllesmereUI companion loads alone")
+
 -- Event wiring: hosts loaded first are handled before the module init loop; later hosts on their ADDON_LOADED.
 local handler = between(core, 'if event == "ADDON_LOADED" then', 'elseif event == "PLAYER_LOGIN" then')
 local early = handler:find("BFL:LoadSkinCompanions()", 1, true)
@@ -125,12 +140,25 @@ check(T:GetEffectiveTheme() == "blizzard" and not T:IsElvUISkinActive(), "missin
 T, ThemeManager = NewThemeManager({ host = false, companion = true, theme = "elvui" })
 check(not ThemeManager:IsThemeAvailable("elvui") and not T:IsElvUISkinActive(), "missing host falls back to Blizzard")
 
+-- EllesmereUI hands its API to the skin module, so the theme follows the loaded skin's state.
+T, ThemeManager = NewThemeManager({ host = false, companion = false })
+check(not ThemeManager:IsThemeAvailable("ellesmereui") and not T:IsEllesmereUIAvailable(), "EllesmereUI theme needs the skin module")
+local euiActive = false
+T:RegisterModule("EllesmereUISkin", { IsAvailable = function() return euiActive end })
+check(not ThemeManager:IsThemeAvailable("ellesmereui"), "EllesmereUI theme waits for the skin API")
+euiActive = true
+check(ThemeManager:IsThemeAvailable("ellesmereui") and T:IsEllesmereUIAvailable() == true, "EllesmereUI theme is available once the skin API is ready")
+
 -- The skin module defers to core, so it agrees with callers that ask before it loads.
 T = NewThemeManager({ host = true, companion = true, theme = "dark" })
 local skinEnv = setmetatable({}, { __index = _G })
 assert(loadfile(root .. "/BetterFriendlist_ElvUI/Modules/ElvUISkin.lua", "t", skinEnv))("BetterFriendlist_ElvUI", T)
 local skin = T:GetModule("ElvUISkin")
 check(skin and skin:IsSkinEnabled() == T:IsElvUISkinActive(), "ElvUISkin:IsSkinEnabled matches core")
-check(not read("BetterFriendlist.toc"):find("ElvUISkin.lua", 1, true), "main TOC does not load the ElvUI skin")
+local mainToc = read("BetterFriendlist.toc")
+check(not mainToc:find("ElvUISkin.lua", 1, true), "main TOC does not load the ElvUI skin")
+check(not mainToc:find("EllesmereUISkin.lua", 1, true), "main TOC does not load the EllesmereUI skin")
+check(not read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"):find("function BFL:", 1, true),
+	"the EllesmereUI skin defines no core API that callers need before it loads")
 
 io.write(string.format("[OK] Skin companion smoke: %d checks\n", checks))

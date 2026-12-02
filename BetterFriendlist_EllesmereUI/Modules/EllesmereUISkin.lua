@@ -1297,9 +1297,4 @@ function EllesmereUISkin:OnPlayerLogin()
 	self:ScheduleApply("player-login")
 end
 
-function BFL:IsEllesmereUIAvailable()
-	local skin = self.GetModule and self:GetModule("EllesmereUISkin")
-	return skin and skin.IsAvailable and skin:IsAvailable() == true or false
-end
-
 return EllesmereUISkin
