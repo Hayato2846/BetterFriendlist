@@ -116,7 +116,7 @@ local function Environment(backup)
 	end }
 	BetterFriendlistDB = { noteBackup = backup }
 	assert(loadfile(root .. "/Utils/FriendNotes.lua"))("BetterFriendlist", BFL)
-	assert(loadfile(root .. "/Modules/NoteCleanupWizard.lua"))("BetterFriendlist", BFL)
+	assert(loadfile(root .. "/BetterFriendlist_NoteCleanup/Modules/NoteCleanupWizard.lua"))("BetterFriendlist", BFL)
 	env.BFL, env.notes, env.wizard = BFL, BFL.FriendNotes, BFL.NoteCleanupWizard
 	return env
 end

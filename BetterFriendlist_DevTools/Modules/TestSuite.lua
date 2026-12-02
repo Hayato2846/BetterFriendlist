@@ -12997,7 +12997,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("integration", "NoteCleanupWizard_Module_Exists", {
 		description = "NoteCleanupWizard module loads without error",
 		action = function(V)
-			local NCW = BFL:GetModule("NoteCleanupWizard")
+			local NCW = BFL:GetWindow("NoteCleanupWizard")
 			V:AssertNotNil(NCW, "NoteCleanupWizard module should be loaded")
 		end,
 	})

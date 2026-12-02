@@ -161,6 +161,11 @@ check(between(raidCallbacks, "function BetterRaidFrame_RaidToolsButton_OnClick("
 	"Raid Tools button loads its companion")
 check(between(read("BetterFriendlist.lua"), "function BetterFriendsFrame_HelpButton_OnClick(", "\nend\n"):find('BFL:GetWindow("HelpFrame")', 1, true),
 	"Help button loads its companion")
+for path, count in pairs({ ["Modules/Settings.lua"] = 2, ["BetterFriendlist_Options/Modules/SettingsTabs.lua"] = 2 }) do
+	local source = read(path)
+	local _, opens = source:gsub('BFL:GetWindow%("NoteCleanupWizard"%)', "")
+	check(opens == count and not source:find("BFL.NoteCleanupWizard", 1, true), path .. ": note cleanup openers load the companion")
+end
 
 -- DarkTheme: window hooks are re-installed when a window loads after the theme hooked everything else.
 do

@@ -817,7 +817,7 @@ env.C_Timer.After = function(delay, callback) return timer(delay, callback) end
 env.time = function() return 12345 end
 for key, value in pairs({ UNKNOWN = "Unknown", WIZARD_BACKUP_SUCCESS = "BACKUP %d", WIZARD_BACKUP_PARTIAL = "PARTIAL %d/%d",
 	WIZARD_APPLY_SUCCESS = "APPLY %d", WIZARD_APPLY_FAILED = "FAILED %d/%d", WIZARD_NOTES_PENDING = "PENDING %d" }) do BFL.L[key] = value end
-assert(loadfile(repo .. "/Modules/NoteCleanupWizard.lua", "t", env))("BetterFriendlist", BFL)
+assert(loadfile(repo .. "/BetterFriendlist_NoteCleanup/Modules/NoteCleanupWizard.lua", "t", env))("BetterFriendlist", BFL)
 reset(6); NoteSync:Disable()
 local wanted = create("Wanted")
 for _, account in ipairs(accounts) do

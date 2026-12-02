@@ -14,6 +14,7 @@ move-folders:
   BetterFriendlist/BetterFriendlist_MSUF: BetterFriendlist_MSUF
   BetterFriendlist/BetterFriendlist_RaidTools: BetterFriendlist_RaidTools
   BetterFriendlist/BetterFriendlist_Help: BetterFriendlist_Help
+  BetterFriendlist/BetterFriendlist_NoteCleanup: BetterFriendlist_NoteCleanup
 
 # External libraries
 # externals:

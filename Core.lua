@@ -2178,6 +2178,7 @@ end
 -- Windows that only open on request ship as LoadOnDemand companions.
 BFL.WINDOW_ADDONS = {
 	HelpFrame = "BetterFriendlist_Help",
+	NoteCleanupWizard = "BetterFriendlist_NoteCleanup",
 	RaidTools = "BetterFriendlist_RaidTools",
 }
 

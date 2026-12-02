@@ -1,7 +1,7 @@
 -- NoteCleanupWizard.lua
 -- Wizard UI for cleaning up FriendGroups-style notes (#Group1#Group2 suffixes)
 
-local ADDON_NAME, BFL = ...
+local _, BFL = ...
 
 local NoteCleanupWizard = {}
 BFL.NoteCleanupWizard = NoteCleanupWizard

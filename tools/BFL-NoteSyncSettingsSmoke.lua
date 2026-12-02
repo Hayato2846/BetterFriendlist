@@ -25,7 +25,8 @@ function Settings:RefreshAdvancedTab() refreshes = refreshes + 1 end
 local BFL = { GetModule = function(_, name) return modules[name] end }
 local DB = { Set = function(_, key, value) profile[key] = value end }
 modules.DB = DB
-BFL.NoteCleanupWizard = { Show = function() wizardShows = wizardShows + 1 end }
+local wizard = { Show = function() wizardShows = wizardShows + 1 end }
+function BFL:GetWindow(name) return name == "NoteCleanupWizard" and wizard or nil end
 local env = setmetatable({ BFL = BFL, Settings = Settings, NoteSync = NoteSync, L = {}, StaticPopupDialogs = dialogs,
 	StaticPopup_Show = function(name) shown = name end,
 	GetDBModule = function() return DB end,

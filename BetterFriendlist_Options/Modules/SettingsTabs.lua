@@ -3959,7 +3959,7 @@ function Settings:RefreshAdvancedTab()
 
 	-- Note Cleanup Wizard button
 	local cleanupButton = Components:CreateButton(tab, L.WIZARD_BTN or "Note Cleanup Wizard", function()
-		local NoteCleanupWizard = BFL.NoteCleanupWizard
+		local NoteCleanupWizard = BFL:GetWindow("NoteCleanupWizard")
 		if NoteCleanupWizard then
 			NoteCleanupWizard:Show()
 		end
@@ -3968,7 +3968,7 @@ function Settings:RefreshAdvancedTab()
 
 	-- View Backup button
 	local viewBackupButton = Components:CreateButton(tab, L.WIZARD_VIEW_BACKUP_BTN or "View Backup", function()
-		local NoteCleanupWizard = BFL.NoteCleanupWizard
+		local NoteCleanupWizard = BFL:GetWindow("NoteCleanupWizard")
 		if NoteCleanupWizard then
 			NoteCleanupWizard:ShowBackupViewer()
 		end

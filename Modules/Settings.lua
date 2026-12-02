@@ -2264,7 +2264,10 @@ function Settings:ShowMigrationDialog()
 		button3 = L.DIALOG_MIGRATE_BTN3,
 		OnAccept = function()
 			Settings:MigrateFriendGroups(false, true)
-			BFL.NoteCleanupWizard:Show()
+			local Wizard = BFL:GetWindow("NoteCleanupWizard")
+			if Wizard then
+				Wizard:Show()
+			end
 		end,
 		OnCancel = function()
 			Settings:MigrateFriendGroups(false, true)
@@ -3570,8 +3573,8 @@ function Settings:OnSyncGroupsToNoteChanged(enabled)
 			button2 = L.DIALOG_SYNC_GROUPS_DISABLE_BTN2,
 			OnAccept = function()
 				if not IsCurrentRequest() then return end
-				local Wizard = BFL.NoteCleanupWizard
-				if Wizard and Wizard.Show then Wizard:Show() end
+				local Wizard = BFL:GetWindow("NoteCleanupWizard")
+				if Wizard then Wizard:Show() end
 			end,
 			timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 		}

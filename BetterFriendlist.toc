@@ -112,7 +112,6 @@ Modules\SettingsScroll.lua
 Modules\Settings.lua
 Modules\LegacySettingsStyle.lua
 Modules\NoteSync.lua
-Modules\NoteCleanupWizard.lua
 Modules\GlobalSync.lua
 Modules\Dialogs.lua
 Modules\RAF.lua [AllowLoadGameType mainline]
