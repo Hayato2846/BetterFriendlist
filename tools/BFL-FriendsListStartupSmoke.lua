@@ -1687,8 +1687,45 @@ for _,modern in ipairs({false,true}) do
 	render()
 	equal(#list:GetFriendsForGroup(pve), 0, "logout removes the primary ruleset")
 	equal(#list:GetFriendsForGroup(pvp), 0, "logout removes secondary rulesets")
+
+	-- Initialize the real built-in catalog for Retail and then for Classic.
 	BFL.IsForever = false
-	check(not groups:GetDisplayGroups()[pve], "ruleset settings never appear outside Forever")
+	context.env.WOW_PROJECT_ID = 1
+	context.env.CopyTable = function(source)
+		local copy = {}
+		for key, value in pairs(source) do copy[key] = value end
+		return copy
+	end
+	db.GetCustomGroups = function() return {} end
+	db.GetGroupState = function() return nil end
+	local function SkipMigration() end
+	groups.MigrateFriendAssignments = SkipMigration
+	groups.RunSmartMigration = SkipMigration
+	groups.RunColorSnapshotMigration = SkipMigration
+	db:Set("enableRulesetGroups", false)
+	groups:Initialize()
+	check(not groups:GetDisplayGroups()[pve], "Retail ruleset groups are opt-in")
+	local retail = record("Retail", "WoW", 1, true)
+	retail.gameAccountInfo.richPresence = "永恆 - PvP - 辛特蘭"
+	active.connected = true
+	active.gameAccountInfo.realmName = ""
+	active.gameAccountInfo.richPresence = "永恆 - 普通 - 辛特蘭"
+	active.gameAccounts[1].realmName = ""
+	active.gameAccounts[1].richPresence = "无限 - PvP - 辛特兰"
+	list.friendsList = { active, retail }
+	db:Set("enableRulesetGroups", true)
+	render()
+	equal(list:GetFriendsForGroup(pve)[1], active, "Retail groups the primary localized Forever ruleset")
+	equal(#list:GetFriendsForGroup(pvp), 1, "Retail deduplicates online accounts and excludes stale status on Retail accounts")
+	equal(list:GetFriendsForGroup(pvp)[1], active, "Retail groups the secondary localized Forever ruleset")
+	check(groups:GetDisplayGroups()[rp], "Retail can configure an empty ruleset group")
+	db:Set("enableRulesetGroups", false)
+	render()
+	equal(#list:GetFriendsForGroup(pvp), 0, "Disabling ruleset groups in Retail removes them from the roster")
+	BFL.IsMainline, BFL.IsRetail, BFL.IsClassic, context.env.WOW_PROJECT_ID = false, false, true, 2
+	db:Set("enableRulesetGroups", true)
+	groups:Initialize()
+	check(not groups:GetDisplayGroups()[pve], "Classic ignores a saved Retail ruleset setting")
 end
 do
 	local context = setup({})

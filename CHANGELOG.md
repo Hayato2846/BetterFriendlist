@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.1]        - 2026-12-03
+
+See which Forever rulesets your friends are playing on, including when their Battle.net status is in Chinese or Korean.
+
+### WoW Retail
+
+#### Added
+- **Ruleset Groups** - Turn on Show Ruleset Groups under Groups & Filters > Groups to group online Forever friends by Normal, PvP, RP, or RP-PvP.
+
+### All WoW Versions
+
+#### Fixed
+- **Forever Ruleset Display** - The friends list recognizes Forever rulesets in Chinese and Korean Battle.net statuses.
+
 ## [3.2.0]        - 2026-12-01
 
 This is a big update for BetterFriendlist, with a new Table view, two new themes, and more control over how you group your friends. If you run into a bug, have a suggestion, or just want to share how the update feels in game, I'd love to hear from you.
@@ -271,17 +285,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Title Friends** - Whisper is available for Title Friends who appear offline. WoW looks up the character to whisper.
-
----
-
-## [3.1.1]        - 2026-11-10
-
-### All WoW Versions
-
-#### Fixed
-- **New Settings Hint** - The hint appears next to the friends list when you open it.
-
----
 
 ---
 

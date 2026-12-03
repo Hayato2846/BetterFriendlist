@@ -166,6 +166,7 @@ review.subButtons={navigation("","automatic")}
 profile.enableBetaFeatures=false
 flags:MarkRead("friendTags.dynamicTagGroupFilter", review)
 flags:MarkRead("highestGroupOnly", review)
+flags:MarkRead("enableRulesetGroups.retail", review)
 local tertiaryToggle=row("SETTINGS_ENABLE_TERTIARY_SORT","SETTINGS_GROUP_MANAGEMENT")
 flags:RefreshNavigation(review)
 check(tertiaryToggle.BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,"third sort opt-in is missing its New badge")
@@ -201,6 +202,8 @@ for id, definition in pairs(flags.definitions) do
 	end
 end
 
+profile.settingsNewReadState["enableRulesetGroups.retail"] = nil
+BFL.IsMainline = false
 local function openRoute(route)
 	review.route = route
 	review.controlRows = {}
@@ -217,7 +220,7 @@ end
 openRoute("headers")
 local priority = checkNewRow("SETTINGS_HIGHEST_GROUP_ONLY", "highestGroupOnly")
 local rulesets = row("SETTINGS_RULESET_GROUPS")
-check(not rulesets.BFL_NewBadgeShown, "Ruleset Groups is badged outside Forever")
+check(not rulesets.BFL_NewBadgeShown, "Ruleset Groups is badged in Classic")
 check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,
 	"Groups navigation misses a default-off 3.2.0 option")
 function review:GetHoveredGuideRow() return priority end
@@ -225,6 +228,19 @@ flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
 flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
 check(profile.settingsNewReadState.highestGroupOnly == "3.2.0" and not priority.BFL_NewBadgeShown
 	and not review.subButtons[1].BFL_NewBadgeShown, "reading Group Priority does not clear the row and navigation")
+BFL.IsMainline = true
+openRoute("headers")
+local retailRulesetKey
+for _, key in ipairs(BFL.LegacySettingsCatalog.search.headers.SETTINGS_GROUP_ORDER) do
+	if key == "SETTINGS_RULESET_GROUPS" then retailRulesetKey = key; break end
+end
+check(retailRulesetKey, "Retail Ruleset Groups must be searchable and provide its localized help key")
+rulesets = checkNewRow(retailRulesetKey, "enableRulesetGroups.retail")
+check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,
+	"Retail Ruleset Groups has no aggregate badge")
+flags:MarkRead("enableRulesetGroups.retail", review)
+check(not rulesets.BFL_NewBadgeShown and not review.navButtons[3].BFL_NewBadgeShown,
+	"Reading the Retail badge does not clear both levels")
 BFL.IsForever = true
 openRoute("headers")
 rulesets = checkNewRow("SETTINGS_RULESET_GROUPS", "enableRulesetGroups")

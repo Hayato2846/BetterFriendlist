@@ -385,7 +385,7 @@ function Groups:Initialize()
 
 	-- Copy built-in groups
 	for id, data in pairs(builtinGroups) do
-		if not data.ruleset or BFL.IsForever then
+		if not data.ruleset or BFL.IsMainline then
 			if data.ruleset then
 				local label = BFL.L and BFL.L[rulesetLabels[data.ruleset]]
 				data.name = label or data.ruleset
@@ -572,10 +572,10 @@ function Groups:GetAll()
 	local showFavorites = DB:Get("showFavoritesGroup", true)
 	local enableInGame = DB:Get("enableInGameGroup", false)
 	local enableRecentlyAdded = DB:Get("enableRecentlyAddedGroup", false)
-	local enableRulesets = BFL.IsForever and DB:Get("enableRulesetGroups", false)
+	local enableRulesets = BFL.IsMainline and DB:Get("enableRulesetGroups", false)
 
 	-- Filter out hidden built-in groups
-	if not showFavorites or not enableInGame or not enableRecentlyAdded or (BFL.IsForever and not enableRulesets) then
+	if not showFavorites or not enableInGame or not enableRecentlyAdded or (BFL.IsMainline and not enableRulesets) then
 		local filtered = {}
 		for id, group in pairs(self.groups) do
 			local keep = true

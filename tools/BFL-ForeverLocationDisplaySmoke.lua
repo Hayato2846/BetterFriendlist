@@ -190,22 +190,25 @@ equal(list:FormatInfoLine(friend), "Elwynn, PvP", "Retail displays a known Forev
 for _, modern in ipairs({ false, true }) do
 	for _, variant in ipairs({ { "Normal", "Normal" }, { "PvP", "PvP" }, { "RP", "RP" }, { "RP-PvP", "RP-PvP" },
 		{ "Roleplay", "RP" }, { "Roleplay PvP", "RP-PvP" }, { "Rollenspiel-PvP", "RP-PvP" },
-		{ "Unfamiliar Ruleset", "Unfamiliar Ruleset" } }) do
+		{ "Unfamiliar Ruleset", "Unfamiliar Ruleset" },
+		{ "PvP", "PvP", "永恆 - PvP - 辛特蘭", "辛特蘭" },
+		{ "普通", "Normal", "无限 - 普通 - 辛特兰", "辛特兰" } }) do
 		local snapshot = normal("Ada#1234")
 		local game = snapshot.gameAccountInfo
 		game.realmID, game.realmName, game.realmDisplayName, game.areaName = 0, "", "", nil
-		game.richPresence = "Forever · " .. variant[1] .. " · Ashenvale"
+		game.richPresence = variant[3] or ("Forever · " .. variant[1] .. " · Ashenvale")
+		local area = variant[4] or "Ashenvale"
 		local current = setup({ snapshot }, { modern = modern })
 		current.BFL.IsForever, current.env.WOW_PROJECT_ID = false, 1
 		current.list:UpdateFriendsList()
 		local row = assert(current.list.friendsList[1])
-		equal(row.areaName, "Ashenvale", "Retail ingests the Forever presence's area without the game/ruleset prefix")
+		equal(row.areaName, area, "Retail ingests the Forever presence's area without the game/ruleset prefix")
 		equal(row.realmName, "", "The row preserves the redacted realm")
 		equal(game.realmName, "", "Native account identity remains unchanged")
-		equal(select(2, current.list:GetFormattedButtonText(row)), "Ashenvale, " .. variant[2], "Both layouts display the Forever ruleset from presence")
+		equal(select(2, current.list:GetFormattedButtonText(row)), area .. ", " .. variant[2], "Both layouts display the Forever ruleset from presence")
 		current.list.settingsCache.infoFormatPreset = "custom"
 		current.list.settingsCache.infoFormatString = "%zone% (%ruleset%)"
-		equal(current.list:FormatInfoLine(row), "Ashenvale (" .. variant[2] .. ")", "Custom formats reuse the same parsed ruleset")
+		equal(current.list:FormatInfoLine(row), area .. " (" .. variant[2] .. ")", "Custom formats reuse the same parsed ruleset")
 		current.list.settingsCache.nameFormatString = "%character% [%ruleset%]"
 		equal(current.list:GetDisplayName(row), "Ada Lovelace [" .. variant[2] .. "]", "Name formats share the ruleset parsed from presence")
 		row.gameAccountInfo.richPresence = "Forever · PvP · Ashenvale"
