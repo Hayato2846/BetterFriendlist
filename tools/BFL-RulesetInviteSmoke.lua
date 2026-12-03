@@ -56,7 +56,7 @@ execute(native, "Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsListUtil
 local function game(id, rule, guid)
 	return { gameAccountID = id, playerGuid = guid or "Player-18-A", clientProgram = "WoW", wowProjectID = 18,
 		realmName = "CAMWOW EU5 Realm 9 " .. rule, factionName = "Alliance", realmID = 100,
-		isInCurrentRegion = true, isOnline = true, classID = 11 }
+		hasRealmInfo = true, isInCurrentRegion = true, isOnline = true, classID = 11 }
 end
 equal(BFL.INVITE_RESTRICTION_RULESET, 14, "Only BFL owns the new restriction value")
 equal(env.INVITE_RESTRICTION_RULESET, nil, "No Blizzard/global restriction constant is created")
