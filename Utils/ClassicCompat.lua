@@ -1911,10 +1911,25 @@ local function GetForeverDisplayShardRuleset(realm)
 	if suffix then return GetForeverDisplayRuleset(suffix) or GetForeverRealmRuleset(realm) end
 end
 
+local FOREVER_PRESENCE_PRODUCTS = {
+	FOREVER = true,
+	["WOW FOREVER"] = true,
+	["WOW: FOREVER"] = true,
+	["WORLD OF WARCRAFT: FOREVER"] = true,
+	["永恆"] = true,
+	["魔獸世界: 永恆"] = true,
+	["无限"] = true,
+	["魔兽世界: 无限"] = true,
+	["永恒"] = true,
+	["魔兽世界: 永恒"] = true,
+	["포에버"] = true,
+	["월드 오브 워크래프트: 포에버"] = true,
+}
+
 local function IsForeverPresenceProduct(product)
 	if not product then return false end
-	product = product:gsub(" ", " "):gsub(" ", " "):match("^%s*(.-)%s*$"):upper()
-	return product == "FOREVER" or product == "WOW FOREVER" or product == "WOW: FOREVER"
+	product = product:gsub(" ", " "):gsub(" ", " "):gsub("：", ":"):gsub("%s*:%s*", ": ")
+	return FOREVER_PRESENCE_PRODUCTS[product:match("^%s*(.-)%s*$"):upper()] == true
 end
 
 local function SplitForeverPresenceField(text)

@@ -157,7 +157,25 @@ for _, separator in ipairs({ " - ", " · " }) do
 		equal(account.realmName, "", "Presence parsing preserves the redacted realm name")
 	end
 end
+for _, example in ipairs({
+	{ "永恆 - PvP - 辛特蘭", "PvP", "辛特蘭" },
+	{ "魔獸世界：永恆 · 普通 · 辛特蘭", "Normal", "辛特蘭" },
+	{ "无限 - 普通 - 辛特兰", "Normal", "辛特兰" },
+	{ "魔兽世界：无限 · PvP · 辛特兰", "PvP", "辛特兰" },
+	{ "永恒 - 普通 - 辛特兰", "Normal", "辛特兰" },
+	{ "魔兽世界:永恒 - PvP - 辛特兰", "PvP", "辛特兰" },
+	{ "포에버 - 일반 - 잿빛 골짜기", "Normal", "잿빛 골짜기" },
+	{ "월드 오브 워크래프트: 포에버 · 전쟁 · 잿빛 골짜기", "PvP", "잿빛 골짜기" },
+	{ "World of Warcraft: Forever - PvP - Ashenvale", "PvP", "Ashenvale" },
+}) do
+	local account = { clientProgram = "WoW", wowProjectID = 0, richPresence = example[1] }
+	location(account, nil, example[2], "ruleset", "Localized product works without the project ID", true)
+	equal(select(4, BFL.GetWoWAccountLocation(account)), example[3], "Localized presence keeps the zone separate")
+	account.wowProjectID = 1
+	location(account, nil, "", "realm", "Localized presence cannot override an explicit Retail project")
+end
 for _, presence in ipairs({ "Forever · Unknown activity", "Forever · Unknown · ", "WoW · PvP · Ashenvale",
+	"不是永恆 - PvP - 辛特蘭",
 	"Forever - |cffff0000Unknown|r - Ashenvale", "Forever - CAMWOWEU5Realm12NewRule - Ashenvale",
 	"Forever - Unknown - Ashenvale - Extra",
 	"Battlefield PvP", "Ashenvale - PvP", "Forever · Normal · Ashenvale · Extra" }) do
@@ -362,6 +380,7 @@ equal(identity:ResolveContactKeyFromFriend({ name = "Ada-Home" }), "player:Ada-H
 -- Run every real locale loader, keeping Glue globals absent throughout.
 env.BFL_LOCALE = BFL.L
 function BFL:RegisterLocale(_, loader) loader() end
+local localizedProducts = { zhCN = "无限", zhTW = "永恆", koKR = "포에버" }
 for _, locale in ipairs({ "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR", "ruRU", "koKR", "zhCN", "zhTW" }) do
 	execute(read(repo, "Locales/" .. locale .. ".lua"), locale .. " locale")
 	for _, example in ipairs({
@@ -375,7 +394,7 @@ for _, locale in ipairs({ "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR"
 		assert(type(BFL.L[example[2]]) == "string" and BFL.L[example[2]] ~= "", locale .. " ruleset label is missing")
 		location(account, "Fallback", BFL.L[example[2]], "ruleset", locale .. " labels work without Glue globals")
 		account.realmID, account.realmName, account.realmDisplayName = 0, "", ""
-		account.richPresence = "Forever · " .. BFL.L[example[2]] .. " · Ashenvale"
+		account.richPresence = (localizedProducts[locale] or "Forever") .. " · " .. BFL.L[example[2]] .. " · Ashenvale"
 		location(account, "Fallback", BFL.L[example[2]], "ruleset", locale .. " structured presence works with blank realm fields", true)
 	end
 end

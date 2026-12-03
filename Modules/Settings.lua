@@ -7010,7 +7010,7 @@ function Settings:RefreshGroupsTab()
 	end
 
 	AddGroupToggle("highestGroupOnly", L.SETTINGS_HIGHEST_GROUP_ONLY, L.SETTINGS_HIGHEST_GROUP_ONLY_DESC)
-	if BFL.IsForever then
+	if BFL.IsMainline then
 		AddGroupToggle("enableRulesetGroups", L.SETTINGS_RULESET_GROUPS, L.SETTINGS_RULESET_GROUPS_DESC, true)
 	end
 

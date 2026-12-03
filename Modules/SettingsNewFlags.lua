@@ -20,6 +20,8 @@ end
 Flags.definitions = {
 	highestGroupOnly = { route="headers", key="SETTINGS_HIGHEST_GROUP_ONLY", revision="3.2.0" },
 	enableRulesetGroups = { route="headers", key="SETTINGS_RULESET_GROUPS", revision="3.2.0", forever=true },
+	["enableRulesetGroups.retail"] = { route="headers", key="SETTINGS_RULESET_GROUPS", revision="3.2.1",
+		mainline=true, available=function() return not BFL.IsForever end },
 	tableInterfaceStyle = { route="layout", key="SETTINGS_FRIENDS_UI_STYLE", revision="3.2.0", available=IsTableSelectable },
 	showInterfaceStyleSwitch = { route="layout", key="TABLE_SHOW_STYLE_SWITCH", revision="3.2.0", available=IsTableSelectable },
 	showWindowLockButton = { route="layout", key="SETTINGS_SHOW_WINDOW_LOCK_BUTTON", revision="3.2.0" },

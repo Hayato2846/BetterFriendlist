@@ -1456,7 +1456,7 @@ local function ApplyGroupHeaderText(button, nameText, countText, nameColor, coun
 	local countFs = EnsureGroupHeaderCountText(button)
 	if button.TagHeaderIcon then button.TagHeaderIcon:Hide() end
 	if button.RulesetHeaderIcon then button.RulesetHeaderIcon:Hide() end
-	local ruleset = BFL.IsForever and button.elementData and button.elementData.ruleset
+	local ruleset = button.elementData and button.elementData.ruleset
 	local usesIconLayout = tagStyle or ruleset
 	button._bflTagHeaderWidth = nil
 	if button._bflLegacyHeaderMaxLines and not usesIconLayout then
@@ -2048,7 +2048,7 @@ function FriendsList:CreateDisplayGroupContext(db, groups, tagIds, rank, broker)
 		db = db, groups = groups, tagIds = tagIds, tags = tags, broker = broker,
 		inGameMode = db:Get("inGameGroupMode", "same_game"),
 		recentlyAdded = BFL:GetModule("RecentlyAdded"),
-		rulesets = BFL.IsForever and Groups and groups[Groups:GetRulesetGroupId("PVE")] ~= nil,
+		rulesets = Groups and groups[Groups:GetRulesetGroupId("PVE")] ~= nil,
 		rank = rank, highestOnly = highestOnly,
 		tagFilter = tags and tags:GetSetting("dynamicTagGroupFilter", "all"),
 		prioritizeTags = not highestOnly and tags and tags:GetSetting("prioritizeDynamicTagGroups", false),

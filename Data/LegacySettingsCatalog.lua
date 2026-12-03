@@ -1029,8 +1029,10 @@ Catalog.search = {
 	},
 }
 
-if BFL.IsForever then
+if BFL.IsMainline then
 	table.insert(Catalog.search.headers.SETTINGS_GROUP_ORDER, "SETTINGS_RULESET_GROUPS")
+end
+if BFL.IsForever then
 	table.insert(Catalog.search.who.WHO_SETTINGS_BEHAVIOR_HEADER, 3, "WHO_SETTINGS_OPEN_ON_CHAT_SHIFT_CLICK")
 end
 
