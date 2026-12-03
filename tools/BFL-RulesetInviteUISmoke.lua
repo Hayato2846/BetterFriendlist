@@ -323,6 +323,7 @@ check(hover():find("Offline", 1, true), "offline hover does not retain an old Ru
 for _, field in ipairs({ "realmID", "isInCurrentRegion", "wowProjectID", "classID" }) do
 	local account = game(10, "PvE")
 	account[field] = ({ realmID = 0, isInCurrentRegion = false, wowProjectID = 1, classID = 14 })[field]
+	if field == "realmID" then account.hasRealmInfo = false end
 	setAccounts({ account })
 	equal(currentFriend.canInvite, false, "existing native gate remains blocked: " .. field)
 	equal(#menu(), 0, "Ruleset equality cannot create an entry through native gate: " .. field)

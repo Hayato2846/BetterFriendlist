@@ -145,6 +145,7 @@ local function account(overrides)
 	local ga = { clientProgram = "WoW", wowProjectID = 18, realmID = 200, isInCurrentRegion = true, isOnline = true,
 		factionName = "Alliance", playerGuid = "Player-200-1", gameAccountID = 99, characterName = "Friend", classID = 1 }
 	for key, value in pairs(overrides or {}) do ga[key] = value end
+	if ga.hasRealmInfo == nil then ga.hasRealmInfo = ga.realmID ~= 0 end
 	return ga
 end
 local function check(name, project, list, expected, count)
@@ -194,7 +195,7 @@ end
 do
 	local function retailWithoutGUID(overrides)
 		local gameAccount = account({ wowProjectID = 1 })
-		gameAccount.playerGuid = nil
+		gameAccount.playerGuid, gameAccount.hasRealmInfo = nil, nil
 		for key, value in pairs(overrides or {}) do gameAccount[key] = value end
 		return gameAccount
 	end

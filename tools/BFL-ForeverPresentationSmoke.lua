@@ -282,6 +282,7 @@ local function account(overrides)
 	local value = { clientProgram = "WoW", wowProjectID = 18, factionName = "Alliance", realmID = 200, gameAccountID = 99,
 		isInCurrentRegion = true, classID = 1, playerGuid = "Player-42", isOnline = true }
 	for key, data in pairs(overrides or {}) do value[key] = data end
+	if value.hasRealmInfo == nil then value.hasRealmInfo = value.realmID ~= 0 end
 	return value
 end
 local accounts = { account() }
