@@ -580,10 +580,13 @@ equal(selections, 1, "Combat end selects only the available fallback")
 check(not env.FriendsUI.pendingNavigationRefresh, "Combat end clears the pending navigation flag")
 
 env.RaidFrame, env.L = {}, BFL.L
+function env.RaidFrame:GetRaidMenuUnit(row) return row.unit end
 env.IsPendingRaidRosterName = function() return false end
 env.UnitIsGroupAssistant = function() return false end
 values.raidShortcuts = { promote = { button = "LeftButton", modifier = "CTRL" } }
-execute(between(read("Modules/RaidFrame.lua"), "function RaidFrame:HandleShortcutClick(", "--- Legacy monolithic proxy"), "Raid shortcut click")
+local raidCode = read("Modules/RaidFrame.lua")
+execute(between(raidCode, "local RAID_SHORTCUT_BUTTON_IDS =", "local function ClearRaidButtonAttributes(")
+	.. between(raidCode, "function RaidFrame:HandleShortcutClick(", "--- Legacy monolithic proxy"), "Raid shortcut click")
 local nativeAssistant = BFL.PromoteToAssistant
 BFL.PromoteToAssistant = function() return false end
 check(not env.RaidFrame:HandleShortcutClick({ unit = "raid1", name = "Ada" }, "LeftButton", "CTRL"), "Rejected promotions never report shortcut success")

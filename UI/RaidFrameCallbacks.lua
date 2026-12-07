@@ -234,12 +234,17 @@ function BetterRaidFrame_OnShow(self)
 
 	-- Central Update Logic
 	BetterRaidFrame_Update()
+	RaidFrame:StartSecureProxyRecovery(self)
 end
 
 -- OnHide: Cleanup
 function BetterRaidFrame_OnHide(self)
 	local RaidFrame = GetRaidFrame()
-	if RaidFrame then RaidFrame:HideSecureProxy() end
+	if RaidFrame then
+		RaidFrame:StopSecureProxyRecovery()
+		RaidFrame:HideSecureProxy()
+		RaidFrame:HideNativeRaidMenuView()
+	end
 
 	-- Clear multi-selections on hide (Phase 8.2)
 	ClearAllSelections()
@@ -777,8 +782,8 @@ function BetterRaidMemberButton_OnEnter(self)
 	end
 
 	local RaidFrame = GetRaidFrame()
-	if RaidFrame and RaidFrame.ShowSecureProxyForButton and RaidFrame:ShowSecureProxyForButton(self) then
-		return
+	if RaidFrame then
+		RaidFrame:ShowSecureProxyForButton(self)
 	end
 
 	-- Show tooltip only while the raid token is still valid. Roster moves can
@@ -793,6 +798,10 @@ end
 function BetterRaidMemberButton_OnLeave(self)
 	ClearRaidMemberGameTooltip(self)
 	BFL_Tooltip:Hide()
+	local RaidFrame = GetRaidFrame()
+	if RaidFrame then
+		RaidFrame:QueueHoveredSecureProxyRefresh()
+	end
 
 	if self.Highlight then
 		self.Highlight:Hide()
@@ -827,9 +836,9 @@ function BetterRaidMemberButton_PostClick(self, button, routedByProxy)
 	end
 
 	-- Try to handle as shortcut (Promote/Lead only, MainTank/MainAssist via attributes)
-	if modifier then
+	if modifier or not IsModifierKeyDown() and button ~= "LeftButton" and button ~= "RightButton" then
 		local RaidFrame = GetRaidFrame()
-		if RaidFrame and RaidFrame:HandleShortcutClick(self, button, modifier) then
+		if RaidFrame and RaidFrame:HandleShortcutClick(self, button, modifier or "NONE") then
 			return -- Shortcut handled
 		end
 	end

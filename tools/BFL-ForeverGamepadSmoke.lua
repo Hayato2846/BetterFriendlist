@@ -53,6 +53,7 @@ local function Frame(kind, parent)
 	function frame:SetMotionScriptsWhileDisabled() end
 	function frame:SetEnabled(enabled) self.enabled = enabled end
 	function frame:SetAttribute(key, value) self[key] = value end
+	function frame:GetAttribute(key) return self[key] end
 	function frame:SetText(content) self.text = content end
 	function frame:GetFontString() return nil end
 	function frame:Click(mouse) self.clicks[#self.clicks + 1] = mouse or "LeftButton" end
@@ -255,11 +256,10 @@ Menu = { GetManager = function()
 	return { GetOpenMenu = function() return currentMenu end }
 end }
 local raidMenuOpens = 0
-function RaidGroupButton_OpenMenu(owner)
-	if not owner.id or not owner.name then return end
+local function OpenNativeRaidUnitMenu(unit, owner)
 	raidMenuOpens = raidMenuOpens + 1
 	local menu = Frame("Frame")
-	menu.memberName, menu.unit = owner.name, owner.unit
+	menu.unit = unit
 	function menu:GetOwnerRegion() return owner end
 	function menu:SmartNavigationCloseHandler()
 		currentMenu, focus = nil, nil
@@ -267,6 +267,14 @@ function RaidGroupButton_OpenMenu(owner)
 	end
 	currentMenu, focus = menu, menu
 	callbacks["MenuProxy.OnShow"](menu)
+end
+function raid:GetNativeRaidMenuTarget(unit, index, name)
+	local member = self.member
+	if not member or member.unit ~= unit or member.raidIndex ~= index or member.memberName ~= name then return end
+	return { Click = function(_, button)
+		assert(button == "RightButton")
+		OpenNativeRaidUnitMenu(unit, UIParent)
+	end }
 end
 local chat = Frame("Frame")
 local chatEdit = Frame("EditBox", chat)
@@ -398,8 +406,10 @@ Check(not accept.OnSmartNavClick, "Requests keep the native confirmation action"
 local function PressRaidMenu()
 	local anchor = assert(bindings.PAD1)
 	assert(bindingButtons.PAD1 == "RightButton" and anchor.clickTypes[1] == "RightButtonUp")
+	assert(anchor["menu-function"] == nil and not anchor.id and not anchor.name, "No add-on data is passed to the Blizzard raid-row handler")
 	anchor.scripts.PreClick(anchor)
-	if anchor.type2 == "menu" then anchor["menu-function"](anchor) end
+	if anchor.type2 == "click" then anchor:GetAttribute("clickbutton2"):Click("RightButton") end
+	anchor.scripts.PostClick(anchor)
 	return anchor
 end
 for _, useTable in ipairs({ false, true }) do
@@ -412,10 +422,10 @@ for _, useTable in ipairs({ false, true }) do
 	native:SetTargetButtonForFrame(root, raidButton)
 	Tick()
 	local anchor = PressRaidMenu()
-	Check(currentMenu and currentMenu.memberName == "Grace-Realm" and currentMenu.unit == "raid2",
-		"A sends a hardware binding to the native raid menu for the selected member")
+	Check(currentMenu and currentMenu.unit == "raid2",
+		"A sends a hardware binding to the native raid unit menu for the selected member")
 	Tick()
-	Check(not bindings.PAD1 and anchor:IsShown(), "A is released to the native menu while its anchor stays visible")
+	Check(not bindings.PAD1 and anchor:IsShown() and currentMenu, "A is released to the native menu while its anchor stays visible")
 	local shown, hidden = shownCalls, hiddenCalls
 	currentMenu:SmartNavigationCloseHandler()
 	Tick()
@@ -448,7 +458,7 @@ for _, useTable in ipairs({ false, true }) do
 		gamepad.events.scripts.OnEvent(gamepad.events, "PLAYER_REGEN_ENABLED")
 		Tick()
 		Tick()
-		Check(bindings.PAD1 == anchor and anchor.type2 == "menu", "Leaving combat rearms A for the verified member")
+		Check(bindings.PAD1 == anchor and anchor:GetAttribute("unit") == moved.unit, "Leaving combat rearms A for the verified member")
 	end
 	moved.memberName = "Replaced-Realm"
 	local before = raidMenuOpens

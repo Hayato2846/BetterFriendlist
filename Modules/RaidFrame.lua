@@ -434,6 +434,7 @@ local function EnsureRaidAssignmentTooltip(button, texture, storageKey)
 	hitBox:EnableMouse(true); if hitBox.SetPassThroughButtons then hitBox:SetPassThroughButtons("LeftButton", "RightButton", "Button3", "Button4", "Button5") end
 	hitBox:SetFrameLevel(button:GetFrameLevel() + 3)
 	hitBox:SetScript("OnEnter", function(frame)
+		RaidFrame:ShowSecureProxyForButton(button)
 		if not frame.tooltipText then
 			return
 		end
@@ -441,8 +442,9 @@ local function EnsureRaidAssignmentTooltip(button, texture, storageKey)
 		GameTooltip_AddNormalLine(GameTooltip, frame.tooltipText)
 		GameTooltip:Show()
 	end)
-	hitBox:SetScript("OnLeave", function()
-		GameTooltip:Hide()
+	hitBox:SetScript("OnLeave", function(frame)
+		if GameTooltip:GetOwner() == frame then GameTooltip:Hide() end
+		RaidFrame:QueueHoveredSecureProxyRefresh()
 	end)
 	hitBox:Hide()
 	button[storageKey] = hitBox
@@ -1023,8 +1025,7 @@ end
 -- ========================================
 -- SECURE ATTRIBUTES SYSTEM
 -- ========================================
--- A secure UIParent proxy forwards right clicks to Blizzard's raid roster
--- button when available. Secure "togglemenu" remains the fallback.
+-- A secure UIParent proxy handles the native raid menu and assignment shortcuts.
 
 local RAID_SHORTCUT_MODIFIERS = {
 	["SHIFT"] = "shift-",
@@ -1039,6 +1040,7 @@ local RAID_SHORTCUT_BUTTON_IDS = {
 	LeftButton = 1,
 	RightButton = 2,
 	Button3 = 3,
+	MiddleButton = 3,
 	Button4 = 4,
 	Button5 = 5,
 }
@@ -1059,6 +1061,7 @@ local function ClearRaidButtonAttributes(button)
 		button:SetAttribute("*action" .. i, nil)
 		button:SetAttribute("*macrotext" .. i, nil)
 	end
+	button:SetAttribute("clickbutton2", nil)
 	button:SetAttribute("menu-function", nil)
 end
 
@@ -1074,16 +1077,13 @@ local function ApplyRaidShortcutAttributes(button, shortcuts)
 
 	for actionKey, data in pairs(shortcuts or {}) do
 		if DB:Get("raidShortcutEnabled_" .. actionKey, true) then
-			local buttonType = data.button
-			if buttonType and (actionKey == "mainTank" or actionKey == "mainAssist") then
+			local btnID = RAID_SHORTCUT_BUTTON_IDS[data.button]
+			if btnID and (actionKey == "mainTank" or actionKey == "mainAssist") then
 				local modPrefix = RAID_SHORTCUT_MODIFIERS[data.modifier] or ""
-				local btnID = RAID_SHORTCUT_BUTTON_IDS[buttonType] or 1
-
-				if actionKey == "mainTank" then
-					button:SetAttribute(modPrefix .. "type" .. btnID, "maintank")
-					button:SetAttribute(modPrefix .. "action" .. btnID, "toggle")
-				elseif actionKey == "mainAssist" then
-					button:SetAttribute(modPrefix .. "type" .. btnID, "mainassist")
+				-- Keep the menu, drag-and-drop, and multi-selection bindings reserved.
+				if (btnID > 2 or modPrefix ~= "") and (btnID ~= 1 or modPrefix ~= "ctrl-") then
+					local action = actionKey == "mainTank" and "maintank" or "mainassist"
+					button:SetAttribute(modPrefix .. "type" .. btnID, action)
 					button:SetAttribute(modPrefix .. "action" .. btnID, "toggle")
 				end
 			end
@@ -1132,8 +1132,10 @@ function RaidFrame:UpdateSecureAttributesForButton(button)
 	-- Pre-secret clients keep the visual button's secure togglemenu fallback.
 	self:ApplyMemberContextMenuAttributes(button)
 
-	-- Apply ONLY MainTank/MainAssist shortcuts (have native secure types)
-	ApplyRaidShortcutAttributes(button, shortcuts)
+	-- Keep the legacy visual fallback on clients without Secret Values.
+	if not BFL.HasSecretValues then
+		ApplyRaidShortcutAttributes(button, shortcuts)
+	end
 end
 
 --- Handle Promote/Lead shortcuts via direct function calls
@@ -1144,28 +1146,34 @@ function RaidFrame:HandleShortcutClick(button, clickedButton, modifier)
 		return false
 	end
 
-	if not button.unit then
+	local unit = button.unit
+	if BFL:IsSecret(unit) or type(unit) ~= "string" then
 		return false
 	end
 	if button.pendingName or IsPendingRaidRosterName(button.name) then
 		return false
 	end
+	if unit:match("^raid%d+$") and not self:GetRaidMenuUnit(button) then return false end
 
 	local DB = BFL and BFL:GetModule("DB")
 	local shortcuts = DB and DB:Get("raidShortcuts") or {}
+	local buttonID = RAID_SHORTCUT_BUTTON_IDS[clickedButton]
+	if not buttonID then return false end
 
 	-- Check if this modifier+button combination matches a shortcut
 	for actionKey, data in pairs(shortcuts) do
 		if DB:Get("raidShortcutEnabled_" .. actionKey, true) then
-			if data.modifier == modifier and data.button == clickedButton then
+			if data.modifier == modifier and RAID_SHORTCUT_BUTTON_IDS[data.button] == buttonID then
 				-- Execute action (ONLY Promote/Lead, MainTank/MainAssist handled via attributes)
 				if actionKey == "lead" then
-					return BFL.PromoteToLeader(button.unit)
+					return BFL.PromoteToLeader(unit)
 				elseif actionKey == "promote" then
-					if UnitIsGroupAssistant(button.unit) then
-						return BFL.DemoteAssistant(button.unit)
+					local isAssistant = UnitIsGroupAssistant(unit)
+					if BFL:IsSecret(isAssistant) then return false end
+					if isAssistant then
+						return BFL.DemoteAssistant(unit)
 					else
-						return BFL.PromoteToAssistant(button.unit)
+						return BFL.PromoteToAssistant(unit)
 					end
 				end
 			end
@@ -1472,22 +1480,19 @@ function BetterRaidFrame_ConvertToRaidButton_OnClick(self)
 end
 
 function RaidFrame:RegisterEvents()
-	-- Raid roster events
-	BFL:RegisterEventCallback("RAID_ROSTER_UPDATE", function(...)
-		RaidFrame:OnRaidRosterUpdate(...)
-	end, 50)
-
-	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", function(...)
+	local function OnRosterIdentityChanged()
+		RaidFrame.secureProxyRosterDirty = true
 		RaidFrame:HideSecureProxy()
-		RaidFrame:OnRaidRosterUpdate(...)
-	end, 50)
+		RaidFrame:OnRaidRosterUpdate()
+	end
+	BFL:RegisterEventCallback("RAID_ROSTER_UPDATE", OnRosterIdentityChanged, 50)
+	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", OnRosterIdentityChanged, 50)
 
 	-- Unit identity can arrive without another roster update.
 	BFL:RegisterEventCallback("UNIT_NAME_UPDATE", function(unit)
 		if BFL:IsSecret(unit) or type(unit) ~= "string" or RaidFrame.mockEnabled or not IsInGroup() then return end
 		if unit == "player" or unit:match("^raid%d+$") or unit:match("^party%d+$") then
-			RaidFrame:HideSecureProxy()
-			RaidFrame:OnRaidRosterUpdate()
+			OnRosterIdentityChanged()
 		end
 	end, 50)
 
@@ -1568,6 +1573,18 @@ function RaidFrame:RegisterEvents()
 	end, 50)
 	BFL:RegisterEventCallback("PLAYER_REGEN_ENABLED", function()
 		RaidFrame:UpdateConvertButton()
+		if IsRaidFrameVisible() then
+			RaidFrame:PrepareNativeRaidMenuView()
+		else
+			RaidFrame:HideNativeRaidMenuView()
+		end
+		RaidFrame:RefreshHoveredSecureProxy()
+	end, 50)
+
+	BFL:RegisterEventCallback("MODIFIER_STATE_CHANGED", function()
+		if RaidFrame.SecureProxy and RaidFrame.SecureProxy.visualButton and not InCombatLockdown() then
+			RaidFrame:UpdateSecureProxyMouseButtons(RaidFrame.SecureProxy)
+		end
 	end, 50)
 end
 
@@ -1855,6 +1872,7 @@ function RaidFrame:UpdateAllMemberButtons()
 		self:UpdateMemberButtonGroup(groupIndex)
 	end
 	self:UpdateCombatOverlay()
+	self:QueueHoveredSecureProxyRefresh()
 end
 
 --- Initialize member buttons in all 8 groups
@@ -2680,6 +2698,7 @@ end
 function RaidFrame:OnGroupLeft(...)
 	-- Clear member list
 	self:HideSecureProxy()
+	self:HideNativeRaidMenuView()
 	wipe(self.raidMembers)
 	wipe(self.displayList)
 	self.selectedMember = nil
@@ -3941,10 +3960,12 @@ end
 function RaidFrame:RefreshRosterView()
 	self.displayMainTankAndAssist = self:ShouldDisplayMainTankAndAssist()
 	self:UpdateRaidMembers()
+	self:PrepareNativeRaidMenuView()
 	self:BuildDisplayList()
 	self:UpdateControlPanel()
 	self:UpdateGroupLayout()
 	self:UpdateConvertButton()
+	self.secureProxyRosterDirty = nil
 	needsRenderOnShow = false
 	return true
 end
@@ -3973,6 +3994,141 @@ function RaidFrame:PositionSecureProxyForButton(proxy, button)
 	return true
 end
 
+function RaidFrame:UpdateSecureProxyMouseButtons(proxy)
+	if not proxy.SetPassThroughButtons then return end
+	local captureLeft = SecureButton_GetModifiedAttribute(proxy, "type", "LeftButton") ~= nil
+	if proxy.captureLeft == captureLeft then return end
+	proxy.captureLeft = captureLeft
+	if captureLeft then
+		proxy:SetPassThroughButtons()
+	else
+		proxy:SetPassThroughButtons("LeftButton")
+	end
+end
+
+local function GetRaidMouseFocus(proxy)
+	local focus
+	if GetMouseFoci then
+		local frames = GetMouseFoci()
+		if BFL:IsSecret(frames) or (issecrettable and issecrettable(frames)) then return end
+		if frames then
+			focus = frames[1]
+			if proxy and not BFL:IsSecret(focus) and focus == proxy then
+				focus = frames[2]
+			end
+		end
+	elseif GetMouseFocus then
+		focus = GetMouseFocus()
+	end
+	if not BFL:IsSecret(focus) then return focus end
+end
+
+local function IsRaidRowMouseFocus(row, focus)
+	return row and focus and (focus == row or focus == row._bflRankTooltip
+		or focus == row._bflMainTankTooltip or focus == row._bflMainAssistTooltip
+		or focus == row._bflMasterLooterTooltip)
+end
+
+local function GetSecureProxyTarget(raid, proxy)
+	local row = proxy.visualButton
+	if BetterRaidFrame_DraggedUnit or not IsRaidRowMouseFocus(row, GetRaidMouseFocus(proxy)) then return end
+	local unit, index, name = raid:GetRaidMenuUnit(row)
+	if unit and unit == proxy.unit and name == proxy.rosterName and row:IsVisible() then
+		return unit, index, name
+	end
+end
+
+local function IsBlizzardRaidButtonRestricted(target, method, ...)
+	local check = target[method]
+	if not check then return false end
+	local ok, result = pcall(check, target, ...)
+	return not ok or BFL:IsSecret(result) or result == true
+end
+
+local function IsNativeRaidRow(target, unit, index, rosterName)
+	if BFL:IsSecret(target) or not target or IsBlizzardRaidButtonRestricted(target, "IsForbidden")
+		or IsBlizzardRaidButtonRestricted(target, "HasAccessConstraints")
+	then return end
+	local scriptedInput = Enum and Enum.ForbiddenAspect and Enum.ForbiddenAspect.ScriptedInput
+	if scriptedInput and IsBlizzardRaidButtonRestricted(target, "HasAnyForbiddenAspects", scriptedInput) then return end
+	if issecurevariable and (not issecurevariable(target, "unit") or not issecurevariable(target, "id")
+		or not issecurevariable(target, "name"))
+	then return end
+	local targetUnit, targetIndex, targetName = target.unit, target.id, target.name
+	if BFL:IsSecret(targetUnit) or BFL:IsSecret(targetIndex) or BFL:IsSecret(targetName)
+		or targetUnit ~= unit or targetIndex ~= index or targetName ~= rosterName or not target.Click
+	then return end
+	return true
+end
+
+local function FindSocialRaidRow(view, unit, index, rosterName)
+	if BFL:IsSecret(view) or not view or IsBlizzardRaidButtonRestricted(view, "IsForbidden") then return end
+	local players = view.players
+	if BFL:IsSecret(players) or type(players) ~= "table" or (issecrettable and issecrettable(players)) then return end
+	for _, row in ipairs(players) do
+		if IsNativeRaidRow(row, unit, index, rosterName) then return row end
+	end
+end
+
+function RaidFrame:GetNativeRaidMenuTarget(unit, index, rosterName, prepare)
+	local socialUI = _G.SocialUIFrame
+	if not BFL:IsSecret(socialUI) and socialUI and not IsBlizzardRaidButtonRestricted(socialUI, "IsForbidden") then
+		local row = FindSocialRaidRow(socialUI.RaidFrame, unit, index, rosterName)
+		if row then return row, "SocialUI" end
+	end
+
+	local legacy = _G["RaidGroupButton" .. index]
+	if IsNativeRaidRow(legacy, unit, index, rosterName) then
+		-- On current Mainline builds the legacy handler uses the raid row as owner.
+		local visible = legacy:IsVisible()
+		if not BFL.IsMainline or (not BFL:IsSecret(visible) and visible) then return legacy, "RaidUI" end
+	end
+
+	if prepare and not self.nativeRaidMenuDriver then
+		self:PrepareNativeRaidMenuView(unit, index, rosterName)
+	end
+	if self.nativeRaidMenuDriver then
+		local row = FindSocialRaidRow(self.nativeRaidMenuView, unit, index, rosterName)
+		if row then return row, "Blizzard raid template" end
+	end
+end
+
+function RaidFrame:PrepareNativeRaidMenuView(unit, index, name)
+	if not BFL.IsMainline or self.mockEnabled or not IsInRaid() or InCombatLockdown()
+		or not RaidFrameSocialMixin or not RegisterStateDriver or self.nativeRaidMenuDriver
+	then return end
+	if not unit then
+		local member = self.raidMembers and self.raidMembers[1]
+		if not member or member.pendingName then return end
+		unit, index, name = member.unit, member.index, member.name
+	end
+	if self:GetNativeRaidMenuTarget(unit, index, name) then return end
+
+	local host = self.nativeRaidMenuHost
+	if not host then
+		-- Let Blizzard build the RAID rows on an add-on-owned view. Its native
+		-- click handler does not use the row as the menu's owner.
+		host = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+		host:Hide()
+		host:SetSize(410, 675)
+		host:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", -1000, -1000)
+		host:SetAlpha(0)
+		local view = CreateFrame("Frame", nil, host, "RaidFrameSocialTemplate")
+		view:SetAllPoints(host)
+		view:UnregisterEvent("SOCIAL_UI_RAID_LIST_SYSTEM_STATUS_UPDATED")
+		self.nativeRaidMenuHost, self.nativeRaidMenuView = host, view
+	end
+	self.nativeRaidMenuDriver = true
+	RegisterStateDriver(host, "visibility", "[group:raid,nocombat] show;hide")
+end
+
+function RaidFrame:HideNativeRaidMenuView()
+	if not self.nativeRaidMenuDriver or InCombatLockdown() then return end
+	self.nativeRaidMenuDriver = nil
+	UnregisterStateDriver(self.nativeRaidMenuHost, "visibility")
+	self.nativeRaidMenuHost:Hide()
+end
+
 function RaidFrame:CreateSecureProxy()
 	if self.SecureProxy then
 		return self.SecureProxy
@@ -3985,44 +4141,12 @@ function RaidFrame:CreateSecureProxy()
 		"SecureActionButtonTemplate,SecureHandlerStateTemplate"
 	)
 	proxy:SetFrameStrata("DIALOG")
-	proxy:SetFrameLevel(9999)
 	proxy:SetAttribute("useOnKeyDown", false)
 	proxy:Hide()
-
-	local highlight = proxy:CreateTexture(nil, "HIGHLIGHT")
-	highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-	highlight:SetBlendMode("ADD")
-	highlight:SetAllPoints(proxy)
-	proxy:SetHighlightTexture(highlight)
-
 	proxy:RegisterForClicks("AnyUp")
-	if proxy.SetPassThroughButtons then
-		-- The visual row continues to own selection, drag-and-drop, and shortcuts
-		-- assigned to buttons other than RightButton.
-		proxy:SetPassThroughButtons("LeftButton", "Button3", "Button4", "Button5")
-	end
-
-	proxy:SetScript("OnEnter", function(self)
-		local visualButton = self.visualButton
-		if visualButton then
-			self.unit = visualButton.unit
-			self.name = visualButton.name
-			self.id = tonumber(string.match(self.unit or "", "raid(%d+)"))
-			self.groupIndex = visualButton.groupIndex
-			self.slotIndex = visualButton.slotIndex
-			if visualButton.Highlight then
-				visualButton.Highlight:Show()
-			end
-		end
-
-		if self.unit then
-			pcall(UnitFrame_UpdateTooltip, self)
-		end
-	end)
-
-	proxy:SetScript("OnLeave", function()
-		self:HideSecureProxy()
-	end)
+	-- The row and its icon hit boxes own hover and tooltips.
+	proxy:SetMouseClickEnabled(true)
+	proxy:SetMouseMotionEnabled(false)
 
 	-- Combat can begin with the cursor still over the proxy. Hide it from a
 	-- secure state handler so the action cannot survive a raid roster change.
@@ -4031,8 +4155,28 @@ function RaidFrame:CreateSecureProxy()
 	]])
 	RegisterStateDriver(proxy, "combat", "[combat] combat; nocombat")
 
-	proxy:SetScript("PostClick", function(self, button)
-		local visualButton = self.visualButton
+	proxy:SetScript("PreClick", function(proxy, button)
+		if InCombatLockdown() then return end
+		local unit, index, name = GetSecureProxyTarget(self, proxy)
+		if not unit then
+			ClearRaidButtonAttributes(proxy)
+			proxy:SetAttribute("unit", nil)
+			self:HideSecureProxy()
+			return
+		end
+		if button == "RightButton" and not IsModifierKeyDown() then
+			local target, source = self:GetNativeRaidMenuTarget(unit, index, name, true)
+			proxy:SetAttribute("clickbutton2", target)
+			proxy:SetAttribute("type2", target and "click" or nil)
+			if BFL.debugPrintEnabled then
+				BFL:DebugPrint("[Raid] " .. unit .. " native RAID target: " .. (source or "unavailable"))
+			end
+		end
+	end)
+
+	proxy:SetScript("PostClick", function(proxy, button)
+		if button == "RightButton" and not IsModifierKeyDown() then return end
+		local visualButton = proxy.visualButton
 		if visualButton and BetterRaidMemberButton_PostClick then
 			BetterRaidMemberButton_PostClick(visualButton, button, true)
 		end
@@ -4043,50 +4187,24 @@ function RaidFrame:CreateSecureProxy()
 end
 
 function RaidFrame:HideSecureProxy()
+	if self.secureProxyRefreshTimer then
+		self.secureProxyRefreshTimer:Cancel()
+		self.secureProxyRefreshTimer = nil
+	end
 	local proxy = self.SecureProxy
-	local visualButton = proxy and proxy.visualButton
-	if not visualButton then return end
+	if not proxy or not proxy.visualButton then return end
 	proxy.visualButton = nil
 	proxy.unit = nil
-	proxy.name = nil
-	proxy.id = nil
+	proxy.rosterName = nil
 	proxy.groupIndex = nil
 	proxy.slotIndex = nil
-	if visualButton.Highlight then visualButton.Highlight:Hide() end
-	if GameTooltip and GameTooltip:GetOwner() == proxy then GameTooltip:Hide() end
 	if not InCombatLockdown() then
 		proxy:Hide()
 		proxy:ClearAllPoints()
+		proxy:SetAttribute("unit", nil)
+		proxy:SetAttribute("type2", nil)
 		proxy:SetAttribute("clickbutton2", nil)
 	end
-end
-
-local function IsBlizzardRaidButtonRestricted(target, method, ...)
-	local check = target[method]
-	if not check then return false end
-	local ok, result = pcall(check, target, ...)
-	return not ok or BFL:IsSecret(result) or result == true
-end
-
-local function GetBlizzardRaidButton(unit, index, rosterName)
-	if not _G.RaidGroupButton1 then
-		-- Blizzard normally loads and populates this roster on login or a
-		-- group update. A late load can leave the rows unnamed until Blizzard
-		-- refreshes them, so the identity check below must still pass.
-		local loadAddOn = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-		if loadAddOn then pcall(loadAddOn, "Blizzard_RaidUI") end
-	end
-	local target = _G["RaidGroupButton" .. index]
-	if BFL:IsSecret(target) or not target or IsBlizzardRaidButtonRestricted(target, "IsForbidden")
-		or IsBlizzardRaidButtonRestricted(target, "HasAccessConstraints")
-	then return end
-	local scriptedInput = Enum and Enum.ForbiddenAspect and Enum.ForbiddenAspect.ScriptedInput
-	if scriptedInput and IsBlizzardRaidButtonRestricted(target, "HasAnyForbiddenAspects", scriptedInput) then return end
-	local targetUnit, targetName = target.unit, target.name
-	if BFL:IsSecret(targetUnit) or BFL:IsSecret(targetName)
-		or targetUnit ~= unit or targetName ~= rosterName or not target.Click
-	then return end
-	return target
 end
 
 function RaidFrame:GetRaidMenuUnit(button)
@@ -4126,11 +4244,11 @@ function RaidFrame:FindGamepadRaidMember(name)
 end
 
 function RaidFrame:ShowSecureProxyForButton(button)
-	if InCombatLockdown() or not RegisterStateDriver then return false end
-	local unit, index, rosterName = self:GetRaidMenuUnit(button)
+	if InCombatLockdown() or BetterRaidFrame_DraggedUnit or not IsRaidFrameVisible()
+		or self.secureProxyRosterDirty or not RegisterStateDriver or not button:IsVisible()
+	then return false end
+	local unit, _, rosterName = self:GetRaidMenuUnit(button)
 	if not unit then return false end
-	local target = GetBlizzardRaidButton(unit, index, rosterName)
-	if not target and not BFL.HasSecretValues then return false end
 
 	local proxy = self:CreateSecureProxy()
 	if not proxy then
@@ -4139,27 +4257,71 @@ function RaidFrame:ShowSecureProxyForButton(button)
 
 	ClearRaidButtonAttributes(proxy)
 	proxy.visualButton = button
-	proxy.unit = button.unit
-	proxy.name = button.name
+	proxy.unit = unit
+	proxy.rosterName = rosterName
 	proxy.groupIndex = button.groupIndex
 	proxy.slotIndex = button.slotIndex
 
 	proxy:SetAttribute("unit", unit)
 	proxy:SetAttribute("*type1", nil)
 	proxy:SetAttribute("type1", nil)
-	proxy:SetAttribute("clickbutton2", target)
-	proxy:SetAttribute("type2", target and "click" or "togglemenu")
-	proxy.BFL_RaidContextMenuType = target and "RAID" or "RAID_PLAYER"
 
 	local DB = BFL and BFL:GetModule("DB")
 	ApplyRaidShortcutAttributes(proxy, DB and DB:Get("raidShortcuts") or {})
+	self:UpdateSecureProxyMouseButtons(proxy)
 
 	if not self:PositionSecureProxyForButton(proxy, button) then
 		self:HideSecureProxy()
 		return false
 	end
+	-- Stay above the row and its tooltip hit boxes. Leave room for Blizzard's
+	-- higher menu and menu-entry levels above this owner.
+	proxy:SetFrameLevel(button:GetFrameLevel() + 4)
 	proxy:Show()
 	return true
+end
+
+function RaidFrame:StartSecureProxyRecovery(frame)
+	if self.secureProxyRecoveryTicker then return end
+	-- A menu or redraw can take hover away without a new OnEnter when it
+	-- goes away. Recheck a stationary cursor while this tab is open.
+	self.secureProxyRecoveryTicker = C_Timer.NewTicker(0.05, function()
+		local proxy = self.SecureProxy
+		if proxy and proxy.visualButton and proxy:IsVisible() then return end
+		if self.secureProxyRefreshTimer or not IsInRaid() or not frame:IsMouseOver() then return end
+		self:RefreshHoveredSecureProxy()
+	end)
+end
+
+function RaidFrame:StopSecureProxyRecovery()
+	if self.secureProxyRecoveryTicker then
+		self.secureProxyRecoveryTicker:Cancel()
+		self.secureProxyRecoveryTicker = nil
+	end
+end
+
+function RaidFrame:QueueHoveredSecureProxyRefresh()
+	if self.secureProxyRefreshTimer or InCombatLockdown() or not IsRaidFrameVisible() then return end
+	-- Wait for hover to settle after a row redraw or a row/icon transition.
+	self.secureProxyRefreshTimer = C_Timer.NewTimer(0, function()
+		self.secureProxyRefreshTimer = nil
+		self:RefreshHoveredSecureProxy()
+	end)
+end
+
+function RaidFrame:RefreshHoveredSecureProxy()
+	if InCombatLockdown() or BetterRaidFrame_DraggedUnit or self.secureProxyRosterDirty or not IsRaidFrameVisible() then return end
+	local focus = GetRaidMouseFocus(self.SecureProxy)
+	if focus then
+		for _, group in pairs(self.memberButtons or {}) do
+			for _, button in pairs(group) do
+				if IsRaidRowMouseFocus(button, focus) and button:IsMouseOver() and self:ShowSecureProxyForButton(button) then
+					return
+				end
+			end
+		end
+	end
+	self:HideSecureProxy()
 end
 
 function RaidFrame:ApplyMemberContextMenuAttributes(button)
