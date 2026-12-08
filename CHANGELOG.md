@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.3]        - 2026-12-08
+
+See Raider.IO and Warcraft Logs details again when you hover a friend in Modern or Table.
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+- **Friend Tooltip** - Restored Raider.IO and Archon Tooltip support in Modern and Table. With the corresponding addons installed, the tooltip shows Mythic+ scores, best runs and timed runs, plus raid progress, kill totals and available parses by specialization.
+
 ## [3.2.2]        - 2026-12-07
 
 ### All WoW Versions
@@ -225,15 +234,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Who Sorting** - The Name, Level, and Class sort order is kept when Who results refresh or the Who tab is reopened.
-
----
-
-## [3.1.3]        - 2026-11-15
-
-### All WoW Versions
-
-#### Fixed
-- **Settings Menu** - The Settings entry in the contacts menu keeps its normal size when marked New.
 
 ---
 

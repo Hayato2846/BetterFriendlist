@@ -2686,6 +2686,8 @@ local function LoadEnUS()
 	L.FRIEND_TOOLTIP_OTHER_ACCOUNTS = "Other active accounts"
 	L.FRIEND_TOOLTIP_MORE_ACCOUNTS = "%d more active accounts"
 	L.FRIEND_TOOLTIP_BROADCAST = "Status message"
+	L.FRIEND_TOOLTIP_WARBAND_SCORE = "Warband M+ Score"
+	L.FRIEND_TOOLTIP_ARCHON_KILLS = "%d kills"
 	L.TABLE_CLASS_ICON_STYLE = "Class icon style"
 	L.TABLE_CLASS_ICON_STYLE_DESC = "Choose the class icons used throughout BetterFriendlist. Jiberish styles are available while JiberishIcons is loaded."
 	L.TABLE_COLUMNS = "Columns"

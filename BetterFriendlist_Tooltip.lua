@@ -909,9 +909,266 @@ local function AddModernText(tooltip, text, color)
 	tooltip:AddLine(text, color.r, color.g, color.b, true)
 end
 
+local function WithTooltipIcon(text, icon)
+	return icon and icon ~= "" and (icon .. " " .. text) or text
+end
+
 local TOOLTIP_MUTED = { r = .69, g = .74, b = .82 }
 local TOOLTIP_ACCOUNT = { r = .51, g = .77, b = 1 }
 local TOOLTIP_DANGER = { r = 1, g = .42, b = .38 }
+
+local ARCHON_BRAND = { r = 45 / 255, g = 169 / 255, b = 200 / 255 }
+local ARCHON_PERCENTILE_COLORS = {
+	{ 99.95, "ffe5cc80" }, { 99, "ffe268a8" }, { 95, "ffff8000" },
+	{ 75, "ffa335ee" }, { 50, "ff0070ff" }, { 25, "ff1eff00" }, { 0, "ff9b9a9a" },
+}
+local RAID_DIFFICULTIES = { PLAYER_DIFFICULTY1, PLAYER_DIFFICULTY2, PLAYER_DIFFICULTY6 }
+local RAIDER_DIFFICULTY_COLORS = { "ff1eff00", "ff0070dd", "ffa335ee" }
+-- Archon uses Warcraft Logs difficulty IDs; Raider.IO uses its own ordinals.
+local ARCHON_RAID_DIFFICULTIES = { [3] = PLAYER_DIFFICULTY1, [4] = PLAYER_DIFFICULTY2, [5] = PLAYER_DIFFICULTY6 }
+
+local function GetModernProfileIdentity(friend, account)
+	if ReadModernField(friend, "_isMock", "boolean") then return end
+	local friendType = ReadModernField(friend, "type", "string")
+	if friendType == "bnet" then
+		if ReadModernField(account, "clientProgram", "string") ~= (BNET_CLIENT_WOW or "WoW")
+			or not WOW_PROJECT_ID or ReadModernField(account, "wowProjectID", "number") ~= WOW_PROJECT_ID
+			or ReadModernField(account, "isOnline", "boolean") ~= true
+			or IsSecret(account.isInCurrentRegion) or IsSecret(account.hasRealmInfo)
+			or ReadModernField(account, "isInCurrentRegion", "boolean") == false
+			or ReadModernField(account, "hasRealmInfo", "boolean") == false
+		then return end
+		return ReadModernField(account, "characterName", "string"),
+			ReadModernField(account, "realmName", "string") or ReadModernField(account, "realmDisplayName", "string")
+	end
+	if friendType ~= "wow" then return end
+	local name = ReadModernField(friend, "name", "string")
+	if not name then return end
+	local realm = ReadModernField(friend, "realmName", "string")
+	if BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled() then return name, realm end
+	local character, qualifiedRealm = name:match("^([^%-]+)%-(.+)$")
+	if character then return character, qualifiedRealm end
+	return name, realm or (GetNormalizedRealmName and GetNormalizedRealmName())
+end
+
+local function ReadModernProfile(getProfile, name, realm)
+	if not getProfile then return end
+	local ok, profile = pcall(getProfile, name, realm)
+	if ok and not IsSecret(profile) and type(profile) == "table" and not (issecrettable and issecrettable(profile)) then
+		return profile
+	end
+end
+
+local function FormatRaidProgress(killed, total)
+	if not killed or not total or total < 1 or killed < 0 or killed > total or killed % 1 ~= 0 or total % 1 ~= 0 then return end
+	return string.format("%.0f/%.0f", killed, total)
+end
+
+local function GetRaiderRaidLines(profile)
+	local raids = ReadModernField(profile, "hasRenderableData", "boolean") == true
+		and ReadModernField(profile, "raidProgress", "table")
+	if not raids then return end
+	local lines = {}
+	for _, entry in ipairs(raids) do
+		local progress = ReadModernField(entry, "current", "boolean") == true
+			and ReadModernField(entry, "isMainProgress", "boolean") ~= true and ReadModernField(entry, "progress", "table")
+		local raid = progress and ReadModernField(entry, "raid", "table")
+		local total = ReadModernField(raid, "bossCount", "number")
+		if total then
+			local counts = {}
+			for _, group in ipairs(progress) do
+				local difficulty = ReadModernField(group, "difficulty", "number")
+				local label = RAID_DIFFICULTIES[difficulty]
+				local count = FormatRaidProgress(ReadModernField(group, "kills", "number"), total)
+				if label and count and ReadModernField(group, "obsolete", "boolean") ~= true then
+					counts[#counts + 1] = string.format("|c%s%s|r %s", RAIDER_DIFFICULTY_COLORS[difficulty], label, count)
+				end
+			end
+			if #counts > 0 then
+				local name = ReadModernField(raid, "shortNameLocale", "string") or ReadModernField(raid, "shortName", "string") or RAID
+				lines[#lines + 1] = { name, table.concat(counts, "  ") }
+				if #lines == 2 then break end
+			end
+		end
+	end
+	return lines
+end
+
+local function GetRaiderScoreColor(score)
+	local getColor = ReadModernField(_G.RaiderIO, "GetScoreColor", "function")
+	if getColor then
+		local ok, r, g, b = pcall(getColor, score)
+		if ok and not IsSecret(r) and not IsSecret(g) and not IsSecret(b)
+			and type(r) == "number" and type(g) == "number" and type(b) == "number"
+			and r >= 0 and r <= 1 and g >= 0 and g <= 1 and b >= 0 and b <= 1
+		then return { r = r, g = g, b = b } end
+	end
+	return HIGHLIGHT_FONT_COLOR
+end
+
+local function FormatRaiderScore(score, scoreData)
+	local icons = {}
+	local roles = ReadModernField(scoreData, "roles", "table")
+	if roles and BFL.GetRoleIconMarkup then
+		for _, entry in ipairs(roles) do
+			local role = ReadModernField(entry, 1, "string")
+			if role then icons[#icons + 1] = BFL.GetRoleIconMarkup(role, 13) end
+		end
+	end
+	return WithTooltipIcon(string.format("%.0f", score), table.concat(icons))
+end
+
+local function GetRaiderKeystoneLines(keystone)
+	local lines = {}
+	if ReadModernField(keystone, "hasRenderableData", "boolean") ~= true then return lines end
+	for _, field in ipairs({ "outdated", "blocked", "softBlocked", "blockedPurged" }) do
+		local value = keystone[field]
+		if IsSecret(value) or value == true then return lines end
+	end
+
+	local score = ReadModernField(keystone, "currentScore", "number") or 0
+	local scoreColor = score > 0 and GetRaiderScoreColor(score) or nil
+	local personal = ReadModernField(keystone, "mplusCurrent", "table")
+	if score > 0 then
+		lines[#lines + 1] = { DUNGEON_SCORE or "Raider.IO", FormatRaiderScore(score, personal), scoreColor }
+	end
+	local warband = ReadModernField(keystone, "mplusWarbandCurrent", "table")
+	local warbandScore = ReadModernField(warband, "score", "number")
+	if warbandScore and warbandScore > math.max(0, score) then
+		lines[#lines + 1] = { BFL.L.FRIEND_TOOLTIP_WARBAND_SCORE, FormatRaiderScore(warbandScore, warband),
+			GetRaiderScoreColor(warbandScore) }
+	end
+
+	local level = ReadModernField(keystone, "maxDungeonLevel", "number")
+	local dungeon = ReadModernField(keystone, "maxDungeon", "table")
+	local dungeonName = ReadModernField(dungeon, "shortNameLocale", "string") or ReadModernField(dungeon, "shortName", "string")
+	if LFG_LIST_BEST_RUN and level and level > 0 and level % 1 == 0 and dungeonName then
+		local index = ReadModernField(keystone, "maxDungeonIndex", "number")
+		local upgrades = ReadModernField(ReadModernField(keystone, "dungeonUpgrades", "table"), index, "number") or 0
+		local prefix = ""
+		if upgrades >= 1 and upgrades <= 4 and upgrades % 1 == 0 then
+			prefix = "|cffffcf40" .. string.rep("+", upgrades) .. "|r"
+		end
+		lines[#lines + 1] = { LFG_LIST_BEST_RUN, string.format("%s|cffffffff%.0f|r %s", prefix, level, dungeonName), scoreColor }
+	end
+	local milestone = ReadModernField(ReadModernField(keystone, "sortedMilestones", "table"), 1, "table")
+	local label = ReadModernField(milestone, "label", "string")
+	local count = ReadModernField(milestone, "text", "string")
+	if label and count then lines[#lines + 1] = { label, count } end
+	return lines
+end
+
+local function AddModernProfileLine(tooltip, label, value, labelColor, valueColor)
+	labelColor = labelColor or TOOLTIP_MUTED
+	valueColor = valueColor or HIGHLIGHT_FONT_COLOR
+	tooltip:AddDoubleLine(label, value, labelColor.r, labelColor.g, labelColor.b, valueColor.r, valueColor.g, valueColor.b)
+end
+
+local function AddModernRaiderProfile(tooltip, profile)
+	if ReadModernField(profile, "success", "boolean") == false then return end
+	local keystones = GetRaiderKeystoneLines(ReadModernField(profile, "mythicKeystoneProfile", "table"))
+	local raids = GetRaiderRaidLines(ReadModernField(profile, "raidProfile", "table")) or {}
+	if #keystones == 0 and #raids == 0 then return end
+	AddModernSeparator(tooltip)
+	AddModernText(tooltip, "Raider.IO", NORMAL_FONT_COLOR)
+	for _, line in ipairs(keystones) do AddModernProfileLine(tooltip, line[1], line[2], nil, line[3]) end
+	for _, line in ipairs(raids) do AddModernProfileLine(tooltip, line[1], line[2]) end
+end
+
+local function FormatArchonRanking(progress, showAverage)
+	local text = FormatRaidProgress(ReadModernField(progress, "progressKilled", "number"),
+		ReadModernField(progress, "progressPossible", "number"))
+	if not text then return end
+	local average = showAverage and ReadModernField(progress, "bestAverage", "number")
+	if average and average > 0 and average <= 100 then
+		local formatted = string.format("%.1f", average)
+		local displayed = tonumber(formatted) or average
+		for _, tier in ipairs(ARCHON_PERCENTILE_COLORS) do
+			if displayed >= tier[1] then
+				text = string.format("%s  |c%s%s%%|r", text, tier[2], formatted)
+				break
+			end
+		end
+	end
+	return text
+end
+
+local function GetArchonSpecLabel(ranking)
+	local key = ReadModernField(ranking, "spec", "string")
+	if not key or key == "Unknown-Unknown" then return UNKNOWN end
+	local specID = BFL.FriendTooltipProfileData.archonSpecIDs[key]
+	if specID and GetSpecializationInfoByID then
+		local _, name, _, icon = GetSpecializationInfoByID(specID)
+		if name then
+			local markup = icon and BFL.GetAtlasOrTextureMarkup and BFL.GetAtlasOrTextureMarkup(nil, icon, 13, 13)
+			return WithTooltipIcon(name, markup)
+		end
+	end
+	return key:match("^[%a]+%-([%a]+)$") or UNKNOWN
+end
+
+local function AddArchonDifficultyLine(lines, section, rankings, showAverage)
+	local text = FormatArchonRanking(rankings, showAverage)
+	if not text then return end
+	local difficultyID = ReadModernField(section, "difficultyId", "number")
+	local difficulty = ARCHON_RAID_DIFFICULTIES[difficultyID]
+	local zoneName = ReadModernField(section, "zoneName", "string")
+		or BFL.FriendTooltipProfileData.archonZoneNames[ReadModernField(section, "zoneId", "number")]
+	local title = zoneName and (difficulty and difficulty .. " " .. zoneName or zoneName) or difficulty or RAID
+	local kills = ReadModernField(section, "totalKills", "number")
+	if kills and kills >= 0 and kills % 1 == 0 then
+		text = text .. "  " .. BFL.L.FRIEND_TOOLTIP_ARCHON_KILLS:format(kills)
+	end
+	lines[#lines + 1] = { title, text, NORMAL_FONT_COLOR }
+	return true
+end
+
+local function AddModernArchonProfile(tooltip, profile)
+	local lines = {}
+	-- A summary is the provider's progress-only view, including its parse gate.
+	local summary = profile.summary
+	if IsSecret(summary) then return end
+	if summary ~= nil then
+		AddArchonDifficultyLine(lines, summary, summary, false)
+	else
+		local sections = ReadModernField(profile, "sections", "table")
+		if not sections then return end
+		local showAverage = ReadModernField(profile, "progressOnly", "boolean") == false
+		local sectionCount = 0
+		for _, section in ipairs(sections) do
+			local rankings = ReadModernField(section, "anySpecRankings", "table")
+			if AddArchonDifficultyLine(lines, section, rankings, showAverage) then
+				local specs = showAverage and ReadModernField(section, "perSpecRankings", "table")
+				for _, spec in ipairs(specs or {}) do
+					local text = FormatArchonRanking(spec, true)
+					if text then lines[#lines + 1] = { "  " .. GetArchonSpecLabel(spec), text } end
+				end
+				sectionCount = sectionCount + 1
+				if sectionCount == 3 then break end
+			end
+		end
+	end
+	if #lines == 0 then return end
+	AddModernSeparator(tooltip)
+	AddModernText(tooltip, "Warcraft Logs", ARCHON_BRAND)
+	for _, line in ipairs(lines) do
+		AddModernProfileLine(tooltip, line[1], line[2], line[3])
+	end
+end
+
+local function AddModernExternalProfiles(tooltip, friend, account)
+	if not BFL.IsMainline then return end
+	local getRaiderProfile = ReadModernField(_G.RaiderIO, "GetProfile", "function")
+	local getArchonProfile = not (InCombatLockdown and InCombatLockdown())
+		and ReadModernField(_G.ArchonTooltip, "GetProfile", "function")
+	if not getRaiderProfile and not getArchonProfile then return end
+	local name, realm = GetModernProfileIdentity(friend, account)
+	if not name or IsSecret(realm) or type(realm) ~= "string" or realm == "" then return end
+	local raiderProfile = ReadModernProfile(getRaiderProfile, name, realm)
+	if raiderProfile then AddModernRaiderProfile(tooltip, raiderProfile) end
+	local archonProfile = ReadModernProfile(getArchonProfile, name, realm)
+	if archonProfile then AddModernArchonProfile(tooltip, archonProfile) end
+end
 
 local function ModernClassIcon(classFile)
 	if not classFile then return "" end
@@ -922,10 +1179,6 @@ local function ModernClassIcon(classFile)
 		if atlas then markup = BFL.GetAtlasOrTextureMarkup(atlas, nil, 15, 15) end
 	end
 	return markup or (BFL.BrokerUtils and BFL.BrokerUtils.GetClassIcon(classFile, 15)) or ""
-end
-
-local function WithTooltipIcon(text, icon)
-	return icon and icon ~= "" and (icon .. " " .. text) or text
 end
 
 local function ModernCharacterName(record, name)
@@ -1106,6 +1359,7 @@ function BFL:BuildModernFriendTooltip(tooltip, friend)
 		AddModernText(tooltip, GetSafeLastOnlineText(ReadModernField(friend, "lastOnlineTime", "number")), TOOLTIP_MUTED)
 	end
 	AddFriendLocalTimeTooltipLine(tooltip, friend)
+	if online and not private then AddModernExternalProfiles(tooltip, friend, primary) end
 
 	local memory = self:GetModule("ContactMemory")
 	local friendTags = self:GetModule("FriendTags")

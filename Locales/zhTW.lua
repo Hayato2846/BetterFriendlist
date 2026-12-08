@@ -2688,6 +2688,8 @@ BFL:RegisterLocale("zhTW", function()
 	L.FRIEND_TOOLTIP_OTHER_ACCOUNTS = "其他上線帳號"
 	L.FRIEND_TOOLTIP_MORE_ACCOUNTS = "另有 %d 個上線帳號"
 	L.FRIEND_TOOLTIP_BROADCAST = "狀態訊息"
+	L.FRIEND_TOOLTIP_WARBAND_SCORE = "戰隊傳奇鑰石評分"
+	L.FRIEND_TOOLTIP_ARCHON_KILLS = "擊殺 %d 次"
 	L.TABLE_CLASS_ICON_STYLE = "職業圖示樣式"
 	L.TABLE_CLASS_ICON_STYLE_DESC = "選擇 BetterFriendlist 使用的職業圖示。載入 JiberishIcons 後即可使用 Jiberish 樣式。"
 	L.TABLE_COLUMNS = "欄"
