@@ -423,7 +423,7 @@ end
 local function GenerateMockBNetFriend(index, isOnline, options)
 	options = options or {}
 
-	local classInfo = MOCK_CLASSES[math.random(#MOCK_CLASSES)]
+	local classInfo = options.classInfo or MOCK_CLASSES[math.random(#MOCK_CLASSES)]
 	local zone = options.zone or MOCK_ZONES[math.random(#MOCK_ZONES)]
 	local game = options.game or MOCK_GAMES[math.random(#MOCK_GAMES)]
 	local level = options.level or (isOnline and math.random(70, 80) or math.random(1, 80))
@@ -436,8 +436,10 @@ local function GenerateMockBNetFriend(index, isOnline, options)
 	local previewTitleIcon = isOnline and GetMockTitleIconTexture(game.program) or nil
 
 	-- Determine status (DND, AFK, normal)
-	local isDND = options.isDND or (isOnline and math.random(10) == 1)
-	local isAFK = options.isAFK or (isOnline and not isDND and math.random(8) == 1)
+	local isDND = options.isDND
+	if isDND == nil then isDND = isOnline and math.random(10) == 1 end
+	local isAFK = options.isAFK
+	if isAFK == nil then isAFK = isOnline and not isDND and math.random(8) == 1 end
 	local isWoW = isOnline and game.program == "WoW"
 	local richPresence = ""
 	if isOnline then
@@ -1647,7 +1649,12 @@ function PreviewMode:CompleteProfileActivation(normalizedID, profile)
 	self.activationInProgress = false
 	self.activationTrace = nil
 	if self:IsComponentEnabled("friends") then
-		self:RenderMockFriendsNow(nil, true)
+		local friends = BFL:GetModule("FriendsList")
+		self:RenderMockFriendsNow(friends, true)
+		local scrollBox = friends and friends.scrollBox
+		if normalizedID == "all" and scrollBox and scrollBox.GetView and scrollBox:GetView() and scrollBox.ScrollToBegin then
+			scrollBox:ScrollToBegin(ScrollBoxConstants and ScrollBoxConstants.NoScrollInterpolation)
+		end
 	end
 	if debugActivation and trace and trace.context and trace.context.friendAuditPending then
 		self:ReportFriendsRenderAudit()
@@ -2158,7 +2165,7 @@ function PreviewMode:GenerateMockFriends()
 		-- Vary the remaining games for client-icon coverage. ANBS is the
 		-- Battle.net client program used by Diablo IV on Retail 12.1.
 		if i == 2 then
-			options.game = { program = "ANBS", name = "Diablo IV", richPresence = "Greater Rift" }
+			options.game = { program = "ANBS", name = "Diablo IV", richPresence = "In Game" }
 		elseif i == 3 then
 			options.game = { program = "WTCG", name = "Hearthstone", richPresence = "Ranked: In Game" }
 		elseif i == 4 then
@@ -2166,7 +2173,18 @@ function PreviewMode:GenerateMockFriends()
 		elseif i == 5 then
 			options.game = { program = "S2", name = "StarCraft II", richPresence = "In Game" }
 		elseif i == 6 then
-			options.isDND = true
+			if self.activeProfile == "all" then
+				-- Illidan already belongs to Favorites and the mixed Mythic+ group.
+				options.game.richPresence = BFL.L and BFL.L.ACTIVITY_TALEBOUND or "Talebound"
+				options.classInfo = { classID = 15, name = "", file = "" }
+				options.zone = ""
+				options.note = ""
+				options.friendTags = {}
+				options.isDND = false
+				options.isAFK = false
+			else
+				options.isDND = true
+			end
 		elseif i == 7 then
 			options.isAFK = true
 		elseif i == 8 then

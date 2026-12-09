@@ -28,6 +28,7 @@ local function execute(text, name)
 	return assert(load(text, "@" .. name, "t", env))("BetterFriendlist", BFL)
 end
 execute(read(repo .. "/Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
+execute(read(repo .. "/Utils/ClassUtils.lua"), "Utils/ClassUtils.lua")
 local iconHelpers = between(source, "local function ApplyLegacyClientIcon(", "function FriendsList:UpdateMultiAccountRow(")
 local rowSelection = between(source, "\t\t\tlocal clientProgram = friend.gameAccountInfo.clientProgram", "\t\t\t-- Fade icon")
 local apply, updateRow = execute(iconHelpers .. "\nlocal function updateRow(friend, button, modern)\n"
@@ -37,9 +38,17 @@ local compare = execute(between(source, "local function AreSafeValuesEqual(", "l
 local function newTexture()
 	local texture = {}
 	function texture:SetTexture(value) self.value = value end
+	texture.SetAtlas = function(self, atlas, useAtlasSize)
+		self.value, self.useAtlasSize = atlas, useAtlasSize
+	end
 	function texture:GetTexture() return self.value end
-	function texture:SetTexCoord() end
+	function texture:SetTexCoord(...) self.coords = { ... } end
 	function texture:SetSize(width) self.width = width end
+	function texture:SetDesaturated(value) self.desaturated = value end
+	function texture:SetVertexColor(r, g, b)
+		self.vertex = { r, g, b }
+		self.desaturatedWhenTinted = self.desaturated
+	end
 	return texture
 end
 local calls, readySubIcon, resolvedSubIcon = {}, nil, nil
@@ -78,6 +87,51 @@ updateRow(friend, button, true)
 equal(button.gameIcon.value, "icon:default", "A restricted variant never enters a cache key or native call")
 equal(BFL.Compat.GetClientSubIcon(42), nil, "Non-string variants use the standard icon")
 equal(BFL.Compat.GetClientSubIcon(""), nil, "Empty variants use the standard icon")
+
+local traveler = { r = 0.4, g = 0.7, b = 0.9 }
+env.RAID_CLASS_COLORS = { TRAVELER = traveler }
+local availableAtlas = "logo-wow-retail"
+local logoSheet = {
+	file = 7312138,
+	leftTexCoord = 645 / 1024, rightTexCoord = 965 / 1024,
+	topTexCoord = 1 / 1024, bottomTexCoord = 321 / 1024,
+}
+textureAPI.GetAtlasInfo = function(atlas) return atlas == availableAtlas and logoSheet or nil end
+local account = friend.gameAccountInfo
+account.wowProjectID, account.classID, account.isOnline, account.subIcon = 1, 15, true, "retail"
+button.gameIcon:SetSize(20, 20)
+updateRow(friend, button, true)
+equal(button.gameIcon.value, logoSheet.file, "Talebound uses the requested Retail logo's atlas sheet")
+equal(button.gameIcon.width, 20, "Talebound preserves the existing row icon size")
+equal(button.gameIcon.coords[1], 729 / 1024, "The crop trims the transparent left margin")
+equal(button.gameIcon.coords[2], 889 / 1024, "The crop trims the transparent right margin")
+equal(button.gameIcon.coords[3], 85 / 1024, "The crop trims the transparent top margin")
+equal(button.gameIcon.coords[4], 245 / 1024, "The crop trims the transparent bottom margin")
+equal(button.gameIcon.desaturatedWhenTinted, true, "The logo is desaturated before applying the Traveler color")
+equal(button.gameIcon.vertex[1], traveler.r, "The vertex red channel comes from Traveler")
+equal(button.gameIcon.vertex[2], traveler.g, "The vertex green channel comes from Traveler")
+equal(button.gameIcon.vertex[3], traveler.b, "The vertex blue channel comes from Traveler")
+account.classID = 8
+updateRow(friend, button, true)
+equal(button.gameIcon.value, "icon:retail", "Returning to ordinary WoW restores the title icon on the same row")
+equal(button.gameIcon.desaturated, false, "A recycled ordinary icon uses its full saturation")
+equal(button.gameIcon.coords[1], 0, "A recycled ordinary icon resets the logo crop")
+equal(button.gameIcon.coords[2], 1, "A recycled ordinary icon keeps the full texture width")
+for _, channel in ipairs(button.gameIcon.vertex) do
+	equal(channel, 1, "A recycled ordinary icon uses its original texture colors")
+end
+account.classID = 15
+env.RAID_CLASS_COLORS = nil
+local missingColor = { gameIcon = newTexture() }
+updateRow(friend, missingColor, true)
+equal(missingColor.gameIcon.value, "icon:retail", "A client without the Traveler color keeps the ordinary title icon")
+env.RAID_CLASS_COLORS = { TRAVELER = traveler }
+textureAPI.GetAtlasInfo = function() return nil end
+execute(read(repo .. "/Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua (client without the Retail logo)")
+local missingAtlas = { gameIcon = newTexture() }
+updateRow(friend, missingAtlas, true)
+equal(missingAtlas.gameIcon.value, "icon:retail", "A client without the Retail logo keeps the ordinary title icon")
+
 apply(button.gameIcon, "WoW", 16, 0, false, nil, "forever")
 equal(readySubIcon, "forever", "The legacy layout checks readiness for the correct variant")
 equal(button.gameIcon.value, "icon:forever", "The legacy layout also selects the account-specific icon")

@@ -207,7 +207,7 @@ jobs:
           # Define Project Links
           links = (
               "[CurseForge](https://www.curseforge.com/wow/addons/betterfriendlist/files) | "
-              "[Wago](https://addons.wago.io/addons/betterfriendlist/version) | "
+              "[Wago](https://addons.wago.io/addons/betterfriendlist/versions) | "
               "[WoWInterface](https://www.wowinterface.com/downloads/info26984-BetterFriendlist.html)"
           )
 

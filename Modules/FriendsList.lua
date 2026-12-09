@@ -478,6 +478,8 @@ end
 local RENDER_ONLY_REFRESH_REASONS = {
 	["friend-tags"] = true,
 	["friend-tags-assignment"] = true,
+	["native-friend-search"] = true,
+	["native-friend-search-release"] = true,
 	filter = true,
 	search = true,
 }
@@ -4034,6 +4036,7 @@ local function BuildMultiAccountRowData(self, friend)
 				name = nameText,
 				clientProgram = ga.clientProgram,
 				subIcon = BFL.Compat.GetClientSubIcon(ga.subIcon),
+				taleboundIcon = BFL.Compat.GetTaleboundGameIcon(ga),
 				previewTitleIcon = ga._previewTitleIcon,
 				classFile = display and display.classFile,
 				level = ga.characterLevel,
@@ -9324,7 +9327,7 @@ local function HasAssignedTexture(texture)
 	return value ~= nil
 end
 
-local function ApplyClientIcon(texture, clientProgram, iconSize, titleIconVersion, useModernTitleIcon, previewTexture, subIcon)
+local function ApplyClientIcon(texture, clientProgram, iconSize, titleIconVersion, useModernTitleIcon, previewTexture, subIcon, taleboundIcon)
 	if not texture then
 		return false
 	end
@@ -9332,6 +9335,31 @@ local function ApplyClientIcon(texture, clientProgram, iconSize, titleIconVersio
 	texture:SetTexCoord(0, 1, 0, 1)
 	if iconSize then
 		texture:SetSize(iconSize, iconSize)
+	end
+
+	if taleboundIcon then
+		local color = BFL.ClassUtils:GetClassColorByFile("TRAVELER")
+		local atlas = BFL.GetAtlasInfo(taleboundIcon)
+		local file = atlas and (atlas.file or atlas.filename)
+		if color and file then
+			-- Trim the shop logo's transparent margins to fill the existing icon slot.
+			local left, right, top, bottom = atlas.leftTexCoord, atlas.rightTexCoord, atlas.topTexCoord, atlas.bottomTexCoord
+			local width, height = right - left, bottom - top
+			texture:SetTexture(file)
+			texture:SetTexCoord(left + width * (84 / 320), left + width * (244 / 320),
+				top + height * (84 / 320), top + height * (244 / 320))
+			texture:SetDesaturated(true)
+			texture:SetVertexColor(color.r, color.g, color.b)
+			texture.BFLTaleboundTinted = true
+			texture.BFLTitleIconRequestKey = nil
+			texture.BFLTitleIconAppliedKey = nil
+			return true
+		end
+	end
+	if texture.BFLTaleboundTinted then
+		texture:SetDesaturated(false)
+		texture:SetVertexColor(1, 1, 1)
+		texture.BFLTaleboundTinted = nil
 	end
 
 	if previewTexture then
@@ -9565,7 +9593,8 @@ function FriendsList:UpdateMultiAccountRow(button, friend, availableWidth)
 			Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Small,
 			modern,
 			entryData.previewTitleIcon,
-			entryData.subIcon
+			entryData.subIcon,
+			entryData.taleboundIcon
 		)
 		entryFrame.icon:SetSize(iconSize, iconSize)
 		entryFrame.icon:Show()
@@ -9685,7 +9714,8 @@ function FriendsList:SetFriendGameIcon(texture, friend, size, gameAccount)
 		if not gameAccount then preview = friend._previewTitleIcon or preview end
 	end
 	local subIcon = account and BFL.Compat.GetClientSubIcon(self:GetReadableInviteField(account, "subIcon"))
-	local applied = ApplyClientIcon(texture, client, size, Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Medium, true, preview, subIcon)
+	local applied = ApplyClientIcon(texture, client, size, Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Medium,
+		true, preview, subIcon, BFL.Compat.GetTaleboundGameIcon(account))
 	if not applied then
 		texture:SetTexture(BNet_GetClientTexture and BNet_GetClientTexture(client) or "Interface\\ChatFrame\\UI-ChatIcon-WoW")
 	end
@@ -10170,6 +10200,7 @@ function FriendsList:UpdateFriendButton(button, elementData)
 		if showGameIcon and friend.gameAccountInfo and friend.gameAccountInfo.clientProgram and friend.connected then
 			local clientProgram = friend.gameAccountInfo.clientProgram
 			local subIcon = BFL.Compat.GetClientSubIcon(friend.gameAccountInfo.subIcon)
+			local taleboundIcon = BFL.Compat.GetTaleboundGameIcon(friend.gameAccountInfo)
 			local previewTitleIcon = friend._isMock
 				and (friend._previewTitleIcon or friend.gameAccountInfo._previewTitleIcon)
 				or nil
@@ -10178,7 +10209,7 @@ function FriendsList:UpdateFriendButton(button, elementData)
 				.. clientProgram
 				.. ":" .. (subIcon or "")
 				.. ":"
-				.. tostring(previewTitleIcon or "")
+				.. tostring(previewTitleIcon or "") .. ":" .. (taleboundIcon or "")
 			local hasResolvedIcon = HasAssignedTexture(button.gameIcon)
 			if button.lastClientProgram ~= iconCacheKey or (modern and not hasResolvedIcon) then
 				ApplyClientIcon(
@@ -10188,7 +10219,8 @@ function FriendsList:UpdateFriendButton(button, elementData)
 					Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Medium,
 					modern,
 					previewTitleIcon,
-					subIcon
+					subIcon,
+					taleboundIcon
 				)
 				button.lastClientProgram = iconCacheKey
 			end

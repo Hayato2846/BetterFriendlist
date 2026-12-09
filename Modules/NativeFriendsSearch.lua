@@ -59,17 +59,34 @@ local function ReadResults(scrollBox)
 	return results
 end
 
-local function InvalidateDisplay()
+local function SameMatches(previous, current)
+	if previous == current then return true end
+	if not previous or not current then return false end
+	for id in pairs(previous) do
+		if not current[id] then return false end
+	end
+	for id in pairs(current) do
+		if not previous[id] then return false end
+	end
+	return true
+end
+
+local function SetResults(newQuery, newMatches, skipRefresh)
+	if query == newQuery and SameMatches(matches, newMatches) then return end
+	local previousQuery = query
+	query, matches = newQuery, newMatches
+	if skipRefresh then return end
+
 	local friends = BFL:GetModule("FriendsList")
-	if friends and query and friends.searchText == query then
+	local searchText = friends and friends.searchText
+	if searchText and (searchText == previousQuery or searchText == newQuery) then
 		friends.lastBuildInputs = nil
 		BFL:ScheduleFriendsListRefresh("native-friend-search", 0.05)
 	end
 end
 
 local function ClearResults(skipRefresh)
-	if not skipRefresh then InvalidateDisplay() end
-	query, matches = nil, nil
+	SetResults(nil, nil, skipRefresh)
 end
 
 local function CaptureNativeResults(view)
@@ -83,15 +100,21 @@ local function CaptureNativeResults(view)
 		return
 	end
 	if not target or not view:IsVisible() or not box:IsVisible() then return end
-	local readable = IsReadable(text, "string")
-	local empty = readable and text == ""
-	-- OnTextChanged clears the BFL filter and schedules the unfiltered render.
-	ClearResults(empty)
-	if not readable or empty then return end
+	if not IsReadable(text, "string") then
+		ClearResults()
+		return
+	end
+	if text == "" then
+		-- OnTextChanged schedules the unfiltered render.
+		ClearResults(true)
+		return
+	end
+
 	local results = ReadResults(view.ScrollBox)
-	if results then
-		query, matches = text:lower(), results
-		InvalidateDisplay()
+	if results and next(results) then
+		SetResults(text:lower(), results)
+	else
+		ClearResults()
 	end
 end
 

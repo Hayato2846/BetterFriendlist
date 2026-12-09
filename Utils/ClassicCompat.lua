@@ -2854,6 +2854,12 @@ function Compat.HasAtlas(atlasName)
 	return HasAtlas(atlasName)
 end
 
+function Compat.GetTaleboundGameIcon(account)
+	if Compat.GetTaleboundActivity(account) and HasAtlas("logo-wow-retail") then
+		return "logo-wow-retail"
+	end
+end
+
 function Compat.GetAtlasInfo(atlasName)
 	return GetAtlasInfo(atlasName)
 end

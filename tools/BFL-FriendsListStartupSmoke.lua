@@ -162,6 +162,49 @@ do
 	check(context.list:PassesFilters({ type = "bnet", bnetAccountID = 44, note = "Shared keyword" }), "A BFL note match is included")
 	check(not context.list:PassesFilters({ type = "bnet", bnetAccountID = 45 }), "A friend matching neither search is filtered")
 end
+do
+	local account = normal("Test#1234")
+	local context = setup({ account })
+	local BFL, env, list = context.BFL, context.env, context.list
+	local accountReads = 0
+	env.C_BattleNet.GetFriendAccountInfo = function(index)
+		accountReads = accountReads + 1
+		return context.accounts[index]
+	end
+	list:UpdateFriendsList()
+	local roster, version = list.friendsList, BFL.FriendsListVersion
+	local displayedFriend = roster[1]
+	local isNativeMatch = false
+	BFL.NativeFriendsSearch = { Matches = function() return isNativeMatch end }
+	list:SetSearchText("talebound", true)
+	list:RenderDisplay()
+	local function IsFriendDisplayed()
+		for _, row in ipairs(context.rows()) do
+			if row.friend == displayedFriend then return true end
+		end
+		return false
+	end
+	local function ApplyNativeRefresh(reason)
+		accountReads = 0
+		list.lastBuildInputs = nil
+		list:ScheduleRefresh(reason, 0.05)
+		assert(list.scheduledRefreshTimer, "native search schedules a display refresh").callback()
+		equal(accountReads, 0, reason .. " does not read Battle.net accounts")
+		equal(list.friendsList, roster, reason .. " keeps the roster")
+		equal(BFL.FriendsListVersion, version, reason .. " keeps the roster version")
+	end
+
+	check(not IsFriendDisplayed(), "active search starts without a matching friend")
+	isNativeMatch = true
+	ApplyNativeRefresh("native-friend-search")
+	check(IsFriendDisplayed(), "native matches refilter the existing roster")
+	isNativeMatch = false
+	ApplyNativeRefresh("native-friend-search")
+	check(not IsFriendDisplayed(), "removing a native match hides the existing row")
+	list:SetSearchText("", true)
+	ApplyNativeRefresh("native-friend-search-release")
+	check(IsFriendDisplayed(), "releasing native search restores the unfiltered roster")
+end
 local brokerSource = read("Modules/Broker.lua"):gsub("return Broker%s*$", "")
 local function LoadBroker(context, testEntry)
 	context.BFL.BrokerUtils = {}
