@@ -17,11 +17,7 @@ on:
 
 jobs:
   release:
-    if: >-
-      github.event_name == 'push' || github.ref == 'refs/heads/main' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/maintenance/wago-versions' &&
-      inputs.release_tag == 'v3.2.4' &&
-      inputs.discord_message_link == 'https://discord.com/channels/1454201712590979215/1454204059979481190/1580318750450647236')
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     
     steps:
