@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.4]        - 2026-12-09
+
+This update fixes Lua errors in Table and Global Sync and reduces memory use while the friends search is open.
+
+### WoW Retail
+
+#### Improved
+- **Talebound** - Friends playing Talebound show a WoW icon tinted in the Traveler class color.
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+- **Friends Search** - Fixed spikes in memory use when Battle.net refreshed your friends while a search was open.
+- **Table** - Fixed a Lua error when wrapping was enabled for the Tags column.
+
+### All WoW Versions
+
+#### Fixed
+- **Global Sync** - Fixed a Lua error in the sync list when removing a character friend with Enable Deletion turned on or saving a note for a friend on your character's list.
+
 ## [3.2.3]        - 2026-12-08
 
 See Raider.IO and Warcraft Logs details again when you hover a friend in Modern or Table.
@@ -210,30 +230,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Modern Raid Tab** - Online raid and party members have class-colored row backgrounds again.
-
----
-
-## [3.1.4]        - 2026-11-17
-
-### All WoW Versions
-
-#### Improved
-- **Blizzard Friendlist Access** - Moved the option to Advanced under Diagnostics and disabled it once for the 3.1.4 update. Re-enabling requires confirmation that this is for diagnostics only; BetterFriendlist fully replaces Blizzard's friends list and does not support running both lists in parallel.
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Who Searches** - A /who command rejected during the search cooldown no longer overwrites the text in the Who search box.
-
-### WoW Forever
-
-#### Improved
-- **Who Searches** - Blizzard's wait messages appear in the Who tab in your game client's language. Searches with no result or recognized wait message still show the timeout notice.
-
-### WoW Classic
-
-#### Fixed
-- **Who Sorting** - The Name, Level, and Class sort order is kept when Who results refresh or the Who tab is reopened.
 
 ---
 

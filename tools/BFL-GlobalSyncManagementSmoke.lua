@@ -266,7 +266,9 @@ assert(load(settingsSource:sub(first, last - 1), "@production Global Sync settin
 local function rowButtons()
 	local rows = {}
 	for _, value in ipairs(widgets) do
-		if value.kind == "Button" and value.template == "CommonSquareIconButtonTemplate" and value.parent.parent == host then
+		if value.kind == "Button" and value.template == "CommonSquareIconButtonTemplate"
+			and value.parent.parent == host and value.parent:IsShown()
+		then
 			rows[#rows + 1] = value
 		end
 	end
@@ -329,4 +331,52 @@ check(sync:GetStoredEntryCount() == 3 and not bulkButton:IsShown(), "Disabling l
 shownPopup = nil
 Settings:ShowGlobalSyncDeleteAllConfirmation()
 check(shownPopup == nil, "Title Friends exposed the legacy clear dialog")
+
+-- A populated roster reaches the lookup used by the single-row Delete Friend action.
+local removeName
+BFL.AreRegionalUniqueNamesEnabled = function() return false end
+BFL.GetNumWoWFriends = function() return 1 end
+local liveFriend = { name = "Retail", guid = "Player-1-00000001" }
+BFL.GetWoWFriendInfoByIndex = function() return liveFriend end
+BFL.RemoveFriend = function(name)
+	removeName = name
+	return true
+end
+for _, propagate in ipairs({ true, false }) do
+	active = reset()
+	env.BetterFriendlistDB.enableGlobalSyncDeletion = propagate
+	local friends = env.BetterFriendlistDB.GlobalFriends
+	friends.Horde = {}
+	friends.Alliance["Retail-Realm"] = nil
+	friends.Alliance["retail-realm"] = active
+	active.guid = "Player-1-00000002"
+	Settings.showDeletedFriends = false
+	Settings:RefreshGlobalSyncTab()
+	local deleteButton = assert(rowButtons()[1], "Delete Friend button missing")
+	removeName = nil
+	deleteButton.scripts.OnClick(deleteButton)
+	check(active.deleted and active.deletedTime == 100 and #rowButtons() == 0,
+		"Delete Friend did not mark and refresh the stored contact")
+	check(removeName == (propagate and liveFriend.name or nil),
+		"Delete Friend did not respect Enable Deletion or match the stored name case-insensitively")
+end
+
+-- Note edits share the lookup and can find a renamed friend by GUID.
+active = reset()
+local noteName, savedNote
+BFL.SetFriendNotes = function(name, note)
+	noteName, savedNote = name, note
+	return true
+end
+liveFriend.name = "Renamed"
+active.guid = liveFriend.guid
+sync:SetStoredFriendNote("Alliance", "Retail-Realm", "updated note")
+check(active.notes == "updated note" and noteName == liveFriend.name and savedNote == active.notes,
+	"Global Sync did not update the renamed friend's live note by GUID")
+noteName = nil
+liveFriend.guid = secret
+sync:SetStoredFriendNote("Alliance", "Retail-Realm", "stored only")
+check(active.notes == "stored only" and not noteName,
+	"Global Sync sent a note update without a readable matching friend")
+
 io.write("[OK] Global Sync management smoke: " .. checks .. " checks (production callbacks, mocked engine)\n")

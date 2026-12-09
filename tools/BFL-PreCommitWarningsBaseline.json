@@ -660,14 +660,14 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "FriendsList.lua",
-      "Line": 10790,
-      "Signature": "DEBUG-PRINT|FriendsList.lua|10790"
+      "Line": 10822,
+      "Signature": "DEBUG-PRINT|FriendsList.lua|10822"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "FriendsList.lua",
-      "Line": 10849,
-      "Signature": "DEBUG-PRINT|FriendsList.lua|10849"
+      "Line": 10881,
+      "Signature": "DEBUG-PRINT|FriendsList.lua|10881"
     },
     {
       "Type": "DEBUG-PRINT",

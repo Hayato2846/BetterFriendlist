@@ -98,6 +98,7 @@ env.EllesmereUI = { PanelPP = { GetBorders = function(region) return region == b
 view.FilterBar.SearchBar = box
 box:SetPoint("LEFT", view.FilterBar, "LEFT", 15, 0)
 view.RefreshSearchResults = function() error("addon called Blizzard's search") end
+view.Refresh = function() error("addon called Blizzard's refresh") end
 local function branch(nodes) return { GetNodes = function() return nodes end } end
 local rootNode = branch({ branch({ {
 	GetData = function() return { friendIndex = 95, accountInfo = { bnetAccountID = 150 } } end,
@@ -220,6 +221,45 @@ hooks.RefreshSearchResults(view)
 box.scripts.OnTextChanged(box)
 pendingSearch.callback()
 assert(search:Matches(contact, friends.searchText), "search still works after clearing")
+local readMatchingProvider = view.ScrollBox.GetDataProvider
+local function useMatches(...)
+	local nodes = {}
+	for index, id in ipairs({ ... }) do
+		local data = { friendIndex = index, accountInfo = { bnetAccountID = id } }
+		nodes[index] = { GetData = function() return data end }
+	end
+	local rootWithMatches = branch({ branch(nodes) })
+	view.ScrollBox.GetDataProvider = function() return { GetRootNode = function() return rootWithMatches end } end
+end
+local buildInputs = {}
+friends.lastBuildInputs = buildInputs
+refreshes = {}
+useMatches(150)
+hooks.Refresh(view)
+assert(#refreshes == 0 and friends.lastBuildInputs == buildInputs, "identical IDs preserve the pending display cache")
+useMatches(150, 151)
+hooks.Refresh(view)
+assert(#refreshes == 1 and refreshes[1] == "native-friend-search" and friends.lastBuildInputs == nil,
+	"adding a match invalidates the cached display exactly once")
+refreshes = {}
+useMatches(151, 150)
+hooks.RefreshSearchResults(view)
+assert(#refreshes == 0, "native result order does not affect the BFL filter")
+useMatches(151, 152)
+hooks.Refresh(view)
+assert(#refreshes == 1 and not search:Matches(contact, "mapko"),
+	"replacing a match with the same result count removes the old ID")
+assert(search:Matches({ type = "bnet", bnetAccountID = 152 }, "mapko"), "replacement ID is included")
+refreshes = {}
+useMatches()
+hooks.Refresh(view)
+assert(#refreshes == 1 and not search:Matches({ type = "bnet", bnetAccountID = 152 }, "mapko"),
+	"an empty result set removes previous native matches")
+hooks.Refresh(view)
+assert(#refreshes == 1, "an unchanged empty result set does not cause a second refresh")
+view.ScrollBox.GetDataProvider = readMatchingProvider
+hooks.Refresh(view)
+assert(#refreshes == 2 and search:Matches(contact, "mapko"), "results recover after an empty native response")
 refreshes = {}
 events.BN_FRIEND_LIST_SIZE_CHANGED(true)
 assert(not search:Matches(contact, friends.searchText) and refreshes[1] == "native-friend-search")

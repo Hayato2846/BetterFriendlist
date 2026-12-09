@@ -16,6 +16,10 @@ local function IsName(value)
 	return not IsSecret(value) and type(value) == "string" and value ~= ""
 end
 
+local function MatchesName(left, right)
+	return IsName(left) and IsName(right) and left:lower() == right:lower()
+end
+
 local function GetFaction()
 	local faction = UnitFactionGroup("player")
 	return faction

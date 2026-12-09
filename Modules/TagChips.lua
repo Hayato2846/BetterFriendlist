@@ -1262,7 +1262,10 @@ local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, 
 			local chipWidth = math.min(width, GetDesiredChipWidth(label, hasIcon and hasIcon ~= "", overflow, metrics) * scale)
 			if onLine >= perLine or x > 0 and x + chipWidth > width then
 				if not wrap then break end
-				AlignTagLine(cell, count - onLine + 1, count, width - x + metrics.chipGap, offset, top + y, scale, alignment)
+				-- The row height can be measured before there is a cell to align.
+				if cell then
+					AlignTagLine(cell, count - onLine + 1, count, width - x + metrics.chipGap, offset, top + y, scale, alignment)
+				end
 				x, y, onLine = 0, y + lineHeight + metrics.chipGap, 0
 			end
 			count, onLine = count + 1, onLine + 1
@@ -1279,8 +1282,10 @@ local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, 
 			x = x + chipWidth + metrics.chipGap
 		end
 	end
-	AlignTagLine(cell, count - onLine + 1, count, width - x + metrics.chipGap, offset, top + y, scale, alignment)
-	if cell then for index = count + 1, #(cell.tagChips or EMPTY_TABLE) do cell.tagChips[index]:Hide() end end
+	if cell then
+		AlignTagLine(cell, count - onLine + 1, count, width - x + metrics.chipGap, offset, top + y, scale, alignment)
+		for index = count + 1, #(cell.tagChips or EMPTY_TABLE) do cell.tagChips[index]:Hide() end
+	end
 	return count > 0 and y + lineHeight or 0
 end
 

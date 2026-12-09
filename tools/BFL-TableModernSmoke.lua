@@ -60,6 +60,32 @@ end
 assert(load(read("Data/TableColumns.lua"), "@Table fields", "t", env))("BetterFriendlist", BFL)
 assert(load(read("Modules/TableView.lua"), "@Table view", "t", env))("BetterFriendlist", BFL)
 local tableView = BFL.modules.TableView
+do
+	local function noop() end
+	local function createFontString()
+		return {
+			GetFont = function() return "TestFont", 10, "" end,
+			SetFont = noop, SetWordWrap = noop, SetJustifyH = noop,
+			SetText = function(self, text) self.text = text end,
+			GetStringWidth = function(self) return #self.text * 5 end,
+		}
+	end
+	env.UIParent = { CreateFontString = createFontString }
+	tableView.measureText = createFontString()
+	BFL.modules.FriendTags = {
+		GetSetting = function(_, _, fallback) return fallback end,
+		GetChipLabel = function(_, tag) return tag.name end,
+	}
+	context.execute(read("Modules/TagChips.lua"), "TagChips")
+	local geometry = { { width = 80, column = { id = "tags", wrap = true } } }
+	local function MeasureTags(tags)
+		-- The ScrollBox needs the row height before the cell exists.
+		return tableView:GetRowHeight("friends", friend, 80, geometry, {}, nil, { tags = tags }, list)
+	end
+	equal(MeasureTags({ { name = "DPS" } }), tableView:RowHeight(), "One tag with wrapping enabled fits the base row")
+	equal(MeasureTags({ { name = "Healing" }, { name = "Dungeons" } }), 40,
+		"Two tags that exceed the column width increase the measured row height")
+end
 BFL.IsForever = true
 local layout = tableView:NormalizeLayout("friends", { columns = { { id = "realm", visible = true, width = 177 }, { id = "name", visible = true } } })
 equal(layout.columns[1].id, "ruleset", "Forever migrates the Realm column to Ruleset")
