@@ -203,12 +203,12 @@ function AppearanceOnboarding:OnPlayerLogin()
 	end
 	self.playerLoggedIn = true
 	self:HookMainFrame()
-	if self:GetResumeState() and BetterFriendsFrame then
+	if self:GetResumeState() then
 		local function ResumeAfterReload()
-			if not BetterFriendsFrame:IsShown() then
+			if not BetterFriendsFrame or not BetterFriendsFrame:IsShown() then
 				if _G.ShowBetterFriendsFrame then
 					_G.ShowBetterFriendsFrame(1)
-				else
+				elseif BetterFriendsFrame then
 					BetterFriendsFrame:Show()
 				end
 			end

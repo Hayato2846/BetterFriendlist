@@ -5,7 +5,7 @@ local BFL = {}
 local secret = {}
 function BFL:IsSecret(value) return value == secret end
 local env = setmetatable({}, { __index = _G })
-assert(loadfile(repo .. "/Utils/Encoding.lua", "t", env))("BetterFriendlist", BFL)
+assert(loadfile(repo .. "/BetterFriendlist_Settings/Utils/Encoding.lua", "t", env))("BetterFriendlist", BFL)
 local checks = 0
 local function equal(actual, expected, message)
 	checks = checks + 1

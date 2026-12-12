@@ -33,7 +33,7 @@ do
 	list.settingsCache.grayOtherRuleset = true
 	friend.level, friend.note = 60, "Testing"
 	BFL.NicknameCacheVersion = (BFL.NicknameCacheVersion or 0) + 1
-	friend._cache_text_version = nil
+	list.formattedButtonText = nil
 	local gray = list:GetFormattedButtonText(friend)
 	check(gray:find("|cff808080Ally Ada Lovelace 60", 1, true) and not gray:find("|cn", 1, true),
 		"An unescaped nickname color cannot override ruleset dimming in a custom format")
@@ -48,7 +48,7 @@ do
 	BFL.modules.DB.GetNickname = originalNickname
 	BFL.NicknameCacheVersion = BFL.NicknameCacheVersion + 1
 	friend.level, friend.note = nil, nil
-	friend._cache_text_version = nil
+	list.formattedButtonText = nil
 	account.wowProjectID, account.realmName = 18, "CAMWOW US1 Realm 2 pVp (PVP) New"
 end
 local display = list:BuildAccountDisplay(account)
@@ -57,17 +57,17 @@ equal(display.realmName, account.realmName, "display object retains raw realm me
 equal(display.raw, account, "display never copies or modifies native identity")
 equal(display.playerGuid, account.playerGuid, "ruleset display preserves GUID")
 
-local broker = read("Modules/Broker.lua")
+local broker = read("BetterFriendlist_Interactions/Modules/BrokerTooltip.lua")
 local function between(source, first, last)
 	local a = assert(source:find(first, 1, true)); return source:sub(a, assert(source:find(last, a + #first, true)) - 1)
 end
 env.GetDB = function() return BFL.modules.DB end
 env.GetFriendGameName = function() return "WoW Forever" end
-local brokerDisplay = assert(load(between(broker, "local function GetDisplayLocation(", "local function GetFriendsList()")
+local brokerDisplay = assert(load(between(broker, "local function GetDisplayLocation(", "local function IsWoWRosterFilter(")
 	.. between(broker, "local function ReplaceTokenCaseInsensitive(", "-- Helper: Get colored level text")
 	.. "\nreturn GetFriendDisplayName", "@production broker location formatter", "t", env))()
 equal(brokerDisplay(friend), "Ada Lovelace PvP", "broker name tokens use ruleset")
-local brokerApply = assert(load(between(broker, "local function ApplyGameAccountToFriend(", "local function GetPreviewFriendGameInfo(")
+local brokerApply = assert(load(between(broker, "local function ApplyGameAccountToFriend(", "local function CreateAdvancedTooltip(")
 	.. "\nreturn ApplyGameAccountToFriend", "@production broker account ingestion", "t", env))()
 local brokerAccount = { clientProgram = "WoW", wowProjectID = 18, realmID = 0, realmName = "", realmDisplayName = "",
 	characterName = "Ada Lovelace", richPresence = "Forever - RP-PvP - Lune-d'Argent" }
@@ -225,7 +225,7 @@ for _, modern in ipairs({ false, true }) do
 		current.env.BetterFriendlistDB.colorClassNames = false
 		current.env.GetDB = function() return current.BFL.modules.DB end
 		current.env.GetFriendGameName = function() return "WoW" end
-		local currentBroker = assert(load(between(broker, "local function GetDisplayLocation(", "local function GetFriendsList()")
+		local currentBroker = assert(load(between(broker, "local function GetDisplayLocation(", "local function IsWoWRosterFilter(")
 			.. between(broker, "local function ReplaceTokenCaseInsensitive(", "-- Helper: Get colored level text")
 			.. "\nreturn GetFriendDisplayName", "@broker client transitions", "t", current.env))()
 		local firstRow, stableUID
@@ -283,7 +283,7 @@ do
 	equal(row.realmName, nil, "Presence without a zone does not copy the ruleset into the realm")
 	equal(current.list:GetDisplayName(row), "Ada Lovelace [RP-PvP]", "A reduced Battle.net record displays its ruleset")
 
-	local applyAccount = assert(load(between(broker, "local function ApplyGameAccountToFriend(", "local function GetPreviewFriendGameInfo(")
+	local applyAccount = assert(load(between(broker, "local function ApplyGameAccountToFriend(", "local function CreateAdvancedTooltip(")
 		.. "\nreturn ApplyGameAccountToFriend", "@production broker account model", "t", current.env))()
 	local brokerFriend = {}
 	game.richPresence = "Forever - Roleplay PvP - Tirisfal Glades"
@@ -491,6 +491,7 @@ end
 execute(repo .. "/Utils/ClassicCompat.lua")
 execute((arg[3] or native) .. "/Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua")
 local entryType = execute(repo .. "/Modules/QuickJoin.lua", "\nreturn QuickJoinEntry")
+execute(repo .. "/BetterFriendlist_QuickJoinView/QuickJoinRenderer.lua")
 local entry = setmetatable({ groupInfo = { leaderGUID = "Player-18-1234" }, displayedQueues = {},
 	displayedMembers = { { guid = "Player-18-1234" } } }, entryType)
 local tooltip = { lines = {} }
@@ -526,8 +527,8 @@ if arg[3] then
 	loadDifficulty(extract(constants, "QuestDifficultyColors = ", "QuestDifficultyHighlightColors = "))
 	loadDifficulty(read(foreverUI .. "Blizzard_FrameXMLUtil/Mainline/DifficultyUtil.lua"))
 	loadDifficulty(read(repo .. "/Utils/BrokerUtils.lua"))
-	local guild = read(repo .. "/Modules/GuildBroker.lua")
-	local getLevelText = loadDifficulty(extract(guild, "local function GetColoredLevelText(", "-- Click Handlers")
+	local guild = read(repo .. "/BetterFriendlist_Interactions/Modules/GuildBrokerTooltip.lua")
+	local getLevelText = loadDifficulty(extract(guild, "local function GetColoredLevelText(", "local function OnMemberLineClick(")
 		.. "\nreturn GetColoredLevelText")
 	assert(getLevelText(28) == "|cffffd10028|r", "Same-level guild member is yellow")
 	assert(getLevelText(32) == "|cffff804032|r", "Four levels higher is orange")

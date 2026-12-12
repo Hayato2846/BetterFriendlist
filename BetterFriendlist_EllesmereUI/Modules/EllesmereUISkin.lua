@@ -704,21 +704,6 @@ function EllesmereUISkin:RefreshMainFrame(reason, frame)
 	return true
 end
 
-function EllesmereUISkin:SkinSettingsCenter(frame)
-	local api = self.facade
-	if not self:IsSkinEnabled() or not frame then
-		return
-	end
-	SafeCall(api, "Shell", frame)
-	SafeCall(api, "Panel", frame.TopBar, { noBorder = true })
-	SafeCall(api, "Panel", frame.Sidebar, { inset = true })
-	SafeCall(api, "Panel", frame.ContentShell, { inset = true })
-	SafeCall(api, "EditBox", frame.SearchBox)
-	SafeCall(api, "Button", frame.ResetButton)
-	SafeCall(api, "Button", frame.LockButton)
-	SafeCall(api, "Button", frame.DensityButton)
-end
-
 function EllesmereUISkin:SkinTooltip(tooltip)
 	if not self:IsSkinEnabled() or not tooltip then
 		return
@@ -1104,10 +1089,6 @@ function EllesmereUISkin:Apply(reason)
 	self:SkinMainFrame()
 	self:SkinLegacySettings()
 	self:SkinAuxiliaryWindows()
-	local SettingsDesigner = BFL:GetModule("SettingsDesigner")
-	if SettingsDesigner and SettingsDesigner.GetFrame then
-		self:SkinSettingsCenter(SettingsDesigner:GetFrame())
-	end
 	local style = BFL:GetModule("ScrollbarStyle")
 	if style then style:Refresh() end
 	return true
@@ -1185,10 +1166,6 @@ function EllesmereUISkin:OnFacadeReady(api)
 	if Settings and Settings.RefreshThemeTab then
 		Settings:RefreshThemeTab()
 	end
-	local SettingsDesigner = BFL:GetModule("SettingsDesigner")
-	if SettingsDesigner and SettingsDesigner.RefreshThemeAvailability then
-		SettingsDesigner:RefreshThemeAvailability()
-	end
 
 	local ThemeManager = BFL:GetModule("ThemeManager")
 	if ThemeManager and ThemeManager.ApplyCurrentTheme then
@@ -1228,6 +1205,21 @@ function EllesmereUISkin:InstallWindowHooks()
 	HookObject(BFL.NoteCleanupWizard, "NoteCleanupWizard", "CreateWizardFrame")
 	HookObject(BFL.NoteCleanupWizard, "NoteCleanupWizard", "CreateBackupViewerFrame")
 	HookObject(BFL:GetModule("RaidTools"), "RaidTools", "CreateFrame")
+	HookObject(BFL:GetModule("WhoFrame"), "WhoFrame", "CreateSearchBuilder")
+	HookObject(BFL:GetModule("WhoFrame"), "WhoFrame", "ToggleSearchBuilder")
+end
+
+function EllesmereUISkin:InitializeFriendsWindow(frame)
+	if frame and frame.HookScript and not self.mainWindowHooked then
+		self.mainWindowHooked = true
+		frame:HookScript("OnShow", function()
+			-- The full Apply pass also traverses Settings, auxiliary windows, and
+			-- popups. OnShow needs only the main frame. Defer this small pass so it
+			-- runs after Blizzard's PortraitFrame hooks and coalesces with any layout
+			-- refresh scheduled during the same frame.
+			self:ScheduleMainFrameRefresh("main-frame-show")
+		end)
+	end
 end
 
 function EllesmereUISkin:InstallHooks()
@@ -1255,8 +1247,6 @@ function EllesmereUISkin:InstallHooks()
 	HookObject(BFL:GetModule("Settings"), "Settings", "CreateExportFrame")
 	HookObject(BFL:GetModule("Settings"), "Settings", "CreateImportFrame")
 	self:InstallWindowHooks()
-	HookObject(BFL:GetModule("WhoFrame"), "WhoFrame", "CreateSearchBuilder")
-	HookObject(BFL:GetModule("WhoFrame"), "WhoFrame", "ToggleSearchBuilder")
 	local Settings = BFL:GetModule("Settings")
 	if Settings then
 		for _, methodName in ipairs(LEGACY_SETTINGS_REFRESH_METHODS) do
@@ -1286,15 +1276,7 @@ function EllesmereUISkin:InstallHooks()
 		end)
 	end
 
-	if _G.BetterFriendsFrame and _G.BetterFriendsFrame.HookScript then
-		_G.BetterFriendsFrame:HookScript("OnShow", function()
-			-- The full Apply pass also traverses Settings, auxiliary windows, and
-			-- popups. OnShow needs only the main frame. Defer this small pass so it
-			-- runs after Blizzard's PortraitFrame hooks and coalesces with any layout
-			-- refresh scheduled during the same frame.
-			self:ScheduleMainFrameRefresh("main-frame-show")
-		end)
-	end
+	self:InitializeFriendsWindow(_G.BetterFriendsFrame)
 	if _G.BetterFriendlistSettingsFrame and _G.BetterFriendlistSettingsFrame.HookScript then
 		_G.BetterFriendlistSettingsFrame:HookScript("OnShow", function()
 			self:ScheduleApply("legacy-settings-show")

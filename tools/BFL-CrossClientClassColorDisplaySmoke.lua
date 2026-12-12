@@ -39,14 +39,14 @@ for _, modern in ipairs({ false, true }) do
 		check(list:BuildAccountDisplay(game).text:find("|c" .. variant[3] .. game.characterName .. "|r", 1, true), "account picker uses the same fallback color")
 		check(env.RAID_CLASS_COLORS[variant[2]] == nil, "rendering never adds fallback colors to Blizzard globals")
 
-		local broker = read("Modules/Broker.lua")
+		local broker = read("BetterFriendlist_Interactions/Modules/BrokerTooltip.lua")
 		local function between(source, first, last)
 			local a = assert(source:find(first, 1, true)); return source:sub(a, assert(source:find(last, a + #first, true)) - 1)
 		end
 		env.GetDB = function() return BFL.modules.DB end
 		env.GetFriendGameName = function() return "World of Warcraft" end
 		env.GetClassColorForFriend = function(value) return BFL.ClassUtils:GetClassColorForFriend(value) end
-		local brokerName = assert(load(between(broker, "local function GetDisplayLocation(", "local function GetFriendsList()")
+		local brokerName = assert(load(between(broker, "local function GetDisplayLocation(", "local function IsWoWRosterFilter(")
 			.. between(broker, "local function ReplaceTokenCaseInsensitive(", "-- Helper: Get colored level text")
 			.. "\nreturn GetFriendDisplayName", "@production cross-client broker", "t", env))()
 		env.BetterFriendlistDB.colorClassNames = true
@@ -59,7 +59,7 @@ for _, modern in ipairs({ false, true }) do
 		local palette = BFL.ClassColors[variant[2]]
 		env.C_ClassColor.GetClassColor = function() return { r = palette.r, g = palette.g, b = palette.b } end
 		list.settingsCache.colorClassNames = true
-		list.displayNameCache, friend._cache_text_line1 = {}, nil
+		list.displayNameCache, list.formattedButtonText = {}, nil
 		check(list:GetDisplayName(friend):find(expected, 1, true), "native RGB-only colors retain their hue without colorStr")
 		check(list:BuildAccountDisplay(game).text:find("|c" .. variant[3] .. game.characterName .. "|r", 1, true), "picker derives hex from a native RGB-only color")
 		friend.friendLevel, list.settingsCache.nameFormatString = 3, "%name%"

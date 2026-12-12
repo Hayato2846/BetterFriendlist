@@ -56,7 +56,7 @@ for _, flavor in ipairs({ "live", "forever", "classic" }) do
 	context.env.BetterFriendsFrame.MinimalScrollBar = bar
 	local bindings, expected = 0, false
 	env.CreateScrollBoxListLinearView = function()
-		return { SetElementFactory = function() end, SetElementExtentCalculator = function() end }
+		return { SetElementFactory = function() end, SetElementResetter = function() end, SetElementExtentCalculator = function() end }
 	end
 	env.ScrollUtil = { InitScrollBoxListWithScrollBar = function(scrollBox, scrollBar, view)
 		equal(scrollBox:CanInterpolateScroll(), expected, flavor .. ": box preference before binding")

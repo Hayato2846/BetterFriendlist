@@ -5,8 +5,13 @@ local function read(path)
 	local file = assert(io.open(root .. "/" .. path, "rb")); local source = file:read("*a"); file:close(); return source
 end
 local harness = read("tools/BFL-SettingsReliabilitySmoke.lua")
-local boundary = assert(harness:find('execute("Libs/LibSettingsDesigner/LibSettingsDesignerConfig.lua")', 1, true))
-local make = assert(load(harness:sub(1, boundary - 1) .. "\nreturn BFL, env, execute", "@isolated tag fixture", "t", _G))
+local boundary = assert(harness:find("-- Test the deployed settings paths.", 1, true))
+local makeFixture = assert(load(harness:sub(1, boundary - 1) .. "\nreturn BFL, env, execute", "@isolated tag fixture", "t", _G))
+local function make()
+	local bfl, env, execute = makeFixture()
+	function bfl:GetInteractionModule(name) return self:GetModule(name) end
+	return bfl, env, execute
+end
 local checks = 0
 local function equal(actual, expected, message)
 	checks = checks + 1
@@ -489,11 +494,130 @@ do
 	equal(table.concat(reset.color, ","), "1,1,1,1", "reset clears the vertex tint")
 end
 
+-- The original one-level tag menu must release its Blizzard scroll callback.
+do
+	local BFL, env = make()
+	local tags = BFL.modules.FriendTags
+	tags:Initialize()
+	env.BaseScrollBoxEvents = { OnScroll = "OnScroll" }
+	env.ProxyConvertableMixin = { ToProxy = function(owner) return owner.proxy end }
+	local installedHooks = 0
+	env.hooksecurefunc = function(owner, method, hook)
+		local original = owner[method]
+		owner[method] = function(...)
+			original(...)
+			hook(...)
+		end
+		installedHooks = installedHooks + 1
+	end
+	local friend = { type = "wow", name = "MenuFriend", uid = "wow_MenuFriend-Realm" }
+	local function NewMenu()
+		local menu = { rows = {} }
+		function menu:AddInitializer(initializer) self.initializer = initializer end
+		function menu:AddMenuReleasedCallback(released) self.released = released end
+		function menu:EnumerateElementDescriptions() return ipairs(self.rows) end
+		function menu:SetScrollMode(height) self.scrollHeight = height end
+		function menu:CreateButton(text, callback)
+			local element = NewMenu()
+			element.text, element.action = text, callback
+			self.rows[#self.rows + 1] = element
+			return element
+		end
+		function menu:CreateCheckbox(text, checked, action)
+			local element = self:CreateButton(text, action)
+			element.checked = checked
+			return element
+		end
+		function menu:CreateTitle(text) self:CreateButton(text) end
+		function menu:CreateDivider() self:CreateButton("") end
+		return menu
+	end
+	local tagId
+	for index = 1, 38 do
+		tagId = assert(tags:CreateCustomTag(string.format("Example tag %02d", index)))
+	end
+	local callbacks, trackedOwners = {}, setmetatable({}, { __mode = "v" })
+	local scrollBox = {}
+	function scrollBox:RegisterCallback(event, callback, owner)
+		assert(event == "OnScroll")
+		callbacks[owner] = callback
+	end
+	function scrollBox:UnregisterCallback(event, owner)
+		assert(event == "OnScroll")
+		callbacks[owner] = nil
+	end
+	local proxy, otherMenu = { ScrollBox = scrollBox }, { ScrollBox = scrollBox }
+	local unrelatedOwner = { proxy = otherMenu, ToProxy = env.ProxyConvertableMixin.ToProxy }
+	local unrelatedCallback = function() end
+	scrollBox:RegisterCallback("OnScroll", unrelatedCallback, unrelatedOwner)
+	for cycle = 1, 12 do
+		local root = NewMenu()
+		assert(tags:PopulateMenu(root, friend, friend.uid, "MenuFriend"))
+		local tagMenu = root.rows[1]
+		local targets = {}
+		for _, row in ipairs(tagMenu.rows) do targets[row.text] = row end
+		equal(tagMenu.scrollHeight, 320, "wide tag lists retain the original scroll height")
+		equal(targets["Example tag 38"] ~= nil, true, "last tag remains in the same submenu")
+		if cycle == 1 then
+			targets["Example tag 38"].action()
+			equal(tags:GetCustomTagIdSetForFriend(friend, friend.uid)[tagId], true, "tag actions still save from the same menu")
+		end
+		tagMenu.rows[1].initializer(nil, nil, proxy)
+		local owner = { proxy = proxy, ToProxy = env.ProxyConvertableMixin.ToProxy }
+		trackedOwners[cycle] = owner
+		scrollBox:RegisterCallback("OnScroll", function() return owner end, owner)
+		root.released(otherMenu)
+		equal(callbacks[owner] ~= nil, true, "closing a different menu preserves the active callback")
+		root.released(proxy)
+		equal(callbacks[owner], nil, "closing Friend Tags unregisters its native callback")
+		equal(callbacks[unrelatedOwner], unrelatedCallback, "other callbacks on the same scrollbox survive")
+	end
+	for _, kind in ipairs({ "single", "multi" }) do
+		local dropdown = {}
+		function dropdown:SetupMenu(generator) self.generate = generator end
+		local options = { labels = { "One", "Two" }, values = { 1, 2 } }
+		local function IsSelected() return false end
+		local function SetSelected() end
+		if kind == "single" then
+			BFL.InitializeDropdown(dropdown, options, IsSelected, SetSelected, 150)
+		else
+			BFL.InitializeMultiSelectDropdown(dropdown, options, IsSelected, SetSelected, function() return "" end, 150)
+		end
+
+		local function Generate()
+			local description = NewMenu()
+			description.CreateRadio = description.CreateCheckbox
+			dropdown.generate(dropdown, description)
+			return description
+		end
+
+		local description = Generate()
+		equal(description.scrollHeight, 150, kind .. " preserves the existing dropdown scroll height")
+		local owner = { proxy = proxy, ToProxy = env.ProxyConvertableMixin.ToProxy }
+		for _ = 1, 2 do
+			description.rows[1].initializer(nil, nil, proxy)
+			scrollBox:RegisterCallback("OnScroll", function() return owner end, owner)
+			description = Generate()
+		end
+		-- Blizzard replaces the open dropdown's description without closing its frame.
+		options.labels, options.values = {}, {}
+		description = Generate()
+		equal(#description.rows, 0, "a regenerated dropdown may be empty")
+		description.released(proxy)
+		equal(callbacks[owner], nil, kind .. " unregisters its callback after regeneration")
+		equal(callbacks[unrelatedOwner], unrelatedCallback, kind .. " preserves unrelated callbacks")
+	end
+
+	collectgarbage("collect")
+	equal(next(trackedOwners), nil, "closed native menu owners are collectible")
+	equal(installedHooks, 1, "pooled scrollbox receives one hook across all openings")
+end
+
 -- Exercise the real assignment callbacks and the shared hint's navigation.
 do
 	local BFL, env, execute = make()
-	execute("Modules/FeatureHints.lua")
-	execute("Modules/FriendTagHints.lua")
+	execute("BetterFriendlist_Interactions/Modules/FeatureHints.lua")
+	execute("BetterFriendlist_Interactions/Modules/FriendTagHints.lua")
 	local tags, db, settings = BFL.modules.FriendTags, BFL.modules.DB, BFL.modules.Settings
 	tags:Initialize()
 	local hint, hidden, center, destination
@@ -874,7 +998,7 @@ do
 	tags:Initialize()
 	execute("Modules/TagChips.lua")
 	execute("Data/TableColumns.lua")
-	execute("Modules/TableView.lua")
+	execute("BetterFriendlist_TableView/TableView.lua")
 	BFL.modules.FriendsList = {
 		settingsCache = {},
 		GetDisplayName = function(_, friend) return friend.name end,
@@ -1013,6 +1137,107 @@ do
 	equal(order[1].tagId, a, "editor section and tag reordering immediately updates combined priority")
 	equal(order[2].tagId, b, "editor reorders within the existing section")
 	equal(rank["tag:" .. b], 2, "highest-group membership consumes the same priority order")
+end
+
+do
+	local BFL, env, execute = make()
+	local tags = BFL.modules.FriendTags
+	tags:Initialize()
+	tags:SetSetting("enabled", true)
+	local first = assert(tags:CreateCustomTag("Reuse first"))
+	local second = assert(tags:CreateCustomTag("Reuse second"))
+	local friend = { type = "wow", uid = "wow_Menu-Area", name = "Menu-Area" }
+	local builds, profileReads = 0, 0
+	local group = tags.GroupTagDefinitions
+	local profile = tags.GetChipProfile
+	function tags:GroupTagDefinitions(...)
+		builds = builds + 1
+		return group(self, ...)
+	end
+	function tags:GetChipProfile(...)
+		profileReads = profileReads + 1
+		return profile(self, ...)
+	end
+	local function IconGetter()
+		for _, item in ipairs(tags:GetMenuItems(friend)) do
+			if item.text == "Reuse first" then return item.getIconProfile end
+		end
+	end
+	local icon = assert(IconGetter())
+	profileReads = 0
+	for _ = 1, 100 do
+		assert(IconGetter())()
+		icon()
+	end
+	equal(builds, 1, "opening a hundred menus reuses the same immutable tag section layout")
+	equal(profileReads, 0, "submenu repaint uses resolved profiles during one definition generation")
+	tags:Invalidate("smoke")
+	assert(icon())
+	equal(builds, 1, "an old visible menu does not rebuild the tag groups to refresh an icon")
+	assert(IconGetter())()
+	equal(builds, 2, "the next menu sees refreshed tag definitions")
+	for i = 1, 2100 do tags:InvalidateFriendAssignment(nil, "wow_Transient" .. i .. "-Area") end
+	equal(tags.friendAssignmentVersionCount <= 2048, true, "retired identities cannot grow the epoch map without limit")
+	equal(tags:GetFriendAssignmentVersion(friend) > 0, true, "eviction invalidates older consumers instead of reusing stale data")
+
+	execute("BetterFriendlist_TagEditor/Modules/FriendTagEditor.lua")
+	local editor = BFL.modules.FriendTagEditor
+	editor:Initialize()
+	local function testWidget()
+		return {
+			SetText = function(self, value) self.value = value end,
+			SetValue = function(self, value) self.value = value end,
+			SetShown = function(self, value) self.shown = value end,
+			Hide = function(self) self.shown = false end,
+			Show = function(self) self.shown = true end,
+			SetHeight = function() end,
+			SetAllPoints = function() end,
+		}
+	end
+	local nativeFrames = 0
+	env.CreateFrame = function()
+		nativeFrames = nativeFrames + 1
+		return testWidget()
+	end
+	local frame = { editorContent = testWidget(), detailTitle = testWidget(), source = testWidget(), removeTag = {},
+		detailScroll = { UpdateScrollChildRect = function() end } }
+	editor.frame = frame
+	editor.EnsureFrame = function() return frame end
+	local components = { CreateHeader = testWidget }
+	BFL.SettingsComponents = components
+	BFL.SetDropdownText = function() end
+	editor.BindHelp = function() end
+	editor.LayoutEditorRows = function() end
+	editor.RefreshHelp = function() end
+	editor.RefreshPreview = function() end
+	editor.RefreshAppearance = function() end
+	editor.UpdateIconControls = function() end
+	editor.UpdateLabelControls = function() end
+	editor.UpdateSectionControl = function() end
+	editor.UpdateVisibilityControls = function() end
+	editor.CreateLabeledInput = function(self, _, _, _, _, apply)
+		self.testSetName = apply
+		return testWidget(), testWidget()
+	end
+	editor.CreateIconControls = function(self) self.iconInputRow = testWidget() end
+	editor.CreateLabelControls = function(self)
+		self.labelChoices = { values = {}, labels = {} }
+		self.iconOnlyChipHolder, self.labelInputRow = testWidget(), testWidget()
+	end
+	editor.CreateColorControl = function() end
+	editor.CreateSectionControl = function() end
+	editor.CreateVisibilityControls = function() end
+	for i = 1, 100 do
+		editor.selectedTagId = i % 2 == 0 and second or first
+		editor:RefreshEditor()
+	end
+	equal(nativeFrames, 1, "switching editor selections reuses the native control subtree")
+	equal(editor.nameRow.value, "Reuse second", "reused input shows the current tag name")
+	editor.testSetName("Edited second")
+	equal(editor.editState.name, "Edited second", "reused input edits the current tag")
+	editor.selectedTagId = first
+	editor:RefreshEditor()
+	equal(editor.editState.name, "Reuse first", "reused callback does not change the previous tag")
 end
 
 io.write("[OK] Friend tag persistence: " .. checks .. " checks\n")

@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "entries": [
+    {"locale": "itIT", "key": "FRIEND_TOOLTIP_RACE_HIGH_ORDER_SKYBORNE", "value": "High Order Skyborne", "checks": ["source-identical", "english-language"], "reason": "Official itIT ChrRaces label for WoW Forever race 95."},
+    {"locale": "itIT", "key": "FRIEND_TOOLTIP_RACE_WINDSHAPER_SKYBORNE", "value": "Windshaper Skyborne", "checks": ["source-identical", "english-language"], "reason": "Official itIT ChrRaces label for WoW Forever race 96."},
     {"locale": "deDE", "key": "SETTINGS_THEME_ATROCITY", "value": "Atrocity", "checks": ["source-identical", "english-language"], "reason": "Atrocity is the product name used for the theme."},
     {"locale": "esES", "key": "SETTINGS_THEME_ATROCITY", "value": "Atrocity", "checks": ["source-identical", "english-language"], "reason": "Atrocity is the product name used for the theme."},
     {"locale": "esMX", "key": "SETTINGS_THEME_ATROCITY", "value": "Atrocity", "checks": ["source-identical", "english-language"], "reason": "Atrocity is the product name used for the theme."},

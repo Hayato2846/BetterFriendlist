@@ -1343,42 +1343,25 @@ function BFL:HideBetterFriendsFrameForRedirect()
 end
 
 function BFL:ApplyBetterFriendsFrameTarget(tabIndex, topTabIndex)
-	if not BetterFriendsFrame then
-		return
-	end
-
-	if BetterFriendsFrame.IgnoreListWindow then
-		BetterFriendsFrame.IgnoreListWindow:Hide()
-	end
-
+	local frame = BetterFriendsFrame
+	if frame and frame.IgnoreListWindow then frame.IgnoreListWindow:Hide() end
 	if _G.ShowBetterFriendsFrame then
-		_G.ShowBetterFriendsFrame(tabIndex)
-	else
-		BetterFriendsFrame:Show()
-	end
-
-	if
-		tabIndex == 1
-		and topTabIndex
-		and _G.BetterFriendsFrame_ShowTab
-		and not self.IsClassic
-	then
-		_G.BetterFriendsFrame_ShowTab(topTabIndex)
+		_G.ShowBetterFriendsFrame(tabIndex, topTabIndex)
+	elseif frame then
+		frame:Show()
+		if tabIndex == 1 and topTabIndex and _G.BetterFriendsFrame_ShowTab and not self.IsClassic then
+			_G.BetterFriendsFrame_ShowTab(topTabIndex)
+		end
 	end
 end
 
 function BFL:ShowBetterFriendsFrameIgnoreList()
-	if not BetterFriendsFrame then
-		return
-	end
-
 	if _G.ShowBetterFriendsFrame then
-		_G.ShowBetterFriendsFrame(1)
-	else
+		if _G.ShowBetterFriendsFrame(1) == false then return end
+	elseif BetterFriendsFrame then
 		BetterFriendsFrame:Show()
 	end
-
-	if _G.BetterFriendsFrame_ShowIgnoreList then
+	if BetterFriendsFrame and _G.BetterFriendsFrame_ShowIgnoreList then
 		_G.BetterFriendsFrame_ShowIgnoreList()
 	end
 end
@@ -2071,12 +2054,6 @@ end
 function BFL:OpenConfig()
 	local Settings = self:GetModule("Settings")
 	if Settings then
-		local SettingsDesigner = self:GetModule("SettingsDesigner")
-		if SettingsDesigner and SettingsDesigner.IsShown and SettingsDesigner:IsShown() then
-			Settings:Hide()
-			return
-		end
-
 		if _G.BetterFriendlistSettingsFrame and _G.BetterFriendlistSettingsFrame:IsShown() then
 			Settings:Hide()
 			return
@@ -2105,7 +2082,9 @@ function BFL:GetModule(name)
 end
 
 BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
-BFL.OPTIONS_ADDON = "BetterFriendlist_Options"
+BFL.OPTIONS_ADDON = "BetterFriendlist_Settings"
+BFL.BROKERS_ADDON = "BetterFriendlist_Brokers"
+BFL.BUILTIN_SKIN_ADDON = "BetterFriendlist_BuiltinSkin"
 BFL.ELVUI_ADDON = "BetterFriendlist_ElvUI"
 BFL.ELLESMEREUI_ADDON = "BetterFriendlist_EllesmereUI"
 BFL.MSUF_ADDON = "BetterFriendlist_MSUF"
@@ -2347,6 +2326,8 @@ function BFL:FireEventCallbacks(event, ...)
 		-- bypass debounce for instant population on login/reload.
 		-- Once data is ready, switch to debounced mode for burst protection.
 		local FriendsList = self:GetModule("FriendsList")
+		-- Record the event before it enters the debounce queue.
+		if FriendsList and FriendsList.InvalidateReopenRoster then FriendsList:InvalidateReopenRoster() end
 		local bnetReady = FriendsList and FriendsList.bnetDataReady
 
 		if not bnetReady then
@@ -2707,24 +2688,25 @@ end
 -- This bypasses the normal update throttling and immediately rebuilds and renders the display
 -- Can be called from any module to ensure instant visual updates (e.g., after mock data changes)
 -- Also clears any pending updates to prevent race conditions with collapse/expand actions
-function BFL:ForceRefreshFriendsList()
+function BFL:ForceRefreshFriendsList(allowRosterReuse)
 	local FriendsList = self:GetModule("FriendsList")
-	if FriendsList then
-		if FriendsList.CancelScheduledRefresh then
+	if FriendsList and FriendsList.UpdateFontCache then
+		-- Keep font changes available for the deferred render.
+		FriendsList:UpdateFontCache()
+	end
+	if FriendsList and not FriendsList:DeferRosterRefreshForOtherView() then
+		local reuseRoster = allowRosterReuse == true and FriendsList:CanReuseRosterOnOpen()
+		if not reuseRoster and FriendsList.CancelScheduledRefresh then
 			FriendsList:CancelScheduledRefresh()
 		end
 
-		-- Update font cache (colors, sizes, etc) in case settings changed
-		if FriendsList.UpdateFontCache then
-			FriendsList:UpdateFontCache()
+		if reuseRoster then
+			FriendsList:RenderReusedRoster()
+		else
+			-- A forced refresh supersedes the queued refresh.
+			FriendsList:ClearPendingUpdate()
+			FriendsList:UpdateFriendsList()
 		end
-
-		-- Clear pending update flag to prevent overwriting our forced refresh
-		FriendsList:ClearPendingUpdate()
-
-		-- Force immediate data update from WoW API
-		-- This ensures we have the latest friend data before rendering
-		FriendsList:UpdateFriendsList()
 	end
 
 	-- Refresh WhoFrame font cache if loaded
@@ -2799,14 +2781,14 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 				BFL.debugPrintEnabled = BetterFriendlistDB.debugPrintEnabled or false
 			end
 
-			-- Restore real data if preview mode was active during /reload
-			if BetterFriendlistDB and BetterFriendlistDB.previewBackup then
-				BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
+			-- A release install must also recover a profile last saved in QA preview mode.
+			local previewBackup = BetterFriendlistDB and BetterFriendlistDB.previewBackup
+			if previewBackup then
+				BetterFriendlistDB.groupOrder = previewBackup.groupOrder
+				BetterFriendlistDB.friendGroups = previewBackup.friendGroups
+				BetterFriendlistDB.previewBackup = nil
 			end
-			local PreviewMode = BFL:GetModule("PreviewMode")
-			if PreviewMode and PreviewMode.RestorePersistedState then
-				PreviewMode:RestorePersistedState()
-			end
+			BFL:FinalizeLocales()
 
 			-- Detect optional features (version-specific APIs)
 			DetectOptionalFeatures()
@@ -2814,6 +2796,10 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 
 			-- Hosts that loaded first get their skin before init, so it initializes with the other modules.
 			BFL:LoadSkinCompanions()
+			BFL:LoadBuiltinSkin()
+			if BetterFriendlistDB and (BetterFriendlistDB.brokerEnabled or BetterFriendlistDB.guildBrokerEnabled) then
+				BFL:LoadOnDemandAddOn(BFL.BROKERS_ADDON)
+			end
 
 			-- Initialize all modules
 			for name, module in pairs(BFL.Modules) do
@@ -2871,7 +2857,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		end
 	elseif event == "PLAYER_LOGIN" then
 		-- Check for native event callbacks (12.0.0+)
-		if BetterFriendsFrame and BetterFriendsFrame.RegisterEventCallback then
+		if eventFrame.RegisterEventCallback then
 			BFL.UseNativeCallbacks = true
 			-- BFL:DebugPrint("|cff00ff00[BFL]|r Using native Frame:RegisterEventCallback (12.0.0+)")
 		end
@@ -3102,7 +3088,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- ==========================================
 	-- Preview Mode Commands (for screenshots)
 	-- ==========================================
-	elseif msg:match("^preview") then
+	elseif BFL.IsQABuild and msg:match("^preview") then
 		BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
 		local PreviewMode = BFL:GetModule("PreviewMode")
 		if PreviewMode then
@@ -3115,14 +3101,19 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	-- ==========================================
 	-- Test Suite Commands (for QA/Development)
 	-- ==========================================
-	elseif msg == "test" or msg:match("^test%s") then
-		local _, reason = BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
+	elseif BFL.IsQABuild and (msg == "test" or msg:match("^test%s")) then
+		BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON)
 		local TestSuite = BFL:GetModule("TestSuite")
 		if TestSuite then
 			local fullArgs = msg:match("^test%s*(.*)") or ""
 			TestSuite:HandleCommand(fullArgs)
-		else
-			print("|cffff0000BetterFriendlist:|r TestSuite module not loaded" .. (reason and (" (" .. reason .. ")") or ""))
+		end
+
+	-- Switch locale in QA builds, which load all translations with the test suite.
+	elseif msg:match("^locale%s+") then
+		local newLocale = msg:match("^locale%s+(%S+)")
+		if newLocale and BFL.IsQABuild then
+			BFL:SetLocale(newLocale)
 		end
 
 	-- Reset Frame Position

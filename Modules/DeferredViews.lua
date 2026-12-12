@@ -1,0 +1,143 @@
+local _, BFL = ...
+local addon = "BetterFriendlist_DeferredViews"
+local tableAddon = "BetterFriendlist_TableView"
+local directoryAddon = "BetterFriendlist_DirectoryViews"
+local socialViewAddons = {
+	RecruitAFriendFrame = "BetterFriendlist_RAFView",
+	RaidFrame = "BetterFriendlist_RaidView",
+	QuickJoinFrame = "BetterFriendlist_QuickJoinView",
+}
+BFL.SocialViewsReady = {}
+
+if BFL.IsRAFSystemSupported then
+	BFL.HasRAF = BFL.IsRAFSystemSupported()
+else
+	BFL.HasRAF = BFL.IsRetail and C_RecruitAFriend ~= nil
+end
+
+function BFL:LoadSocialView(key)
+	local name = socialViewAddons[key]
+	if not name then return false end
+	if not self.IsMainline and key ~= "RaidFrame" then return false end
+	local loaded, reason = self:LoadOnDemandAddOn(name)
+	if not loaded then return false, reason end
+	if not self.SocialViewsReady[key] then return false, "DEFERRED_VIEW_INCOMPLETE" end
+	return true
+end
+
+function BFL:LoadDeferredViews()
+	local loaded, reason = self:LoadOnDemandAddOn(addon)
+	if not loaded then return false, reason end
+	if not self.DeferredViewsReady then return false, "DEFERRED_VIEWS_INCOMPLETE" end
+	return true
+end
+
+function BFL:LoadDirectoryViews()
+	if self.DirectoryViewsReady then return true end
+	local loaded, reason = self:LoadDeferredViews()
+	if not loaded then return false, reason end
+	loaded, reason = self:LoadOnDemandAddOn(directoryAddon)
+	if not loaded then return false, reason end
+	if not self.DirectoryViewsReady then return false, "DIRECTORY_VIEWS_INCOMPLETE" end
+	return true
+end
+
+function BFL:LoadTableView()
+	if not (self.IsMainline and self.HasModernScrollBox) then return end
+	if not self.TableViewReady then
+		if not self:LoadDeferredViews() or not self:LoadOnDemandAddOn(tableAddon) or not self.TableViewReady then return end
+	end
+	return self:GetModule("TableView")
+end
+
+local function CreateFriendsWindow(self)
+	if not self:LoadDeferredViews() then return end
+	local friendsUI = self:GetModule("FriendsUI")
+	if friendsUI:IsTableActive() then self:LoadTableView() end
+	local frame = CreateFrame("Frame", "BetterFriendsFrame", UIParent, "BFLFriendsWindowTemplate")
+	self.MainFrame = frame
+	if not friendsUI:IsModernActive() then
+		friendsUI:EnsureLegacyHeaderControls(frame)
+	end
+	self:GetModule("FrameSettings"):InitializeFriendsWindow(frame)
+	self:GetModule("FriendsList"):InitializeFriendsWindow(frame)
+	friendsUI:InitializeFriendsWindow(frame)
+	self:GetModule("WhoFrame"):InitializeFriendsWindow(frame)
+	self:InitializeFriendsWindowControls(frame)
+	self:InstallBetterFriendsFrameEscapeHandler()
+	frame:HookScript("OnShow", function() self:UpdatePortraitVisibility("OnShow") end)
+
+	local onboarding = self:GetModule("AppearanceOnboarding")
+	if onboarding then onboarding:HookMainFrame() end
+	for _, name in ipairs({ "Compat_GlobalIgnoreList", "Compat_EnhanceQoL" }) do
+		local integration = self:GetModule(name)
+		if integration and integration.setupDone then integration:InitializeFriendsWindow(frame) end
+	end
+	local elvUI = self:GetModule("ElvUISkin")
+	if elvUI and elvUI:IsSkinEnabled() then elvUI:RegisterSkin() end
+	local ellesmereUI = self:GetModule("EllesmereUISkin")
+	if ellesmereUI and ellesmereUI.InitializeFriendsWindow then ellesmereUI:InitializeFriendsWindow(frame) end
+	return frame
+end
+
+function BFL:EnsureFriendsWindow()
+	if self.creatingFriendsWindow then return end
+	if BetterFriendsFrame then return BetterFriendsFrame end
+	if not self.IsMainline then return end
+
+	self.creatingFriendsWindow = true
+	local ok, frame = pcall(CreateFriendsWindow, self)
+	self.creatingFriendsWindow = nil
+	if not ok then error(frame, 0) end
+	return frame
+end
+
+function BFL:EnsureDeferredView(owner, key)
+	if owner[key] then
+		return owner[key]
+	end
+	if not owner:IsVisible() then
+		return
+	end
+	if key == "RaidFrame" and InCombatLockdown and InCombatLockdown() then
+		owner.BFL_RetryRaidViewAfterCombat = true
+		return
+	end
+	if socialViewAddons[key] then
+		if not self:LoadSocialView(key) then return end
+	elseif key == "GuildFrame" then
+		if not self:LoadDirectoryViews() then return end
+	elseif not self:LoadDeferredViews() then
+		return
+	end
+	local view = CreateFrame("Frame", nil, owner, "BFLDeferred" .. key .. "Template")
+	if key == "RaidFrame" then
+		local raid = self:GetModule("RaidFrame")
+		raid:InitializeMemberButtons()
+		if view.NotInRaid then
+			view.NotInRaid:SetText(RAID_DESCRIPTION or self.L.RAID_NOT_IN_RAID_DETAILS)
+		end
+	elseif key == "QuickJoinFrame" then
+		self:GetModule("QuickJoin"):ApplyFriendsUIStyle()
+	elseif key == "RecentAlliesFrame" then
+		owner.RecentAlliesFrame = view
+	elseif key == "IgnoreListWindow" then
+		owner.IgnoreListWindow = view
+		for _, name in ipairs({ "Compat_GlobalIgnoreList", "Compat_EnhanceQoL" }) do
+			local integration = self:GetModule(name)
+			if integration and integration.setupDone then integration:HookIgnoreListFrame() end
+		end
+	end
+	local ui = self:GetModule("FriendsUI")
+	if ui then
+		ui:OnDeferredViewCreated(key, view)
+	end
+	if key == "RecruitAFriendFrame" then
+		BetterRAF_OnLoad(view)
+	end
+	local elvUI = self:GetModule("ElvUISkin")
+	if elvUI and elvUI:IsSkinEnabled() then
+		elvUI:RegisterSkin()
+	end
+	return view
+end

@@ -30,12 +30,37 @@ end
 local function loadProduction(path)
 	return assert(loadfile(root .. "/" .. path, "t", env))("BetterFriendlist", BFL)
 end
-loadProduction("Utils/Encoding.lua")
-loadProduction("Utils/ProfileCodec.lua")
 loadProduction("Modules/Database.lua")
 loadProduction("Modules/Groups.lua")
 loadProduction("Modules/FilterSortRegistry.lua")
 loadProduction("Modules/Settings.lua")
+local registry, settings = BFL.modules.FilterSortRegistry, BFL.modules.Settings
+env.BetterFriendlistDB = {
+	enableBetaFeatures = true,
+	quickFilter = "custom_filter_7",
+	customQuickFilters = { custom_filter_7 = { name = "Saved", ast = {
+		type = "group", op = "AND", children = { { type = "condition", field = "online", op = "is", value = true } },
+	} } },
+}
+registry:Initialize()
+check(not BFL.ProfileCodec and not registry.CreateCustomQuickFilter and not settings.ProfileTransfer,
+	"profile transfer and the filter editor stay cold at startup")
+check(registry:NormalizeQuickFilterId("custom_filter_7") == "custom_filter_7"
+	and registry:EvaluateQuickFilter("custom_filter_7", { type = "wow", connected = true })
+	and not registry:EvaluateQuickFilter("custom_filter_7", { type = "wow", connected = false }),
+	"a saved custom filter evaluates online and offline contacts before Settings loads")
+BFL.OPTIONS_ADDON = "BetterFriendlist_Settings"
+local loads = 0
+function BFL:LoadOnDemandAddOn(name)
+	check(name == self.OPTIONS_ADDON, "profile transfer requests the Settings companion")
+	loads = loads + 1
+	for _, file in ipairs({ "Utils/Encoding.lua", "Utils/ProfileCodec.lua", "Modules/ProfileTransfer.lua", "Modules/FilterSortEditor.lua" }) do
+		loadProduction(name .. "/" .. file)
+	end
+	return true
+end
+check(settings:ExportSettings() and loads == 1 and registry.CreateCustomQuickFilter,
+	"the normal export entry installs the profile transfer and editor together")
 local codec, DB, Groups, Registry, Settings = BFL.ProfileCodec, BFL.modules.DB, BFL.modules.Groups, BFL.modules.FilterSortRegistry, BFL.modules.Settings
 local nativeEncode = BFL.Base64Encode
 -- Hex is a supported production transport, independent of a host's native APIs.
@@ -127,8 +152,16 @@ exported.unknownFutureSetting = { value = "preserve future settings" }
 exported.groupOrder = { "favorites", "old", "ruleset:INVALID", "tag:custom:empty", "ruleset:PVP", "ruleset:PVP", "nogroup", "missing" }
 exported.builtinGroupOverrides = { ["ruleset:PVP"] = { name = "My PvP group" } }
 exported.highestGroupOnly, exported.enableRulesetGroups = true, true
+exported.friendTimeOffsets = { ["bnet:Legacy#1234"] = 345, ["bnet:Berlin#1234"] = 60 }
+exported.friendTimeZones = { ["bnet:Berlin#1234"] = { kind = "zone", id = "Europe/Berlin" },
+	["bnet:Difference#1234"] = { kind = "offset", minutes = 330, mode = "difference" } }
 check(importData(exported), "valid full backup imports")
 local imported = env.BetterFriendlistDB
+check(imported.friendTimeOffsets == nil and imported.friendTimeZones["bnet:Legacy#1234"].minutes == 345,
+	"old clock offsets migrate under the same contact key")
+check(imported.friendTimeZones["bnet:Berlin#1234"].id == "Europe/Berlin"
+	and imported.friendTimeZones["bnet:Difference#1234"].mode == "difference",
+	"clock zones win over old offsets and preserve the chosen input mode")
 check(table.concat(imported.groupOrder, ",") == "favorites,old,tag:custom:empty,ruleset:PVP,nogroup",
 	"ranked dynamic groups round-trip without requiring a currently enabled group")
 check(imported.highestGroupOnly and imported.enableRulesetGroups
@@ -168,6 +201,8 @@ local function rejected(source, expected)
 end
 rejected("{exportVersion=3}", "ERROR_EXPORT_STRUCTURE")
 rejected("{exportVersion=3,customGroups=false,friendGroups={}}", "ERROR_EXPORT_STRUCTURE")
+rejected("{exportVersion=3,customGroups={},friendGroups={},friendTimeZones={bad={kind='zone',id='../Invalid'}}}", "ERROR_EXPORT_STRUCTURE")
+rejected("{exportVersion=3,customGroups={},friendGroups={},friendTimeOffsets={bad=999}}", "ERROR_EXPORT_STRUCTURE")
 rejected("{customGroups={broken=false},friendGroups={}}", "ERROR_EXPORT_STRUCTURE")
 rejected("{version='2',customGroups={},friendGroups={}}", "ERROR_IMPORT_VERSION")
 rejected("{exportVersion=4,customGroups={},friendGroups={}}", "ERROR_IMPORT_VERSION")

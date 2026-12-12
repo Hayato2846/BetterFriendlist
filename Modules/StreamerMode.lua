@@ -7,7 +7,7 @@ BFL.Modules["StreamerMode"] = StreamerMode
 
 local function RefreshRecentAlliesPrivacy()
 	local recent = BFL:GetModule("RecentAllies")
-	if recent then recent:OnStreamerModeChanged() end
+	if recent and recent.OnStreamerModeChanged then recent:OnStreamerModeChanged() end
 end
 
 function StreamerMode:Initialize()

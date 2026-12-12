@@ -456,8 +456,7 @@ end
 
 local function GetSkinEnginePopupColor(theme)
 	theme = NormalizeTooltipTheme(theme)
-	local Engine = BFL and BFL.GetModule and BFL:GetModule("SkinEngine")
-	local baseColors = Engine and Engine.defaultColors
+	local baseColors = BFL and BFL.DefaultSkinColors
 	if type(baseColors) ~= "table" then
 		return nil
 	end
@@ -637,6 +636,20 @@ function BU.ClearActiveBrokerTooltip(tt)
 	if not tt or activeBrokerEntry.tooltip == tt then
 		activeBrokerEntry = nil
 	end
+end
+
+function BU.BindBrokerTooltipCleanup(tooltip, cleanup)
+	local previous = tooltip:GetScript("OnHide")
+	if previous and previous == tooltip.bflCleanupHandler then return end
+
+	local function OnHide(self)
+		self.bflCleanupHandler = nil
+		self:SetScript("OnHide", previous)
+		cleanup(self)
+		if previous then pcall(previous, self) end
+	end
+	tooltip.bflCleanupHandler = OnHide
+	tooltip:SetScript("OnHide", OnHide)
 end
 
 function BU.ScheduleBrokerTooltipRelease(LQT, tt)

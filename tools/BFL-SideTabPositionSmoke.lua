@@ -7,6 +7,7 @@ local function Read(path)
 	return text:gsub("\r\n", "\n")
 end
 local source = Read(root .. "/Modules/FriendsUI.lua")
+local viewSource = Read(root .. "/BetterFriendlist_DeferredViews/FriendsUIWindow.lua")
 local compatSource = Read(root .. "/Utils/ClassicCompat.lua")
 local checks = 0
 local function Equal(actual, expected, message)
@@ -74,7 +75,8 @@ for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { roo
 	for _, name in ipairs({ "GetSideTabPosition", "SetSideTabPosition", "GetSideTabIconAnchorOffsets",
 		"AnchorSideTabContents", "ApplySideTabDirection", "GetNavigationTabOffsetX", "LayoutNavigationTabs", "GetAuxiliaryWindowOffset", "CreateNavigationTabs",
 		"RefreshAuxiliaryWindowAnchors" }) do
-		Execute(Method(source, "FriendsUI", name))
+		local owner = source:find("function FriendsUI:" .. name .. "(", 1, true) and source or viewSource
+		Execute(Method(owner, "FriendsUI", name))
 	end
 	local nativeSource = Read(flavor.root .. "/Interface/AddOns/Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua")
 	for _, name in ipairs({ "OnMouseDown", "OnMouseUp", "SetCustomOnMouseUpHandler" }) do

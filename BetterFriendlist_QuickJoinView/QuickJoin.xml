@@ -1,0 +1,186 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<Button name="BetterQuickJoinGroupButtonTemplate" virtual="true"
+		registerForClicks="LeftButtonUp, RightButtonUp">
+		<Size y="50" />
+		<Anchors>
+			<Anchor point="LEFT" />
+			<Anchor point="RIGHT" />
+		</Anchors>
+		<Layers>
+			<Layer level="BACKGROUND">
+				<!-- Selection Background (gold highlight) -->
+				<Texture parentKey="Selected" file="Interface\QuestFrame\UI-QuestLogTitleHighlight"
+					alphaMode="BLEND" hidden="true">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="0" y="0" />
+						<Anchor point="BOTTOMRIGHT" x="0" y="0" />
+					</Anchors>
+					<Color r="1" g="0.82" b="0" a="0.5" />
+				</Texture>
+			</Layer>
+			<Layer level="BORDER">
+				<!-- Hover Highlight (blue) - separate layer above selection -->
+				<Texture parentKey="HoverHighlight"
+					file="Interface\QuestFrame\UI-QuestLogTitleHighlight" alphaMode="BLEND"
+					hidden="true">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="0" y="0" />
+						<Anchor point="BOTTOMRIGHT" x="0" y="0" />
+					</Anchors>
+					<Color r="0.3" g="0.5" b="0.7" a="0.5" />
+				</Texture>
+			</Layer>
+			<Layer level="ARTWORK">
+				<!-- FIRST Member Name - this becomes Members[0] via parentArray -->
+				<FontString parentKey="MemberName" parentArray="Members"
+					inherits="BetterFriendlistFontNormalSmall" maxLines="1" justifyH="LEFT">
+					<Size x="120" />
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent" relativePoint="TOPLEFT" x="3"
+							y="-8" />
+					</Anchors>
+				</FontString>
+
+				<!-- Queue Icon (socialqueuing-icon-group or socialqueuing-icon-eye) -->
+				<Texture parentKey="Icon" atlas="socialqueuing-icon-eye" useAtlasSize="false">
+					<Size x="16" y="17" />
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.MemberName" relativePoint="RIGHT"
+							x="2" />
+					</Anchors>
+				</Texture>
+
+				<!-- FIRST Queue Name - this becomes Queues[0] via parentArray -->
+				<FontString parentKey="QueueName" parentArray="Queues"
+					inherits="BetterFriendlistFontNormalSmall" maxLines="1" justifyH="LEFT">
+					<Size x="200" />
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.MemberName"
+							relativePoint="TOPRIGHT" x="20" />
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnLoad>
+				-- No dynamic arrays needed - using static MemberName and QueueName
+			</OnLoad>
+			<OnEnter>
+				BetterQuickJoinGroupButton_OnEnter(self);
+			</OnEnter>
+			<OnLeave>
+				BetterQuickJoinGroupButton_OnLeave(self);
+			</OnLeave>
+			<OnClick>
+				BetterQuickJoinGroupButton_OnClick(self, button);
+			</OnClick>
+		</Scripts>
+		<HighlightTexture parentKey="Highlight" alphaMode="ADD"
+			file="Interface\QuestFrame\UI-QuestTitleHighlight" alpha="0.5">
+			<Anchors>
+				<Anchor point="TOPLEFT" x="0" y="0" />
+				<Anchor point="BOTTOMRIGHT" x="0" y="0" />
+			</Anchors>
+		</HighlightTexture>
+	</Button>
+
+	<Frame name="BFLDeferredQuickJoinFrameTemplate" virtual="true" hidden="true">
+		<Anchors>
+			<Anchor point="TOPLEFT" relativeKey="$parent.Inset" x="0" y="-10" />
+			<Anchor point="BOTTOMRIGHT" relativeKey="$parent.Inset" x="0" y="0" />
+		</Anchors>
+		<Frames>
+			<!-- Content Inset with dark background (like Raid GroupsInset) -->
+			<Frame parentKey="ContentInset" inherits="InsetFrameTemplate">
+				<Anchors>
+					<Anchor point="TOPLEFT" x="0" y="80" />
+					<Anchor point="BOTTOMRIGHT" x="0" y="0" />
+				</Anchors>
+				<Layers>
+					<Layer level="ARTWORK">
+						<!-- "No Groups Available" Fallback Text -->
+						<FontString parentKey="NoGroupsText"
+							inherits="BetterFriendlistFontLarge" hidden="true">
+							<Anchors>
+								<Anchor point="CENTER" x="0" y="0" />
+							</Anchors>
+							<Color r="0.5" g="0.5" b="0.5" />
+						</FontString>
+					</Layer>
+				</Layers>
+				<Frames>
+					<!-- ScrollBox for Group List -->
+					<Frame parentKey="ScrollBoxContainer">
+						<Anchors>
+							<Anchor point="TOPLEFT" x="4" y="-4" />
+							<Anchor point="BOTTOMRIGHT" x="-24" y="4" />
+						</Anchors>
+						<Frames>
+							<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">
+								<Anchors>
+									<Anchor point="TOPLEFT" />
+									<Anchor point="BOTTOMRIGHT" />
+								</Anchors>
+							</Frame>
+						</Frames>
+					</Frame>
+
+					<!-- ScrollBar -->
+					<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
+						<Anchors>
+							<Anchor point="TOPLEFT" relativeKey="$parent.ScrollBoxContainer"
+								relativePoint="TOPRIGHT" x="5" y="-2" />
+							<Anchor point="BOTTOMLEFT"
+								relativeKey="$parent.ScrollBoxContainer"
+								relativePoint="BOTTOMRIGHT" x="5" y="2" />
+						</Anchors>
+						<Scripts>
+							<OnLoad inherit="append">
+								BFL:GetModule("ScrollbarStyle"):Register(self, self:GetParent())
+							</OnLoad>
+						</Scripts>
+					</EventFrame>
+
+					<!-- Request to Join Button (bottom-right, outside dark background) -->
+					<Button parentKey="JoinQueueButton" inherits="UIPanelButtonTemplate">
+						<NormalFont style="BetterFriendlistFontNormal" />
+						<HighlightFont style="BetterFriendlistFontHighlight" />
+						<DisabledFont style="BetterFriendlistFontDisable" />
+						<Size x="150" y="21" />
+						<Anchors>
+							<Anchor point="BOTTOMRIGHT" relativeKey="$parent.$parent" x="0"
+								y="-22" />
+						</Anchors>
+						<Scripts>
+							<OnClick>
+								BetterQuickJoinFrame_JoinQueueButton_OnClick(self);
+							</OnClick>
+							<OnEnter>
+								if self.tooltip then
+								BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+								BFL_Tooltip:SetText(self.tooltip, 1, 0.1, 0.1, 1, true);
+								BFL_Tooltip:Show();
+								end
+							</OnEnter>
+							<OnLeave>
+								BFL_Tooltip:Hide();
+							</OnLeave>
+						</Scripts>
+					</Button>
+				</Frames>
+			</Frame>
+		</Frames>
+		<Scripts>
+			<OnLoad>
+				self:GetParent().QuickJoinFrame = self
+				BetterQuickJoinFrame_OnLoad(self);
+			</OnLoad>
+			<OnShow>
+				BetterQuickJoinFrame_OnShow(self);
+			</OnShow>
+			<OnHide>
+				BetterQuickJoinFrame_OnHide(self);
+			</OnHide>
+		</Scripts>
+	</Frame>
+</Ui>

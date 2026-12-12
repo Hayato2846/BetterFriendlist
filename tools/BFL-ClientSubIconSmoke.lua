@@ -30,10 +30,12 @@ end
 execute(read(repo .. "/Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
 execute(read(repo .. "/Utils/ClassUtils.lua"), "Utils/ClassUtils.lua")
 local iconHelpers = between(source, "local function ApplyLegacyClientIcon(", "function FriendsList:UpdateMultiAccountRow(")
-local rowSelection = between(source, "\t\t\tlocal clientProgram = friend.gameAccountInfo.clientProgram", "\t\t\t-- Fade icon")
+local rendererSource = read(arg[3] or (repo .. "/BetterFriendlist_DeferredViews/FriendsListRenderer.lua"))
+local rowSelection = between(rendererSource, "\t\t\tlocal clientProgram = friend.gameAccountInfo.clientProgram", "\t\t\t-- Fade icon")
 local apply, updateRow = execute(iconHelpers .. "\nlocal function updateRow(friend, button, modern)\n"
 	.. rowSelection .. "\nend\nreturn ApplyClientIcon, updateRow", "production icon selection")
-local compare = execute(between(source, "local function AreSafeValuesEqual(", "local function IsVisibleGameAccount(")
+local compare = execute(between(source, "function FriendsList:IsReadableInviteRecord(", "function FriendsList:GetGameAccountInviteRestriction(")
+	.. between(source, "local function AreSafeValuesEqual(", "local function IsVisibleGameAccount(")
 	.. "\nreturn AreGameAccountInfosEqual", "production account comparison")
 local function newTexture()
 	local texture = {}

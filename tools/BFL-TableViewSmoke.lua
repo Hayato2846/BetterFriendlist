@@ -35,7 +35,7 @@ local function Load(path) assert(loadfile(root .. "/" .. path))("BetterFriendlis
 Load("Utils/ClassicCompat.lua")
 Load("Utils/ClassUtils.lua")
 Load("Data/TableColumns.lua")
-Load("Modules/TableView.lua")
+Load("BetterFriendlist_TableView/TableView.lua")
 local model = modules.TableView
 model:Initialize()
 -- UI refresh is not part of this portable model test.
@@ -245,6 +245,7 @@ do
 	end
 	local menu = {}
 	BFL.L.TABLE_TEXT_WRAP = "Wrap test"
+	BFL.L.TABLE_SHOW_COLUMN_HEADER = "Show label"
 	BFL.CreateContextMenu = function(owner, generate)
 		generate(owner, {
 			CreateButton = function(self) return self end, CreateDivider = function() end,
@@ -278,6 +279,21 @@ do
 	Check(nameChoice.selected(), "the menu action reads and toggles the current visibility")
 	wrapChoice.click()
 	Check(wrapChoice.selected() and model:EditorColumn().wrap, "the editor and open menu see the same saved wrapping")
+	local labelChoice = assert(menu["Show label"])
+	model:ToggleSort("friends", "name")
+	labelChoice.click()
+	Check(not labelChoice.selected() and nameChoice.selected() and model:Draft().hideHeader,
+		"hiding the label keeps the column visible and updates its editor draft")
+	Check(model:GetReadLayout("friends").sort.id == "name"
+		and not model:FindReadColumn("recent_allies", "name").hideHeader,
+		"the label toggle preserves sorting and the other view")
+	Check(model:SaveNamedView("friends", "Compact") and model:GetReadLayout("friends").columns[1].hideHeader,
+		"named layouts can save a hidden label")
+	labelChoice.click()
+	Check(labelChoice.selected() and not model:Draft().hideHeader, "the header label can be restored")
+	model:LoadNamedView("friends", "Compact")
+	Check(not labelChoice.selected(), "named views restore the saved label state")
+	model:DeleteNamedView("friends", "Compact")
 	model:SaveLayout("friends", prior)
 	Check(not customChoice.selected(), "open menu reads tolerate a column removed by a concurrent editor action")
 	customChoice.click()
@@ -306,6 +322,7 @@ Check(model:ValidateFormat("friends", "%nickname%") and not model:ValidateFormat
 	"Nickname remains a friend-only format field")
 
 Load("Modules/FilterSortRegistry.lua")
+Load("BetterFriendlist_Settings/Modules/FilterSortEditor.lua")
 local registry = modules.FilterSortRegistry
 local function HasID(entries, id)
 	for _, entry in ipairs(entries) do
@@ -447,7 +464,7 @@ local opened
 modules.Settings = { ShowLegacyReview = function(_, route) opened = route end }
 model:OpenSettings("recent_allies")
 Check(opened == "table" and model.editorView == "recent_allies", "header opens the active settings route for the correct view")
-Load("Modules/TableSettings.lua")
+Load("BetterFriendlist_Settings/Modules/TableSettings.lua")
 Check(modules.TableSettings and modules.TableSettings.Build, "active settings integration is registered")
 -- Settings can open before any Blizzard Who templates are available.
 local function ReadFile(path)
@@ -492,12 +509,14 @@ Check(previewHeaderCount > 0, "preview creates headers without Blizzard Who temp
 for _, header in ipairs(createdHeaders) do Check(header:GetScript("OnClick") == nil, "preview headers have no Who sort callback") end
 local liveHeader = model:CreateHeader({ headerClip = parent, headers = {}, view = "friends" }, 1)
 Check(type(liveHeader:GetScript("OnClick")) == "function", "live header uses its Table callback")
-local xml = ReadFile("BetterFriendlist.xml")
-local sharedHeader = assert(xml:match('<Button name="' .. headerTemplate .. '".-</Button>'), "shared Who header definition is missing")
+local xml = ReadFile("BetterFriendlist_DirectoryViews/Views.xml")
+local shared = ReadFile("BetterFriendlist_DeferredViews/MainWindowModern.xml")
+local sharedHeader = assert(shared:match('<Button name="' .. headerTemplate .. '".-</Button>'), "shared Who header definition is missing")
 Check(not sharedHeader:find("inherits=", 1, true) and not sharedHeader:find("mixin=", 1, true) and not sharedHeader:find("<Scripts>", 1, true), "shared header is independent of Blizzard Who templates and callbacks")
-local who = assert(xml:match('<Frame parentKey="WhoFrame".-<!%-%- Bottom Buttons %-%->'), "Who layout is missing")
+local whoTemplate = '<Frame name="BFLWhoFrameTemplate"'
+local who = assert(xml:match(whoTemplate .. '.-<!%-%- Bottom Buttons %-%->'), "Who layout is missing")
 for _, key in ipairs({ "NameHeader", "LevelHeader", "ClassHeader" }) do
 	Check(who:find('<Button parentKey="' .. key .. '" inherits="' .. headerTemplate .. '"', 1, true), "Who and Table share the same " .. key .. " template")
 end
-Check(xml:find('<Button name="' .. headerTemplate, 1, true) < xml:find('<Frame parentKey="WhoFrame"', 1, true), "shared header loads before Who instances")
+Check(not xml:find('<Button name="' .. headerTemplate, 1, true), "Who reuses the template already loaded with the friends window")
 io.write("[OK] Table view: " .. checks .. " portable regression checks\n")

@@ -1,0 +1,733 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<Button name="BetterWhoListButtonTemplate" virtual="true"
+		registerForClicks="LeftButtonUp, RightButtonUp">
+		<Size x="298" y="22" />
+		<Layers>
+			<Layer level="BACKGROUND">
+				<Texture parentKey="background">
+					<Anchors>
+						<Anchor point="TOPLEFT" />
+						<Anchor point="BOTTOMRIGHT" />
+					</Anchors>
+					<Color r="0" g="0" b="0" a="0" />
+				</Texture>
+			</Layer>
+			<Layer level="ARTWORK">
+				<Texture parentKey="classIcon" hidden="true">
+					<Size x="14" y="14" />
+					<Anchors>
+						<Anchor point="LEFT" x="4" y="0" />
+					</Anchors>
+				</Texture>
+			</Layer>
+			<Layer level="BORDER">
+				<FontString parentKey="Name" inherits="BetterFriendlistFontNormalSmall" maxLines="1"
+					justifyH="LEFT">
+					<Size x="106" />
+					<Anchors>
+						<Anchor point="LEFT" x="22" />
+					</Anchors>
+				</FontString>
+				<FontString parentKey="Variable" inherits="BetterFriendlistFontNormalSmall"
+					maxLines="1" justifyH="LEFT">
+					<Size x="98" />
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.Name" relativePoint="RIGHT" x="5" />
+					</Anchors>
+					<Color color="HIGHLIGHT_FONT_COLOR" />
+				</FontString>
+				<FontString parentKey="Level" inherits="BetterFriendlistFontNormalSmall"
+					justifyH="CENTER" maxLines="1">
+					<Size x="34" />
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.Variable" relativePoint="RIGHT"
+							x="4" />
+					</Anchors>
+					<Color color="HIGHLIGHT_FONT_COLOR" />
+				</FontString>
+				<FontString parentKey="Class" inherits="BetterFriendlistFontNormalSmall"
+					maxLines="1" justifyH="LEFT">
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.Level" relativePoint="RIGHT"
+							x="15" />
+						<Anchor point="RIGHT" />
+					</Anchors>
+					<Color color="HIGHLIGHT_FONT_COLOR" />
+				</FontString>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnClick>
+				BetterWhoListButton_OnClick(self, button)
+			</OnClick>
+			<OnEnter>
+				BetterWhoListButton_OnEnter(self)
+			</OnEnter>
+			<OnLeave>
+				BetterWhoListButton_OnLeave(self)
+			</OnLeave>
+			<OnDoubleClick>
+				BetterWhoListButton_OnDoubleClick(self, button)
+			</OnDoubleClick>
+		</Scripts>
+		<HighlightTexture file="Interface\QuestFrame\UI-QuestTitleHighlight" alphaMode="ADD">
+			<Anchors>
+				<Anchor point="TOPLEFT" x="0" y="-1" />
+				<Anchor point="BOTTOMRIGHT" x="0" y="1" />
+			</Anchors>
+		</HighlightTexture>
+	</Button>
+
+	<Button name="BFL_GuildMemberButtonTemplate" virtual="true" registerForClicks="LeftButtonUp,RightButtonUp">
+		<Size x="300" y="38" />
+	</Button>
+
+	<Frame name="BFLWhoFrameTemplate" virtual="true" hidden="true" setAllPoints="true">
+		<Frames>
+			<!-- Search EditBox with BFL-owned mixin -->
+			<!-- Note: Do NOT set frameStrata here - it would appear above EditMode overlay -->
+			<EditBox parentKey="EditBox" inherits="SearchBoxTemplate" autoFocus="false"
+				historyLines="32" bytes="256" mixin="BetterFriendlistWhoFrameEditBoxMixin">
+				<Size y="20" />
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" relativeKey="$parent.ListInset" x="35" y="15" />
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.ListInset" x="-20"
+						y="15" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Backdrop"
+							atlas="glues-characterSelect-searchbar" useAtlasSize="false">
+							<Anchors>
+								<Anchor point="TOPLEFT" x="-5" />
+								<Anchor point="BOTTOMRIGHT" />
+							</Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+				<Scripts>
+					<OnLoad method="OnLoad" inherit="append" />
+					<OnShow method="OnShow" />
+					<OnHide method="OnHide" />
+					<OnEnter method="OnEnter" />
+					<OnLeave method="OnLeave" />
+					<OnEnterPressed method="OnEnterPressed" />
+				</Scripts>
+				<FontString inherits="BetterFriendlistFontHighlight" justifyH="LEFT" />
+			</EditBox>
+			<!-- List Inset -->
+			<Frame parentKey="ListInset" inherits="InsetFrameTemplate">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.$parent.Inset" x="0" y="40" />
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.$parent.Inset" x="0"
+						y="0" />
+				</Anchors>
+				<Layers>
+					<Layer level="ARTWORK">
+						<FontString parentKey="Totals"
+							inherits="BetterFriendlistFontNormalSmall">
+							<Anchors>
+								<Anchor point="BOTTOMLEFT"
+									relativeKey="$parent.$parent.EditBox"
+									relativePoint="TOPLEFT" y="7" />
+								<Anchor point="BOTTOMRIGHT"
+									relativeKey="$parent.$parent.EditBox"
+									relativePoint="TOPRIGHT" y="7" />
+							</Anchors>
+						</FontString>
+					</Layer>
+				</Layers>
+			</Frame>
+			<!-- Column Headers -->
+			<Button parentKey="NameHeader" inherits="BFLWhoColumnHeaderTemplate" text="NAME">
+				<Size x="116" y="35" />
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.ListInset"
+						relativePoint="TOPLEFT" x="4" y="25" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BetterWhoFrame_SortByColumn("name")
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- Variable Column Dropdown (Zone/Guild/Race) -->
+			<DropdownButton parentKey="ColumnDropdown" inherits="WowStyle1DropdownTemplate"
+				mixin="BetterFriendlistWhoFrameColumnDropdownMixin">
+				<NormalFont style="BetterFriendlistFontHighlightSmall" />
+				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
+				<DisabledFont style="BetterFriendlistFontDisableSmall" />
+				<Size x="105" y="31" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.NameHeader"
+						relativePoint="RIGHT" x="-2" y="3" />
+				</Anchors>
+				<Scripts>
+					<OnLoad method="OnLoad" />
+					<OnShow method="OnShow" />
+				</Scripts>
+			</DropdownButton>
+			<Button parentKey="LevelHeader" inherits="BFLWhoColumnHeaderTemplate" text="LEVEL_ABBR">
+				<Size x="54" y="35" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.ColumnDropdown"
+						relativePoint="RIGHT" x="-2" y="-3" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BetterWhoFrame_SortByColumn("level")
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="ClassHeader" inherits="BFLWhoColumnHeaderTemplate" text="CLASS">
+				<Size x="86" y="35" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.LevelHeader"
+						relativePoint="RIGHT" x="-2" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BetterWhoFrame_SortByColumn("class")
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- Bottom Buttons -->
+			<Button parentKey="WhoButton" inherits="UIPanelButtonTemplate" text="REFRESH">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="85" y="21" />
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" relativeKey="$parent.$parent" x="4" y="4" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						local text = BetterFriendsFrame.WhoFrame.EditBox:GetText()
+						BetterWhoFrame_SendWhoRequest(text)
+						BetterWhoFrame_SetSelectedButton(nil)
+						PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+						-- Ensure Who frame stays visible after request
+						C_Timer.After(0.1, function()
+						if BetterFriendsFrame and BetterFriendsFrame:IsShown() then
+						BetterFriendsFrame_ShowBottomTab(2)
+						end
+						end)
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="AddFriendButton" inherits="UIPanelButtonTemplate"
+				text="ADD_FRIEND">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="120" y="21" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.WhoButton"
+						relativePoint="RIGHT" x="1" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						if BetterFriendsFrame.WhoFrame.selectedName then
+						C_FriendList.AddFriend(BetterFriendsFrame.WhoFrame.selectedName)
+						end
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="GroupInviteButton" inherits="UIPanelButtonTemplate"
+				text="GROUP_INVITE">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="120" y="21" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.AddFriendButton"
+						relativePoint="RIGHT" x="1" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						if BetterFriendsFrame.WhoFrame.selectedName and BFL.InviteUnit then
+							BFL.InviteUnit(BetterFriendsFrame.WhoFrame.selectedName)
+						end
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- ScrollBox for Who List (Modern API) -->
+			<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.NameHeader"
+						relativePoint="BOTTOMLEFT" x="7" y="-2" />
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.ListInset.Totals"
+						relativePoint="TOPRIGHT" x="-25" y="17" />
+				</Anchors>
+			</Frame>
+			<!-- ScrollBar for Who List -->
+			<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.ScrollBox"
+						relativePoint="TOPRIGHT" x="0" y="0" />
+					<Anchor point="BOTTOMLEFT" relativeKey="$parent.ScrollBox"
+						relativePoint="BOTTOMRIGHT" x="0" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnLoad inherit="append">
+						BFL:GetModule("ScrollbarStyle"):Register(self, self:GetParent())
+					</OnLoad>
+				</Scripts>
+			</EventFrame>
+			<!-- Visible while a Who request is waiting for the server response. -->
+			<Frame parentKey="LoadingSpinner" hidden="true" inherits="SpinnerTemplate">
+				<Size x="60" y="60" />
+				<Anchors>
+					<Anchor point="CENTER" relativeKey="$parent.ListInset" />
+				</Anchors>
+			</Frame>
+		</Frames>
+		<Scripts>
+			<OnLoad>
+				self:GetParent().WhoFrame = self
+				BetterWhoFrame_OnLoad(self)
+				self.AddFriendButton:Disable()
+				self.GroupInviteButton:Disable()
+			</OnLoad>
+			<OnShow>
+				-- CRITICAL: Set Who data routing FIRST before any other operations
+				C_FriendList.SetWhoToUi(true)
+
+				-- Register for font scale updates
+				EventRegistry:RegisterCallback("TextSizeManager.OnTextScaleUpdated",
+				function()
+				-- PERFORMANCE: Invalidate font cache when scale changes
+				if BetterWhoFrame_InvalidateFontCache then
+				BetterWhoFrame_InvalidateFontCache()
+				end
+				BetterWhoFrame_Update()
+				end, self)
+
+				-- Update Who list when shown
+				BetterWhoFrame_Update()
+			</OnShow>
+			<OnHide>
+				-- Unregister callbacks
+				EventRegistry:UnregisterCallback("TextSizeManager.OnTextScaleUpdated", self)
+
+				-- Reset Who data routing (allows Blizzard's frame to work normally)
+				C_FriendList.SetWhoToUi(false)
+			</OnHide>
+		</Scripts>
+	</Frame>
+
+	<Frame name="BFLDeferredGuildFrameTemplate" virtual="true" hidden="true" setAllPoints="true">
+		<Frames>
+			<!-- Search EditBox -->
+			<EditBox parentKey="SearchBox" inherits="SearchBoxTemplate" autoFocus="false"
+				bytes="128">
+				<KeyValues>
+					<KeyValue key="instructionText" value="SEARCH" type="global" />
+					<KeyValue key="instructionsFontObject"
+						value="BetterFriendlistFontDisableSmall" type="global" />
+				</KeyValues>
+				<Size y="20" />
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" relativeKey="$parent.ListInset" x="14" y="40" />
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.ListInset" x="-10"
+						y="40" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Backdrop"
+							atlas="glues-characterSelect-searchbar" useAtlasSize="false">
+							<Anchors>
+								<Anchor point="TOPLEFT" x="-5" />
+								<Anchor point="BOTTOMRIGHT" />
+							</Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+				<Scripts>
+					<OnTextChanged inherit="prepend">
+						BFL_GuildFrame_SearchChanged(self)
+					</OnTextChanged>
+				</Scripts>
+				<FontString inherits="BetterFriendlistFontHighlight" justifyH="LEFT" />
+			</EditBox>
+			<!-- List Inset (Guild roster surface; column headers are hidden by GuildFrame.lua) -->
+			<Frame parentKey="ListInset" inherits="InsetFrameTemplate">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.HeaderDivider"
+						relativePoint="BOTTOMLEFT" x="-2" y="-8" />
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.$parent.Inset" x="0"
+						y="0" />
+				</Anchors>
+			</Frame>
+			<!-- Column Headers (anchored inside ListInset top edge) -->
+			<Button parentKey="NameHeader" text="NAME">
+				<Size x="116" y="35" />
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.ListInset"
+						relativePoint="TOPLEFT" x="4" y="-2" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Left"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="5" y="35" />
+							<Anchors>
+								<Anchor point="TOPLEFT" />
+							</Anchors>
+							<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Middle"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="106" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Left"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Right"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="4" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Middle"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
+						</Texture>
+					</Layer>
+				</Layers>
+				<NormalFont style="BetterFriendlistFontHighlightSmall" />
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_SortByName()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="RankHeader" text="RANK">
+				<Size x="80" y="35" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.NameHeader"
+						relativePoint="RIGHT" x="-2" y="0" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Left"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="5" y="35" />
+							<Anchors>
+								<Anchor point="TOPLEFT" />
+							</Anchors>
+							<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Middle"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="70" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Left"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Right"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="4" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Middle"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
+						</Texture>
+					</Layer>
+				</Layers>
+				<NormalFont style="BetterFriendlistFontHighlightSmall" />
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_SortByRank()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="LevelHeader" text="LEVEL_ABBR">
+				<Size x="54" y="35" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.RankHeader"
+						relativePoint="RIGHT" x="-2" y="0" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Left"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="5" y="35" />
+							<Anchors>
+								<Anchor point="TOPLEFT" />
+							</Anchors>
+							<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Middle"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="44" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Left"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Right"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="4" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Middle"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
+						</Texture>
+					</Layer>
+				</Layers>
+				<NormalFont style="BetterFriendlistFontHighlightSmall" />
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_SortByLevel()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="ZoneHeader" text="ZONE">
+				<Size x="90" y="35" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.LevelHeader"
+						relativePoint="RIGHT" x="-2" y="0" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Left"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="5" y="35" />
+							<Anchors>
+								<Anchor point="TOPLEFT" />
+							</Anchors>
+							<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Middle"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="80" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Left"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Right"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="4" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Middle"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
+						</Texture>
+					</Layer>
+				</Layers>
+				<NormalFont style="BetterFriendlistFontHighlightSmall" />
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_SortByZone()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="ILvlHeader" text="iLvl">
+				<Size x="60" y="35" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.ZoneHeader"
+						relativePoint="RIGHT" x="-2" y="0" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="Left"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="5" y="35" />
+							<Anchors>
+								<Anchor point="TOPLEFT" />
+							</Anchors>
+							<TexCoords left="0" right="0.078125" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Middle"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="50" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Left"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.078125" right="0.90625" top="0" bottom="1.0" />
+						</Texture>
+						<Texture parentKey="Right"
+							file="Interface\FriendsFrame\WhoFrame-ColumnTabs">
+							<Size x="4" y="35" />
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.Middle"
+									relativePoint="RIGHT" />
+							</Anchors>
+							<TexCoords left="0.90625" right="1.0" top="0" bottom="1.0" />
+						</Texture>
+					</Layer>
+				</Layers>
+				<NormalFont style="BetterFriendlistFontHighlightSmall" />
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_SortByILvl()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- Filter Buttons (Blizzard UIPanelButton style, above search) -->
+			<Button parentKey="FilterAll" inherits="UIPanelButtonTemplate" text="ALL">
+				<NormalFont style="BetterFriendlistFontNormalSmall" />
+				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
+				<DisabledFont style="BetterFriendlistFontDisableSmall" />
+				<Size x="50" y="20" />
+				<Anchors>
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.SearchBox"
+						relativePoint="TOPRIGHT" x="0" y="4" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_FilterAll()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="FilterOnline" inherits="UIPanelButtonTemplate"
+				text="FRIENDS_LIST_ONLINE">
+				<NormalFont style="BetterFriendlistFontNormalSmall" />
+				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
+				<DisabledFont style="BetterFriendlistFontDisableSmall" />
+				<Size x="60" y="20" />
+				<Anchors>
+					<Anchor point="RIGHT" relativeKey="$parent.FilterAll"
+						relativePoint="LEFT" x="-2" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_FilterOnline()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="FilterOffline" inherits="UIPanelButtonTemplate">
+				<NormalFont style="BetterFriendlistFontNormalSmall" />
+				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
+				<DisabledFont style="BetterFriendlistFontDisableSmall" />
+				<Size x="60" y="20" />
+				<Anchors>
+					<Anchor point="RIGHT" relativeKey="$parent.FilterOnline"
+						relativePoint="LEFT" x="-2" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_FilterOffline()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- Bottom Buttons -->
+			<Button parentKey="ActionsButton" inherits="UIPanelButtonTemplate">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="134" y="21" />
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" relativeKey="$parent.$parent" x="12" y="4" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_ShowActionsMenu(self)
+					</OnClick>
+				</Scripts>
+			</Button>
+			<Button parentKey="InvitePlayerButton" inherits="UIPanelButtonTemplate">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="100" y="21" />
+				<Anchors>
+					<Anchor point="LEFT" relativeKey="$parent.ActionsButton"
+						relativePoint="RIGHT" x="1" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						BFL_GuildFrame_ShowInviteDialog()
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- ScrollBox (Retail) -->
+			<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.NameHeader"
+						relativePoint="BOTTOMLEFT" x="7" y="-2" />
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent.ListInset"
+						relativePoint="BOTTOMRIGHT" x="-22" y="4" />
+				</Anchors>
+			</Frame>
+			<!-- ScrollBar -->
+			<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.ScrollBox"
+						relativePoint="TOPRIGHT" x="0" y="0" />
+					<Anchor point="BOTTOMLEFT" relativeKey="$parent.ScrollBox"
+						relativePoint="BOTTOMRIGHT" x="0" y="0" />
+				</Anchors>
+				<Scripts>
+					<OnLoad inherit="append">
+						BFL:GetModule("ScrollbarStyle"):Register(self, self:GetParent())
+					</OnLoad>
+				</Scripts>
+			</EventFrame>
+		</Frames>
+		<Layers>
+			<Layer level="ARTWORK">
+				<FontString parentKey="GuildName"
+					inherits="BetterFriendlistFontHighlight" justifyH="LEFT">
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.$parent.Inset"
+							relativePoint="TOPLEFT" x="10" y="-10" />
+					</Anchors>
+				</FontString>
+				<FontString parentKey="MemberCount"
+					inherits="BetterFriendlistFontNormalSmall" justifyH="RIGHT">
+					<Anchors>
+						<Anchor point="TOPRIGHT" relativeKey="$parent.$parent.Inset"
+							relativePoint="TOPRIGHT" x="-10" y="-14" />
+					</Anchors>
+				</FontString>
+				<FontString parentKey="MOTDText"
+					inherits="BetterFriendlistFontNormalSmall" justifyH="LEFT"
+					maxLines="1" wordwrap="false">
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.GuildName"
+							relativePoint="BOTTOMLEFT" x="0" y="-4" />
+						<Anchor point="RIGHT" relativeKey="$parent.MemberCount"
+							relativePoint="RIGHT" x="0" y="0" />
+					</Anchors>
+					<Color r="0.7" g="0.7" b="0.7" />
+				</FontString>
+			</Layer>
+			<Layer level="OVERLAY">
+				<Texture parentKey="HeaderDivider">
+					<Size x="1" y="1" />
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.MOTDText"
+							relativePoint="BOTTOMLEFT" x="-2" y="-6" />
+						<Anchor point="TOPRIGHT" relativeKey="$parent.MOTDText"
+							relativePoint="BOTTOMRIGHT" x="2" y="-6" />
+					</Anchors>
+					<Color r="0.4" g="0.4" b="0.4" a="0.6" />
+				</Texture>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnLoad>
+				self:GetParent().GuildFrame = self
+				BFL_GuildFrame_OnLoad(self)
+			</OnLoad>
+			<OnShow>
+				BFL_GuildFrame_OnShow(self)
+			</OnShow>
+			<OnHide>
+				BFL_GuildFrame_OnHide(self)
+			</OnHide>
+		</Scripts>
+	</Frame>
+</Ui>

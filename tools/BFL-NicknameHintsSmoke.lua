@@ -10,6 +10,7 @@ function BFL:GetEffectiveTheme() return theme end
 function BFL.HasAtlas() return true end
 function BFL.SetTextureOrAtlas(texture, atlas) texture.atlas = atlas; return true end
 function BFL:RegisterModule(name, module) self.Modules[name] = module; return module end
+function BFL:GetInteractionModule(name) return self:GetModule(name) end
 function BFL:GetModule(name) return self.Modules[name] end
 function BFL:GetThemeAccentColor() return 1, .82, 0, 1 end
 function BFL.SetOwnedBackdrop(frame, backdrop) frame.backdrop = backdrop end
@@ -213,8 +214,8 @@ function FriendsUI:AnchorAuxiliaryWindow(window, offset)
 	window.dockOffset = offset
 	window:SetPoint("TOPLEFT", BetterFriendsFrame, "TOPRIGHT", modernStyle and 36 or 8, offset)
 end
-loadFile("Modules/FeatureHints.lua")
-loadFile("Modules/NicknameHints.lua")
+loadFile("BetterFriendlist_Interactions/Modules/FeatureHints.lua")
+loadFile("BetterFriendlist_Interactions/Modules/NicknameHints.lua")
 local hints = BFL:GetModule("FeatureHints")
 local nicknames = BFL:GetModule("NicknameHints")
 
@@ -973,8 +974,8 @@ do
 end
 io.write("PASS: private-note save callbacks, tooltip gating, session deduplication and both settings links\n")
 do
-	loadFile("Modules/NewGroupHints.lua")
-	loadFile("Modules/Dialogs.lua")
+	loadFile("BetterFriendlist_Interactions/Modules/NewGroupHints.lua")
+	loadFile("BetterFriendlist_Interactions/Modules/Dialogs.lua")
 	local groups = BFL:RegisterModule("Groups", {})
 	local friends = BFL:RegisterModule("FriendsList", {})
 	local quickFilters = BFL:RegisterModule("QuickFilters", {})
@@ -1072,7 +1073,7 @@ io.write("PASS: new group creation, assigned friends, combined blockers and acti
 do
 	hints:Hide()
 	hints.shown = nil
-	loadFile("Modules/FavoriteHints.lua")
+	loadFile("BetterFriendlist_Interactions/Modules/FavoriteHints.lua")
 	local favorites = BFL:GetModule("FavoriteHints")
 	ADD_FAVORITE_STATUS = "Add Favorite"
 	local add, remove = { text = ADD_FAVORITE_STATUS }, { text = "Remove Favorite" }

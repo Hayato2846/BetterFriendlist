@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [DRAFT]
+
+BetterFriendlist uses less memory when you log in.
+
+### WoW Retail & WoW Forever
+
+#### Added
+- **Table** - Right-click a column header to hide or show its label. You can still sort, move, and resize the column.
+
+### All WoW Versions
+
+#### Added
+- **Groups** - Choose a background color for each group's header in Groups settings. The color follows the group when you switch between List and Table where available.
+- **Friend Local Time** - Find a city in the friend menu to see its current time and follow local clock changes automatically. You can also set the time manually or share it with a friend.
+
+#### Improved
+- **Startup** - BetterFriendlist loads your game language at login. The Settings window, release notes, and skins for other addons load when needed. The friends window applies your saved style and builds its secondary panels when you open them. Who, Guild, Friend Requests, Recruit A Friend, Raid and Quick Join prepare their views when you open the relevant tabs. Opening Recruit A Friend, Raid or Quick Join directly leaves the first friends list scan until you switch to Friends. The Table renderer loads when you use Table or open its editor. The Friends and Guild brokers load at login when either is enabled.
+- **Settings** - Switching between sections reuses their controls and reduces memory growth while browsing Settings.
+- **Friends List** - The friends window releases its display data and older roster records when you close it. During a longer closure, it also discards cached tag displays and the previous Table comparison. Reopening shortly afterward can reuse a current roster, even when Battle.net sends updates for unchanged friends or reorders its list. Battle.net friends keep a smaller set of game-account data, with extra details loaded for tooltips and menus. Table also frees spare records after a refresh confirms the list is unchanged. Reordering groups refreshes the display using the current friends list.
+- **Guild** - The Guild tab frees its display data when you close it or switch tabs. The Guild broker releases its copy of the guild list when its tooltip closes.
+- **Recent Allies** - The tab frees its displayed list when you leave it and rebuilds it when you return.
+
+#### Fixed
+- **Friend Tags** - Repeatedly opening and closing the scrollable right-click submenu uses less memory. Switching between tags in the editor reuses the same controls.
+- **Groups and Settings** - Repeatedly opening scrollable group menus and Settings dropdowns uses less memory.
+- **Contacts and Brokers** - Closed Contacts menus release their references, and refreshing an open broker tooltip keeps a single cleanup handler.
+- **Who and Table** - Switching Who layouts and editing Table columns reuses their controls.
+- **Settings** - Editing or reordering filters, sorters and other settings reuses the existing controls. Closing a profile import or export clears the text from the dialog.
+
+### WoW Retail
+
+#### Fixed
+- **Friend Tooltip** - Friends playing WoW Forever show their localized Skyborne race name when you hover over them.
+
 ## [3.2.4]        - 2026-12-09
 
 This update fixes Lua errors in Table and Global Sync and reduces memory use while the friends search is open.
@@ -26,6 +60,15 @@ This update fixes Lua errors in Table and Global Sync and reduces memory use whi
 
 #### Fixed
 - **Global Sync** - Fixed a Lua error in the sync list when removing a character friend with Enable Deletion turned on or saving a note for a friend on your character's list.
+
+## [3.2.3]        - 2026-12-08
+
+See Raider.IO and Warcraft Logs details again when you hover a friend in Modern or Table.
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+- **Friend Tooltip** - Restored Raider.IO and Archon Tooltip support in Modern and Table. With the corresponding addons installed, the tooltip shows Mythic+ scores, best runs and timed runs, plus raid progress, kill totals and available parses by specialization.
 
 ## [3.2.1]        - 2026-12-03
 
@@ -238,15 +281,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Who Sorting** - The Name, Level, and Class sort order is kept when Who results refresh or the Who tab is reopened.
-
----
-
-## [3.1.3]        - 2026-11-15
-
-### All WoW Versions
-
-#### Fixed
-- **Settings Menu** - The Settings entry in the contacts menu keeps its normal size when marked New.
 
 ---
 

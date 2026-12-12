@@ -528,7 +528,8 @@ function GuildActions:CopyName(member)
 		return
 	end
 
-	return BFL:GetModule("Dialogs"):ShowCopy(copyText, T("GUILD_COPY_NAME_TITLE", "Copy Name"), 300)
+	local dialogs = BFL:GetInteractionModule("Dialogs")
+	if dialogs then return dialogs:ShowCopy(copyText, T("GUILD_COPY_NAME_TITLE", "Copy Name"), 300) end
 end
 
 function GuildActions:SetNicknameDialog(member)
@@ -564,7 +565,7 @@ function GuildActions:SetNicknameDialog(member)
 			local newNick = editBox and Trim(editBox:GetText()) or ""
 			DB:SetGuildNickname(fullName, newNick ~= "" and newNick or nil)
 			RefreshGuildSurfaces(false)
-			local hints = BFL:GetModule("NicknameHints")
+			local hints = BFL:GetInteractionModule("NicknameHints")
 			if hints then hints:OnNicknameSaved(newNick, currentNick, "guild") end
 		end,
 		OnAlt = function()
@@ -576,7 +577,7 @@ function GuildActions:SetNicknameDialog(member)
 			local newNick = Trim(editBox:GetText())
 			DB:SetGuildNickname(fullName, newNick ~= "" and newNick or nil)
 			RefreshGuildSurfaces(false)
-			local hints = BFL:GetModule("NicknameHints")
+			local hints = BFL:GetInteractionModule("NicknameHints")
 			if hints then hints:OnNicknameSaved(newNick, currentNick, "guild") end
 			parent:Hide()
 		end,

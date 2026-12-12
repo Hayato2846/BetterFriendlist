@@ -83,15 +83,6 @@ local function HasAnyTags(tags)
 	return next(tags) ~= nil
 end
 
-local function LocaleValue(key, fallback)
-	local locale = BFL and (BFL.L or _G.BFL_L)
-	local value = locale and locale[key]
-	if value ~= nil and value ~= "" and value ~= key then
-		return value
-	end
-	return fallback or key
-end
-
 local function RefreshSurfaces(refreshCallback)
 	if type(refreshCallback) == "function" then
 		refreshCallback()
@@ -109,7 +100,7 @@ local function SavePrivateNote(contactKey, text, refreshCallback)
 		return
 	end
 
-	local hints = BFL:GetModule("FeatureHints")
+	local hints = BFL:GetInteractionModule("FeatureHints")
 	local settings = BFL:GetModule("Settings")
 	if not (hints and settings) then return end
 
@@ -231,11 +222,6 @@ function ContactMemory:Initialize()
 		preferredIndex = 3,
 	}
 
-	self:RegisterWithSettingsDesigner()
-end
-
-function ContactMemory:OnPlayerLogin()
-	self:RegisterWithSettingsDesigner()
 end
 
 function ContactMemory:GetEnabledSetting()
@@ -291,106 +277,6 @@ function ContactMemory:SetSetting(key, value, refreshCallback)
 	db.settings[key] = value
 	NotifySettingsChanged(refreshCallback)
 	return true
-end
-
-function ContactMemory:RegisterSettingsDesignerControls(app, options)
-	if not (app and app.RegisterControl) then
-		return false
-	end
-	options = options or {}
-	local pageID = options.pageID or SETTINGS_DESIGNER_PAGE_ID
-	local groupTitle = LocaleValue("CONTACT_MEMORY_TITLE", "Private Notes")
-	if app.GetPage and not app:GetPage(pageID) then
-		return false
-	end
-
-	if app.RegisterGroup then
-		app:RegisterGroup(pageID, {
-			id = "contactMemory",
-			title = groupTitle,
-			order = options.groupOrder or 200,
-		})
-	end
-
-	local function IsContactMemoryEnabled()
-		return ContactMemory:IsEnabled()
-	end
-
-	app:RegisterControl(pageID, {
-		id = "contactMemory.enabled",
-		groupID = "contactMemory",
-		groupTitle = groupTitle,
-		type = "toggle",
-		label = LocaleValue("CONTACT_MEMORY_SETTINGS_ENABLE", "Private Notes"),
-		description = LocaleValue("CONTACT_MEMORY_SETTINGS_ENABLE_DESC", "Adds local private notes for friends and ignored players."),
-		default = false,
-		order = 200,
-		refreshOnChange = true,
-		keywords = { "contact", "memory", "notes", "friends", "ignore" },
-		getValue = function()
-			return ContactMemory:GetEnabledSetting()
-		end,
-		setValue = function(value)
-			ContactMemory:SetEnabled(value == true)
-		end,
-	})
-
-	app:RegisterControl(pageID, {
-		id = "contactMemory.showTooltipSection",
-		groupID = "contactMemory",
-		groupTitle = groupTitle,
-		type = "toggle",
-		label = LocaleValue("CONTACT_MEMORY_SETTINGS_TOOLTIPS", "Show in Tooltips"),
-		description = LocaleValue("CONTACT_MEMORY_SETTINGS_TOOLTIPS_DESC", "Show private notes in supported friend and ignore tooltips."),
-		default = true,
-		order = 210,
-		parentCheck = IsContactMemoryEnabled,
-		refreshOnChange = true,
-		keywords = { "contact", "memory", "tooltip", "notes" },
-		getValue = function()
-			return ContactMemory:GetSetting("showTooltipSection", true) == true
-		end,
-		setValue = function(value)
-			ContactMemory:SetSetting("showTooltipSection", value == true)
-		end,
-	})
-
-	app:RegisterControl(pageID, {
-		id = "contactMemory.hideInStreamerMode",
-		groupID = "contactMemory",
-		groupTitle = groupTitle,
-		type = "toggle",
-		label = LocaleValue("CONTACT_MEMORY_SETTINGS_HIDE_STREAMER", "Hide in Streamer Mode"),
-		description = LocaleValue("CONTACT_MEMORY_SETTINGS_HIDE_STREAMER_DESC", "Hide private notes while Streamer Mode is active."),
-		default = true,
-		order = 220,
-		parentCheck = IsContactMemoryEnabled,
-		refreshOnChange = true,
-		keywords = { "contact", "memory", "streamer", "privacy", "notes" },
-		getValue = function()
-			return ContactMemory:GetSetting("hideInStreamerMode", true) == true
-		end,
-		setValue = function(value)
-			ContactMemory:SetSetting("hideInStreamerMode", value == true)
-		end,
-	})
-
-	return true
-end
-
-function ContactMemory:RegisterWithSettingsDesigner()
-	local SettingsDesigner = BFL and BFL.GetModule and BFL:GetModule("SettingsDesigner")
-	if not SettingsDesigner then
-		return false
-	end
-	local settingsApp = SettingsDesigner.app
-	if not settingsApp and SettingsDesigner.Register then
-		settingsApp = SettingsDesigner:Register()
-	end
-	if not settingsApp then
-		return false
-	end
-	return self:RegisterSettingsDesignerControls(settingsApp)
 end
 
 function ContactMemory:CanDisplayPrivateData()

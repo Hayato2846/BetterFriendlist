@@ -1,6 +1,6 @@
 -- Locales/enUS.lua
 -- English (US) Localization
--- Always loaded as the fallback; BFL:RegisterLocale releases it once a client locale covers every key
+-- This file is ALWAYS loaded as fallback for all locales
 
 local ADDON_NAME, BFL = ...
 
@@ -1602,12 +1602,51 @@ local function LoadEnUS()
 	L.SETTINGS_FORMAT_FIELD_COLOR_RESET = "Right-click to restore the automatic color."
 	L.SETTINGS_FORMAT_FIELD_COLOR_AUTOMATIC = "Automatic color"
 	L.SETTINGS_SHOW_FRIEND_LOCAL_TIME = "Show Friend Local Time"
-	L.SETTINGS_SHOW_FRIEND_LOCAL_TIME_DESC = "Enable the local time option in friend menus and show the configured time in friend tooltips. Saved time differences are kept when disabled."
+	L.SETTINGS_SHOW_FRIEND_LOCAL_TIME_DESC = "Show the configured local time in friend tooltips and enable the local time option in friend menus. Saved time zones are kept when disabled."
 	L.MENU_FRIEND_LOCAL_TIME = "Set Local Time"
-	L.FRIEND_LOCAL_TIME_PROMPT = "Enter the time difference from your local time, such as +04:30 or -02:00. Leave it blank to hide your friend's time."
-	L.FRIEND_LOCAL_TIME_INVALID = "Enter a valid time difference, such as +04:30 or -02:00."
-	L.FRIEND_LOCAL_TIME_PREVIEW = "Your time: %s\nFriend's time: %s"
+	L.FRIEND_LOCAL_TIME_PROMPT = "If your friend is 4 hours and 30 minutes ahead, enter +04:30. For 2 hours behind, enter -02:00."
+	L.FRIEND_LOCAL_TIME_INVALID = "Use a plus or minus sign and enter hours and minutes, for example +04:30 or -02:00."
 	L.FRIEND_LOCAL_TIME_TOOLTIP = "Local time: %s"
+	L.FRIEND_TIME_MODE_DIFFERENCE = "Compared with your time"
+	L.FRIEND_TIME_MODE_FIXED = "Compared with UTC"
+	L.FRIEND_TIME_CITY_TITLE = "Friend’s city"
+	L.FRIEND_TIME_CITY_TIME = "Local time"
+	L.FRIEND_TIME_CITY_HELP = "The selected city follows daylight saving time automatically."
+	L.FRIEND_TIME_SEARCH_PROMPT = "Search for a city, e.g. Berlin"
+	L.FRIEND_TIME_ALL_CITIES = "All cities (%d)"
+	L.FRIEND_TIME_MATCHING_CITIES = "Matching cities (%d)"
+	L.FRIEND_TIME_SELECT_CITY = "Choose a city for a preview."
+	L.FRIEND_TIME_MANUAL = "Set time manually"
+	L.FRIEND_TIME_METHOD = "Method"
+	L.FRIEND_TIME_PASTE = "Paste shared time"
+	L.FRIEND_TIME_PASTE_HELP = "Paste the local time someone shared with you. You can also paste a timestamp."
+	L.FRIEND_TIME_FIND_CITY = "Find a city"
+	L.FRIEND_TIME_PREVIEW_TITLE = "Time preview"
+	L.FRIEND_TIME_YOUR_TIME = "Your time"
+	L.FRIEND_TIME_THEIR_TIME = "Friend’s time"
+	L.FRIEND_TIME_UNDO_REMOVE = "Undo removal"
+	L.FRIEND_TIME_REMOVE_PENDING = "Saving will remove this friend’s local time."
+	L.FRIEND_TIME_FIXED_PROMPT = "Enter how far ahead or behind UTC your friend is, for example +05:30 or -03:30. Enter UTC if the time is the same."
+	L.FRIEND_TIME_FIXED_INVALID = "Enter a value between -12:00 and +14:00, for example +05:30."
+	L.FRIEND_TIME_ZONE_DETAIL = "%s · adjusts for daylight saving"
+	L.FRIEND_TIME_FIXED_DETAIL = "UTC%s · no daylight saving adjustment"
+	L.FRIEND_TIME_YESTERDAY = "yesterday"
+	L.FRIEND_TIME_TOMORROW = "tomorrow"
+	L.FRIEND_TIME_ZONE_UNAVAILABLE = "Time zone unavailable: %s"
+	L.FRIEND_TIME_INVALID_TIMESTAMP = "This text could not be read. Copy the full text or timestamp and try again."
+	L.FRIEND_TIME_UNSUPPORTED_TIMESTAMP = "This timestamp has an unsupported required annotation."
+	L.FRIEND_TIME_MISSING_OFFSET = "The timestamp has no local offset. Add a zone or enter a fixed UTC offset."
+	L.FRIEND_TIME_UNKNOWN_ZONE = "The timestamp names an unavailable time zone."
+	L.FRIEND_TIME_OLD_TIMESTAMP = "Zone rules are unavailable for the pasted date."
+	L.FRIEND_TIME_IMPORT_CONFLICT = "The text gives two different times. Choose which to use."
+	L.FRIEND_TIME_IMPORT_EXPECTED = "The place used UTC%s on this date. The text gives a different value. Which should we use?"
+	L.FRIEND_TIME_USE_ZONE = "Time at the place"
+	L.FRIEND_TIME_USE_OFFSET = "Time in the text"
+	L.FRIEND_TIME_DATA_MISSING = "Time zone data unavailable."
+	L.FRIEND_TIME_NO_RESULTS = "No places found. Try another place name or set the time manually."
+	L.FRIEND_TIME_REMOVE = "Remove local time"
+	L.FRIEND_TIME_COPY_TIMESTAMP = "Share local time…"
+	L.FRIEND_TIME_COPY_HINT = "Copy this text to share the local time."
 	L.SETTINGS_INFO_FORMAT_DESC =
 		"Use tokens to customize the info line:\n|cffFFD100%level%|r - Character Level\n|cffFFD100%zone%|r - Current Zone\n|cffFFD100%class%|r - Class Name\n|cffFFD100%game%|r - Game Name\n|cffFFD100%realm%|r - Realm Name\n|cffFFD100%status%|r - AFK/DND/Online\n|cffFFD100%lastonline%|r - Last Online\n|cffFFD100%name%|r - Account Name\n|cffFFD100%battletag%|r - BattleTag\n|cffFFD100%nickname%|r - Nickname\n|cffFFD100%note%|r - Note\n|cffFFD100%character%|r - Character Name"
 	L.INFO_PRESET_DEFAULT = "Default (Level, Zone)"
@@ -1701,6 +1740,8 @@ local function LoadEnUS()
 	L.SETTINGS_FONT_COLOR = "Font Color"
 
 	-- Group Header Settings (Phase 21)
+	L.SETTINGS_GROUP_HEADER_BACKGROUND = "Group Header Background"
+	L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC = "Set the selected group's header background in List and Table. Reset restores the theme or tag color."
 	L.SETTINGS_GROUP_HEADER_SETTINGS = "Group Header Settings"
 	L.SETTINGS_GROUP_FONT_HEADER = "Group Header Font"
 	L.SETTINGS_GROUP_COLOR_HEADER = "Group Header Colors"
@@ -2684,12 +2725,18 @@ local function LoadEnUS()
 	L.SETTINGS_LEGACY_FRIEND_TOOLTIP = "Use the classic friend tooltip"
 	L.SETTINGS_LEGACY_FRIEND_TOOLTIP_DESC = "Use the previous friend tooltip in Modern and Table. The modern tooltip groups details, notes and characters into sections."
 	L.FRIEND_TOOLTIP_OTHER_ACCOUNTS = "Other active accounts"
+	L.FRIEND_TOOLTIP_RACE_HIGH_ORDER_SKYBORNE = "High Order Skyborne"
+	L.FRIEND_TOOLTIP_RACE_WINDSHAPER_SKYBORNE = "Windshaper Skyborne"
 	L.FRIEND_TOOLTIP_MORE_ACCOUNTS = "%d more active accounts"
 	L.FRIEND_TOOLTIP_BROADCAST = "Status message"
+	L.FRIEND_TOOLTIP_WARBAND_SCORE = "Warband M+ Score"
+	L.FRIEND_TOOLTIP_ARCHON_KILLS = "%d kills"
 	L.TABLE_CLASS_ICON_STYLE = "Class icon style"
 	L.TABLE_CLASS_ICON_STYLE_DESC = "Choose the class icons used throughout BetterFriendlist. Jiberish styles are available while JiberishIcons is loaded."
 	L.TABLE_COLUMNS = "Columns"
 	L.TABLE_VIEW = "View"
+	L.TABLE_SHOW_COLUMN_HEADER = "Show Column Label"
+	L.TABLE_SHOW_COLUMN_HEADER_DESC = "Show the name in this column's header. You can still sort, move, or resize the column when its label is hidden."
 	L.TABLE_HEADER_HELP = "Click to sort, drag headings to reorder, and drag column edges to resize. Right-click for column options."
 	L.TABLE_RESET_SORT = "Restore default sorting"
 	L.TABLE_RESET_WIDTHS = "Reset column widths"
@@ -2724,4 +2771,8 @@ local function LoadEnUS()
 
 end
 
+-- Always load enUS immediately to ensure fallback strings exist
 LoadEnUS()
+
+-- Register for locale system
+BFL:RegisterLocale("enUS", LoadEnUS)

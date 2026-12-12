@@ -2,7 +2,7 @@
 ## Title: BetterFriendlist
 ## Notes: Complete replacement for WoW Friends frame - Custom groups, Raid management, Quick Join, and more!
 ## Author: Hayato2846
-## Version: 3.2.1
+## Version: 3.3.0
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## X-Curse-Project-ID: 1381771
 ## X-WoWI-ID: 26984
@@ -27,7 +27,6 @@ Core.lua
 
 # Private Library Forks (taint-isolated)
 Libs\BFL_CallbackHandler.lua
-Libs\BFL_QTip\BFL_QTip.xml
 Utils\ClassicCompat.lua
 Utils\SlicedBackdrop.lua
 Utils\IntlCompat.lua
@@ -37,14 +36,21 @@ Utils\BFL_Tooltip.lua
 # Localization
 Locales\Locales.lua
 Locales\enUS.lua
-Locales\[TextLocale].lua [AllowLoadTextLocale deDE, frFR, zhCN, esES, esMX, koKR, ruRU, itIT, ptBR, zhTW]
+Locales\deDE.lua [AllowLoadTextLocale deDE]
+Locales\esES.lua [AllowLoadTextLocale esES]
+Locales\esMX.lua [AllowLoadTextLocale esMX]
+Locales\frFR.lua [AllowLoadTextLocale frFR]
+Locales\itIT.lua [AllowLoadTextLocale itIT]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
+Locales\ptBR.lua [AllowLoadTextLocale ptBR]
+Locales\ruRU.lua [AllowLoadTextLocale ruRU]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
 
 # Utilities
 Data\ClassColors.lua
 Utils\ClassUtils.lua
 Utils\BrokerUtils.lua
-Utils\Encoding.lua
-Utils\ProfileCodec.lua
 Utils\BufferedEditBox.lua
 Utils\FriendNotes.lua
 Utils\FriendActions.lua
@@ -52,7 +58,6 @@ Utils\FontManager.lua
 Utils\WindowGeometry.lua
 Utils\ColorManager.lua
 Utils\AnimationHelpers.lua
-Utils\PerformanceMonitor.lua
 
 # Data
 Data\ConnectedRealms.lua
@@ -64,6 +69,7 @@ UI\FrameInitializer.lua
 # Modules
 Modules\StreamerMode.lua
 Modules\HouseListProxy.lua [AllowLoadGameType mainline]
+Data\SkinColors.lua
 Modules\ThemePalette.lua
 Modules\Database.lua
 Modules\TitleFriendNotes.lua
@@ -83,26 +89,16 @@ Modules\Groups.lua
 Modules\RecentlyAdded.lua
 Modules\FriendsList.lua
 Modules\ClassIconPacks.lua [AllowLoadGameType mainline]
-Modules\TableView.lua [AllowLoadGameType mainline]
-Modules\TableSettings.lua [AllowLoadGameType mainline]
-Modules\FriendLevelDiagnostics.lua
 Modules\WhoSearches.lua
 Modules\WhoFrame.lua
 Modules\IgnoreList.lua
 Modules\RecentAllies.lua [AllowLoadGameType mainline]
 Modules\GuildActions.lua
 Modules\MenuSystem.lua
-Modules\FeatureHints.lua
-Modules\NicknameHints.lua
-Modules\FriendTagHints.lua
-Modules\NewGroupHints.lua
-Modules\FavoriteHints.lua
 Modules\NativeFriendMenu.lua
 Modules\MenuBridge.lua
 Modules\QuickFilters.lua
-Modules\Broker.lua
 Modules\GuildRosterData.lua
-Modules\GuildBroker.lua
 Modules\GuildFrame.lua
 Modules\SettingsComponents.lua
 Modules\AutoRaidAssist.lua
@@ -111,17 +107,14 @@ Modules\Settings.lua
 Modules\LegacySettingsStyle.lua
 Modules\NoteSync.lua
 Modules\GlobalSync.lua
-Modules\Dialogs.lua
-Modules\RAF.lua [AllowLoadGameType mainline]
+Modules\Interactions.lua
 Modules\RaidFrame.lua
 Modules\GuildDetails.lua [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
-BetterFriendlist_QuickJoin.xml [AllowLoadGameType mainline]
 Modules\QuickJoin.lua [AllowLoadGameType mainline]
+# Skins and integrations
 Modules\AtrocitySkin.lua
 Modules\ThemeManager.lua
 Modules\ScrollbarStyle.lua
-Modules\SkinEngine.lua
-Modules\DarkTheme.lua
 Modules\AppearanceOnboarding.lua [AllowLoadGameType mainline]
 Modules\Compat_NorthernSkyRaidTools.lua [AllowLoadGameType mainline]
 Modules\Compat_GlobalIgnoreList.lua
@@ -133,17 +126,13 @@ Modules\FontFix.lua
 UI\NativeFriendMenu.xml
 UI\NewFeatureBadge.xml
 UI\RaidFrameCallbacks.lua
-UI\QuickJoinCallbacks.lua [AllowLoadGameType mainline]
 
 # Legacy
 BetterFriendlist.lua
+Modules\DeferredViews.lua
 BetterFriendlist.xml [AllowLoadGameType mainline]
 BetterFriendlist_Modern.xml [AllowLoadGameType mainline]
 BetterFriendlist_Classic.xml [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
 BetterFriendlist_InviteTemplates.xml
-BetterFriendlist_Tooltip.lua
 
 # Settings
-BetterFriendlist_Settings.lua
-BetterFriendlist_Settings.xml [AllowLoadGameType mainline]
-BetterFriendlist_Settings_Classic.xml [AllowLoadGameType vanilla, tbc, wrath, cata, mists]

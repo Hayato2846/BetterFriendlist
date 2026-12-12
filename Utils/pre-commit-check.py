@@ -24,7 +24,9 @@ LOCALE_FILES = list((ADDON_ROOT / "Locales").glob("*.lua"))
 
 # Changelog files
 CHANGELOG_MD = ADDON_ROOT / "CHANGELOG.md"
-CHANGELOG_LUA = ADDON_ROOT / "Modules" / "Changelog.lua"
+CHANGELOG_LUA = ADDON_ROOT / "BetterFriendlist_Settings" / "Modules" / "ReleaseNotes.lua"
+CHANGELOG_INDEX_LUA = ADDON_ROOT / "Modules" / "Changelog.lua"
+RELEASE_HEADING = re.compile(r'^## \[([\w.\-]+)\](?:[ \t]*-[ \t]*.+|[ \t]*)$', re.M)
 
 # Number of versions to keep
 MAX_VERSIONS = 10
@@ -33,8 +35,8 @@ MAX_VERSIONS = 10
 class ChangelogCleaner:
     """Trims changelog files to keep only the N most recent versions."""
     
-    # Regex pattern for version headers: ## [X.X.X] - YYYY-MM-DD or ## [DRAFT]
-    VERSION_PATTERN = re.compile(r'^## \[([^\]]+)\]')
+    # Keep the draft in addition to the retained published versions.
+    VERSION_PATTERN = re.compile(r'^## \[(\d+\.\d+\.\d+)\]')
     
     def __init__(self, max_versions: int = MAX_VERSIONS):
         self.max_versions = max_versions
@@ -141,6 +143,23 @@ class ChangelogCleaner:
         removed_count = len(version_positions) - self.max_versions
         self.cleaned_count += 1
         return True, f"CHANGELOG.md trimmed: kept {self.max_versions} versions, removed {removed_count}"
+
+    def sync_release_index(self) -> bool:
+        versions = RELEASE_HEADING.findall(CHANGELOG_MD.read_text(encoding="utf-8"))
+        index = "\n".join(f'\t"{version}",' for version in versions)
+        current = CHANGELOG_INDEX_LUA.read_text(encoding="utf-8")
+        generated, replacements = re.subn(
+            r"(?ms)^local RELEASE_VERSIONS = \{\n.*?^\}",
+            "local RELEASE_VERSIONS = {\n" + index + "\n}",
+            current,
+        )
+        if not versions or replacements != 1:
+            raise ValueError("Missing changelog release headings or generated release index")
+        if generated == current:
+            return False
+        CHANGELOG_INDEX_LUA.write_text(generated, encoding="utf-8")
+        self.cleaned_count += 1
+        return True
     
     def trim_changelog_lua(self) -> tuple[bool, str]:
         """
@@ -210,6 +229,10 @@ class ChangelogCleaner:
         messages.append(f"{'[SYNCED]' if synced_lua else '[OK]'} {msg_sync}")
         if synced_lua:
             staged_files.append(str(CHANGELOG_LUA))
+
+        if self.sync_release_index():
+            staged_files.append(str(CHANGELOG_INDEX_LUA))
+            messages.append("[SYNCED] Changelog release headings")
 
         changed_lua, msg_lua = self.trim_changelog_lua()
         messages.append(f"{'[CLEANED]' if changed_lua else '[OK]'} {msg_lua}")

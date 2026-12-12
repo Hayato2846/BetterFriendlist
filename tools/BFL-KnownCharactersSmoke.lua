@@ -210,7 +210,7 @@ check(not known.dialog.shown, "Combat entry hides only the addon-owned editor")
 combat = false
 local root = { CreateButton = function(self, _, callback) self.callback = callback end }
 check(known:PopulateMenu(root, friend), "Own friend menus expose known characters")
-local menuBlock = between(read("BetterFriendlist.lua"), '\t\t\t\tlocal KnownCharacters = BFL:GetModule("KnownCharacters")', '\t\t\t\tlocal ContactMemory = BFL:GetModule("ContactMemory")')
+local menuBlock = between(read("BetterFriendlist_Interactions/Modules/NativeMenuActions.lua"), 'local KnownCharacters = BFL:GetModule("KnownCharacters")', 'local ContactMemory = BFL:GetModule("ContactMemory")')
 env.hasBFLFriend, env.friendData = false, secret
 env.rootDescription = setmetatable({}, { __index = function() error("Native/protected menu mutated") end })
 execute(menuBlock, "Native menu exclusion")
@@ -261,20 +261,6 @@ check(known:ShowDialog(nil, true), "Private data can be erased even with the fea
 known.dialog.save.scripts.OnClick()
 equal(next(known:GetStore(false).contacts), nil, "The real confirmation callback forgets all data")
 
-local controls, groups = {}, {}
-known:RegisterSettingsDesignerControls({ RegisterGroup = function(_, _, data) groups[data.id] = data end,
-	RegisterControl = function(_, _, data) controls[data.id] = data end })
-equal(controls["knownCharacters.enabled"].default, false, "Settings have an opt-in master toggle")
-equal(controls["knownCharacters.observeBattleNet"].default, false, "Observation has a separate opt-in control")
-for _, control in pairs(controls) do
-	check(not control.key and control.getValue ~= nil or control.type == "button", "Nested settings use callbacks, not dotted DB keys")
-	equal(control.groupTitle, BFL.L.KC_TITLE, "Every control preserves its localized section title")
-end
-controls["knownCharacters.enabled"].setValue(true)
-check(known:IsEnabled(), "The production settings setter enables the feature")
--- The legacy settings UI is the default, so configuration cannot depend on
--- enabling Settings Center beta. Exercise its real registration and callbacks.
-known:SetSetting("enabled", false)
 known:SetSetting("maxTooltipCharacters", 3)
 local legacy, frames, parent = {}, {}, {}
 local function component(kind, host, config)
@@ -328,7 +314,7 @@ combat = false
 legacy[6].callback(); known.dialog.save.scripts.OnClick()
 equal(known:GetStore(false).observeBattleNet, false, "Legacy erase callback revokes automatic observation")
 BFL.ForceRefreshFriendsList = originalRefresh
-local legacyIntegration = between(read("BetterFriendlist_Options/Modules/SettingsTabs.lua"), '\tlocal KnownCharacters = BFL:GetModule("KnownCharacters")\n', '\tComponents:AnchorChain(allFrames, -5)')
+local legacyIntegration = between(read("BetterFriendlist_Settings/Modules/SettingsTabs.lua"), '\tlocal KnownCharacters = BFL:GetModule("KnownCharacters")\n', '\tFinishControlBuild(tab)')
 env.tab, env.Components, env.allFrames = parent, components, {}
 execute(legacyIntegration, "Legacy settings integration")
 equal(#env.allFrames, 6, "The default settings tab actually registers the known-character section")
@@ -387,11 +373,12 @@ env.CopyTable = function(value)
 	if type(value) ~= "table" then return value end
 	local result = {}; for key, child in pairs(value) do result[key] = env.CopyTable(child) end; return result
 end
-execute(read("Utils/Encoding.lua"), "Encoding")
-execute(read("Utils/ProfileCodec.lua"), "ProfileCodec")
+execute(read("BetterFriendlist_Settings/Utils/Encoding.lua"), "Encoding")
+execute(read("BetterFriendlist_Settings/Utils/ProfileCodec.lua"), "ProfileCodec")
 execute(read("Modules/Database.lua"), "Database")
 execute(read("Modules/Groups.lua"), "Groups")
 local settings = execute(read("Modules/Settings.lua"), "Settings")
+execute(read("BetterFriendlist_Settings/Modules/ProfileTransfer.lua"), "ProfileTransfer")
 BFL.modules.DB:Initialize()
 env.BetterFriendlistDB.bnetUIDMigrationDone_v2 = true
 env.BetterFriendlistDB.wowUIDMigrationDone_v1 = true
@@ -482,6 +469,14 @@ equal(known:GetEntries(history)[1].lastSeen, stamp, "Manual links record the act
 for _, value in ipairs({ "Mage", "Human", "55", "Alliance", "City: Lower Ward" }) do
 	check(table.concat(known:GetTooltipLines(history), "\n"):find(value, 1, true), "Tooltip shows " .. value)
 end
+local historyOwner = known:FindOwner(history)
+local saved = known:GetStore(false).contacts[historyOwner].characters
+local savedCharacter, searchVersion = saved["souvenir-blackrock"], BFL.KnownCharactersSearchVersion
+stamp = stamp + 1
+known:ObserveAccount({ battleTag = history.battleTag, gameAccountInfo = snapshot })
+equal(saved["souvenir-blackrock"], savedCharacter, "An unchanged sighting reuses the saved entry")
+equal(savedCharacter.lastSeen, stamp, "An unchanged sighting still advances lastSeen")
+equal(BFL.KnownCharactersSearchVersion, searchVersion, "Updating lastSeen leaves the name search index valid")
 stamp = stamp + 10
 snapshot.className, snapshot.raceName, snapshot.characterLevel = "", secret, 56
 snapshot.factionName, snapshot.areaName = nil, "|Kprotected|k"
@@ -526,13 +521,19 @@ complete = known:BeginIndexedObservation(batch, 2)
 current = { battleTag = batch.battleTag, bnetAccountID = 58, gameAccountInfo = snapshot }
 check(complete and not complete({ game("WrongSeat") }), "A changed account ID invalidates all additional rows")
 equal(#known:GetEntries(history), 2, "A rejected batch leaves the history unchanged")
-current.bnetAccountID, current.battleTag = 57, "Other#9876"
+current = batch
+complete = known:BeginIndexedObservation(batch, 2)
+current = { battleTag = "Other#9876", bnetAccountID = batch.bnetAccountID, gameAccountInfo = snapshot }
+check(complete and not complete({ game("WrongContact") }), "A different BattleTag rejects a batch even when its session ID matches")
 equal(known:BeginIndexedObservation(batch, 2), nil, "A reused index with a different tag fails before reading additional rows")
 current = batch
 complete = known:BeginIndexedObservation(batch, 2)
 current = secret
 check(complete and not complete({ game("Hidden") }), "An opaque identity cannot authorize a persisted association")
 current = batch
+complete = known:BeginIndexedObservation(batch, 2)
+check(complete and complete({ secret, secondary }), "A matching batch skips protected game records and still observes readable rows")
+equal(#known:GetEntries(history), 2, "Protected game data does not produce a history entry")
 streamer = true
 local before = lookups
 equal(known:BeginIndexedObservation(batch, 2), nil, "Streamer Mode prevents additional reads")

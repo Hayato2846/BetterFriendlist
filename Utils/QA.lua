@@ -1,0 +1,3 @@
+local _, BFL = ...
+
+BFL.IsQABuild = true

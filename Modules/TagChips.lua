@@ -313,6 +313,18 @@ local function HideRow(row)
 	end
 end
 
+function TagChips:ReleaseRenderedRow(row)
+	for _, chip in ipairs(row.chips or {}) do
+		chip._bflVisualProfile, chip._bflVisualLabel = nil, nil
+		chip.label:SetText("")
+	end
+end
+
+function TagChips:ReleaseWindowRowData()
+	self.rowDataByFriend, self.scalarRowCache, self.transientRowDataByFriend = nil, nil, nil
+	self.rowDataByFriendCount = 0
+end
+
 local SECRET_FRIEND_IDENTITY_PART = {}
 
 local function GetFriendIdentityPart(value)
@@ -901,6 +913,7 @@ function TagChips:GetRowData(friend, friendsList, groupId)
 	local data
 	local tagsAssignmentVersion
 	local useFriendCache = type(friend) == "table" and persistentCacheKey == nil
+	local transientGroupCache
 
 	if persistentCacheKey then
 		if not self.rowDataByFriend then
@@ -925,8 +938,13 @@ function TagChips:GetRowData(friend, friendsList, groupId)
 			return data
 		end
 	elseif useFriendCache then
-		friend._bflTagChipsRowDataByGroup = friend._bflTagChipsRowDataByGroup or {}
-		data = friend._bflTagChipsRowDataByGroup[groupCacheKey]
+		self.transientRowDataByFriend = self.transientRowDataByFriend or setmetatable({}, { __mode = "k" })
+		transientGroupCache = self.transientRowDataByFriend[friend]
+		if not transientGroupCache then
+			transientGroupCache = {}
+			self.transientRowDataByFriend[friend] = transientGroupCache
+		end
+		data = transientGroupCache[groupCacheKey]
 		local matches
 		matches, tagsAssignmentVersion = RowDataMatches(
 			data,
@@ -997,8 +1015,8 @@ function TagChips:GetRowData(friend, friendsList, groupId)
 			end
 		end
 		self.rowDataByFriend[persistentCacheKey] = data
-	elseif useFriendCache then
-		friend._bflTagChipsRowDataByGroup[groupCacheKey] = data
+	elseif transientGroupCache then
+		transientGroupCache[groupCacheKey] = data
 	else
 		local cacheKey = friend
 		if type(cacheKey) ~= "string" and type(cacheKey) ~= "number" then

@@ -1485,181 +1485,6 @@ local function RegisterBuiltInTests()
 		end,
 	})
 
-	TS:RegisterTest("settings", "SettingsDesigner_CompatibilityContracts", {
-		description = "Modern Settings Center controls must map to supported runtime settings and stable defaults",
-		action = function(V)
-			local SettingsDesigner = BFL:GetModule("SettingsDesigner")
-			local ThemePalette = BFL:GetModule("ThemePalette")
-			if not SettingsDesigner or not ThemePalette then
-				V:Skip("SettingsDesigner or ThemePalette not loaded")
-				return
-			end
-
-			local settingsApp = SettingsDesigner:Register()
-			local controls = settingsApp and settingsApp.controlsByID
-			V:Assert(type(controls) == "table", "Settings Center controls should be registered")
-			V:AssertEqual(settingsApp.opts.dropdownStyle, "themed", "Settings Center dropdowns should use the modern themed style")
-			V:AssertEqual(settingsApp.opts.inputStyle, "themed", "Settings Center inputs should use the modern themed style")
-			V:AssertEqual(settingsApp.opts.sidePanel, false, "Settings Center should use full-width feature pages")
-			V:AssertEqual(settingsApp.opts.defaultControlColumns, 2, "Settings Center should default to a two-column control grid")
-			V:Assert(settingsApp.opts.sidebar.featureNavigation == true, "Settings Center should expose direct feature navigation")
-			V:Assert(settingsApp.opts.sidebar.search == true, "Settings Center feature navigation should retain search")
-			V:AssertType(settingsApp.opts.settingRowStyle, "function", "Settings Center should choose its row style per page")
-			V:AssertEqual(
-				settingsApp.opts.settingRowStyle(settingsApp, { selectedPageID = "friends.display" }),
-				"matrix",
-				"Regular Settings Center pages should use matrix rows"
-			)
-			V:AssertEqual(
-				settingsApp.opts.settingRowStyle(settingsApp, { selectedPageID = "advanced.tools" }),
-				"standard",
-				"Advanced Tools should preserve descriptive rows for dependency warnings"
-			)
-
-			local namePreset = controls and controls.nameFormatPreset
-			V:AssertNotNil(namePreset, "Name format preset control should exist")
-			local expectedPresets = {
-				"default",
-				"battletag",
-				"battletag_only",
-				"nickname",
-				"character",
-				"name_only",
-				"custom",
-			}
-			for index, value in ipairs(expectedPresets) do
-				V:AssertEqual(namePreset.orderList[index], value, "Name preset order should only contain supported values")
-				V:AssertNotNil(namePreset.list[value], "Supported name preset should have a label: " .. value)
-			end
-			V:AssertNil(namePreset.list.name_nickname, "Removed name_nickname preset must not be offered")
-			V:AssertNil(namePreset.list.name_note, "Removed name_note preset must not be offered")
-			V:AssertNil(namePreset.list.name_battletag, "Removed name_battletag preset must not be offered")
-
-			V:AssertNil(controls.showNoteIcon, "Settings Center must not expose the unimplemented note icon setting")
-			V:AssertNil(controls.guildBrokerTooltipMode, "Settings Center must not expose the unused guild tooltip mode")
-			V:AssertNil(controls.guildTabEnableProfessions, "Guild profession filters should not require a Settings toggle")
-			V:AssertNil(controls.guildTabShowNews, "Guild News should not require a Settings toggle")
-			V:AssertNil(controls.guildTabOpenDetailsOnDoubleClick, "Guild Settings should not expose the redundant native detail action")
-
-			local privateNotesPage = settingsApp.GetPage and settingsApp:GetPage("privacy.notes")
-			V:AssertNotNil(privateNotesPage, "Private Notes should have a standard Privacy page")
-			V:AssertNil(privateNotesPage.visibleWhen, "Private Notes page should not depend on Beta Features")
-			V:AssertNotNil(controls["contactMemory.enabled"], "Private Notes should expose its dedicated feature toggle")
-			V:AssertNil(
-				controls["contactMemory.enabled"].visibleWhen,
-				"Private Notes toggle should not depend on Beta Features"
-			)
-
-			if BFL.HasSecretValues == true then
-				local bridgeControl = controls.externalMenuBridgeEnabled
-				V:AssertNotNil(bridgeControl, "External Menu Bridge should expose a stable Tools control")
-				V:AssertEqual(bridgeControl.pageID, "advanced.tools", "External Menu Bridge should live on the stable Tools page")
-				V:AssertEqual(bridgeControl.default, true, "External Menu Bridge should default to enabled")
-				V:AssertType(bridgeControl.isEnabled, "function", "External Menu Bridge should track companion addon availability")
-				if not bridgeControl.isEnabled() then
-					V:AssertEqual(bridgeControl.alwaysShowDescription, true, "Disabled bridge warnings should remain visible in Compact density")
-					V:AssertType(bridgeControl.descriptionColor, "table", "Disabled bridge warnings should use an explicit warning color")
-				end
-			end
-
-			local friendTagsPage = settingsApp.GetPage and settingsApp:GetPage("groups.friendtags")
-			V:AssertNotNil(friendTagsPage, "Friend Tags should have a standard Settings Center page")
-			V:AssertNil(friendTagsPage.visibleWhen, "Friend Tags page should not depend on Beta Features")
-			V:AssertNotNil(controls["friendTags.enabled"], "Friend Tags should expose its dedicated feature toggle")
-			V:AssertNil(
-				controls["friendTags.enabled"].parentCheck,
-				"Friend Tags toggle should not depend on the global Beta Features switch"
-			)
-			V:AssertNil(controls["friendTags.tagList"], "Tag management should live only in the dedicated editor")
-			V:AssertNotNil(controls["friendTags.showMenuTagCounts"], "Menu count settings should remain available")
-			V:AssertNotNil(controls["friendTags.chipsPerLine"], "Per-line chip limits should be mirrored in Settings Center")
-			V:AssertNotNil(controls["friendTags.chipIconSize"], "Chip icon size should be mirrored in Settings Center")
-			V:AssertNotNil(controls["friendTags.chipFont"], "Chip font should be mirrored in Settings Center")
-			V:AssertNotNil(controls["friendTags.chipFontSize"], "Chip font size should be mirrored in Settings Center")
-			V:AssertNotNil(controls["friendTags.chipFontFlags"], "Chip font flags should be mirrored in Settings Center")
-			V:AssertNotNil(controls["friendTags.fullWidthTagRows"], "Full-width tag rows should be mirrored in Settings Center")
-			V:AssertNotNil(controls["friendTags.hideDynamicGroupTagChip"], "Dynamic group chip hiding should be mirrored in Settings Center")
-			V:AssertNotNil(
-				controls["friendTags.hideAllDynamicGroupTagChips"],
-				"All-chip dynamic group hiding should be mirrored in Settings Center"
-			)
-			V:AssertEqual(controls["friendTags.chipsPerLine"].default, 3, "Per-line chips should default to three")
-			V:AssertEqual(controls["friendTags.maxRowChips"].max, 20, "Settings Center should allow up to 20 row chips")
-			V:AssertEqual(controls["friendTags.chipsPerLine"].max, 20, "Settings Center should allow up to 20 chips per line")
-			V:AssertEqual(controls["friendTags.chipIconSize"].default, 11, "Chip icon size should default to 11")
-			V:AssertEqual(controls["friendTags.chipFont"].default, "Friz Quadrata TT", "Chip font should use the standard BFL default")
-			V:AssertEqual(controls["friendTags.chipFontSize"].default, 10, "Chip font size should default to 10")
-			V:AssertEqual(controls["friendTags.chipFontFlags"].type, "multidropdown", "Chip font flags should support multiple compatible flags")
-			V:Assert(controls["friendTags.chipFontFlags"].default.SLUG, "Chip font flags should retain locale-safe slug rendering by default")
-			V:AssertEqual(controls["friendTags.fullWidthTagRows"].default, false, "Full-width tag rows should default to disabled")
-			local syncControl = controls["friendTags.syncLocalBlizzard"]
-			V:AssertNotNil(syncControl, "Legacy Blizzard-tag handoff should remain available when needed")
-			V:AssertType(
-				syncControl.visibleWhen,
-				"function",
-				"Legacy Blizzard-tag handoff should only appear when migration data exists"
-			)
-
-			local darkDefaults = ThemePalette:GetDefaultDarkSettings()
-			local customDefaults = ThemePalette:GetDefaultCustomSettings()
-			for _, key in ipairs({
-				"windowOpacity",
-				"popupOpacity",
-				"listOpacity",
-				"controlOpacity",
-				"hoverStrength",
-				"selectionStrength",
-				"borderStrength",
-				"avatarVisibility",
-			}) do
-				V:AssertEqual(controls["dark." .. key].default, darkDefaults[key], "Dark theme default should be canonical: " .. key)
-				V:AssertEqual(controls["custom." .. key].default, customDefaults[key], "Custom theme default should be canonical: " .. key)
-			end
-
-			V:AssertNil(controls.simpleMode.visibleWhen, "Simple Mode should be available in both Modern and Legacy")
-			V:AssertNil(controls.simpleModeShowSearch.visibleWhen, "Simple Mode search should be available in Modern and Legacy")
-			V:AssertNil(controls.fontFriendName.visibleWhen, "Friend name font should remain available in both styles")
-			for _, controlID in ipairs({
-				"fontTabText",
-				"fontSizeTabText",
-				"fontOutlineTabText",
-				"fontShadowTabText",
-				"fontColorTabText",
-			}) do
-				V:AssertType(controls[controlID].visibleWhen, "function", "Every Tabs Text control should be style-gated")
-			end
-			local friendTabsPage = settingsApp.GetPage and settingsApp:GetPage("friends.tabs")
-			V:AssertNotNil(friendTabsPage, "Modern Friend Tabs page should remain registered")
-			V:AssertType(friendTabsPage.visibleWhen, "function", "Modern Friend Tabs page should remain style-gated")
-			local FriendsUI = SettingsDesigner:GetFriendsUI()
-			if FriendsUI and FriendsUI.IsModernActive then
-				local oldIsModernActive = FriendsUI.IsModernActive
-				local oldIsRetail = BFL.IsRetail
-				local ok, err = pcall(function()
-					BFL.IsRetail = true
-					FriendsUI.IsModernActive = function()
-						return true
-					end
-					V:Assert(not controls.fontTabText.visibleWhen(), "Tabs Text should be hidden for Modern UI")
-					V:Assert(friendTabsPage.visibleWhen(), "Friend Tabs page should be shown for Modern UI")
-					FriendsUI.IsModernActive = function()
-						return false
-					end
-					V:Assert(controls.fontTabText.visibleWhen(), "Tabs Text should be shown for Legacy UI")
-					V:Assert(not friendTabsPage.visibleWhen(), "Friend Tabs page should be hidden for Legacy UI")
-				end)
-				FriendsUI.IsModernActive = oldIsModernActive
-				BFL.IsRetail = oldIsRetail
-				if not ok then
-					error(err, 0)
-				end
-			end
-			V:AssertEqual(controls.friendsFrameStyle.type, "custom", "Style selector should own per-option capability state")
-			V:AssertType(controls.friendsFrameStyle.render, "function", "Style selector should provide its host renderer")
-			V:AssertEqual(controls.friendsFrameStyle.refreshOnChange, true, "Style changes should refresh Settings visibility")
-		end,
-	})
-
 	TS:RegisterTest("ui", "SearchBox_NativeStateUpdatesBeforeBFLSearch", {
 		description = "Retail and Classic search boxes run Blizzard placeholder/Clear-state logic before BFL filtering",
 		action = function(V)
@@ -1849,10 +1674,16 @@ local function RegisterBuiltInTests()
 				V:Skip("Settings components are not loaded")
 				return
 			end
+			BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
+			if not Settings.ShowGroupCountColorPicker then
+				V:Skip("Settings panel is not available")
+				return
+			end
 
 			local parent = CreateFrame("Frame", nil, UIParent)
 			parent:Hide()
 			local countTarget, countReset, arrowTarget, arrowReset
+			V:AssertTrue(BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON), "Settings controls should load")
 			local row = Components:CreateListItem(
 				parent,
 				"Swatch Test",
@@ -2270,10 +2101,10 @@ local function RegisterBuiltInTests()
 		description = "Changelog opens in settings",
 		action = function(V)
 			local Settings = BFL:GetModule("Settings")
-			local review = BFL:GetModule("LegacySettingsReview")
-			local designer = BFL:GetModule("SettingsDesigner")
+			-- The first open may load the Settings addon.
 			Settings:ShowChangelog()
-			V:Assert((review.active and review.home:IsShown()) or designer:IsShown(), "Settings should show the changelog")
+			local review = BFL:GetModule("LegacySettingsReview")
+			V:Assert(review and review.active and review.home:IsShown(), "Settings should show the changelog")
 			Settings:Hide()
 		end,
 	})
@@ -2400,98 +2231,6 @@ local function RegisterBuiltInTests()
 
 				ContactMemory:SetEnabled(false)
 				V:Assert(ContactMemory:IsEnabled() == false, "Contact Memory toggle should disable the feature")
-			end)
-		end,
-	})
-
-	TS:RegisterTest("data", "ContactMemory_SettingsDesignerControls", {
-		description = "Contact Memory should register explicit Settings Center controls without dotted DB keys",
-		action = function(V)
-			WithTemporaryDatabase({
-				enableBetaFeatures = true,
-				contactMemory = {
-					enabled = false,
-				},
-			}, function(tempDB)
-				local ContactMemory = BFL:GetModule("ContactMemory")
-				V:AssertNotNil(ContactMemory, "ContactMemory module should exist")
-
-				local fakeApp = {
-					pagesByID = {
-						["privacy.notes"] = {},
-					},
-					groups = {},
-					controls = {},
-					GetPage = function(self, pageID)
-						return self.pagesByID[pageID]
-					end,
-					RegisterGroup = function(self, pageID, data)
-						self.groups[data.id] = data
-						data.pageID = pageID
-						return data
-					end,
-					RegisterControl = function(self, pageID, data)
-						self.controls[data.id] = data
-						data.pageID = pageID
-						return data
-					end,
-				}
-
-				V:Assert(
-					ContactMemory:RegisterSettingsDesignerControls(fakeApp),
-					"RegisterSettingsDesignerControls should register controls"
-				)
-				V:AssertNotNil(fakeApp.groups.contactMemory, "Contact Memory settings group should be registered")
-				V:AssertEqual(
-					fakeApp.groups.contactMemory.title,
-					(BFL.L and BFL.L.CONTACT_MEMORY_TITLE) or "Private Notes",
-					"Contact Memory group should keep the localized title"
-				)
-
-				local enableControl = fakeApp.controls["contactMemory.enabled"]
-				local tooltipControl = fakeApp.controls["contactMemory.showTooltipSection"]
-				local streamerControl = fakeApp.controls["contactMemory.hideInStreamerMode"]
-				V:AssertNotNil(enableControl, "Enable control should be registered")
-				V:AssertNotNil(tooltipControl, "Tooltip control should be registered")
-				V:AssertNotNil(streamerControl, "Streamer Mode control should be registered")
-				V:AssertEqual(enableControl.pageID, "privacy.notes", "Private Notes should use its stable Privacy page")
-				V:AssertNil(enableControl.visibleWhen, "Private Notes should not depend on Beta Features")
-				V:AssertEqual(
-					enableControl.groupTitle,
-					(BFL.L and BFL.L.CONTACT_MEMORY_TITLE) or "Private Notes",
-					"Enable control should pass the localized group title"
-				)
-				V:AssertEqual(
-					tooltipControl.groupTitle,
-					(BFL.L and BFL.L.CONTACT_MEMORY_TITLE) or "Private Notes",
-					"Tooltip control should pass the localized group title"
-				)
-				V:AssertEqual(
-					streamerControl.groupTitle,
-					(BFL.L and BFL.L.CONTACT_MEMORY_TITLE) or "Private Notes",
-					"Streamer control should pass the localized group title"
-				)
-				V:AssertNil(enableControl.key, "Enable control should use explicit accessors instead of dotted keys")
-				V:AssertNil(tooltipControl.key, "Tooltip control should use explicit accessors instead of dotted keys")
-				V:AssertNil(streamerControl.key, "Streamer control should use explicit accessors instead of dotted keys")
-
-				enableControl.setValue(true)
-				V:AssertEqual(tempDB.contactMemory.enabled, true, "Enable control should update Contact Memory state")
-				V:AssertEqual(enableControl.getValue(), true, "Enable control getter should read Contact Memory state")
-
-				tooltipControl.setValue(false)
-				V:AssertEqual(
-					ContactMemory:GetSetting("showTooltipSection", true),
-					false,
-					"Tooltip control should update nested settings"
-				)
-
-				streamerControl.setValue(false)
-				V:AssertEqual(
-					ContactMemory:GetSetting("hideInStreamerMode", true),
-					false,
-					"Streamer control should update nested settings"
-				)
 			end)
 		end,
 	})
@@ -3354,6 +3093,7 @@ local function RegisterBuiltInTests()
 
 				capturedMulti = nil
 				local checkboxDropdownValue
+				V:AssertTrue(BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON), "Settings controls should load")
 				local row = Components:CreateCheckboxDropdown(parent, {
 					label = "Enabled",
 					initialValue = true,
@@ -4953,6 +4693,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "AutoRaidAssist_GuildCandidates", {
 		description = "Auto Raid Assist should suggest guild characters and add them as guild targets",
 		action = function(V)
+			V:AssertTrue(BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON), "Auto Raid Assist editor should load")
 			WithTemporaryDatabase({}, function()
 				local AutoRaidAssist = BFL:GetModule("AutoRaidAssist")
 				local FriendsList = BFL:GetModule("FriendsList")
@@ -5239,6 +4980,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "AutoRaidAssist_CandidateSourcePriority", {
 		description = "Auto Raid Assist should prioritize candidate sources and retain their colors in saved targets",
 		action = function(V)
+			V:AssertTrue(BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON), "Auto Raid Assist editor should load")
 			WithTemporaryDatabase({}, function()
 				local AutoRaidAssist = BFL:GetModule("AutoRaidAssist")
 				local FriendsList = BFL:GetModule("FriendsList")
@@ -5357,6 +5099,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("data", "AutoRaidAssist_GroupCandidates", {
 		description = "Auto Raid Assist should suggest current group and raid characters",
 		action = function(V)
+			V:AssertTrue(BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON), "Auto Raid Assist editor should load")
 			WithTemporaryDatabase({}, function()
 				local AutoRaidAssist = BFL:GetModule("AutoRaidAssist")
 				local FriendsList = BFL:GetModule("FriendsList")
@@ -5984,105 +5727,6 @@ local function RegisterBuiltInTests()
 				if not ok then
 					error(err, 2)
 				end
-			end)
-		end,
-	})
-
-	TS:RegisterTest("data", "AutoRaidAssist_SettingsDesignerControls", {
-		description = "Auto Raid Assist should register explicit Settings Center controls without dotted DB keys",
-		action = function(V)
-			WithTemporaryDatabase({}, function(tempDB)
-				local AutoRaidAssist = BFL:GetModule("AutoRaidAssist")
-				V:AssertNotNil(AutoRaidAssist, "AutoRaidAssist module should exist")
-				V:AssertType(
-					AutoRaidAssist.RenderSettingsPage,
-					"function",
-					"Auto Raid Assist should expose a shared settings renderer"
-				)
-
-				local fakeApp = {
-					groups = {},
-					controls = {},
-					RegisterGroup = function(self, pageID, data)
-						self.groups[data.id] = data
-						data.pageID = pageID
-						return data
-					end,
-					RegisterControl = function(self, pageID, data)
-						self.controls[data.id] = data
-						data.pageID = pageID
-						return data
-					end,
-				}
-
-				V:Assert(
-					AutoRaidAssist:RegisterSettingsDesignerControls(fakeApp, { pageID = "social.raid" }),
-					"RegisterSettingsDesignerControls should register controls"
-				)
-				V:AssertNotNil(fakeApp.groups.autoAssist, "Auto Raid Assist group should be registered")
-
-				local enableControl = fakeApp.controls["autoRaidAssist.enabled"]
-				local manageControl = fakeApp.controls["autoRaidAssist.manage"]
-				V:AssertNotNil(enableControl, "Enable control should be registered")
-				V:AssertNotNil(manageControl, "Manage button should be registered")
-				V:AssertNil(enableControl.key, "Enable control should use explicit accessors instead of dotted keys")
-				V:AssertEqual(
-					enableControl.groupTitle,
-					(BFL.L and BFL.L.AUTO_RAID_ASSIST_TITLE) or "Auto Raid Assist",
-					"Enable control should pass the localized group title"
-				)
-				V:AssertEqual(
-					manageControl.groupTitle,
-					(BFL.L and BFL.L.AUTO_RAID_ASSIST_TITLE) or "Auto Raid Assist",
-					"Manage control should pass the localized group title"
-				)
-
-				enableControl.setValue(true)
-				V:AssertEqual(tempDB.autoRaidAssist.enabled, true, "Enable control should update Auto Raid Assist state")
-				V:AssertEqual(enableControl.getValue(), true, "Enable control getter should read Auto Raid Assist state")
-
-				local detailApp = {
-					groups = {},
-					controls = {},
-					RegisterGroup = function(self, pageID, data)
-						self.groups[data.id] = data
-						data.pageID = pageID
-						return data
-					end,
-					RegisterControl = function(self, pageID, data)
-						self.controls[data.id] = data
-						data.pageID = pageID
-						return data
-					end,
-				}
-
-				V:Assert(
-					AutoRaidAssist:RegisterSettingsDesignerControls(detailApp, {
-						pageID = "social.raid.autoAssist",
-						groupID = "autoAssistDetails",
-						enabledControlID = "autoRaidAssist.enabled.detail",
-						includeManageButton = false,
-						includeEditor = true,
-						order = 100,
-						editorOrder = 110,
-					}),
-					"RegisterSettingsDesignerControls should register detail page controls"
-				)
-
-				local detailEnable = detailApp.controls["autoRaidAssist.enabled.detail"]
-				local detailEditor = detailApp.controls["autoRaidAssist.targetsEditor"]
-				V:AssertNotNil(detailEnable, "Detail page enable control should be registered")
-				V:AssertNotNil(detailEditor, "Detail page target editor control should be registered")
-				V:AssertNil(detailApp.controls["autoRaidAssist.manage"], "Detail page should not register a Manage button")
-				V:AssertEqual(detailEnable.type, "toggle", "Detail page enable control should use native toggle type")
-				V:AssertEqual(detailEditor.type, "custom", "Detail page target editor should use a custom control")
-				V:AssertNil(detailEnable.key, "Detail page enable control should use explicit accessors")
-				V:AssertEqual(detailEditor.trackCustomized, false, "Target editor should not count as a customized setting")
-				V:AssertType(detailEditor.render, "function", "Target editor should provide a LibSettingsDesigner renderer")
-				V:Assert(
-					detailEditor.getHeight() > AutoRaidAssist:GetSettingsPageHeight({ settingsCenter = true }),
-					"Target editor control height should include the LibSettingsDesigner row chrome"
-				)
 			end)
 		end,
 	})
@@ -9821,7 +9465,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("integration", "Dialogs_Register", {
 		description = "Dialogs should register StaticPopup dialogs",
 		action = function(V)
-			local Dialogs = BFL:GetModule("Dialogs")
+			local Dialogs = BFL:GetInteractionModule("Dialogs")
 			if not Dialogs then
 				V:Skip("Dialogs not loaded")
 				return
@@ -9928,6 +9572,7 @@ local function RegisterBuiltInTests()
 			return BFL.IsRetail
 		end,
 		action = function(V)
+			BFL:LoadSocialView("RecruitAFriendFrame")
 			local RAF = BFL:GetModule("RAF")
 			if not RAF or not RAF.GetNativeRecruitAFriendFrame or not RAF.EnforcePreviewRewardsSafety then
 				V:Skip("RAF compatibility helpers unavailable")
@@ -9986,6 +9631,7 @@ local function RegisterBuiltInTests()
 			return BFL.IsRetail
 		end,
 		action = function(V)
+			BFL:LoadSocialView("RecruitAFriendFrame")
 			local RAF = BFL:GetModule("RAF")
 			if not RAF or not RAF.BuildPreviewData then
 				V:Skip("RAF preview fixture not available")
@@ -10061,6 +9707,7 @@ local function RegisterBuiltInTests()
 	TS:RegisterTest("integration", "RAF_Guard_NoError", {
 		description = "RAF should guard when unavailable",
 		action = function(V)
+			BFL:LoadSocialView("RecruitAFriendFrame")
 			local RAF = BFL:GetModule("RAF")
 			if not RAF then
 				V:Skip("RAF not loaded")
@@ -14024,6 +13671,8 @@ function TestSuite:RegisterForeverQuickFilterTests()
 		action = function(V)
 			local registry = BFL:GetModule("FilterSortRegistry")
 			if not registry then V:Skip("FilterSortRegistry not loaded"); return end
+			if not registry.CreateCustomQuickFilter then BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON) end
+			if not registry.CreateCustomQuickFilter then V:Skip("FilterSortEditor not loaded"); return end
 			local originalDB, originalForever = BetterFriendlistDB, BFL.IsForever
 			local originalProject, originalCamelot, originalIsSecret = WOW_PROJECT_ID, WOW_PROJECT_CAMELOT, BFL.IsSecret
 			local secret = {}

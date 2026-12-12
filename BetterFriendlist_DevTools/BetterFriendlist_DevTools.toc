@@ -2,7 +2,7 @@
 ## Title: BetterFriendlist DevTools
 ## Notes: Test suite and preview mode for BetterFriendlist. Loaded on demand by /bfl test and /bfl preview.
 ## Author: Hayato2846
-## Version: 3.2.0
+## Version: 3.3.0
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## Dependencies: BetterFriendlist
 ## LoadOnDemand: 1
@@ -20,6 +20,8 @@
 ## Category-zhTW: 使用者介面
 
 Namespace.lua
+Modules\RaidFrameMocks.lua
+Modules\QuickJoinMocks.lua [AllowLoadGameType mainline]
 Modules\PreviewMode.lua
 TestData\TestConstants.lua
 TestData\CharacterNames.lua
@@ -29,4 +31,5 @@ TestData\EventSimulator.lua
 TestData\StateValidator.lua
 TestData\PerformanceBenchmark.lua
 TestData\RegressionTests.lua
+Modules\FriendsUITests.lua [AllowLoadGameType mainline]
 Modules\TestSuite.lua

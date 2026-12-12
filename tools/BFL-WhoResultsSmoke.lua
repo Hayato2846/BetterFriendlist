@@ -15,7 +15,7 @@ local source = fixtureFile:read("*a")
 fixtureFile:close()
 local stop = assert(source:find("\nfor _, flavor in ipairs", 1, true))
 local body = [=[
-local xml = readFile("BetterFriendlist.xml")
+local xml = readFile("BetterFriendlist_DirectoryViews/Views.xml")
 local scriptStart = assert(xml:find("BetterWhoFrame_OnLoad(self)", 1, true))
 local scripts = xml:sub(scriptStart)
 local onShow = assert(scripts:match("<OnShow>(.-)</OnShow>"))
@@ -34,6 +34,8 @@ local function renderFixture(flavor)
 	local env, who = s.env, s.who
 	s.BFL.HasModernScrollBox = not classic
 	s.BFL.IsClassic, s.BFL.IsClassicEra = classic, flavor == "classic_era"
+	assert(load(readFile("BetterFriendlist_DirectoryViews/WhoWindow.lua"), "@WhoWindow", "t", env))(
+		"BetterFriendlist_DirectoryViews", { BFL = s.BFL })
 	env.format = string.format
 	env.EventRegistry = { RegisterCallback = function() end, UnregisterCallback = function() end }
 	local data, provider = {}, { rows = {} }
@@ -45,9 +47,14 @@ local function renderFixture(flavor)
 		return { SetElementInitializer = function() end, SetElementExtentCalculator = function() end }
 	end
 	s.BFL.InitScrollBoxListWithScrollBar = function() end
+	local function actionButton()
+		return { SetText = function() end, Disable = function() end, Enable = function() end,
+			SetEnabled = function() end }
+	end
 	local frame = {
 		shown = true, IsShown = function(self) return self.shown end,
 		EditBox = textWidget(), ListInset = { Totals = textWidget() }, ScrollBar = {},
+		AddFriendButton = actionButton(), GroupInviteButton = actionButton(),
 		ScrollBox = { ClearAllPoints = function() end, SetPoint = function() end,
 			SetDataProvider = function() end },
 	}
@@ -127,6 +134,74 @@ local function case(name, callback)
 	cases = cases + 1
 	local ok, message = pcall(callback)
 	if not ok then failures[#failures + 1] = name .. ": " .. tostring(message) end
+end
+for _, flavor in ipairs({ "retail", "forever", "classic" }) do
+	case(flavor .. " creates the Who view only on its first visible selection", function()
+		local s = fixture(flavor)
+		local env, who = s.env, s.who
+		local source = flavor == "classic" and readFile("BetterFriendlist_DirectoryViews/Views_Classic.xml") or xml
+		local template = assert(source:match('<Frame name="BFLWhoFrameTemplate"[^>]+>'))
+		assert(template:find('virtual="true"', 1, true) and template:find('hidden="true"', 1, true))
+		assert(not source:find('name="$parentWhoFrame"', 1, true))
+		local script = assert(source:match("<OnLoad>([^<]*BetterWhoFrame_OnLoad%(self%)[^<]*)</OnLoad>"))
+		local onLoad = assert(load("local self = ...\n" .. script, "@Who frame template OnLoad", "t", env))
+		local created, shown, updated = 0, 0, 0
+		local loads = 0
+		function s.BFL:LoadDirectoryViews()
+			if not self.DeferredViewsReady then
+				assert(load(readFile("BetterFriendlist_DirectoryViews/WhoWindow.lua"), "@WhoWindow", "t", env))(
+					"BetterFriendlist_DirectoryViews", { BFL = self })
+				self.DeferredViewsReady = true
+				loads = loads + 1
+			end
+			return true
+		end
+		local parent = {
+			visible = false,
+			GetName = function() return "BetterFriendsFrame" end,
+			IsVisible = function(self) return self.visible end,
+		}
+		env.BetterFriendsFrame = parent
+		env.BetterWhoFrame_OnLoad = function(frame)
+			equal(parent.WhoFrame, frame, "the owner can see the view during its initialization")
+		end
+		env.BetterWhoFrame_Update = function() updated = updated + 1 end
+		env.CreateFrame = function(frameType, name, owner, inherits)
+			created = created + 1
+			equal(frameType, "Frame", "the runtime creates the Who frame")
+			equal(name, "BetterFriendsFrameWhoFrame", "the old widget name is preserved")
+			equal(owner, parent, "the view belongs to the friends window")
+			equal(inherits, "BFLWhoFrameTemplate", "the correct XML template is used")
+			local function disable(widget) widget.disabled = true end
+			local frame = {
+				GetParent = function() return owner end,
+				AddFriendButton = { Disable = disable, SetEnabled = function() end },
+				GroupInviteButton = { Disable = disable, SetEnabled = function() end },
+				Show = function() shown = shown + 1 end,
+			}
+			onLoad(frame)
+			assert(frame.AddFriendButton.disabled and frame.GroupInviteButton.disabled)
+			return frame
+		end
+		local entry = between(readFile("BetterFriendlist.lua"), "local function ShowChildFrame(", "local function HideChildFrame(")
+		local showPanel = assert(load(entry .. "\nreturn ShowWhoPanel", "@Who panel entry", "t", env))()
+		s:emit()
+		showPanel(parent, who)
+		equal(created, 0, "events and hidden selection leave the view unloaded")
+		equal(loads, 0, "hidden Who results do not request the view companion")
+		parent.visible, s.disabled = true, true
+		showPanel(parent, who)
+		equal(created, 0, "the game rule blocks first opening")
+		s.disabled = false
+		showPanel(parent, who)
+		local firstFrame = parent.WhoFrame
+		showPanel(parent, who)
+		equal(created, 1, "the frame is built once")
+		equal(loads, 1, "visible selections share the loaded view companion")
+		equal(parent.WhoFrame, firstFrame, "the same frame is reused")
+		equal(shown, 2, "both visible selections show the view")
+		equal(updated, 2, "both selections run the result render path")
+	end)
 end
 local waitTwoSeconds = "You must wait 2 seconds before using /who again."
 local waitMoment = "You must wait a moment longer before using /who again."
@@ -380,6 +455,36 @@ case("Who countdown observes button visibility", function()
 	s:advance(1.81)
 	check(replacement.enabled and builder.enabled and not s.who.cooldownTimer, "visible buttons recover at the original deadline")
 end)
+case("switching Who layouts reuses both builders", function()
+	local s = renderFixture("retail")
+	local who, style, creations = s.who, "modern", 0
+	local frame = s.frame
+	frame.EditBox = textWidget()
+	who.IsModernSearchBuilderEmbedded = function() return style == "modern" end
+	who.CreateSearchBuilder = function(self, owner)
+		creations = creations + 1
+		self.builder = { nameInput = textWidget(), guildInput = textWidget(), zoneInput = textWidget() }
+		self.builderFlyout = textWidget()
+		self.builderFlyout.IsShown = function(widget) return widget.shown == true end
+		self.builderToggle = textWidget()
+		self.builderWhoFrame, self.builderStyle, self.builderDocked = owner, style, false
+	end
+	who.SetBuilderDocked = function(self, docked) self.builderDocked = docked end
+	who.builder, who.builderFlyout, who.builderWhoFrame = nil, nil, nil
+	check(who:EnsureSearchBuilderForCurrentStyle(), "modern builder created")
+	local original = who.builder
+	who.builder.nameInput:SetText("test")
+	who.builderFlyout:Show()
+	for i = 1, 100 do
+		style = i % 2 == 0 and "modern" or "legacy"
+		check(who:EnsureSearchBuilderForCurrentStyle(), "builder restored for " .. style)
+	end
+	equal(creations, 2, "style switches create at most one frame tree per style")
+	equal(who.builder, original, "the original modern builder is reused")
+	equal(who.builder.nameInput:GetText(), "test", "switching layouts preserves the draft query")
+	check(who.builderFlyout:IsShown(), "an open flyout remains open after switching")
+end)
+
 for _, message in ipairs(failures) do io.stderr:write("FAIL: " .. message .. "\n") end
 assert(#failures == 0, ("Who results smoke: %d/%d cases failed"):format(#failures, cases))
 io.write(("Who results smoke: %d cases, %d checks passed (production Lua/XML; mocked client)\n"):format(cases, assertions))

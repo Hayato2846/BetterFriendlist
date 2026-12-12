@@ -9,6 +9,7 @@ local fixture = read(repo .. "/tools/BFL-BufferedEditBoxSmoke.lua")
 local boundary = assert(fixture:find("local box = EditBox()", 1, true))
 local body = [=[
 local L = setmetatable({}, { __index = function(_, key) return key end })
+BFL.L = L
 local settings, exported, imported = {}, string.rep("A", 193708), nil
 function settings:ExportSettings() return exported end
 function settings:ImportSettings(text) imported = text; return not self.reject, "test rejection" end
@@ -37,6 +38,18 @@ local function Widget(kind, parent)
 end
 env.CreateFrame = function(kind, _, parent) return Widget(kind, parent) end
 env.Components = { GetActionButtonTemplate = function(_, fallback) return fallback end }
+BFL.SettingsComponents = env.Components
+BFL.UI = { CONSTANTS = { SPACING_MEDIUM = 15 } }
+BFL.OPTIONS_ADDON = "BetterFriendlist_Settings"
+function BFL:GetModule(name) if name == "Settings" then return settings end end
+local companionLoads = 0
+function BFL:LoadOnDemandAddOn(name)
+	equal(name, self.OPTIONS_ADDON, "Profile dialogs load the Settings companion")
+	companionLoads = companionLoads + 1
+	local path = "BetterFriendlist_Settings/Modules/ProfileDialogs.lua"
+	assert(loadfile(repo .. "/" .. path, "t", env))(name, { BFL = self })
+	return true
+end
 -- Scrollbar construction is covered by the settings style smoke. These dialogs
 -- exercise the edit box attached to the scroll frame and its action callbacks.
 function settings:CreateSettingsScrollFrame(parent) return env.CreateFrame("ScrollFrame", nil, parent) end
@@ -51,6 +64,7 @@ local function Button(frame, text)
 	error("production button missing")
 end
 settings:ShowExportDialog()
+equal(companionLoads, 1, "The first profile dialog loads the companion")
 local exportFrame, exportBox = settings.exportFrame, settings.exportFrame.scrollFrame.editBox
 equal(exportBox.text, exported, "ShowExportDialog uses full controller replacement")
 equal(exportBox.maxLetters, 0, "export has no native letter limit")
@@ -63,7 +77,9 @@ local copied = exportBox.selection and exportBox.text:sub(exportBox.selection[1]
 exportBox:Fire("OnKeyUp", "C"); modifiers = {}
 equal(copied, exported, "native Ctrl+C can read the fully highlighted export")
 equal(exportFrame:IsShown(), false, "existing export Ctrl+C handler still closes the dialog")
+equal(exportFrame.pasteBuffer:GetText(), "", "closing export releases the serialized profile")
 settings:ShowImportDialog()
+equal(companionLoads, 1, "The import dialog reuses the loaded companion")
 local importFrame, importBox = settings.importFrame, settings.importFrame.scrollFrame.editBox
 equal(importBox.maxLetters, 0, "import has no native letter limit")
 equal(importBox.maxBytes, 0, "import has no independent native byte limit")
@@ -73,6 +89,7 @@ equal(importBox.maxInserted <= 256, true, "actual import dialog paste keeps nati
 Button(importFrame, L.SETTINGS_IMPORT_BTN):Fire("OnClick")
 equal(imported, exported, "actual import callback reads all 193708 bytes before deferred finish")
 equal(importFrame:IsShown(), false, "successful import callback still closes its dialog")
+equal(importFrame.pasteBuffer:GetText(), "", "closing import releases the serialized profile")
 settings:ShowImportDialog(); Flush()
 equal(importBox.text, "", "ShowImportDialog clears pending generations when reused")
 
@@ -91,7 +108,10 @@ settings:ShowImportDialog()
 Paste(importBox, string.rep("x", 300), nil, true)
 importBox:Fire("OnKeyDown", "ESCAPE"); importBox:Fire("OnEscapePressed")
 equal(importFrame:IsShown(), false, "existing import Escape handler still runs")
-equal(importBox.text, string.rep("x", 300), "Escape/hide finishes pending paste without losing content")
+equal(importBox.text, "", "Escape discards the canceled import from the native edit box")
+equal(importFrame.pasteBuffer:GetText(), "", "Escape releases pending chunks immediately")
+Flush()
+equal(importBox.text, "", "an expired paste callback cannot repopulate the closed frame")
 settings:ShowImportDialog(); Flush()
 equal(importBox.text, "", "old Escape paste callback cannot repopulate reopened import")
 settings:ShowExportDialog(); Paste(exportBox, string.rep("z", 300), nil, true)

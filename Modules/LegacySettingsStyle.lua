@@ -2,6 +2,16 @@
 local ADDON_NAME, BFL = ...
 local LegacySettingsStyle = BFL:RegisterModule("LegacySettingsStyle", {})
 
+function LegacySettingsStyle:ApplyModernSettingSelection(texture, alpha)
+	local ui = BFL:GetModule("FriendsUI")
+	if ui and ui:IsModernActive() and BFL.SetTextureOrAtlas(texture, "friends-card-selected") then
+		texture:SetVertexColor(1, 1, 1, alpha or 0.75)
+		texture:SetBlendMode("ADD")
+		return true
+	end
+	return false
+end
+
 function LegacySettingsStyle:RefreshPreview(preview, modern, palette)
 	if not preview then return end
 	local surface = preview.BFL_ModernSettingsSurface

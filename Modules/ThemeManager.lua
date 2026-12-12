@@ -273,6 +273,15 @@ function BFL:UsesDarkSkinTheme(theme)
 	return theme == "dark" or theme == "custom" or theme == "atrocity" or theme == "msuf"
 end
 
+-- The stock theme only uses the shared palette. Load the renderer for a built-in skin.
+function BFL:LoadBuiltinSkin(theme)
+	if not self:UsesDarkSkinTheme(theme) then return true end
+	if not (self:GetModule("SkinEngine") and self:GetModule("DarkTheme")) then
+		if not self:LoadOnDemandAddOn(self.BUILTIN_SKIN_ADDON) then return false end
+	end
+	return self:GetModule("SkinEngine") and self:GetModule("DarkTheme") ~= nil
+end
+
 function ThemeManager:Initialize()
 	if not self.eventCallbacksRegistered then
 		self.eventCallbacksRegistered = true
@@ -440,6 +449,10 @@ function ThemeManager:ApplyCurrentTheme(reason)
 	end
 	InvalidateEffectiveThemeCache()
 	local theme = BFL:GetEffectiveTheme()
+	if not BFL:LoadBuiltinSkin(theme) then
+		theme = "blizzard"
+		effectiveThemeCache = theme
+	end
 
 	self.pendingThemeApply = nil
 	self.pendingThemeReason = nil
@@ -500,10 +513,6 @@ function ThemeManager:ApplyCurrentTheme(reason)
 	if WhoFrame and WhoFrame.RefreshAccentColors then
 		WhoFrame:RefreshAccentColors()
 	end
-	local SettingsDesigner = BFL:GetModule("SettingsDesigner")
-	if SettingsDesigner and SettingsDesigner.ApplySkin then
-		SettingsDesigner:ApplySkin(reason or "theme-manager")
-	end
 
 	local ElvUISkin = BFL:GetModule("ElvUISkin")
 	local friendsUITheme = theme
@@ -523,6 +532,8 @@ function ThemeManager:ApplyCurrentTheme(reason)
 	end
 	local tagEditor = BFL:GetModule("FriendTagEditor")
 	if tagEditor then tagEditor:RefreshAppearance() end
+	local dialogs = BFL:GetModule("Dialogs")
+	if dialogs and dialogs.RefreshFriendLocalTimeAppearance then dialogs:RefreshFriendLocalTimeAppearance() end
 	local iconSelector = BFL:GetModule("IconSelector")
 	if iconSelector then iconSelector:RefreshAppearance() end
 	local FeatureHints = BFL:GetModule("FeatureHints")

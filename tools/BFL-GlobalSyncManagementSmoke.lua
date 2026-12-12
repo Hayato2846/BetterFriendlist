@@ -227,7 +227,7 @@ function Components:CreateCheckbox(parent, label, checked, onChange)
 end
 env.Settings, env.Components, env.L, env.BFL_LOCALE_ENUS = Settings, Components, BFL.L, BFL.L
 env.GetDB = function() return DB end
-env.NotifyLegacyReviewTabBuilt = function() end
+Settings.NotifyLegacyReviewTabBuilt = function() end
 env.HideComponentList = function(tab)
 	for _, frame in ipairs(tab.components or {}) do frame:Hide() end
 end
@@ -237,17 +237,26 @@ local templateFirst = assert(componentSource:find("function Components:GetAction
 local templateLast = assert(componentSource:find("local function ResizeActionButton(", templateFirst, true))
 assert(load(componentSource:sub(templateFirst, templateLast - 1), "@production settings button template", "t", env))()
 local componentFirst = assert(componentSource:find("function Components:CreateButton(parent, text, onClick, tooltip)", 1, true))
-local componentLast = assert(componentSource:find("-- DOUBLE CHECKBOX ROW", componentFirst, true))
+local componentLast = assert(componentSource:find("function Components:CreateInput(", componentFirst, true))
 env.FIELD_WIDTH = 180
 assert(load(componentSource:sub(componentFirst, componentLast - 1), "@production settings button", "t", env))()
-local settingsSource = read("Modules/Settings.lua")
-local tabsSource = read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
+local settingsSource = read("BetterFriendlist_Settings/Modules/SettingsPanel.lua")
+local tabsSource = read("BetterFriendlist_Settings/Modules/SettingsTabs.lua")
+local startHelpers = assert(tabsSource:find("local function BuildFrame(", 1, true))
+local endHelpers = assert(tabsSource:find("local function GetDB()", startHelpers, true))
+assert(load(tabsSource:sub(startHelpers, endHelpers - 1) .. [=[
+BuildHelpers = {
+	BuildFrame = BuildFrame, BuildRegion = BuildRegion, BindBuildScript = BindBuildScript,
+	BeginControlBuild = BeginControlBuild, FinishControlBuild = FinishControlBuild,
+}
+]=], "@production Settings builders", "t", env))()
+for name, helper in pairs(env.BuildHelpers) do env[name] = helper end
 local reviewFirst = assert(tabsSource:find("local function IsLegacyReviewActive(", 1, true))
 local reviewLast = assert(tabsSource:find("local function DisableLegacyDropdown(", reviewFirst, true))
 env.IsLegacyReviewActive = assert(load(tabsSource:sub(reviewFirst, reviewLast - 1)
 	.. "\nreturn IsLegacyReviewActive", "@production legacy review state", "t", env))()
 local availabilityFirst = assert(settingsSource:find("local function IsTabAvailableForClient(", 1, true))
-local availabilityLast = assert(settingsSource:find("function Settings:ShowLegacyReview(", availabilityFirst, true))
+local availabilityLast = assert(settingsSource:find("function Settings:RefreshCategories(", availabilityFirst, true))
 env.TAB_DEFINITIONS = { { id = 1 }, { id = 6 } }
 assert(load(settingsSource:sub(availabilityFirst, availabilityLast - 1), "@production settings availability", "t", env))()
 reset()

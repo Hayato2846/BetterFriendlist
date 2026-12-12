@@ -1,6 +1,6 @@
 -- Lua 5.4: lua tools/BFL-SettingsReliabilitySmoke.lua <repo>
 -- Regression gate for persistence, native tag acknowledgements and live settings.
--- Isolated profiles and production registrations; no WoW or SavedVariables access.
+-- Isolated profiles and production callbacks; no WoW or SavedVariables access.
 -- Custom editors, native rendering and actual server delivery are not simulated.
 local root = arg[1] or "."
 local checks = 0
@@ -51,8 +51,8 @@ end
 function env.strtrim(value) return value:match("^%s*(.-)%s*$") end
 local function execute(path) return assert(loadfile(root .. "/" .. path, "t", env))("BetterFriendlist", BFL) end
 execute("Locales/enUS.lua")
-execute("Utils/Encoding.lua")
-execute("Utils/ProfileCodec.lua")
+execute("BetterFriendlist_Settings/Utils/Encoding.lua")
+execute("BetterFriendlist_Settings/Utils/ProfileCodec.lua")
 execute("Utils/ClassicCompat.lua")
 execute("Utils/FontManager.lua")
 execute("Modules/ThemePalette.lua")
@@ -62,13 +62,25 @@ execute("Modules/Groups.lua")
 execute("Modules/SettingsScroll.lua")
 execute("Modules/FilterSortRegistry.lua")
 execute("Modules/Settings.lua")
+execute("BetterFriendlist_Settings/Modules/ProfileTransfer.lua")
 execute("Modules/FriendTags.lua")
 execute("Modules/ContactMemory.lua")
 execute("Modules/KnownCharacters.lua")
 execute("Modules/AutoRaidAssist.lua")
 execute("Modules/FrameSettings.lua")
-env.BetterFriendlistDB = { taintFreeWhisper = true }
+env.BetterFriendlistDB = { taintFreeWhisper = true,
+	tableLayouts = { groupHeaderColors = { favorites = { .2, .3, .4, 0 } } } }
 BFL.modules.DB:Initialize()
+equal(BFL.modules.Groups:GetHeaderBackground("favorites").a, 0, "Table-build background migrates with zero opacity")
+equal(BFL.modules.DB:Get("tableLayouts").groupHeaderColors, nil, "retired Table copy is removed")
+local oldHeaderBackup = assert(BFL.modules.DB:PrepareImportedProfile({
+	exportVersion = 3, customGroups = {}, friendGroups = {},
+	tableLayouts = { groupHeaderColors = { favorites = { .2, .3, .4, .5 }, nogroup = { .1, .2, .3, .4 } } },
+	groupHeaderBackgrounds = { favorites = { r = .5, g = .4, b = .3, a = .2 } },
+}))
+equal(oldHeaderBackup.groupHeaderBackgrounds.nogroup.a, .4, "profile import migrates backgrounds from a QA Table layout")
+equal(oldHeaderBackup.groupHeaderBackgrounds.favorites.a, .2, "a central background takes precedence on import")
+equal(oldHeaderBackup.tableLayouts.groupHeaderColors, nil, "import removes the retired Table copy")
 equal(BFL.modules.DB:Get("hideThemeAvatar"), true, "Themes hide the avatar by default")
 for _, theme in ipairs({ "dark", "custom", "elvui", "ellesmereui" }) do
 	equal(BFL:IsThemeAvatarHidden(theme), true, theme .. " starts with the avatar hidden")
@@ -86,46 +98,42 @@ local oldWhisperBackup = assert(BFL.modules.DB:PrepareImportedProfile({
 }))
 equal(oldWhisperBackup.taintFreeWhisper, nil, "full backups cannot restore the retired whisper setting")
 BFL.modules.FrameSettings:Initialize()
-execute("Libs/LibSettingsDesigner/LibSettingsDesignerConfig.lua")
-BFL.LibSettingsDesigner.UI = { GetFrame = function() end }
-local controls = {}
-local Config = BFL.LibSettingsDesigner.Config
-local registerApp = Config.RegisterAddOn
-function Config:RegisterAddOn(...)
-	local result = registerApp(self, ...)
-	local registerControl = result.RegisterControl
-	function result:RegisterControl(page, data)
-		local control = registerControl(self, page, data)
-		controls[#controls + 1] = control
-		return control
-	end
-	return result
+-- Test the deployed settings paths.
+local versionBeforeGroupChange = BFL.SettingsVersion
+BFL.modules.DB:SaveCustomGroup("custom_audit", { name = "Audit" })
+equal(BFL.SettingsVersion, versionBeforeGroupChange + 1, "group saves invalidate open and cached Settings")
+BFL.modules.DB:DeleteCustomGroup("custom_audit")
+equal(BFL.SettingsVersion, versionBeforeGroupChange + 2, "group deletions invalidate open and cached Settings")
+
+do
+	local groups = BFL.modules.Groups
+	local favorite = { groupId = "favorites", elementData = {}, HeaderText = {}, IsVisible = function() return true end }
+	local other = { groupId = "nogroup", elementData = {}, HeaderText = {}, IsVisible = function() return true end }
+	local friendCard = { groupId = "favorites", elementData = {}, IsVisible = function() return true end }
+	local previews = 0
+	BFL.modules.FriendsList = {
+		scrollBox = {
+			IsVisible = function() return true end,
+			ForEachFrame = function(_, update) update(favorite); update(other); update(friendCard) end,
+		},
+		classicHeaderPool = { favorite, other },
+		UpdateGroupHeaderButton = function(_, button, data)
+			equal(button, favorite, "only the edited group's visible header is refreshed")
+			equal(data, favorite.elementData, "the current display data is reused")
+			previews = previews + 1
+		end,
+	}
+	groups:SetHeaderBackground("favorites", { r = .1, g = .2, b = .3, a = 0 })
+	equal(groups:GetHeaderBackground("favorites").a, 0, "chosen opacity persists")
+	BFL.modules.FriendsList.scrollBox = nil
+	groups:SetHeaderBackground("favorites", nil)
+	equal(groups:GetHeaderBackground("favorites"), nil, "reset removes the selected group's override")
+	equal(previews, 2, "both ScrollBox and legacy pools update the visible header")
+	BFL.modules.FriendsList = nil
+	groups:SetHeaderBackground("custom_audit", { r = .3, g = .2, b = .1 })
+	BFL.modules.DB:DeleteCustomGroup("custom_audit")
+	equal(groups:GetHeaderBackground("custom_audit"), nil, "deleting a group discards its background")
 end
-execute("Modules/SettingsDesigner.lua")
-local app = assert(BFL.modules.SettingsDesigner:Register())
-BFL.modules.ContactMemory:RegisterSettingsDesignerControls(app)
-equal(app:GetPage("privacy.whisper"), nil, "Settings Center has no retired Whisper page")
-io.write(string.format("Registered %d controls through production LibSettingsDesigner\n", #controls))
-local passes, failures, errors = 0, 0, 0
-for _, control in ipairs(controls) do
-	if control.type == "toggle" and control.id ~= "enableSettingsCenterBeta" and control.id ~= "syncGroupsToNote" and control.id ~= "useUIPanelSystem" then
-		for _, value in ipairs({ true, false, true, false }) do
-			local ok, err = pcall(control.setValue, value)
-			if not ok then
-				errors = errors + 1
-				io.write("[NEEDS CONTEXT] " .. control.id .. ": " .. tostring(err) .. "\n")
-				break
-			end
-			local actual = app:GetControlValue(control)
-			if actual ~= value then
-				failures = failures + 1
-				io.write(string.format("[READBACK] %s set=%s got=%s\n", control.id, tostring(value), tostring(actual)))
-			else passes = passes + 1 end
-		end
-	end
-end
-io.write(string.format("Toggle roundtrips: %d passed, %d mismatches, %d callbacks need native context\n", passes, failures, errors))
-assert(failures == 0 and errors == 0, "toggle persistence regressed")
 
 -- Supply only addon-owned frame geometry for size/scale persistence.
 local uiScale, frameScale = 1, 1
@@ -175,64 +183,6 @@ events.UI_SCALE_CHANGED[1][1]()
 scheduled()
 equal(frameScale, 1.25, "explicit WoW UI scaling resets the scale reference")
 env.C_Timer.After = timerAfter
-local valuePasses, valueFailures, valueErrors = 0, 0, 0
-for _, control in ipairs(controls) do
-	local values
-	if control.type == "slider" then values = { control.min, control.max, control.default }
-	elseif control.type == "input" then values = { control.numeric and 123 or "Audit value", control.default }
-	elseif control.type == "dropdown" then
-		local ok, choices, order = pcall(function()
-			if control.listFunc then return control.listFunc() end
-			return control.list, control.orderList
-		end)
-		if ok and type(choices) == "table" then
-			values = {}
-			if type(order) == "table" then for _, value in ipairs(order) do values[#values + 1] = value end
-			else for value in pairs(choices) do values[#values + 1] = value end end
-		end
-	end
-	for _, value in ipairs(values or {}) do
-		local ok, err = pcall(control.setValue, value)
-		if not ok then valueErrors = valueErrors + 1; io.write("[NEEDS CONTEXT] " .. control.id .. ": " .. tostring(err) .. "\n"); break end
-		local actual = app:GetControlValue(control)
-		if actual ~= value then
-			valueFailures = valueFailures + 1
-			io.write(string.format("[READBACK] %s set=%s got=%s\n", control.id, tostring(value), tostring(actual)))
-		else valuePasses = valuePasses + 1 end
-	end
-end
-io.write(string.format("Slider/dropdown/input roundtrips: %d passed, %d mismatches, %d callbacks need context\n", valuePasses, valueFailures, valueErrors))
-assert(valueFailures == 0 and valueErrors == 0, "value persistence regressed")
-local colorPasses, flagPasses, colorErrors = 0, 0, 0
-for _, control in ipairs(controls) do
-	if control.type == "colorpicker" and control.setColor and control.getColor then
-		local ok, err = pcall(function()
-			control.setColor(nil, .23, .45, .67, .89)
-			local r, g, b = control.getColor()
-			assert(math.abs(r - .23) < .001 and math.abs(g - .45) < .001 and math.abs(b - .67) < .001, "color readback mismatch")
-		end)
-		if ok then colorPasses = colorPasses + 1 else colorErrors = colorErrors + 1; io.write("[COLOR CONTEXT] " .. control.id .. ": " .. tostring(err) .. "\n") end
-	elseif control.type == "multidropdown" and control.setSelectedFunc and control.getSelection then
-		for _, flag in ipairs(control.orderList or {}) do
-			if flag ~= "NONE" then
-				for _, selected in ipairs({ true, false }) do
-					control.setSelectedFunc(flag, selected)
-					assert((control.getSelection()[flag] == true) == selected, "font flag readback mismatch: " .. control.id)
-					flagPasses = flagPasses + 1
-				end
-			end
-		end
-	end
-end
-io.write(string.format("Color roundtrips: %d; font flag roundtrips: %d\n", colorPasses, flagPasses))
-assert(colorErrors == 0, "color persistence regressed")
-BFL.MainFrame = nil
-
-local function findControl(id)
-	for _, control in ipairs(controls) do if control.id == id then return control end end
-	error("Missing control " .. id)
-end
-
 -- Native tag writes are asynchronous: retain the old readable API snapshot
 -- until an explicit server acknowledgement is simulated.
 env.Enum = { BattleNetFriendTag = { Raiding = 2 } }
@@ -285,13 +235,9 @@ beforeImport.callback()
 equal(tags:GetBlizzardTagIdSetForFriend(friend)["blizzard:pvp"], true, "a callback predating import cannot clear a new pending edit")
 BFL.modules.FriendsList = nil
 
--- Compare the two settings surfaces' notification contracts without drawing UI.
+-- Verify live Streamer Mode updates without drawing UI.
 local streamerUpdates = 0
 BFL.modules.StreamerMode = { UpdateState = function() streamerUpdates = streamerUpdates + 1 end }
-findControl("showStreamerModeButton").setValue(false)
-findControl("streamerModeHeaderText").setValue("Audit header")
-equal(streamerUpdates, 2, "both Settings Center privacy controls update StreamerMode immediately")
-
 local db = BFL.modules.DB
 
 -- Actual Broker formatter and the production settings callback at a fixed clock.
@@ -299,7 +245,7 @@ execute("Utils/BrokerUtils.lua")
 env.CreateFrame = function()
 	return { SetSize = function() end, EnableMouse = function() end, SetFrameStrata = function() end, Hide = function() end }
 end
-local brokerFile = assert(io.open(root .. "/Modules/Broker.lua", "rb"))
+local brokerFile = assert(io.open(root .. "/BetterFriendlist_Brokers/Modules/Broker.lua", "rb"))
 local brokerSource = brokerFile:read("*a"); brokerFile:close()
 brokerSource = brokerSource:gsub("return Broker%s*$", "return function(value) dataObject = value end")
 local setDataObject = assert(load(brokerSource, "@production Broker audit", "t", env))("BetterFriendlist", BFL)
@@ -312,26 +258,16 @@ BFL.modules.Broker:UpdateBrokerText(true)
 local before = brokerObject.text
 local scheduled = 0
 env.C_Timer.After = function() scheduled = scheduled + 1 end
-findControl("brokerShowTotal").setValue(false)
-equal(before, "0/0", "broker fixture starts with totals")
-equal(brokerObject.text, "0", "Settings Center broker updates bypass the background throttle")
-
 -- The real guild module keeps active filter/sort state apart from the DB.
 execute("Modules/GuildFrame.lua")
+assert(loadfile(root .. "/BetterFriendlist_DirectoryViews/GuildWindow.lua", "t", env))(
+	"BetterFriendlist_DirectoryViews", { BFL = BFL })
 db:Set("guildTabFilterMode", "online")
 db:Set("guildTabSortMode", "rank")
 local guild = BFL.modules.GuildFrame
 guild:Initialize()
-findControl("guildTabFilterMode").setValue("offline")
-findControl("guildTabSortMode").setValue("name")
-equal(guild.filterMode, "offline", "Settings Center updates the active guild filter")
-equal(guild.sortMode, "name", "Settings Center updates the active guild sort")
-guild:SetFilter("offline")
-guild:SetSort("name", true)
-assert(guild.filterMode == "offline" and guild.sortMode == "name", "Legacy's live guild setters must apply the same values")
-
 -- Execute the real legacy UI wiring, capturing native-independent callbacks.
-local settingsFile = assert(io.open(root .. "/BetterFriendlist_Options/Modules/SettingsTabs.lua", "rb"))
+local settingsFile = assert(io.open(root .. "/BetterFriendlist_Settings/Modules/SettingsTabs.lua", "rb"))
 local settingsSource = settingsFile:read("*a"):gsub("\r\n", "\n"); settingsFile:close()
 local function between(source, first, last)
 	local start = assert(source:find(first, 1, true), first)
@@ -361,14 +297,9 @@ for _, value in ipairs({ true, false, true }) do
 	legacyStreamer(value)
 	equal(db:Get("showStreamerModeButton"), value, "legacy streamer checkbox persists immediately")
 	equal(streamerUpdates, beforeUpdates + 1, "legacy streamer checkbox applies immediately")
-	findControl("showStreamerModeButton").setValue(not value)
-	equal(streamerUpdates, beforeUpdates + 2, "switching settings surfaces applies immediately")
 end
 legacyHeader("Legacy header")
 equal(db:Get("streamerModeHeaderText"), "Legacy header", "legacy header input uses the shared callback")
-findControl("streamerModeHeaderText").setValue("Settings Center header")
-equal(db:Get("streamerModeHeaderText"), "Settings Center header", "Settings Center header input uses the same callback")
-
 captured = {}
 local guildStart = assert(settingsSource:find("function Settings:RefreshGuildTab()", 1, true))
 local guildSettings = settingsSource:sub(guildStart)
@@ -380,22 +311,17 @@ for _, pair in ipairs({ { "all", "level" }, { "offline", "name" }, { "online", "
 	equal(guild.sortMode, pair[2], "legacy guild sort changes the active state")
 	equal(db:Get("guildTabFilterMode"), pair[1], "legacy guild filter persists")
 	equal(db:Get("guildTabSortMode"), pair[2], "legacy guild sort persists")
-	findControl("guildTabFilterMode").setValue("all")
-	findControl("guildTabSortMode").setValue("class")
-	equal(guild.filterMode, "all", "Settings Center remains live after a legacy change")
-	equal(guild.sortMode, "class", "Settings Center sort remains live after a legacy change")
 end
 
+equal(before, "0/0", "broker fixture starts with totals")
 local legacyTotals = legacyCallback("function Settings:RefreshBrokerTab()", "local showTotal =", "\n\t\tshowTotal:SetTooltip")
 for _, value in ipairs({ true, false, true, false }) do
 	legacyTotals(value)
 	equal(brokerObject.text, value and "0/0" or "0", "legacy broker totals apply within the same 100ms window")
-	findControl("brokerShowTotal").setValue(not value)
-	equal(brokerObject.text, value and "0" or "0/0", "Settings Center broker totals apply in the same window")
 end
 
 -- The Guild Broker has a separate throttle; verify both real settings paths.
-local guildBrokerFile = assert(io.open(root .. "/Modules/GuildBroker.lua", "rb"))
+local guildBrokerFile = assert(io.open(root .. "/BetterFriendlist_Brokers/Modules/GuildBroker.lua", "rb"))
 local guildBrokerSource = guildBrokerFile:read("*a"); guildBrokerFile:close()
 guildBrokerSource = guildBrokerSource:gsub("return GuildBroker%s*$", "return function(value) dataObject = value end")
 local setGuildObject = assert(load(guildBrokerSource, "@production GuildBroker audit", "t", env))("BetterFriendlist", BFL)
@@ -408,17 +334,23 @@ local legacyGuildTotals = legacyCallback("function Settings:RefreshBrokerTab()",
 for _, value in ipairs({ true, false, true, false }) do
 	legacyGuildTotals(value)
 	equal(guildObject.text, value and "3/6" or "3", "legacy Guild Broker totals apply immediately")
-	findControl("guildBrokerShowTotal").setValue(not value)
-	equal(guildObject.text, value and "3" or "3/6", "Settings Center Guild Broker totals apply immediately")
 end
 
 -- With a healthy hidden guild tab, visual settings must invalidate warm rows
 -- before the next show; ordinary Refresh deliberately keeps these caches.
 BFL.IsGuildTabEnabled = function() return true end
-for _, key in ipairs({ "guildTabShowClassIcons", "guildTabUseNicknames" }) do
+
+local visualSource = between(guildSettings, "local function RefreshGuildFrame()", "\n\tend\n")
+	.. "\n\tend\n" .. between(guildSettings, "local visualRow =", "\n\ttable.insert(allFrames, visualRow)")
+local visualCallbacks = {}
+env.Components.CreateDoubleCheckbox = function(_, _, classIcons, nicknames)
+	visualCallbacks[1], visualCallbacks[2] = classIcons.callback, nicknames.callback
+end
+assert(load(visualSource, "@production guild visual callbacks", "t", env))()
+for _, setValue in ipairs(visualCallbacks) do
 	guild._displayListDirty, guild._retailScrollBoxDirty, guild._retailScrollBoxVisualDirty = false, false, false
-	findControl(key).setValue(false)
+	setValue(false)
 	equal(guild._displayListDirty, true, "guild settings invalidate nickname sorting/display structure")
 	equal(guild._retailScrollBoxVisualDirty, true, "guild settings invalidate the visible row cache")
 end
-io.write("[OK] Live settings/tag regressions: " .. checks .. " checks, plus persistence roundtrips\n")
+io.write("[OK] Live settings/tag regressions: " .. checks .. " checks\n")

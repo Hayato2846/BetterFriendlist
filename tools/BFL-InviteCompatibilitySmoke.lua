@@ -83,10 +83,12 @@ local statusBlock = between(friendsSource, "-- PHASE 4 OPTIMIZATION: Pre-calcula
 local FriendsList = {}
 env.FriendsList = FriendsList
 execute(constants .. between(friendsSource, "function FriendsList:IsReadableInviteRecord(", "function FriendsList:BuildAccountDisplay("), "production account eligibility")
-local updateStatusMethod = execute(constants .. "\nreturn function(self, friend, accountInfo, i)\n" .. statusBlock .. "\nend", "FriendsList invite status")
+local updateStatusMethod = execute(constants .. "\nreturn function(self, friend, accountInfo, i)\nlocal reopenRoster = {}\n"
+	.. statusBlock .. "\nend", "FriendsList invite status")
 local function updateStatus(friend, accountInfo, index) return updateStatusMethod(FriendsList, friend, accountInfo, index) end
 
 local mainSource = read(repoRoot, "BetterFriendlist.lua")
+local menuSource = read(repoRoot, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua")
 local mainConstants = between(mainSource, "-- BFL-owned invite restriction values", "local function GetBFLInviteRestrictionText(")
 local modeCheck = between(mainSource, "local CLASS_ID_TO_GAME_MODE =", "-- Multi-Game-Account Invite Picker")
 execute(mainConstants .. modeCheck .. between(mainSource, "function BetterFriendsList_TravelPassButton_OnClick(", "function BetterFriendsList_TravelPassButton_OnEnter("), "TravelPassButton_OnClick")
@@ -111,8 +113,8 @@ env.BFL_FindBNetFriendData = function() return friend, FriendsList end
 env.BFL_GetDisplayedInviteTypeSafe = function() return inviteType end
 env.GetDisplayedInviteType = env.BFL_GetDisplayedInviteTypeSafe
 env.BFL_GetInviteButtonText = function(value) return value end
-env.BFL_InvokeBNetInviteOrRequest = execute(between(mainSource, "local function BFL_InvokeBNetInviteOrRequest(", "-- Multi-Game-Account: Replace Blizzard") .. "\nreturn BFL_InvokeBNetInviteOrRequest", "BNet invite dispatch")
-local addInviteButton = execute(between(mainSource, "local function BFL_AddInviteButton(", "local function BFL_GetBNetAccountInfo(") .. "\nreturn BFL_AddInviteButton", "BNet context invite")
+env.BFL_InvokeBNetInviteOrRequest = execute(between(menuSource, "local function BFL_InvokeBNetInviteOrRequest(", "-- Multi-Game-Account: Replace Blizzard") .. "\nreturn BFL_InvokeBNetInviteOrRequest", "BNet invite dispatch")
+local addInviteButton = execute(between(menuSource, "local function BFL_AddInviteButton(", "local function BFL_GetBNetAccountInfo(") .. "\nreturn BFL_AddInviteButton", "BNet context invite")
 local function menu()
 	local root = { buttons = {} }
 	function root:CreateButton(text, callback)

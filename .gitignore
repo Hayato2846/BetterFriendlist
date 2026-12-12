@@ -39,6 +39,7 @@ docs/
 !CHANGELOG.md
 !docs/DEPLOYMENT_TESTING.md
 !docs/BFL_12_1_FRIEND_TAGS_IMPLEMENTATION_PLAN.md
+!docs/BFL_3_3_0_MEMORY_PLAN.md
 !docs/WHO_REGRESSION_TESTING.md
 !docs/WOW_UI_SOURCE_IMPACT_MANIFEST_2026-09-04.md
 !docs/WOW_FOREVER_COMPATIBILITY_MANIFEST_2026-09-17.md
@@ -60,6 +61,7 @@ docs/
 
 *.html
 *.py
+!tools/BFL-MemoryReport.py
 !Utils/pre-commit-check.py
 !tools/BFL-BuildForeverFeatureConcept.py
 !tools/bfl_smoke.py

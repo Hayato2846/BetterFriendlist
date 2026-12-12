@@ -733,7 +733,12 @@ function Groups:SaveDisplayOrder(ordered)
 		end
 	end
 	for i = index, #ordered do order[#order + 1] = ordered[i].id end
+	local previousVersion = BFL.SettingsVersion
 	db:Set("groupOrder", order)
+	local list = BFL:GetModule("FriendsList")
+	if list and list.PreserveRosterForDisplaySettings then
+		list:PreserveRosterForDisplaySettings(previousVersion)
+	end
 end
 
 function Groups:KeepHighestGroup(ids, rank)
@@ -999,6 +1004,35 @@ function Groups:SetColor(groupId, r, g, b, a)
 	end
 
 	return true
+end
+
+function Groups:GetHeaderBackground(groupId)
+	local db = BFL:GetModule("DB")
+	local backgrounds = db and db:Get("groupHeaderBackgrounds")
+	return type(backgrounds) == "table" and backgrounds[groupId] or nil
+end
+
+function Groups:SetHeaderBackground(groupId, color)
+	local db = BFL:GetModule("DB")
+	if not db or type(groupId) ~= "string" or self:GetHeaderBackground(groupId) == color then return end
+	local backgrounds = db:Get("groupHeaderBackgrounds", {})
+	backgrounds[groupId] = color
+	db:Set("groupHeaderBackgrounds", backgrounds)
+
+	local friends = BFL:GetModule("FriendsList")
+	if not friends then return end
+	local function UpdateHeader(frame)
+		if frame.groupId == groupId and frame.elementData and frame:IsVisible() then
+			friends:UpdateGroupHeaderButton(frame, frame.elementData)
+		end
+	end
+	if friends.scrollBox and friends.scrollBox:IsVisible() then
+		friends.scrollBox:ForEachFrame(function(frame)
+			if frame.HeaderText then UpdateHeader(frame) end
+		end)
+	else
+		for _, frame in ipairs(friends.classicHeaderPool or {}) do UpdateHeader(frame) end
+	end
 end
 
 -- Delete a custom group

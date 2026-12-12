@@ -1,0 +1,567 @@
+local _, BFL = ...
+local DB = BFL:GetModule("DB")
+local Settings = BFL:GetModule("Settings")
+local L = BFL.L or BFL_L
+
+local LEGACY_V2_PROFILE_KEYS = {
+	"compactMode", "theme", "darkThemeSettings", "customTheme", "enableElvUISkin", "fontSize", "windowScale",
+	"hideMaxLevel", "accordionGroups", "showFavoritesGroup", "colorClassNames", "hideEmptyGroups", "headerCountFormat",
+	"groupHeaderAlign", "showGroupArrow", "groupArrowAlign", "showFactionIcons", "showRealmName", "grayOtherFaction", "grayOtherRuleset",
+	"showMobileAsAFK", "treatMobileAsOffline", "nameDisplayFormat", "enableInGameGroup", "inGameGroupMode",
+	"fontFriendName", "fontSizeFriendName", "fontOutlineFriendName", "fontShadowFriendName", "fontColorFriendName",
+	"fontFriendInfo", "fontSizeFriendInfo", "fontOutlineFriendInfo", "fontShadowFriendInfo", "fontColorFriendInfo",
+	"fontTabText", "fontSizeTabText", "fontOutlineTabText", "fontShadowTabText", "fontRaidName", "fontSizeRaidName",
+	"fontOutlineRaidName", "fontShadowRaidName", "fontGroupHeader", "fontSizeGroupHeader", "fontOutlineGroupHeader",
+	"fontShadowGroupHeader", "colorGroupCount", "colorGroupArrow", "brokerFont", "brokerFontSize", "brokerFontFlags",
+	"brokerUseCustomFontForNonLatin", "quickFilter", "primarySort", "secondarySort", "enableTertiarySort", "tertiarySort",
+	"customQuickFilters",
+	"quickFilterVisibility", "quickFilterOrder", "nextCustomQuickFilterId", "customSorters", "sorterVisibility",
+	"sorterOrder", "nextCustomSorterId", "enableGuildTab", "guildTabFilterMode", "guildTabSortMode",
+	"guildTabShowClassIcons", "guildTabUseNicknames", "brokerEnabled", "brokerShowIcon", "brokerShowLabel",
+	"brokerShowTotal", "brokerShowGroups", "brokerTooltipMode", "brokerClickAction", "brokerShowHints",
+	"enableGlobalSync", "enableGlobalSyncDeletion", "nicknames", "enableBetaFeatures",
+}
+
+local function IsProfileArray(value, itemType)
+	if type(value) ~= "table" then return false end
+	local count = 0
+	for key, item in pairs(value) do
+		if type(key) ~= "number" or key < 1 or key % 1 ~= 0 or (itemType and type(item) ~= itemType) then return false end
+		count = count + 1
+	end
+	return count == #value
+end
+
+local function IsProfileColor(color, indexed)
+	if type(color) ~= "table" then return false end
+	for index, component in ipairs({ "r", "g", "b" }) do
+		local value = color[indexed and index or component]
+		if type(value) ~= "number" or value < 0 or value > 1 then return false end
+	end
+	local alpha = color[indexed and 4 or "a"]
+	return alpha == nil or (type(alpha) == "number" and alpha >= 0 and alpha <= 1)
+end
+local function FillProfileDefaults(profile, template, codec)
+	for key, value in pairs(template) do
+		local current = profile[key]
+		if current == nil then profile[key] = codec:Copy(value)
+		elseif type(current) ~= type(value) then return false
+		elseif type(value) == "table" and not FillProfileDefaults(current, value, codec) then return false end
+	end
+	return true
+end
+
+local function ValidateProfileGroups(profile, NON_PERSISTED_FRIEND_GROUPS)
+	for groupId, info in pairs(profile.customGroups) do
+		if type(groupId) ~= "string" or groupId == "" or NON_PERSISTED_FRIEND_GROUPS[groupId]
+			or type(info) ~= "table" or type(info.name) ~= "string" or not info.name:find("%S")
+			or (info.order ~= nil and type(info.order) ~= "number")
+			or (info.collapsed ~= nil and type(info.collapsed) ~= "boolean")
+			or (info.color ~= nil and not IsProfileColor(info.color)) then return false end
+	end
+	for uid, assignments in pairs(profile.friendGroups) do
+		if type(uid) ~= "string" or not uid:match("^bnet_.+") and not uid:match("^wow_.+")
+			or not IsProfileArray(assignments, "string") then return false end
+		local clean, seen = {}, {}
+		for _, id in ipairs(assignments) do
+			if profile.customGroups[id] and not seen[id] then clean[#clean + 1] = id; seen[id] = true end
+		end
+		profile.friendGroups[uid] = #clean > 0 and clean or nil
+	end
+	if profile.groupOrder ~= nil then
+		if not IsProfileArray(profile.groupOrder, "string") then return false end
+		local clean, seen = {}, {}
+		for _, id in ipairs(profile.groupOrder) do
+			if (profile.customGroups[id] or NON_PERSISTED_FRIEND_GROUPS[id] or id:match("^tag:.+")) and not seen[id] then
+				clean[#clean + 1] = id; seen[id] = true
+			end
+		end
+		profile.groupOrder = clean
+	end
+	for id, state in pairs(profile.groupStates) do
+		if type(id) ~= "string" or type(state) ~= "boolean" then return false end
+	end
+	for _, key in ipairs({ "groupColors", "groupCountColors", "groupArrowColors", "groupHeaderBackgrounds" }) do
+		for id, color in pairs(profile[key]) do
+			if type(id) ~= "string" or not IsProfileColor(color) then return false end
+		end
+	end
+	if profile.builtinGroupOverrides ~= nil then
+		if type(profile.builtinGroupOverrides) ~= "table" then return false end
+		for id, override in pairs(profile.builtinGroupOverrides) do
+			if not NON_PERSISTED_FRIEND_GROUPS[id] or type(override) ~= "table"
+				or (override.name ~= nil and type(override.name) ~= "string") then return false end
+		end
+	end
+	return true
+end
+
+local function ValidateProfileCollections(profile)
+	local function stringMap(value, itemType)
+		if type(value) ~= "table" then return false end
+		for key, item in pairs(value) do if type(key) ~= "string" or type(item) ~= itemType then return false end end
+		return true
+	end
+	for _, key in ipairs({ "nicknames", "guildNicknames" }) do if not stringMap(profile[key], "string") then return false end end
+	if not stringMap(profile.friendFormatColors, "table") or not stringMap(profile.friendTimeZones, "table") then return false end
+	if profile.friendTimeOffsets ~= nil and not stringMap(profile.friendTimeOffsets, "number") then return false end
+	for key, entry in pairs(profile.friendTimeZones) do
+		if key == "" or not DB:IsValidFriendTimeEntry(entry) then return false end
+	end
+	for token, color in pairs(profile.friendFormatColors) do
+		if not token:match("^[a-z]+$") or not IsProfileColor(color, false) then return false end
+	end
+	for _, minutes in pairs(profile.friendTimeOffsets or {}) do
+		if minutes < -720 or minutes > 840 or minutes % 1 ~= 0 then return false end
+	end
+	for _, key in ipairs({ "groupCountColors", "groupArrowColors" }) do
+		if not stringMap(profile[key], "table") then return false end
+	end
+	for _, key in ipairs({ "customQuickFilters", "customSorters", "customFriendTags", "friendCustomTags", "friendBlizzardTags", "friendTagProfiles" }) do
+		if not stringMap(profile[key], "table") then return false end
+	end
+	for _, key in ipairs({ "quickFilterVisibility", "sorterVisibility", "knownFriendUIDs", "quickFilterTags", "modernFriendTabVisibility" }) do
+		if not stringMap(profile[key], "boolean") then return false end
+	end
+	local changelogReadState = profile.changelogReadState
+	if type(changelogReadState) ~= "table" or type(changelogReadState.through) ~= "string"
+		or not stringMap(changelogReadState.versions, "boolean") then return false end
+	for _, key in ipairs({ "quickFilterOrder", "sorterOrder", "modernFriendTabOrder", "guildBrokerColumnOrder" }) do
+		if not IsProfileArray(profile[key], "string") then return false end
+	end
+	for uid, timestamp in pairs(profile.recentlyAddedTimestamps) do
+		if type(uid) ~= "string" or type(timestamp) ~= "number" then return false end
+	end
+	local function filterNode(node, depth)
+		if depth > 6 or type(node) ~= "table" or (node.negate ~= nil and type(node.negate) ~= "boolean") then return false end
+		if node.type == "condition" then
+			return type(node.field) == "string" and type(node.op) == "string"
+		elseif node.type ~= "group" or (node.op ~= "AND" and node.op ~= "OR") or not IsProfileArray(node.children, "table") then return false end
+		for _, child in ipairs(node.children) do if not filterNode(child, depth + 1) then return false end end
+		return true
+	end
+	for id, filter in pairs(profile.customQuickFilters) do
+		if type(filter.name) ~= "string" or not filterNode(filter.ast, 1) then return false end
+		filter.id = id
+	end
+	for id, sorter in pairs(profile.customSorters) do
+		if type(sorter.name) ~= "string" or not IsProfileArray(sorter.chain, "table") then return false end
+		for _, step in ipairs(sorter.chain) do
+			if type(step.field) ~= "string" or (step.direction ~= nil and type(step.direction) ~= "string")
+				or (step.empty ~= nil and type(step.empty) ~= "string") then return false end
+		end
+		sorter.id = id
+	end
+	for _, shortcut in pairs(profile.raidShortcuts) do
+		if type(shortcut) ~= "table" or type(shortcut.modifier) ~= "string" or type(shortcut.button) ~= "string" then return false end
+	end
+	for key, contact in pairs(profile.contactMemory.contacts) do
+		if type(key) ~= "string" or type(contact) ~= "table"
+			or (contact.privateNote ~= nil and type(contact.privateNote) ~= "string")
+			or (contact.tags ~= nil and type(contact.tags) ~= "table") then return false end
+	end
+	if profile.noteBackup ~= nil then
+		if type(profile.noteBackup) ~= "table" then return false end
+		for key, entry in pairs(profile.noteBackup) do
+			if type(key) ~= "string" or type(entry) ~= "table" then return false end
+			for _, field in ipairs({ "originalNote", "accountName", "battleTag" }) do
+				if entry[field] ~= nil and type(entry[field]) ~= "string" then return false end
+			end
+			if entry.isBNet ~= nil and type(entry.isBNet) ~= "boolean" then return false end
+			if entry.timestamp ~= nil and type(entry.timestamp) ~= "number" then return false end
+		end
+	end
+	if profile.GlobalFriends ~= nil then
+		if type(profile.GlobalFriends) ~= "table" then return false end
+		for faction, friends in pairs(profile.GlobalFriends) do
+			if type(faction) ~= "string" or type(friends) ~= "table" then return false end
+			for name, entry in pairs(friends) do
+				if type(name) ~= "string" or type(entry) ~= "table" then return false end
+				for _, field in ipairs({ "notes", "guid" }) do if entry[field] ~= nil and type(entry[field]) ~= "string" then return false end end
+				for _, field in ipairs({ "deleted", "restoring" }) do if entry[field] ~= nil and type(entry[field]) ~= "boolean" then return false end end
+				for _, field in ipairs({ "lastSeen", "deletedTime" }) do if entry[field] ~= nil and type(entry[field]) ~= "number" then return false end end
+			end
+		end
+	end
+	return true
+end
+
+local function ValidateProfileGeometry(profile)
+	local anchors = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true, BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
+	local function size(value)
+		return type(value) == "table" and type(value.width) == "number" and type(value.height) == "number"
+			and value.width > 0 and value.height > 0 and value.width <= 10000 and value.height <= 10000
+	end
+	for layout, dimensions in pairs(profile.mainFrameSize) do
+		if type(layout) ~= "string" or not size(dimensions) then return false end
+	end
+	for layout, position in pairs(profile.mainFramePosition) do
+		if type(layout) ~= "string" or type(position) ~= "table" then return false end
+		for _, key in ipairs({ "point", "relativePoint" }) do
+			if position[key] ~= nil and (type(position[key]) ~= "string" or not anchors[position[key]]) then return false end
+		end
+		for _, key in ipairs({ "x", "y" }) do
+			if position[key] ~= nil and type(position[key]) ~= "number" then return false end
+		end
+	end
+	if not size(profile.settingsCenterWindow) or not size(profile.changelogWindowSize) then return false end
+	for _, key in ipairs({ "x", "y" }) do
+		if profile.changelogWindowSize[key] ~= nil and type(profile.changelogWindowSize[key]) ~= "number" then return false end
+	end
+	-- FrameSettings migrates old per-layout positions at initialization. Imports
+	-- must perform the same migration now, before ApplyPosition reads Shared.
+	local positions = profile.mainFramePosition
+	local requestedLayout = profile.friendsFrameStyle == "table" and "RetailTable" or profile.friendsFrameStyle == "modern" and "RetailModern" or "Default"
+	if not positions.Shared then positions.Shared = positions[requestedLayout] or positions.Default or positions.RetailModern end
+	positions.Default, positions.RetailModern, positions.RetailTable = nil, nil, nil
+	return true
+end
+
+function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROUPS)
+	local codec = BFL.ProfileCodec
+	if not codec or type(importData) ~= "table" or not codec:ValidateData(importData) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	local full = importData.exportVersion ~= nil
+	if full and importData.exportVersion ~= 3 then return nil, "ERROR_IMPORT_VERSION" end
+	if not full and importData.version ~= nil and importData.version ~= 1 and importData.version ~= 2 then return nil, "ERROR_IMPORT_VERSION" end
+	if full and importData.version ~= nil and type(importData.version) ~= "string" then return nil, "ERROR_EXPORT_STRUCTURE" end
+	if importData.exportFlavor ~= nil and type(importData.exportFlavor) ~= "string" then return nil, "ERROR_EXPORT_STRUCTURE" end
+	local currentFlavor = codec:GetCurrentFlavor()
+	local restoreFlavorState = full and currentFlavor ~= nil and importData.exportFlavor == currentFlavor
+	if restoreFlavorState and importData.globalFriendsMigrated ~= nil and type(importData.globalFriendsMigrated) ~= "boolean" then
+		return nil, "ERROR_EXPORT_STRUCTURE"
+	end
+	if type(importData.customGroups) ~= "table" or type(importData.friendGroups) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+	for key in pairs(importData) do if type(key) ~= "string" then return nil, "ERROR_EXPORT_STRUCTURE" end end
+	local source, staged = full and importData or BetterFriendlistDB, {}
+	if type(source) ~= "table" then return nil, "ERROR_DB_NOT_AVAILABLE" end
+	-- Exclude local private graphs before validation/copy, just as export does.
+	local publicSource = {}
+	for key, value in pairs(source) do
+		if not codec.LOCAL_KEYS[key] and (restoreFlavorState or not codec.FLAVOR_KEYS[key]) then publicSource[key] = value end
+	end
+	if not codec:ValidateData(publicSource) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	staged = codec:Copy(publicSource)
+	staged.exportVersion = nil
+	staged.exportFlavor = nil
+	staged.taintFreeWhisper = nil
+	for key, expected in pairs(defaults) do
+		if staged[key] ~= nil and type(staged[key]) ~= type(expected) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	end
+	if not full then
+		if type(staged.groupCountColors) ~= "table" or type(staged.groupArrowColors) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+		if importData.version == 2 then
+			for _, key in ipairs(LEGACY_V2_PROFILE_KEYS) do
+				if importData[key] ~= nil and not codec.FLAVOR_KEYS[key] then staged[key] = codec:Copy(importData[key]) end
+			end
+			-- Presets did not exist in V2; derive the imported legacy format again.
+			if importData.nameDisplayFormat ~= nil then staged.nameFormatPreset = nil; staged.nameFormatCustom = nil end
+			if importData.theme == nil and importData.enableElvUISkin ~= nil then
+				staged.theme = importData.enableElvUISkin == true and "elvui" or "blizzard"
+			end
+		end
+		for _, key in ipairs({ "customGroups", "friendGroups", "groupOrder", "groupStates", "groupColors" }) do
+			staged[key] = codec:Copy(importData[key] ~= nil and importData[key] or {})
+			if importData[key] ~= nil and type(importData[key]) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+		end
+		if type(staged.groupColors) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+		for id, info in pairs(staged.customGroups) do
+			if type(info) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+			if info.order == nil then info.order = 2 end
+			if info.collapsed == nil then info.collapsed = false end
+			if staged.groupColors[id] == nil and info.color ~= nil then staged.groupColors[id] = codec:Copy(info.color) end
+			-- Old backups had a single color per group, also used for count/arrows.
+			if staged.groupColors[id] then
+				staged.groupCountColors[id] = codec:Copy(staged.groupColors[id])
+				staged.groupArrowColors[id] = codec:Copy(staged.groupColors[id])
+			end
+		end
+	end
+	-- Run supported pre-default migrations on the detached profile only.
+	self:ApplyExternalMenuBridgeDefaultMigration(staged)
+	self:ApplyBlizzardDiagnosticsMigration(staged)
+	if staged.theme == nil and staged.enableElvUISkin ~= nil then staged.theme = staged.enableElvUISkin == true and "elvui" or "blizzard" end
+	if staged.showNotesAsName ~= nil or staged.showNicknameAsName ~= nil or staged.showNicknameInName ~= nil then
+		for _, key in ipairs({ "showNotesAsName", "showNicknameAsName", "showNicknameInName" }) do
+			if staged[key] ~= nil and type(staged[key]) ~= "boolean" then return nil, "ERROR_EXPORT_STRUCTURE" end
+		end
+		local format = staged.showNicknameAsName and "%nickname%" or (staged.showNotesAsName and "%note%" or "%name%")
+		if staged.showNicknameInName and format ~= "%nickname%" then format = format .. " (%nickname%)" end
+		staged.nameDisplayFormat, staged.nameFormatPreset = format, nil
+		staged.showNotesAsName, staged.showNicknameAsName, staged.showNicknameInName = nil, nil, nil
+	end
+	if staged.nameFormatPreset == nil and type(staged.nameDisplayFormat) == "string" then
+		local old = staged.nameDisplayFormat
+		local presets = { ["%name%"] = "default", ["%name% (%character%)"] = "default", ["%battletag%"] = "battletag", ["%nickname%"] = "nickname", ["%character%"] = "character" }
+		staged.nameFormatPreset = presets[old:lower()] or "custom"
+		staged.nameFormatCustom = presets[old:lower()] and old or (old .. " (%character%)")
+	end
+	local removedPresets = { name_nickname = "%name% (%nickname%)", name_note = "%name% (%note%)", name_battletag = "%name% (%battletag%)" }
+	if removedPresets[staged.nameFormatPreset] then staged.nameFormatCustom = removedPresets[staged.nameFormatPreset]; staged.nameFormatPreset = "custom" end
+	if staged.nameFormatPreset == "name_character" then staged.nameFormatPreset = "default" end
+	if not staged.fontFlagsMigratedToPerFont then
+		if staged.fontUseSlugRendering ~= nil and type(staged.fontUseSlugRendering) ~= "boolean" then return nil, "ERROR_EXPORT_STRUCTURE" end
+		for _, key in ipairs({ "fontOutlineFriendName", "fontOutlineFriendInfo", "fontOutlineTabText", "fontOutlineRaidName", "fontOutlineGroupHeader", "brokerFontFlags" }) do
+			local flags = staged[key] or ""
+			if type(flags) ~= "string" then return nil, "ERROR_EXPORT_STRUCTURE" end
+			if staged.fontUseSlugRendering ~= false then
+				if BFL.FontManager and BFL.FontManager.AddFontFlag then flags = BFL.FontManager:AddFontFlag(flags, "SLUG")
+				elseif not flags:find("SLUG", 1, true) then flags = flags ~= "" and (flags .. ",SLUG") or "SLUG" end
+			elseif BFL.FontManager and BFL.FontManager.RemoveFontFlag then flags = BFL.FontManager:RemoveFontFlag(flags, "SLUG")
+			else flags = flags:gsub("SLUG,?", ""):gsub(",$", "") end
+			staged[key] = flags
+		end
+		staged.fontUseSlugRendering, staged.fontFlagsMigratedToPerFont = nil, true
+	end
+	if staged.primarySort == "activity" then staged.primarySort = "status" end
+	if staged.secondarySort == "activity" then staged.secondarySort = "name" end
+	staged.friendActivity = nil
+	if staged.brokerClickAction == "appear_offline" then staged.brokerClickAction = "toggle" end
+	if staged.raidToolsSortMode == "meter" then staged.raidToolsSortMode = "tmrh"; staged.raidToolsBalanceDps = true end
+	if staged.raidToolsGroupOffset ~= nil then
+		local offset = staged.raidToolsGroupOffset
+		if type(offset) ~= "number" or offset < 0 or offset > 8 or offset % 1 ~= 0 then return nil, "ERROR_EXPORT_STRUCTURE" end
+		staged.raidToolsPreserveGroups = {}
+		for index = 1, offset do staged.raidToolsPreserveGroups[index] = true end
+		staged.raidToolsGroupOffset = nil
+	end
+	if restoreFlavorState and staged.GlobalFriends == nil then
+		staged.GlobalFriends = { Alliance = {}, Horde = {} }
+		staged.globalFriendsMigrated = true
+	elseif restoreFlavorState and type(staged.GlobalFriends) == "table" and not staged.globalFriendsMigrated then
+		-- Older full backups used [faction][realm - character][friend]. Flatten
+		-- those records before live sync can mistake a storage key for a friend.
+		local flattened = {}
+		for faction, records in pairs(staged.GlobalFriends) do
+			if type(faction) ~= "string" or type(records) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+			flattened[faction] = {}
+			for key, record in pairs(records) do
+				if type(key) ~= "string" or type(record) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+				local nested = false
+				for _, child in pairs(record) do if type(child) == "table" then nested = true; break end end
+				if nested then
+					local realm = key:match("^(.+) %- .+$") or key
+					for name, data in pairs(record) do
+						if type(name) ~= "string" or type(data) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
+						local uid = name:find("-", 1, true) and name or (name .. "-" .. realm)
+						flattened[faction][uid] = codec:Copy(data)
+					end
+				else flattened[faction][key] = record end
+			end
+		end
+		staged.GlobalFriends, staged.globalFriendsMigrated = flattened, true
+	end
+	if not FillProfileDefaults(staged, defaults, codec) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	self:ApplyGroupHeaderBackgroundMigration(staged)
+	if not ValidateProfileGroups(staged, NON_PERSISTED_FRIEND_GROUPS) or not ValidateProfileCollections(staged) or not ValidateProfileGeometry(staged) then
+		return nil, "ERROR_EXPORT_STRUCTURE"
+	end
+	self:ApplyFriendTimeMigration(staged)
+	for _, field in ipairs({ "notes", "backups", "originals" }) do
+		for key, value in pairs(staged.titleFriendNotes[field]) do
+			if type(key) ~= "string" or type(value) ~= "string" then return nil, "ERROR_EXPORT_STRUCTURE" end
+		end
+	end
+	for _, key in ipairs({ "colorGroupCount", "colorGroupArrow" }) do
+		if staged[key] ~= nil and not IsProfileColor(staged[key]) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	end
+	-- Guild Broker and both settings UIs store RGB arrays, unlike named group colors.
+	for _, key in ipairs({ "guildBrokerNicknameColor", "guildBrokerRankColor", "guildBrokerZoneColor", "guildBrokerNoteColor", "guildBrokerOfficerNoteColor" }) do
+		if staged[key] ~= nil and not IsProfileColor(staged[key], true) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	end
+	if staged.defaultFrameWidth < 380 then staged.defaultFrameWidth = 380 end
+	if staged.windowScale <= 0 or staged.windowScale > 5 or staged.defaultFrameWidth > 10000 or staged.defaultFrameHeight <= 0
+		or staged.defaultFrameHeight > 10000 then return nil, "ERROR_EXPORT_STRUCTURE" end
+	for key in pairs(codec.LOCAL_KEYS) do staged[key] = BetterFriendlistDB[key] end
+	if not restoreFlavorState then
+		-- Keep the current graph and its migration/options together. This also
+		-- protects imports from older backups whose source flavor is unknown.
+		for key in pairs(codec.FLAVOR_KEYS) do staged[key] = BetterFriendlistDB[key] end
+	elseif full then
+		-- Merge note recovery data from matching-flavor backups. Import must
+		-- never remove a note whose marker is still held by Battle.net.
+		local live = BetterFriendlistDB.titleFriendNotes
+		if live then
+			for _, field in ipairs({ "notes", "backups", "originals" }) do
+				local imported = staged.titleFriendNotes[field]
+				for key, value in pairs(live[field]) do imported[key] = value end
+			end
+			staged.titleFriendNotes.enabled = live.enabled
+			staged.titleFriendNotes.returning = live.returning
+			staged.titleFriendNotes.active = codec:Copy(live.active)
+		end
+	end
+	-- Keep the imported addon version until a future version migration can see it.
+	staged.version = full and importData.version or BetterFriendlistDB.version
+	return staged
+end
+
+-- ========================================
+-- Name/Info Format Preset System (Phase 22)
+-- ========================================
+
+local function GetDB()
+	return BFL:GetModule("DB")
+end
+
+local function GetGroups()
+	return BFL:GetModule("Groups")
+end
+
+local transfer = {}
+-- Full backups include private notes and note backups. Global Sync carries a
+-- flavor scope; installation identity and delivery journals stay local.
+function transfer.ExportSettings(self)
+	local codec = BFL.ProfileCodec
+	if type(BetterFriendlistDB) ~= "table" then return nil, L.ERROR_DB_NOT_AVAILABLE end
+	if not codec then return nil, L.ERROR_MODULES_NOT_LOADED end
+	local exportData = {}
+	for key, value in pairs(BetterFriendlistDB) do
+		if not codec.LOCAL_KEYS[key] then exportData[key] = value end
+	end
+	exportData.exportVersion = 3
+	-- Derived from this running client, never from imported SavedVariables.
+	exportData.exportFlavor = codec:GetCurrentFlavor()
+	-- Serialize validates the graph before traversing it; do not deep-copy an
+	-- untrusted/cyclic graph first or silently truncate supported filter trees.
+	local serialized = self:SerializeTable(exportData)
+	if not serialized then return nil, L.ERROR_EXPORT_SERIALIZE end
+	local encoded = self:EncodeString(serialized)
+	if not encoded then return nil, L.ERROR_EXPORT_SERIALIZE end
+	return encoded, nil
+end
+
+local function RefreshImportedProfile(reason)
+	local DB, Groups = GetDB(), GetGroups()
+	if DB.NormalizeThemeSetting then DB:NormalizeThemeSetting() end
+	if DB.NormalizeThemeSettings then DB:NormalizeThemeSettings() end
+	local Registry = BFL:GetModule("FilterSortRegistry")
+	if Registry and Registry.NormalizeDB then
+		Registry:NormalizeDB()
+		Registry:NormalizeCurrentSelections()
+	end
+	local FriendTags = BFL:GetModule("FriendTags")
+	if FriendTags and FriendTags.OnDatabaseImported then FriendTags:OnDatabaseImported() end
+	local FriendTagEditor = BFL:GetModule("FriendTagEditor")
+	if FriendTagEditor and FriendTagEditor.OnDatabaseImported then FriendTagEditor:OnDatabaseImported() end
+	local QuickFilters = BFL:GetModule("QuickFilters")
+	if QuickFilters and QuickFilters.InvalidateTagFilterCache then QuickFilters:InvalidateTagFilterCache() end
+	local ThemeManager = BFL:GetModule("ThemeManager")
+	if ThemeManager and ThemeManager.InvalidateEffectiveTheme then ThemeManager:InvalidateEffectiveTheme() end
+	Groups:Initialize()
+	local FriendsList = BFL:GetModule("FriendsList")
+	if FriendsList then
+		if FriendsList.InvalidateSettingsCache then FriendsList:InvalidateSettingsCache() end
+		if FriendsList.ApplyScrollInterpolation then FriendsList:ApplyScrollInterpolation() end
+		FriendsList.lastBuildInputs = nil
+	end
+	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
+	if FriendsUI and FriendsUI.RefreshModernConfigurationLayout then FriendsUI:RefreshModernConfigurationLayout(reason) end
+	local StreamerMode = BFL:GetModule("StreamerMode")
+	if StreamerMode then StreamerMode:UpdateState() end
+	BFL:ForceRefreshFriendsList()
+	local PreviewMode = BFL:GetModule("PreviewMode")
+	if PreviewMode and PreviewMode.OnSettingChanged then PreviewMode:OnSettingChanged("settingsImport") end
+end
+
+function transfer.ImportSettings(self, importString)
+	if type(importString) ~= "string" or importString == "" then return false, L.ERROR_IMPORT_EMPTY end
+	local codec, DB, Groups = BFL.ProfileCodec, GetDB(), GetGroups()
+	if not codec or not DB or not Groups or not DB.PrepareImportedProfile or type(BetterFriendlistDB) ~= "table" then
+		return false, L.ERROR_MODULES_NOT_LOADED
+	end
+	if #importString > codec.MAX_BYTES * 2 + 64 then return false, L.ERROR_IMPORT_DECODE end
+	local decoded = self:DecodeString(importString)
+	if not decoded then return false, L.ERROR_IMPORT_DECODE end
+	local importData = self:DeserializeTable(decoded)
+	if not importData then return false, L.ERROR_IMPORT_DESERIALIZE end
+	local prepared, staged, errorKey = pcall(DB.PrepareImportedProfile, DB, importData)
+	if not prepared or not staged then return false, L[errorKey or "ERROR_EXPORT_STRUCTURE"] end
+	self:InvalidatePendingBlizzardOptionConfirmation()
+
+	-- Save original references, not another deep copy: modules retain references
+	-- to the DB and some nested settings tables. Failed imports restore both.
+	local live, previous, oldGroups = BetterFriendlistDB, {}, {}
+	for key, value in pairs(live) do previous[key] = value end
+	for key, value in pairs(Groups.groups or {}) do oldGroups[key] = value end
+	local NoteSync = BFL:GetModule("NoteSync")
+	local wasImporting = NoteSync and NoteSync.isImporting
+	if NoteSync then NoteSync.isImporting = true end
+	local previousVersion = BFL.SettingsVersion
+	local function replace(values)
+		wipe(live)
+		for key, value in pairs(values) do live[key] = value end
+	end
+	replace(staged)
+	BFL.SettingsVersion = (previousVersion or 0) + 1
+	local applied = pcall(RefreshImportedProfile, "settings-import")
+	if not applied then
+		replace(previous)
+		-- Keep the version monotonic so every consumer discards imported caches.
+		BFL.SettingsVersion = BFL.SettingsVersion + 1
+		pcall(RefreshImportedProfile, "settings-import-rollback")
+		if Groups.groups then
+			wipe(Groups.groups)
+			for key, value in pairs(oldGroups) do Groups.groups[key] = value end
+		end
+		if NoteSync then NoteSync.isImporting = wasImporting end
+		return false, L.ERROR_IMPORT_APPLY
+	end
+	if self.InvalidatePendingNoteSyncConfirmation then
+		pcall(self.InvalidatePendingNoteSyncConfirmation, self)
+	end
+	if NoteSync then
+		NoteSync.isImporting = wasImporting
+		-- This hook resets installation-local pending writes and schedules the
+		-- committed DB as the source of truth, without importing old note tags.
+		if NoteSync.OnDatabaseImported then
+			local ok = pcall(NoteSync.OnDatabaseImported, NoteSync)
+			if not ok then BFL:DebugPrint("Note synchronization could not resume after profile import.") end
+		end
+	end
+	return true, nil
+end
+
+function Settings:SerializeTable(tbl)
+	return BFL.ProfileCodec and BFL.ProfileCodec:Serialize(tbl) or nil
+end
+
+function Settings:DeserializeTable(str)
+	return BFL.ProfileCodec and BFL.ProfileCodec:Deserialize(str) or nil
+end
+
+-- Encode string to base64 or hex format
+function Settings:EncodeString(str)
+	-- V3: Use Base64 (C_EncodingUtil or fallback)
+	-- This is much more efficient than hex string
+	-- and fulfills the requirement to use C_EncodingUtil
+	local encoded = BFL:Base64Encode(str)
+	if encoded then
+		return "BFL3:" .. encoded
+	end
+
+	-- Fallback to Hex (Legacy V1/V2 style) if Base64 fails
+	return "BFL1:" .. str:gsub(".", function(char) return string.format("%02x", char:byte()) end)
+end
+
+-- Decode format back to string
+function Settings:DecodeString(encoded)
+	local codec = BFL.ProfileCodec
+	if not codec or type(encoded) ~= "string" or #encoded > codec.MAX_BYTES * 2 + 64 then return nil end
+	encoded = encoded:match("^%s*(.-)%s*$")
+	if encoded:sub(1, 5) == "BFL1:" then
+		local hex = encoded:sub(6)
+		if #hex == 0 or #hex % 2 ~= 0 or #hex > codec.MAX_BYTES * 2 or hex:find("[^%x]") then return nil end
+		local decoded = hex:gsub("%x%x", function(pair) return string.char(tonumber(pair, 16)) end)
+		return decoded, 1
+	end
+	if encoded:sub(1, 5) == "BFL3:" then encoded = encoded:sub(6)
+	elseif encoded:match("^BFL%d+:") then return nil end
+	local base64 = encoded:gsub("%s", "")
+	if #base64 == 0 or #base64 % 4 ~= 0 or #base64 > math.ceil(codec.MAX_BYTES / 3) * 4
+		or not base64:match("^[A-Za-z0-9+/]*=?=?$") then return nil end
+	local decoded = BFL:Base64Decode(base64)
+	if type(decoded) ~= "string" or #decoded > codec.MAX_BYTES then return nil end
+	return decoded, 3
+end
+
+Settings.ProfileTransfer = transfer

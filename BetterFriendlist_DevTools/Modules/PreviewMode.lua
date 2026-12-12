@@ -3360,8 +3360,8 @@ function PreviewMode:DisableQuickJoinMock()
 end
 
 function PreviewMode:EnableRAFMock()
+	local rafFrame = BetterFriendsFrame and BFL:EnsureDeferredView(BetterFriendsFrame, "RecruitAFriendFrame")
 	local RAF = BFL:GetModule("RAF")
-	local rafFrame = BetterFriendsFrame and BetterFriendsFrame.RecruitAFriendFrame
 	if RAF and rafFrame and RAF.EnablePreview then
 		return RAF:EnablePreview(rafFrame)
 	end

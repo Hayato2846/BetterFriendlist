@@ -42,6 +42,13 @@ local function NewBFL(addon, mainline)
 	end
 	BFL:Load("Modules/AtrocitySkin.lua")
 	BFL:Load("Modules/ThemeManager.lua")
+	BFL.BUILTIN_SKIN_ADDON = "BetterFriendlist_BuiltinSkin"
+	function BFL:LoadOnDemandAddOn(name)
+		assert(name == self.BUILTIN_SKIN_ADDON)
+		self.modules.SkinEngine = {}
+		self.modules.DarkTheme = { Apply = function() end, Remove = function() end }
+		return true
+	end
 	return BFL, env, timers
 end
 

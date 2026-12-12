@@ -2,7 +2,7 @@
 ## Title: BetterFriendlist Icon Selector
 ## Notes: Icon picker for BetterFriendlist. Loaded on demand when an icon is chosen.
 ## Author: Hayato2846
-## Version: 3.2.0
+## Version: 3.3.0
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## Dependencies: BetterFriendlist
 ## LoadOnDemand: 1

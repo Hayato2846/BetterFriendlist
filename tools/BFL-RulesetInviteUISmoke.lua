@@ -23,9 +23,12 @@ execute(repo, "Utils/ClassUtils.lua")
 execute(repo, "Utils/FriendNotes.lua")
 execute(repo, "Utils/FriendActions.lua")
 local model, main = read(repo, "Modules/FriendsList.lua"), read(repo, "BetterFriendlist.lua")
+local menuSource = read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua")
 local constants = between(model, "local INVITE_RESTRICTION_NONE =", "-- Helper Functions")
-run(constants .. between(model, "local function GetClassFileFromClassName(", "local function GetInviteRestrictionTextSafe("), "production invite model")
-local updateStatus = run(constants .. "\nreturn function(self, friend, accountInfo, i)\n"
+run(constants .. "local EMPTY_TABLE = {}\n"
+	.. between(model, "local function AreSafeValuesEqual(", "local function IsVisibleGameAccount(")
+	.. between(model, "local function GetClassFileFromClassName(", "local function GetInviteRestrictionTextSafe("), "production invite model")
+local updateStatus = run(constants .. "\nreturn function(self, friend, accountInfo, i)\nlocal reopenRoster = {}\n"
 	.. between(model, "-- PHASE 4 OPTIMIZATION: Pre-calculate Invite Status", "-- The setting is explicitly mobile-only")
 	.. "\nend", "production account availability")
 local currentFriend, calls, picker, groupMember = nil, {}, nil, false
@@ -55,10 +58,10 @@ local nativeWrapper = run(between(nativeFriends, "function FriendsFrame_InviteOr
 	.. "\nreturn FriendsFrame_InviteOrRequestToJoin", "native invite versus Request Join dispatch")
 env.FriendsFrame_InviteOrRequestToJoin = nativeWrapper
 env.BFL_GetDisplayedInviteTypeSafe, env.BFL_GetInviteButtonText, env.BFL_InvokeBNetInviteOrRequest, env.BFL_InvokeVerifiedMenuInvite = run(
-	between(main, "local function BFL_GetDisplayedInviteTypeSafe(", "-- Multi-Game-Account: Replace Blizzard")
+	between(menuSource, "local function BFL_GetDisplayedInviteTypeSafe(", "-- Multi-Game-Account: Replace Blizzard")
 	.. "\nreturn BFL_GetDisplayedInviteTypeSafe, BFL_GetInviteButtonText, BFL_InvokeBNetInviteOrRequest, BFL_InvokeVerifiedMenuInvite",
 	"production menu dispatch")
-local addInvite = run(between(main, "local function BFL_AddInviteButton(", "local function BFL_GetBNetAccountInfo(")
+local addInvite = run(between(menuSource, "local function BFL_AddInviteButton(", "local function BFL_GetBNetAccountInfo(")
 	.. "\nreturn BFL_AddInviteButton", "production context invite button")
 env.BFL_GetContextFullName = function(data) return data.name end
 env.TRAVEL_PASS_INVITE, env.INVITE, env.GROUP_INVITE, env.PARTY_INVITE = "Invite", "Invite", "Invite", "Invite"
@@ -83,7 +86,7 @@ local uiBlock = between(main, "local BFL_INVITE_RESTRICTION_NONE =", "-- Display
 	.. between(main, "function BetterFriendsList_TravelPassButton_OnClick(", "local inviteTypeToButtonText =")
 	.. between(main, "local inviteTypeToButtonText =", "-- Button OnClick Handler")
 run(uiBlock, "production picker, TravelPass click and hover")
-local smartInvite = run(between(read(repo, "Modules/Broker.lua"), "local function SmartInviteOrJoin(", "-- Helper: Open context menu for friend")
+local smartInvite = run(between(read(repo, "BetterFriendlist_Interactions/Modules/BrokerTooltip.lua"), "local function SmartInviteOrJoin(", "local function OpenFriendContextMenu(")
 	.. "\nreturn SmartInviteOrJoin", "production Broker invite/request")
 local function Menu()
 	local menu = { buttons = {} }

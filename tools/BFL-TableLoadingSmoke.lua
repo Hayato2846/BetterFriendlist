@@ -6,18 +6,28 @@ end
 local checks = 0
 local function Check(value, message) checks = checks + 1; assert(value, message) end
 local toc = Read(repo .. "/BetterFriendlist.toc")
-local function TocPosition(path)
-	return assert(toc:find(path:gsub("/", "\\"), 1, true), "missing TOC entry: " .. path)
+local companionToc = Read(repo .. "/BetterFriendlist_DeferredViews/BetterFriendlist_DeferredViews.toc")
+local tableToc = Read(repo .. "/BetterFriendlist_TableView/BetterFriendlist_TableView.toc")
+local settingsToc = Read(repo .. "/BetterFriendlist_Settings/BetterFriendlist_Settings.toc")
+local function TocPosition(path, manifest)
+	return assert((manifest or toc):find(path:gsub("/", "\\"), 1, true), "missing TOC entry: " .. path)
 end
-Check(TocPosition("Data/TableColumns.lua") < TocPosition("Modules/TableView.lua"), "field catalogs load before the Table module")
-Check(TocPosition("Modules/ClassIconPacks.lua") < TocPosition("Modules/TableView.lua"), "class icon styles load before the Table renderer")
-Check(TocPosition("Modules/TableView.lua") < TocPosition("Modules/TableSettings.lua"), "Table model loads before its editor")
-Check(TocPosition("BetterFriendlist.xml") < TocPosition("BetterFriendlist_Modern.xml"), "Table row base templates load before their derived templates")
+Check(TocPosition("## Dependencies: BetterFriendlist, BetterFriendlist_DeferredViews", tableToc), "Table inherits the already loaded core and row templates")
+Check(TocPosition("## LoadOnDemand: 1", tableToc), "Table loads through its own on-demand companion")
+Check(TocPosition("Data/TableColumns.lua") < TocPosition("BetterFriendlist.lua"), "field catalogs load before core entry points")
+Check(TocPosition("Modules/ClassIconPacks.lua") < TocPosition("BetterFriendlist.lua"), "class icon styles load before core entry points")
+Check(TocPosition("TableView.xml", tableToc) < TocPosition("TableView.lua", tableToc), "Table templates are ready before the renderer")
+Check(TocPosition("Modules/TableSettings.lua", settingsToc) < TocPosition("Modules/SettingsTabs.lua", settingsToc), "Settings owns the Table editor")
 Check(TocPosition("UI/NativeFriendMenu.xml") < TocPosition("BetterFriendlist.xml"), "native Friend Link catch templates load before friend rows")
-for _, path in ipairs({ "Modules\\TableView.lua", "Modules\\TableSettings.lua", "BetterFriendlist_Modern.xml" }) do
-	Check(toc:find(path .. " [AllowLoadGameType mainline]", 1, true), path .. " remains excluded from Classic flavors")
+for _, entry in ipairs({ { "TableView.lua", tableToc }, { "TableSettings.lua", settingsToc } }) do
+	local path, manifest = entry[1], entry[2]
+	Check(not (toc .. companionToc):find(path, 1, true), path .. " is absent from the core and common window manifests")
+	Check(manifest:find(path .. " [AllowLoadGameType mainline]", 1, true), path .. " remains excluded from Classic flavors")
 end
-local mainXML, modernXML = Read(repo .. "/BetterFriendlist.xml"), Read(repo .. "/BetterFriendlist_Modern.xml")
+Check(toc:find("BetterFriendlist_Modern.xml [AllowLoadGameType mainline]", 1, true), "Modern templates remain excluded from Classic flavors")
+local mainXML = Read(repo .. "/BetterFriendlist_DeferredViews/MainWindow.xml")
+local modernXML = Read(repo .. "/BetterFriendlist_Modern.xml") .. Read(repo .. "/BetterFriendlist_DeferredViews/MainWindowModern.xml")
+	.. Read(repo .. "/BetterFriendlist_TableView/TableView.xml")
 for child, base in pairs({ BFLTableFriendRowTemplate = "BFLModernFriendCardTemplate", BFLTableRecentAllyRowTemplate = "BetterRecentAlliesEntryTemplate, BFLModernSocialCardSurfaceTemplate" }) do
 	Check(modernXML:find('name="' .. child .. '" inherits="' .. base .. '"', 1, true), child .. " inherits the existing BFL row and Modern surface")
 	for name in base:gmatch("[%w_]+") do Check((mainXML .. modernXML):find('name="' .. name .. '"', 1, true), name .. " is available without a Blizzard social addon") end
@@ -80,13 +90,13 @@ modules.FriendsUI = { IsTableActive = function() return active end, IsModernActi
 	IsTableStyleSelectable = function() return true end, StyleModernWhoHeader = function(_, header) header:SetHeight(24) end,
 	GetModernThemeColors = function() return { accent = { 1, 0.82, 0 }, disabledText = { 0.5, 0.5, 0.5 } }, false end,
 	StyleFriendCard = function() end, GetModernScrollBoxRightInset = function() return 18 end, GetModernScrollBarGap = function() return 7 end }
-modules.FriendsList = { GetDisplayName = function(_, friend) return friend.name end,
+modules.FriendsList = { GetDisplayName = function(_, friend) return friend.name end, ResumeDeferredRosterRefresh = function() return false end,
 	GetFriendUID = function(_, friend) return friend.uid end,
 	SetButtonSelectionVisual = function(_, row, selected) row.selected, row.bflSelected = selected, selected end }
 
 -- Only startup templates are permitted. No Blizzard social/Who LoD addon is loaded.
 local templates = { BFLWhoColumnHeaderTemplate = true, SharedButtonTemplate = true, MinimalScrollBar = true, BFLModernSocialCardSurfaceTemplate = true }
-for _, path in ipairs({ "Modules/TableView.lua", "Modules/TableSettings.lua" }) do
+for _, path in ipairs({ "BetterFriendlist_TableView/TableView.lua", "BetterFriendlist_Settings/Modules/TableSettings.lua" }) do
 	for call in Read(repo .. "/" .. path):gmatch("CreateFrame%b()") do
 		local template = call:match(',%s*"([^"]+)"%)$')
 		if template then Check(templates[template], path .. " has a startup-safe template provider for " .. template) end
@@ -257,7 +267,8 @@ for name, method in pairs(Node) do
 end
 env.GetClassAtlas = function(classFile) return "classicon-" .. classFile end
 Load("Locales/enUS.lua"); Load("Utils/ClassUtils.lua"); Load("Data/TableColumns.lua")
-Load("Modules/ClassIconPacks.lua"); Load("Modules/TableView.lua"); Load("Modules/TableSettings.lua"); Load("Modules/RecentAllies.lua")
+Load("Modules/ClassIconPacks.lua"); Load("BetterFriendlist_TableView/TableView.lua"); Load("BetterFriendlist_Settings/Modules/TableSettings.lua"); Load("Modules/RecentAllies.lua")
+assert(load(Read(repo .. "/BetterFriendlist_Interactions/Modules/RecentAlliesView.lua"), "@RecentAlliesView.lua", "t", env))("BetterFriendlist_DeferredViews", { BFL = BFL })
 local model, editor, recent = modules.TableView, modules.TableSettings, modules.RecentAllies
 env.GetServerTime = function() return 100000 end
 env.SecondsToTime = function(seconds) assert(type(seconds) == "number" and seconds >= 0); return tostring(seconds) end
@@ -306,6 +317,16 @@ model.editorView, model.editorID = "recent_allies", nil
 editor:Build(parent, {}, function() end)
 Check(firstPreview:GetScript("OnSizeChanged") == nil and firstPreview.parent == nil, "rebuilding Settings releases the previous preview and its callback")
 Check(active, "Table settings retain their active interface style")
+model.editorView, model.editorID = "friends", "name"
+editor:Build(parent, {}, function() end)
+local stableFrames = #frames
+for i = 1, 50 do
+	model.editorView, model.editorID = i % 2 == 0 and "friends" or "recent_allies", nil
+	editor:Build(parent, {}, function() end)
+end
+Check(#frames == stableFrames, "switching Table editor views reuses controls and preview frames")
+Check(firstPreview:GetScript("OnSizeChanged") ~= nil and firstPreview.parent ~= nil,
+	"restoring the first preview rebinds its sizing callback")
 model.editorView, model.editorID = "friends", "tags"
 editor:Build(parent, {}, function() end)
 local tagsLayout = editor.focusRows["table.tagsWrap"]
@@ -499,6 +520,7 @@ local bindings = 0
 env.ScrollUtil = { InitScrollBoxListWithScrollBar = function(box, _, view) bindings = bindings + 1; box:SetView(view) end }
 env.CreateScrollBoxListLinearView = function()
 	return { SetElementFactory = function(self, callback) self.factory = callback end,
+		SetElementResetter = function(self, callback) self.resetter = callback end,
 		SetElementExtentCalculator = function(self, callback) self.extent = callback end }
 end
 local box, bar = New(), New()
@@ -543,6 +565,9 @@ Check(allyRow:GetHighlightTexture() == allyRow.highlight and allyRow.selected ==
 recentFrame.selectedEntry = allyRow
 model:UpdateRecentRow(recent, allyRow, ally)
 Check(allyRow.selected == true and allyRow:GetNormalTexture() == allyRow.NormalTexture and allyRow.NormalTexture:GetAlpha() == 0 and not allyRow.NormalTexture:IsShown(), "recycling preserves the current Recent Allies selection and invisible normal slot")
+recent.view.resetter(allyRow)
+Check(allyRow.elementData == nil and allyRow.friendData == nil and allyRow.tableRecord == nil
+	and allyRow.tableContext == nil, "recycled Recent Allies rows release their data in Table style")
 recent.InitializeEntry, recentFrame.selectedEntry = initializeEntry, nil
 local lastView = recent.view
 BFL.HasRecentAllies, active = false, true
@@ -1303,7 +1328,11 @@ end
 -- Exercise the actual UI owner of the opt-in style switch.
 local stubUI = modules.FriendsUI
 Load("Modules/FriendsUI.lua")
+assert(loadfile(repo .. "/BetterFriendlist_DeferredViews/FriendsUIWindow.lua", "t", env))(
+	"BetterFriendlist_DeferredViews", { BFL = BFL })
 local realUI = modules.FriendsUI
+local rendererPath = "BetterFriendlist_DeferredViews/FriendsUIRenderer.lua"
+assert(load(Read(repo .. "/" .. rendererPath), "@" .. rendererPath, "t", env))("BetterFriendlist_DeferredViews", { BFL = BFL })
 modules.FriendsUI = stubUI
 local switchStyle, selectable = "modern", true
 realUI.IsModernActive = function() return switchStyle == "modern" or switchStyle == "table" end
@@ -1425,9 +1454,10 @@ do
 				and scrollBar == env.BetterFriendsFrame.MinimalScrollBar, "Table configures the final Friends controls")
 		end
 	end
-	local renderer = assert(load("local FriendsList = ...; local needsRenderOnShow = false; local function BuildDisplayList() end;\n"
+	local renderer = assert(load("local FriendsList = ...; local needsRenderOnShow = false;\n"
 		.. Between("Modules/FriendsList.lua", "function FriendsList:RenderDisplay(", "-- Check if render is needed")
 		.. "\nreturn function() return needsRenderOnShow end", "@FriendsList render", "t", env))(friends)
+	friends.RenderDisplayRows = function() end
 	friends.UpdateScrollBoxExtent = function() displayUpdates = displayUpdates + 1 end
 	friends.UpdateFriendsList = function() end
 	local render = friends.RenderDisplay
@@ -1436,21 +1466,25 @@ do
 		sequence[#sequence + 1] = "render"
 		return render(self, ...)
 	end
-	local xml = Read(repo .. "/BetterFriendlist.xml")
+	local xml = mainXML
 	local tabSetup = assert(xml:find("PanelTemplates_SetNumTabs(self, 4)", 1, true))
 	local onShow = assert(xml:sub(tabSetup):match("<OnShow>(.-)</OnShow>"))
 	local showTabs = assert(load("local self = ...;\n" .. onShow, "@root OnShow", "t", env))
-	assert(load("local FriendsUI = ...; local MODERN_SCROLL_BOX_RIGHT_INSET = 18;\n"
-		.. Between("Modules/FriendsUI.lua", "function FriendsUI:ApplyModernScrollBarGeometry()", "function FriendsUI:RefreshRequests("),
-		"@FriendsUI opening geometry", "t", env))(realUI)
+	local rendererSource = Read(repo .. "/BetterFriendlist_DeferredViews/FriendsUIRenderer.lua")
+	local first = assert(rendererSource:find("function renderer.ApplyModernScrollBarGeometry(", 1, true))
+	local last = assert(rendererSource:find("\nend", first, true))
+	local layoutRenderer = {}
+	assert(load("local renderer = ...; local MODERN_SCROLL_BOX_RIGHT_INSET = 18;\n"
+		.. rendererSource:sub(first, last + 3), "@FriendsUI opening geometry", "t", env))(layoutRenderer)
+	realUI.windowRenderer = layoutRenderer
 	realUI.root, realUI.AnchorModernScrollBar, realUI.LayoutRequestsFrame = New(), function() end, function() end
 	local updateDisplay = assert(load("local friends = ...; local function GetFriendsList() return friends end; local UpdateFriendsDisplay;\n"
 		.. Between("BetterFriendlist.lua", "UpdateFriendsDisplay = function()", "local function IsBetterFriendsFrameVisible()")
 		.. "\nreturn UpdateFriendsDisplay", "@BFL render dispatch", "t", env))(friends)
-	assert(load("local function ConfigureUIPanelAttributes() end; local function ClearTopTabSearchState() end;\n"
-		.. Between("BetterFriendlist.lua", "function BFL:ShowBetterFriendsWindow()", "-- STORY MODE RAID TAB HANDLING")
-		.. Between("BetterFriendlist.lua", "function ShowBetterFriendsFrame(tabIndex)", "-- Hide the friends frame"),
-		"@BFL open window", "t", env))()
+	assert(load("local UpdateFriendsDisplay = ...; local function ConfigureUIPanelAttributes() end; local function ClearTopTabSearchState() end;\n"
+		.. Between("BetterFriendlist.lua", "local function ConfigureFriendsWindow(", "-- STORY MODE RAID TAB HANDLING")
+		.. Between("BetterFriendlist.lua", "local function ConfigureOpenedFriendsFrame(", "-- Hide the friends frame"),
+		"@BFL open window", "t", env))(updateDisplay)
 	BFL.ForceRefreshFriendsList = function() end
 	env.BetterFriendsFrame_UpdateRaidTabState = function() return false end
 	env.PanelTemplates_GetSelectedTab = function(frame) return frame.selectedTab end
@@ -1507,9 +1541,75 @@ do
 	table.remove(scheduled, 1)()
 	Check(configured.friends == 3 and renderer(), "closing before flush skips host layout and leaves the friends list dirty")
 
+	local activeFriends, activeRecent = configured.friends, configured.recent_allies
+	realUI:ApplyModernScrollBarGeometry("friends")
+	Check(configured.friends == activeFriends + 1 and configured.recent_allies == activeRecent,
+		"the Friends pass configures its own Table host")
+	realUI:ApplyModernScrollBarGeometry("recent_allies")
+	Check(configured.friends == activeFriends + 1 and configured.recent_allies == activeRecent + 1,
+		"the first Recent Allies selection configures its Table host")
+
 	switchStyle = "modern"
+	local beforeRenders, beforeUpdates = rendered, displayUpdates
+	BFL.ForceRefreshFriendsList = function() render(friends) end
 	Open()
-	Check(#scheduled == 0 and configured.friends > 3, "Modern opening retains its immediate display path")
+	Check(#scheduled == 0 and configured.friends > 3 and rendered == beforeRenders + 1 and displayUpdates == beforeUpdates + 1,
+		"Modern opening paints once synchronously after tab callbacks, including a synchronous roster update")
+	frame:Hide()
+	BFL.ForceRefreshFriendsList = function() end
+	beforeRenders = rendered
+	env.ShowBetterFriendsFrame(1, 2)
+	Check(frame.FriendsTabHeader.selectedTab == 2 and rendered == beforeRenders,
+		"An explicit Contacts subtab skips the intermediate Friends render")
+	for _, entry in ipairs({
+		{ bottom = 1, top = 3, view = "RecruitAFriendFrame" },
+		{ bottom = 3, view = "RaidFrame" },
+		{ bottom = 4, view = "QuickJoinFrame" },
+		{ bottom = 4, view = "RaidFrame", classic = true },
+	}) do
+		local wasClassic = BFL.IsClassic
+		BFL.IsClassic = entry.classic
+		frame:Hide()
+		BFL.ForceRefreshFriendsList = function()
+			Check(BFL.openingFriendsWindowView == entry.view, "The target view is known during the opening refresh")
+		end
+		env.ShowBetterFriendsFrame(entry.bottom, entry.top)
+		Check(not BFL.openingFriendsWindowView, "The target view scope ends before later navigation")
+		BFL.IsClassic = wasClassic
+	end
+	local opened = pcall(BFL.WithFriendsOpenDisplay, BFL, function() error("Tab setup error") end, "RaidFrame")
+	Check(not opened and not BFL.deferringFriendsOpenDisplay and not BFL.openingFriendsWindowView,
+		"A failed opening does not defer later friends refreshes or renders")
+
+	local createRequests, refreshRequests, navigationUpdates = 0, 0, 0
+	local oldGetFriendInviteCount, oldCreateDataProvider = env.GetFriendInviteCount, env.CreateDataProvider
+	env.GetFriendInviteCount = function() return 1 end
+	env.CreateDataProvider = function() return { Insert = function() end } end
+	realUI.root.RequestsFrame = {
+		ScrollBox = { SetDataProvider = function() refreshRequests = refreshRequests + 1 end },
+		EmptyLabel = New(), RealIDWarning = New(),
+	}
+	realUI.InitializeRequestsScrollBox = function(self)
+		if not self.requestsInitialized then createRequests = createRequests + 1; self.requestsInitialized = true end
+	end
+	realUI.IsModernActive = function() return true end
+	realUI.NormalizeInvite = function() return { friendLevel = 1 } end
+	realUI.IsRealIDInvite, realUI.ShouldStartRequestGlow = function() return false end, function() return false end
+	realUI.RefreshNavigation = function() navigationUpdates = navigationUpdates + 1 end
+	realUI.selectedSection = "friends"
+	realUI:RefreshRequests(true)
+	Check(createRequests == 0 and refreshRequests == 0 and navigationUpdates == 1,
+		"a request event while viewing Friends still updates navigation without building the Requests view")
+	realUI.selectedSection = "friend_requests"
+	realUI:RefreshRequests(false)
+	Check(createRequests == 1 and refreshRequests == 1, "the first Requests selection initializes and populates the view")
+	realUI.selectedSection = "friends"
+	realUI:RefreshRequests(true)
+	Check(refreshRequests == 1, "request events leave the inactive Requests provider alone")
+	realUI.selectedSection = "friend_requests"
+	realUI:RefreshRequests(false)
+	Check(createRequests == 1 and refreshRequests == 2, "the next visit refreshes the data and reuses the view")
+	env.GetFriendInviteCount, env.CreateDataProvider = oldGetFriendInviteCount, oldCreateDataProvider
 
 	local targetStyle = "table"
 	realUI.appliedStyle = "modern"
@@ -1526,10 +1626,11 @@ do
 			self:RenderDisplay()
 		end)
 	end
-	assert(load('local FriendsUI = ...; local STYLE_TABLE, STYLE_LEGACY = "table", "legacy";\n'
+	assert(load('local FriendsUI = ...; local STYLE_TABLE, STYLE_LEGACY, STYLE_MODERN = "table", "legacy", "modern";\n'
 		.. 'local function IsModernStyle(style) return style ~= STYLE_LEGACY end;\n'
 		.. Between("Modules/FriendsUI.lua", "function FriendsUI:ApplyEffectiveStyle(", "function FriendsUI:OnLegacyTabSelected("),
 		"@FriendsUI style change", "t", env))(realUI)
+	function BFL:LoadTableView() return modules.TableView end
 	for _, style in ipairs({ "table", "modern" }) do
 		targetStyle, sequence = style, {}
 		realUI:ApplyEffectiveStyle("test")
@@ -1562,7 +1663,7 @@ do
 		fontVersion=friends.fontCacheVersion, tagsVersion=BFL.FriendTagsVersion}
 	env.PanelTemplates_SetTab(frame.FriendsTabHeader, 1)
 	assert(load("local FriendsList, cache = ...; local BUTTON_TYPE_FRIEND, BUTTON_TYPE_GROUP_HEADER, BUTTON_TYPE_INVITE, BUTTON_TYPE_INVITE_HEADER = 1, 2, 3, 4; local function BuildDisplayList() return cache, true end;\n"
-		.. Between("Modules/FriendsList.lua", "function FriendsList:RenderDisplay(", "-- Check if render is needed"),
+		.. Read(repo .. "/BetterFriendlist_DeferredViews/FriendsListPresentation.lua"):match("(function FriendsList:RenderDisplayRows.*)"),
 		"@cached Table reopening", "t", env))(friends, cache)
 	Check(friends:RenderDisplay(false, true) and refreshed == dirty,
 		"Table reopening updates only the dirty frame in a current cached provider")
@@ -1587,7 +1688,7 @@ for _, bad in ipairs({
 Check(#contractErrors == 6, "invalid calls are rejected by native contracts before mock implementations run")
 New(nil, "Texture"):SetTexture(nil) -- Texture clearing is valid; button clearing is not.
 New():SetParent(nil) -- Releasing the detached preview is valid.
-local missing = contracts:Uncovered(Read(repo .. "/Modules/TableView.lua") .. Read(repo .. "/Modules/TableSettings.lua"))
+local missing = contracts:Uncovered(Read(repo .. "/BetterFriendlist_TableView/TableView.lua") .. Read(repo .. "/BetterFriendlist_Settings/Modules/TableSettings.lua"))
 Check(missing == "", "all native Table/Settings widget methods are exercised: " .. missing)
 local calls, methods = contracts:Stats()
 io.write("[OK] Table loading: " .. checks .. " cold-start/lifecycle/API checks; " .. calls .. " widget calls across " .. methods .. " methods\n")

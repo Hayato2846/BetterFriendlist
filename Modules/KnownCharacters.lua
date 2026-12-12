@@ -2,7 +2,7 @@
 local _, BFL = ...
 local Known = BFL:RegisterModule("KnownCharacters", {})
 local MAX_CONTACTS, MAX_CHARACTERS = 200, 20
-local TEXT_DETAILS = { "className", "raceName", "factionName", "zone" }
+local TEXT_DETAILS = { "className", "raceName", "factionName" }
 local RULESET_KEYS = { RULESET_TYPE_NORMAL = true, RULESET_TYPE_PVP = true, RULESET_TYPE_RP = true, RULESET_TYPE_RPPVP = true }
 local searchNames = setmetatable({}, { __mode = "k" })
 local visibleTooltips = setmetatable({}, { __mode = "k" })
@@ -25,14 +25,28 @@ local function Number(value)
 	return not Secret(value) and type(value) == "number" and value == value
 		and value > 0 and value < math.huge and value % 1 == 0 and value or nil
 end
-local function CopyDetails(entry, source)
+local function CopyDetails(entry, source, fromGameAccount)
 	if not SafeTable(source) then return end
 	for _, field in ipairs(TEXT_DETAILS) do
-		entry[field] = PlainText(source[field]) or entry[field]
+		local value = PlainText(source[field])
+		if value then entry[field] = value end
 	end
-	local level = Number(source.level)
+	local level, zone, rulesetKey
+	if fromGameAccount then
+		level, zone = source.characterLevel, PlainText(source.areaName)
+		if BFL.IsForever and BFL.GetWoWAccountLocation then
+			local _, kind, _, presenceArea, key = BFL.GetWoWAccountLocation(source)
+			if kind == "ruleset" then
+				zone, rulesetKey = zone or PlainText(presenceArea), key
+			end
+		end
+	else
+		level, zone, rulesetKey = source.level, PlainText(source.zone), source.rulesetKey
+	end
+	if zone then entry.zone = zone end
+	level = Number(level)
 	if level and level <= 2147483647 then entry.level = level end
-	local rulesetKey = PlainText(source.rulesetKey)
+	rulesetKey = PlainText(rulesetKey)
 	if RULESET_KEYS[rulesetKey] then entry.rulesetKey = rulesetKey end
 end
 
@@ -275,7 +289,7 @@ function Known:EnsureGroup(owner)
 	return store.contacts[owner]
 end
 
-function Known:Put(owner, name, source, timestamp, details)
+function Known:Put(owner, name, source, timestamp, details, fromGameAccount)
 	local group = self:EnsureGroup(owner)
 	if not group then return false end
 	local key = CharacterKey(name)
@@ -291,7 +305,7 @@ function Known:Put(owner, name, source, timestamp, details)
 	if source == "manual" then entry.source = "manual" end
 	if timestamp and (not previousStamp or timestamp >= previousStamp) then
 		entry.lastSeen = timestamp
-		CopyDetails(entry, details)
+		CopyDetails(entry, details, fromGameAccount)
 	end
 	return true
 end
@@ -319,10 +333,15 @@ local function ReadVisibleBattleTag(account)
 	return BattleTag(account.battleTag)
 end
 
-local function ObservationOwner(self, account)
-	if not self:CanUse() then return nil end
+function Known:IsObservingBattleNet()
+	if not self:CanUse() then return false end
 	local store = self:GetStore(false)
-	if Secret(store.observeBattleNet) or store.observeBattleNet ~= true then return nil end
+	return not Secret(store.observeBattleNet) and store.observeBattleNet == true, store
+end
+
+local function ObservationOwner(self, account)
+	local observing, store = self:IsObservingBattleNet()
+	if not observing then return nil end
 	local tag = ReadVisibleBattleTag(account)
 	if not tag then return nil end
 	local scope, project, region = Scope()
@@ -331,6 +350,19 @@ local function ObservationOwner(self, account)
 	local group = store.contacts[owner]
 	if SafeTable(group) and (Secret(group.blocked) or group.blocked == true) then return nil end
 	return owner, tag, project, region
+end
+
+local function ObserveGame(self, owner, project, region, stamp, game)
+	if not SafeTable(game) or Secret(game.isOnline) or game.isOnline ~= true
+		or Secret(game.isAppearOffline) or game.isAppearOffline == true
+		or Secret(game.clientProgram) or game.clientProgram ~= "WoW"
+		or Number(game.wowProjectID) ~= project or Number(game.regionID) ~= region
+	then return end
+	local name = Name(game.characterName, game.realmName)
+	if name then
+		-- Put copies only readable metadata into the existing history entry.
+		self:Put(owner, name, "observed", stamp, game, true)
+	end
 end
 
 local function ObserveAccount(self, account, indexedGames)
@@ -343,27 +375,9 @@ local function ObserveAccount(self, account, indexedGames)
 	end
 	stamp = Number(stamp)
 	if not stamp then return end
-	local function Observe(game)
-		if not SafeTable(game) or Secret(game.isOnline) or game.isOnline ~= true
-			or Secret(game.isAppearOffline) or game.isAppearOffline == true
-			or Secret(game.clientProgram) or game.clientProgram ~= "WoW"
-			or Number(game.wowProjectID) ~= project or Number(game.regionID) ~= region
-		then return end
-		local name = Name(game.characterName, game.realmName)
-		if not name then return end
-		local rulesetKey, area
-		if BFL.IsForever and BFL.GetWoWAccountLocation then
-			local _, kind, _, presenceArea, key = BFL.GetWoWAccountLocation(game)
-			if kind == "ruleset" then rulesetKey, area = key, presenceArea end
-		end
-		self:Put(owner, name, "observed", stamp, {
-			className = game.className, raceName = game.raceName, factionName = game.factionName,
-			level = game.characterLevel, zone = PlainText(game.areaName) or area, rulesetKey = rulesetKey,
-		})
-	end
-	Observe(account.gameAccountInfo)
+	ObserveGame(self, owner, project, region, stamp, account.gameAccountInfo)
 	if indexedGames then
-		for i = 1, #indexedGames do Observe(indexedGames[i]) end
+		for i = 1, #indexedGames do ObserveGame(self, owner, project, region, stamp, indexedGames[i]) end
 	end
 end
 
@@ -373,17 +387,18 @@ end
 
 -- Primary data is bound to the BattleTag in one snapshot. Indexed rows require
 -- the same readable BattleTag and session ID at both ends of a synchronous batch.
+local function MatchesIndexedFriend(friendIndex, tag, id)
+	local ok, snapshot = pcall(BFL.GetBNetFriendInfo, friendIndex)
+	return ok and ReadVisibleBattleTag(snapshot) == tag and Number(snapshot.bnetAccountID) == id
+end
+
 function Known:BeginIndexedObservation(account, friendIndex)
 	local _, tag = ObservationOwner(self, account)
 	local id = tag and Number(account.bnetAccountID)
 	if not id or not Number(friendIndex) or type(BFL.GetBNetFriendInfo) ~= "function" then return nil end
-	local function Matches()
-		local ok, snapshot = pcall(BFL.GetBNetFriendInfo, friendIndex)
-		return ok and ReadVisibleBattleTag(snapshot) == tag and Number(snapshot.bnetAccountID) == id
-	end
-	if not Matches() then return nil end
+	if not MatchesIndexedFriend(friendIndex, tag, id) then return nil end
 	return function(games)
-		if not SafeTable(games) or not Matches() then return false end
+		if not SafeTable(games) or not MatchesIndexedFriend(friendIndex, tag, id) then return false end
 		ObserveAccount(self, account, games)
 		return true
 	end
@@ -493,8 +508,8 @@ function Known:ClearAll()
 end
 
 function Known:GetTooltipEntries(friend, tooltip)
-	-- A BFL hover uses the same already-read native snapshot. This makes an
-	-- explicit observation opt-in useful immediately, without fetching/scanning.
+	-- Observe the scan's original focus and visibility state together. The
+	-- compact snapshot retains observation fields when the option is enabled.
 	if self:CanUse() and SafeTable(friend) and not Secret(friend.type) and friend.type == "bnet"
 		and SafeTable(friend.knownCharacterPrimary) then
 		local version = BFL.KnownCharactersSearchVersion
@@ -692,29 +707,6 @@ function Known:RegisterLegacyControls(parent, components, frames)
 		function() Known:ShowDialog(nil, true) end, BFL.L.KC_CLEAR_CONFIRM)
 	clear:SetWidth(math.max(clear:GetWidth(), clear:GetFontString():GetStringWidth() + 24))
 	table.insert(frames, clear)
-end
-
-function Known:RegisterSettingsDesignerControls(app)
-	local page, group = "privacy.characters", "knownCharacters"
-	app:RegisterGroup(page, { id = group, title = BFL.L.KC_TITLE, order = 100 })
-	local function Control(id, kind, label, description, order, extra)
-		local data = { id = "knownCharacters." .. id, groupID = group, groupTitle = BFL.L.KC_TITLE,
-			type = kind, label = label, description = description, order = order, refreshOnChange = true }
-		for key, value in pairs(extra or {}) do data[key] = value end
-		app:RegisterControl(page, data)
-	end
-	for order, info in ipairs({ { "enabled", "KC_ENABLE", "KC_DESC" }, { "observeBattleNet", "KC_AUTO", "KC_AUTO_DESC" } }) do
-		local key = info[1]
-		Control(key, "toggle", BFL.L[info[2]], BFL.L[info[3]], order * 10, { default = false,
-			getValue = function() local store = Known:GetStore(false); return store and not Secret(store[key]) and store[key] == true or false end,
-			setValue = function(value) Known:SetSetting(key, value) end })
-	end
-	Control("maxTooltipCharacters", "slider", BFL.L.KC_LIMIT, BFL.L.KC_LIMIT_DESC, 30, {
-		min = 1, max = 10, step = 1, integer = true, default = 3,
-		getValue = function() local store = Known:GetStore(false); return math.min(10, store and Number(store.maxTooltipCharacters) or 3) end,
-		setValue = function(value) Known:SetSetting("maxTooltipCharacters", value) end })
-	Control("clear", "button", BFL.L.KC_CLEAR_ALL, BFL.L.KC_CLEAR_CONFIRM, 40, {
-		buttonText = BFL.L.KC_CLEAR_ALL, trackCustomized = false, onClick = function() Known:ShowDialog(nil, true) end })
 end
 
 function Known:Initialize()

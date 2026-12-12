@@ -73,6 +73,8 @@ local env = setmetatable({ BFL = BFL, UIParent = widget(), CreateFrame = functio
 	Enum = { BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 } },
 	BNET_CLIENT_WOW = "WoW", BNET_CLIENT_APP = "App", BNET_CLIENT_CLNT = "CLNT",
 	WOW_PROJECT_ID = 18, WOW_PROJECT_CLASSIC = 2, FRIENDS_BUTTON_TYPE_BNET = 1, FRIENDS_BUTTON_TYPE_WOW = 2,
+	PLAYER_DIFFICULTY1 = "Normal", PLAYER_DIFFICULTY2 = "Heroic", PLAYER_DIFFICULTY6 = "Mythic",
+	DUNGEON_SCORE = "Mythic+ Rating", LFG_LIST_BEST_RUN = "Best Run", RAID = "Raid",
 	FRIENDS_TOOLTIP_MAX_WIDTH = 200, FRIENDS_TOOLTIP_MARGIN_WIDTH = 24, FRIENDS_TOOLTIP_MAX_GAME_ACCOUNTS = 4,
 	FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE = "%s · %d %s %s", FRIENDS_LEVEL_TEMPLATE = "Level %d %s",
 	BNET_FRIEND_TOOLTIP_ZONE_AND_REALM = "Zone: %s\nRealm: %s", BNET_FRIEND_TOOLTIP_ZONE_AND_REGION = "Zone: %s\nRegion: %s",
@@ -102,6 +104,7 @@ local function execute(text, label)
 end
 execute(read(repo, "Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
 execute(read(repo, "Data/ClassColors.lua"), "Data/ClassColors.lua")
+execute(read(repo, "BetterFriendlist_Interactions/Data/FriendTooltipProfiles.lua"), "BetterFriendlist_Interactions/Data/FriendTooltipProfiles.lua")
 execute(read(repo, "Utils/ClassUtils.lua"), "Utils/ClassUtils.lua")
 local nativePath, nativeSource
 for _, path in ipairs({ "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua",
@@ -129,8 +132,9 @@ env.FriendsListButtonMixin = { OnEnter = function(self)
 	env.FriendsFrameTooltip_SetLine(env.FriendsTooltipHeader, nil, self.friendData.name)
 	env.FriendsFrameTooltip_SetLine(env.FriendsTooltipGameAccount1Name, nil, "Level 7 Rogue")
 end }
-local showSafe, proxy = execute(read(repo, "BetterFriendlist_Tooltip.lua")
-	.. "\nreturn ShowSafeRetailBNetTooltip, proxyButton", "BetterFriendlist_Tooltip.lua")
+execute(read(repo, "Modules/Interactions.lua"), "core Tooltip entry points")
+local showSafe, proxy = execute(read(repo, "BetterFriendlist_Interactions/Modules/FriendTooltip.lua")
+	.. "\nreturn ShowSafeRetailBNetTooltip, proxyButton", "BetterFriendlist_Interactions/Modules/FriendTooltip.lua")
 local game = { gameAccountID = 101, isOnline = true, clientProgram = "WoW", wowProjectID = 18,
 	characterName = "Raizor Shadowstalke", characterLevel = 7, raceName = "Human", className = "Rogue",
 	factionName = "Alliance", realmID = 100, isInCurrentRegion = true, realmName = "Classic Beta PvE 2",
@@ -140,7 +144,7 @@ local friend = { type = "bnet", index = 1, bnetAccountID = 42, friendLevel = 3,
 	gameAccountInfo = game, totalGameAccounts = 1, note = "ABC", tags = "DPS, Healer, Tank" }
 local button = { friendIndex = 1, friendData = friend }
 local header, name, info = env.FriendsTooltipHeader, env.FriendsTooltipGameAccount1Name, env.FriendsTooltipGameAccount1Info
-local function show() env.BetterFriendsList_Button_OnEnter(button) end
+local function show() BFL.ShowFriendRowTooltip(button) end
 local function nameOccurrences()
 	local occurrences = 0
 	for _, line in ipairs({ header, name, info }) do
@@ -285,7 +289,7 @@ equal(header.text, "Other rogue", "A following native tooltip keeps its header")
 button.friendData = friend
 show()
 check(not header:IsShown(), "Returning to a Title friend restores the compact layout")
-env.BetterFriendsList_Button_OnLeave(button)
+BFL.HideFriendRowTooltip(button)
 equal(name:GetPoint(1), "LEFT", "Leaving restores anchors for tooltips opened outside BFL")
 check(not env.FriendsTooltip:IsShown(), "Leaving still hides the friend tooltip")
 check(not env.FriendsTooltip.BFLFriendTypeLine:IsShown(), "Leaving clears the addon-owned friend type")
@@ -314,7 +318,7 @@ equal(knownLines[1].text, BFL.L.KC_TITLE, "Known characters has its own localize
 check(knownLines[4].text:find("2", 1, true), "The remainder reports known characters, not a complete alt total")
 local knownHeight = env.FriendsTooltip.height
 for _ = 1, 3 do show(); equal(env.FriendsTooltip.height, knownHeight, "Repeated known-character refresh never accumulates height") end
-env.BetterFriendsList_Button_OnLeave(button)
+BFL.HideFriendRowTooltip(button)
 for _, line in ipairs(knownLines) do check(not line:IsShown() and line.text == "", "Tooltip leave scrubs every addon-owned known-character line") end
 show()
 BFL.StreamerMode = { IsActive = function() return true end }
@@ -339,6 +343,9 @@ function modern:GetOwner() return self.owner end
 function modern:NumLines() return #self.lines end
 function modern:AddLine(text, r, g, b)
 	self.lines[#self.lines + 1] = { text = text, color = { r, g, b } }
+end
+function modern:AddDoubleLine(left, right, lr, lg, lb, rr, rg, rb)
+	self.lines[#self.lines + 1] = { text = left, right = right, color = { lr, lg, lb }, rightColor = { rr, rg, rb } }
 end
 local function modernText()
 	local lines = {}
@@ -512,6 +519,188 @@ optIn = false
 check(BFL:UsesModernFriendTooltip(), "Table defaults to the new tooltip")
 style = "legacy"
 check(not BFL:CanUseModernFriendTooltip() and not BFL:UsesModernFriendTooltip(), "Legacy is always on the previous tooltip")
+
+local function findModernLine(label)
+	for _, line in ipairs(modern.lines) do
+		if line.text == label then return line end
+	end
+end
+
+do
+	local previousAccounts = friend.gameAccounts
+	local previousStyle, previousProject, previousForever = style, env.WOW_PROJECT_ID, BFL.IsForever
+	local previousMainline, previousRace = BFL.IsMainline, game.raceName
+	local windshaper = {
+		gameAccountID = 303, isOnline = true, clientProgram = "WoW", subIcon = "WoWF",
+		characterName = "Windshaper Friend", characterLevel = 60, className = "Shaman", factionName = "Horde",
+		raceName = "TBD NPC Race 2", richPresence = "Forever · PvP · Maraudon",
+	}
+	BFL.L.FRIEND_TOOLTIP_RACE_HIGH_ORDER_SKYBORNE = "Himmelsgeborener des Hohen Ordens"
+	BFL.L.FRIEND_TOOLTIP_RACE_WINDSHAPER_SKYBORNE = "Himmelsgeborener der Windformer"
+	BFL.IsMainline, BFL.IsForever, env.WOW_PROJECT_ID = true, false, 1
+	game.raceName = "TBD NPC Race 1"
+	friend.gameAccounts = { game, windshaper }
+	for _, view in ipairs({ "modern", "table" }) do
+		style = view
+		show()
+		check(findModernLine("Lvl 7 · Rogue · Himmelsgeborener des Hohen Ordens · Alliance"),
+			view .. " shows the localized High Order race for the primary Forever account")
+		check(findModernLine("Lvl 60 · Shaman · Himmelsgeborener der Windformer · Horde"),
+			view .. " shows the localized Windshaper race for another active Forever account")
+		check(not modernText():find("TBD NPC Race", 1, true), view .. " omits the Retail placeholders")
+	end
+
+	optIn = true
+	local previousCount = friend.totalGameAccounts
+	friend.totalGameAccounts = 2
+	show()
+	check(name.text:find("Himmelsgeborener des Hohen Ordens", 1, true), "Classic tooltip shows the primary Skyborne race")
+	check(env.FriendsTooltipGameAccount2Name.text:find("Himmelsgeborener der Windformer", 1, true),
+		"Classic tooltip shows the additional Skyborne race")
+	friend.totalGameAccounts, optIn = previousCount, false
+
+	windshaper.raceName = "Windshaper Skyborne"
+	show()
+	check(findModernLine("Lvl 60 · Shaman · Windshaper Skyborne · Horde"), "Keeps a supplied race name")
+	windshaper.raceName = secret
+	show()
+	check(findModernLine("Lvl 60 · Shaman · Horde"), "Omits a restricted race name")
+	windshaper.raceName, windshaper.wowProjectID = "TBD NPC Race 2", 1
+	show()
+	check(findModernLine("Lvl 60 · Shaman · TBD NPC Race 2 · Horde"), "Only repairs names on identified Forever accounts")
+	BFL.IsForever, env.WOW_PROJECT_ID = true, 18
+	show()
+	check(findModernLine("Lvl 7 · Rogue · TBD NPC Race 1 · Alliance"), "Does not substitute on the Forever client")
+
+	style, env.WOW_PROJECT_ID, BFL.IsForever = previousStyle, previousProject, previousForever
+	BFL.IsMainline, game.raceName, friend.gameAccounts = previousMainline, previousRace, previousAccounts
+end
+
+local previousMainline = BFL.IsMainline
+BFL.IsMainline = true
+BFL.L.FRIEND_TOOLTIP_WARBAND_SCORE = "Warband M+ Score"
+BFL.L.FRIEND_TOOLTIP_ARCHON_KILLS = "%d kills"
+local rioQueries, archonQueries, combat = {}, {}, false
+local rioProfile = {
+	success = true, mythicKeystoneProfile = {
+		hasRenderableData = true, currentScore = 2367, mplusCurrent = { roles = { { "tank", "full" } } },
+		mplusWarbandCurrent = { score = 2831 },
+		maxDungeonLevel = 12, maxDungeon = { shortNameLocale = "KR" }, maxDungeonIndex = 5,
+		dungeonUpgrades = { [5] = 2 },
+		sortedMilestones = { { label = "Timed +12-14 Runs", text = "1" } },
+	},
+	raidProfile = { hasRenderableData = true, raidProgress = {
+		{ current = false, raid = { shortName = "Old tier", bossCount = 8 }, progress = { { difficulty = 3, kills = 8 } } },
+		{ current = true, raid = { shortName = "Voidspire", bossCount = 6 }, progress = {
+			{ difficulty = 3, kills = 4 }, { difficulty = 2, kills = 6 },
+		} },
+	} },
+}
+local archonSection = {
+	zoneId = 53, difficultyId = 5, totalKills = 24,
+	anySpecRankings = { progressKilled = 4, progressPossible = 6, bestAverage = 96.4 },
+	perSpecRankings = {
+		{ spec = "Warrior-Protection", progressKilled = 4, progressPossible = 6, bestAverage = 96.4 },
+		{ spec = "Warrior-Arms", progressKilled = 1, progressPossible = 6, bestAverage = 0 },
+	},
+}
+local archonProfile = { progressOnly = false, sections = { archonSection } }
+env.RaiderIO = {
+	GetProfile = function(char, realm) rioQueries[#rioQueries + 1] = { char, realm }; return rioProfile end,
+	GetScoreColor = function(score) return score == 2367 and .55 or .64, .21, .93 end,
+}
+env.ArchonTooltip = {
+	GetProfile = function(char, realm) archonQueries[#archonQueries + 1] = { char, realm }; return archonProfile end,
+}
+env.GetSpecializationInfoByID = function(id)
+	if id == 73 then return id, "Protection", "", 132341 end
+	if id == 71 then return id, "Arms", "", 132355 end
+end
+local protection = "  " .. BFL.GetAtlasOrTextureMarkup(nil, 132341, 13, 13) .. " Protection"
+local arms = "  " .. BFL.GetAtlasOrTextureMarkup(nil, 132355, 13, 13) .. " Arms"
+local originalCombat = env.InCombatLockdown
+env.InCombatLockdown = function() return combat end
+for _, view in ipairs({ "modern", "table" }) do
+	style = view
+	show()
+	local score = findModernLine("Mythic+ Rating")
+	equal(score and score.right, BFL.GetRoleIconMarkup("TANK", 13) .. " 2367", view .. " shows Raider.IO score and role")
+	equal(score.rightColor[1], .55, view .. " uses Raider.IO's personal score color")
+	local warband = findModernLine("Warband M+ Score")
+	equal(warband and warband.right, "2831", view .. " shows the Warband score")
+	equal(warband.rightColor[1], .64, view .. " colors the Warband score independently")
+	equal(findModernLine("Best Run").right, "|cffffcf40++|r|cffffffff12|r KR", view .. " shows the best run and upgrades")
+	equal(findModernLine("Timed +12-14 Runs").right, "1", view .. " shows the provider's timed milestone")
+	equal(findModernLine("Voidspire").right, "|cffa335eeMythic|r 4/6  |cff0070ddHeroic|r 6/6", view .. " colors raid difficulties")
+	check(not findModernLine("Old tier"), view .. " skips retired raids")
+	equal(findModernLine("Warcraft Logs").color[2], 169 / 255, view .. " uses the Warcraft Logs heading color")
+	equal(findModernLine("Mythic The Venomous Abyss").right, "4/6  |cffff800096.4%|r  24 kills",
+		view .. " shows the raid name, progress, colored average and kill total")
+	equal(findModernLine(protection).right, "4/6  |cffff800096.4%|r", view .. " shows the Protection ranking")
+	equal(findModernLine(arms).right, "1/6", view .. " shows Arms progress without inventing a parse")
+end
+equal(#rioQueries, 2, "One Raider.IO request per hover")
+equal(#archonQueries, 2, "One Archon request per hover")
+equal(rioQueries[1][1], game.characterName, "Raider.IO receives the displayed Battle.net character")
+equal(archonQueries[1][2], game.realmName, "Archon receives the actual realm")
+
+button.friendData = { type = "wow", name = "Aster-Silvermoon", connected = true }
+show()
+equal(rioQueries[#rioQueries][1], "Aster", "WoW friend name is split from the realm")
+equal(rioQueries[#rioQueries][2], "Silvermoon", "WoW friend uses the remote realm")
+button.friendData = friend
+game.hasRealmInfo = false
+show()
+check(not findModernLine("Raider.IO") and not findModernLine("Warcraft Logs"), "A missing Battle.net realm clears both sections")
+equal(#archonQueries, 3, "An unresolved realm is not queried")
+game.hasRealmInfo = nil
+game.wowProjectID = 2
+show()
+check(not findModernLine("Warcraft Logs"), "A character from a different WoW client is not queried")
+game.wowProjectID = env.WOW_PROJECT_ID
+game.isInCurrentRegion = secret
+show()
+equal(#rioQueries, 3, "A restricted region cannot be treated as local")
+game.isInCurrentRegion = true
+
+archonProfile.summary = { difficultyId = 4, progressKilled = 3, progressPossible = 6, totalKills = 8 }
+show()
+equal(findModernLine("Heroic").right, "3/6  8 kills", "Archon's progress-only summary includes kills and omits parses")
+check(not findModernLine("Mythic The Venomous Abyss") and not findModernLine(protection),
+	"Archon's summary takes precedence over detail sections")
+archonProfile.summary, archonProfile.progressOnly = nil, true
+show()
+equal(findModernLine("Mythic The Venomous Abyss").right, "4/6  24 kills", "Archon's explicit progress-only flag hides averages")
+check(not findModernLine(protection), "Progress-only profiles hide the specialization breakdown")
+archonProfile.progressOnly = false
+archonSection.zoneId = 9999
+show()
+check(findModernLine("Mythic") and findModernLine(protection), "An unknown zone preserves its difficulty and specialization data")
+rioProfile.mythicKeystoneProfile.outdated = 86400
+show()
+check(findModernLine("Mythic+ Rating") and findModernLine("Best Run"), "Raider.IO data with an age marker remains visible")
+rioProfile.mythicKeystoneProfile.blocked = true
+show()
+check(not findModernLine("Mythic+ Rating") and findModernLine("Voidspire"), "A blocked score does not hide usable raid progress")
+check(not findModernLine("Warband M+ Score") and not findModernLine("Best Run") and not findModernLine("Timed +12-14 Runs"),
+	"A blocked keystone profile hides all keystone details")
+rioProfile = secret
+show()
+check(not findModernLine("Raider.IO") and findModernLine("Warcraft Logs"), "A restricted Raider.IO profile leaves Archon available")
+combat = true
+show()
+check(not findModernLine("Warcraft Logs"), "Archon cannot load its realm data through the hover in combat")
+combat = false
+show()
+check(findModernLine("Warcraft Logs"), "Archon's normal hover recovers out of combat")
+BFL.StreamerMode = { IsActive = function() return true end }
+show()
+check(not findModernLine("Warcraft Logs") and not findModernLine("Raider.IO"), "Streamer Mode keeps the profile sections private")
+BFL.StreamerMode = nil
+env.RaiderIO, env.ArchonTooltip, env.InCombatLockdown = nil, nil, originalCombat
+BFL.IsMainline = previousMainline
+style = "legacy"
+
 BFL.modules.DB, BFL.modules.FriendsUI, BFL.modules.ClassIconPacks = nil, nil, nil
 known:ClearContact(friend)
 
@@ -531,7 +720,7 @@ env.hooksecurefunc = function(functionName, callback)
 		callback(...)
 	end
 end
-execute(read(repo, "BetterFriendlist_Tooltip.lua"), "Classic tooltip dispatch")
+execute(read(repo, "BetterFriendlist_Interactions/Modules/FriendTooltip.lua"), "Classic tooltip dispatch")
 known:AddManual(friend, "Classic-Home")
 show()
 check(knownLines[1]:IsShown() and knownLines[2].text:find("Classic-Home", 1, true), "Classic native tooltip post-hook includes actual known-character data")

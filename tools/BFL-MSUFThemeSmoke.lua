@@ -37,8 +37,16 @@ local function flush()
 	timers = {}
 	for _, callback in ipairs(pending) do callback() end
 end
-for _, path in ipairs({ "Modules/ThemeManager", "Modules/ThemePalette", "BetterFriendlist_MSUF/Modules/MSUFSkin", "Modules/Settings", "Modules/SkinEngine" }) do
+for _, path in ipairs({ "Modules/ThemeManager", "Modules/ThemePalette", "BetterFriendlist_MSUF/Modules/MSUFSkin", "Modules/Settings", "Data/SkinColors" }) do
 	assert(loadfile(root .. "/" .. path .. ".lua"))(path:match("^(BetterFriendlist_%w+)/") or "BetterFriendlist", BFL)
+end
+BFL.BUILTIN_SKIN_ADDON = "BetterFriendlist_BuiltinSkin"
+function BFL:LoadOnDemandAddOn(name)
+	assert(name == self.BUILTIN_SKIN_ADDON)
+	for _, filename in ipairs({ "SkinEngine", "DarkTheme" }) do
+		assert(loadfile(root .. "/" .. name .. "/Modules/" .. filename .. ".lua"))(name, { BFL = self })
+	end
+	return true
 end
 modules.DB = {
 	Get = function(_, key, default)
@@ -54,7 +62,7 @@ skin:Initialize()
 skin:OnPlayerLogin()
 flush()
 assert(BFL:GetEffectiveTheme() == "blizzard" and manager:GetStoredTheme() == "msuf")
-assert(not manager:IsThemeAvailable("msuf"))
+assert(not manager:IsThemeAvailable("msuf") and not modules.SkinEngine, "Blizzard fallback leaves the built-in renderer unloaded")
 
 local ready, enabled, accent = false, true, 0.2
 local controlled = {}

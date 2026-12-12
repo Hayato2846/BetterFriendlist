@@ -41,7 +41,7 @@ function MenuSystem:Initialize()
 			local DB = BFL:GetModule("DB")
 			if DB and DB:SetNickname(data.uid, text, data.key) ~= false then
 				BFL:ForceRefreshFriendsList()
-				local hints = BFL:GetModule("NicknameHints")
+				local hints = BFL:GetInteractionModule("NicknameHints")
 				if hints then hints:OnNicknameSaved(text, data.nickname, "friends", data.uid) end
 			end
 		end,
@@ -50,7 +50,7 @@ function MenuSystem:Initialize()
 			local DB = BFL:GetModule("DB")
 			if DB and DB:SetNickname(data.uid, text, data.key) ~= false then
 				BFL:ForceRefreshFriendsList()
-				local hints = BFL:GetModule("NicknameHints")
+				local hints = BFL:GetInteractionModule("NicknameHints")
 				if hints then hints:OnNicknameSaved(text, data.nickname, "friends", data.uid) end
 			end
 			self:GetParent():Hide()

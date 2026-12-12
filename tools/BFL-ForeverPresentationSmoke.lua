@@ -8,7 +8,7 @@ local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local content = file:read("*a")
 	file:close()
-	return content
+	return (content:gsub("\r\n", "\n"))
 end
 local function between(source, first, last)
 	local start = assert(source:find(first, 1, true), "missing anchor: " .. first)
@@ -50,11 +50,38 @@ end
 execute(read(repo, "Locales/enUS.lua"), "Locales/enUS.lua")
 execute(read(repo, "Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
 
--- Both settings views share the parsed entries and read state.
-local changelogSource = read(repo, "Modules/Changelog.lua")
-local parseChangelog = execute(changelogSource .. "\nreturn ParseChangelog", "Modules/Changelog.lua")
+-- The unread badge uses the release headings without loading the Settings window.
+execute(read(repo, "Modules/Changelog.lua"), "Modules/Changelog.lua")
 local changelog = BFL:GetModule("Changelog")
+local parseChangelog
+local optionsAddon = "BetterFriendlist_Settings"
+local releaseNotesPath = "BetterFriendlist_Settings/Modules/ReleaseNotes.lua"
+local changelogSource = read(repo, releaseNotesPath)
+BFL.OPTIONS_ADDON = optionsAddon
+local loaderCalls = 0
+function BFL:LoadOnDemandAddOn(name)
+	equal(name, optionsAddon, "Release notes use the Settings companion")
+	loaderCalls = loaderCalls + 1
+	local namespace = {}
+	env.BetterFriendlist = BFL
+	local namespacePath = "BetterFriendlist_Settings/Namespace.lua"
+	local previousGlobals = rawget(env, "_G")
+	env._G = env
+	assert(load(read(repo, namespacePath), "@" .. namespacePath, "t", env))(optionsAddon, namespace)
+	env._G = previousGlobals
+	parseChangelog = assert(load(changelogSource .. "\nreturn ParseChangelog", "@" .. releaseNotesPath, "t", env))(optionsAddon, namespace)
+	return true
+end
+check(changelog.ReadReleaseNotes == nil, "Loading Core does not load the release notes")
+local earlyState = {}
+BFL.modules.DB = {
+	Get = function(_, key, default) return earlyState[key] or default end,
+	Set = function(_, key, value) earlyState[key] = value end,
+}
+check(changelog:HasUnreadVersions(), "The unread badge works before the Settings companion loads")
+equal(loaderCalls, 0, "The unread badge does not request the release text")
 local entries = changelog:GetEntries()
+equal(loaderCalls, 1, "The first release-note request loads the companion once")
 equal(entries[1].version, version, "The installed entry matches both manifests, including drafts")
 local published = {}
 for _, entry in ipairs(entries) do if not entry.isDraft then published[entry.version] = entry end end
@@ -97,8 +124,6 @@ for _, entry in ipairs(entries) do
 		readEntries[#readEntries + 1] = entry
 	end
 end
-local originalGetEntries = changelog.GetEntries
-changelog.GetEntries = function() return readEntries end
 local saved = { lastChangelogVersion = readEntries[3].version }
 BFL.modules.DB = {
 	Get = function(_, key, default)
@@ -125,7 +150,6 @@ check(unread["99.0.0"] and not unread[newest], "A later update keeps individuall
 saved.changelogReadState = { through = "3.0.3-dev", versions = {} }
 unread = changelog:GetUnreadVersions({ { version = "3.0.3" }, { version = "3.0.2" } })
 check(unread["3.0.3"] and not unread["3.0.2"], "A release superseding a draft can be marked unread")
-changelog.GetEntries = originalGetEntries
 BFL.modules.DB = nil
 
 -- Name formatting retains character styling, aliases, privacy and sort behavior.

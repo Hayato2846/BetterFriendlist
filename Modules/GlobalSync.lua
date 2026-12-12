@@ -287,8 +287,6 @@ function GlobalSync:RefreshAvailability()
 		if Settings and Settings.RefreshGlobalSyncAvailability then
 			Settings:RefreshGlobalSyncAvailability()
 		end
-		local Designer = BFL:GetModule("SettingsDesigner")
-		if Designer and Designer.RefreshFriendsUIAvailability then Designer:RefreshFriendsUIAvailability() end
 	end
 end
 

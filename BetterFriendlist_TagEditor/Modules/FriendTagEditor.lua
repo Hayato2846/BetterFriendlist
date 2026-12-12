@@ -42,21 +42,6 @@ local function CopyColor(color, fallback)
 	}
 end
 
-local function ClearChildren(frame)
-	if not frame then
-		return
-	end
-	local regions = { frame:GetRegions() }
-	for _, region in ipairs(regions) do
-		region:Hide()
-	end
-	local children = { frame:GetChildren() }
-	for _, child in ipairs(children) do
-		child:Hide()
-		child:SetParent(nil)
-	end
-end
-
 local function Trim(value)
 	if type(value) ~= "string" then
 		return ""
@@ -1127,11 +1112,11 @@ function FriendTagEditor:CreateTagRow(frame, def, y, first, last, filtering)
 end
 
 function FriendTagEditor:UpdateListSelection()
-	local review = BFL:GetModule("LegacySettingsReview")
+	local style = BFL:GetModule("LegacySettingsStyle")
 	local r, g, b = BFL:GetThemeAccentColor(1, 0.82, 0.3, 1)
 	for _, row in ipairs(self.frame and self.frame.tagRows or {}) do
 		local selected = row.tagId == self.selectedTagId
-		local modern = selected and review and review:ApplyModernSettingSelection(row.selection)
+		local modern = selected and style and style:ApplyModernSettingSelection(row.selection)
 		if selected and not modern then
 			row.selection:SetColorTexture(r, g, b, 0.14)
 			row.selection:SetBlendMode("BLEND")
@@ -1420,56 +1405,84 @@ function FriendTagEditor:LayoutEditorRows()
 	self.frame.detailScroll:UpdateScrollChildRect()
 end
 
-function FriendTagEditor:RefreshEditor()
-	self:CancelColorEdit()
-	local frame = self:EnsureFrame()
-	local editorHost = frame.editorContent
-	ClearChildren(editorHost)
-	self.editorRows = {}
-	self.helpTopic, self.hoverHelpTopic, self.pinnedHelpTopic = nil, nil, nil
-	local content = CreateFrame("Frame", nil, editorHost)
-	content:SetAllPoints(editorHost)
+function FriendTagEditor:EnsureEditorControls()
+	if self.dynamicEditorContent then return self.dynamicEditorContent end
+
+	local host = self.frame.editorContent
+	local content = CreateFrame("Frame", nil, host)
+	content:SetAllPoints(host)
 	self.dynamicEditorContent = content
-	self.iconInputRow, self.labelInputRow = nil, nil
-	self.iconInput, self.iconSelectButton, self.iconButtonPreview, self.nameInput = nil, nil, nil, nil
-	self.fieldError, self.fieldErrorTarget = nil, nil
+	self.editorRows = {}
+	self.colorSwatchUpdates = {}
 
-	local def = self:GetSelectedDefinition()
-	if def then frame.removeTag.actionLabel = DeleteTagLabel(def) end
-	self.visibilityHeader = nil
-	frame.detailTitle:SetText(def and (def.name or def.id) or L("FRIEND_TAGS_EDITOR_SELECT_TAG", "Select a tag to edit."))
-	frame.source:SetText(def and (def.source == "blizzard" and L("FRIEND_TAGS_SOURCE_BLIZZARD", "Blizzard")
-		or L("FRIEND_TAGS_SOURCE_CUSTOM", "Custom")) or "")
-	if not def then
-		self.editState, self.savedState = nil, nil
-		self:LayoutEditorRows()
-		self:UpdateDraftControls()
-		return
-	end
-
-	self:LoadState(def)
-	local state = self.editState
 	local components = BFL.SettingsComponents
 	self:AddEditorRow(components:CreateHeader(content, L("SETTINGS_TAB_APPEARANCE", "Appearance")))
-	if def.source == "custom" then
-		local row, box = self:CreateLabeledInput(content, L("FRIEND_TAGS_EDITOR_NAME", "Name"), state.name, 32, function(value)
-			state.name = value
-			frame.detailTitle:SetText(value ~= "" and value or def.name)
-		end)
-		self.nameInput = box
-		self:AddEditorRow(row)
-		self:BindHelp(row, box, L("FRIEND_TAGS_EDITOR_NAME", "Name"),
-			L("FRIEND_TAGS_EDITOR_NAME_HELP", "Rename this custom tag. The chip uses this name when its label is set to Tag Name."), "label")
-	end
+	local nameLabel = L("FRIEND_TAGS_EDITOR_NAME", "Name")
+	local nameRow, nameInput = self:CreateLabeledInput(content, nameLabel, "", 32, function(value)
+		local def = self:GetSelectedDefinition()
+		if not def or def.source ~= "custom" then return end
+		self.editState.name = value
+		self.frame.detailTitle:SetText(value ~= "" and value or def.name)
+	end)
+	self.nameRow, self.nameInput = self:AddEditorRow(nameRow), nameInput
+	self:BindHelp(nameRow, nameInput, nameLabel,
+		L("FRIEND_TAGS_EDITOR_NAME_HELP", "Rename this custom tag. The chip uses this name when its label is set to Tag Name."), "label")
 	self:CreateIconControls(content)
 	self:CreateLabelControls(content)
 	self:CreateColorControl(content, "color", L("FRIEND_TAGS_EDITOR_COLOR", "Chip Color"), "colorButton")
 	self:CreateColorControl(content, "textColor", L("FRIEND_TAGS_EDITOR_TEXT_COLOR", "Chip Font Color"), "textColorButton")
 	self:CreateColorControl(content, "iconColor", L("FRIEND_TAGS_EDITOR_ICON_COLOR", "Icon Color"), "iconColorButton")
-	self:CreateSectionControl(content, state)
+	self:CreateSectionControl(content)
 	self.visibilityHeader = self:AddEditorRow(components:CreateHeader(content, L("FRIEND_TAGS_EDITOR_VISIBILITY", "Visibility")))
 	self:CreateVisibilityControls(content)
-	self:LayoutEditorRows()
+	return content
+end
+
+function FriendTagEditor:RefreshEditor()
+	self:CancelColorEdit()
+	local frame = self:EnsureFrame()
+	for _, input in ipairs(self.editorInputs or {}) do
+		if input:HasFocus() then input:ClearFocus() end
+	end
+	self.helpTopic, self.hoverHelpTopic, self.pinnedHelpTopic = nil, nil, nil
+	self.fieldErrorTarget = nil
+	if self.fieldError then self.fieldError:Hide() end
+
+	local def = self:GetSelectedDefinition()
+	if def then frame.removeTag.actionLabel = DeleteTagLabel(def) end
+	frame.detailTitle:SetText(def and (def.name or def.id) or L("FRIEND_TAGS_EDITOR_SELECT_TAG", "Select a tag to edit."))
+	frame.source:SetText(def and (def.source == "blizzard" and L("FRIEND_TAGS_SOURCE_BLIZZARD", "Blizzard")
+		or L("FRIEND_TAGS_SOURCE_CUSTOM", "Custom")) or "")
+	if not def then
+		self.editState, self.savedState = nil, nil
+		if self.dynamicEditorContent then self.dynamicEditorContent:Hide() end
+		frame.editorContent:SetHeight(1)
+		frame.detailScroll:UpdateScrollChildRect()
+		self:UpdateDraftControls()
+		self:RefreshHelp()
+		return
+	end
+
+	self:LoadState(def)
+	local content = self:EnsureEditorControls()
+	local state = self.editState
+	self.nameRow:SetShown(def.source == "custom")
+	self.nameRow:SetValue(state.name)
+	self.iconInputRow:SetValue(state.customIconPath)
+	self.labelInputRow:SetValue(state.labelValue)
+	for i, value in ipairs(self.labelChoices.values) do
+		if value == state.labelMode then
+			BFL.SetDropdownText(self.labelModeDropdown, self.labelChoices.labels[i])
+			break
+		end
+	end
+	self.iconOnlyChipHolder:SetValue(state.iconOnlyChip)
+	for _, update in ipairs(self.colorSwatchUpdates) do update() end
+	self:UpdateSectionControl()
+	self:UpdateVisibilityControls()
+	self:UpdateIconControls()
+	self:UpdateLabelControls()
+	content:Show()
 	self:UpdateDraftControls()
 	self:RefreshHelp()
 	self:RefreshPreview()
@@ -1477,7 +1490,6 @@ function FriendTagEditor:RefreshEditor()
 end
 
 function FriendTagEditor:CreateLabelControls(content)
-	local state = self.editState
 	local title = L("FRIEND_TAGS_EDITOR_LABEL", "Chip Label")
 	local components = BFL.SettingsComponents
 	local options = {
@@ -1489,21 +1501,23 @@ function FriendTagEditor:CreateLabelControls(content)
 		},
 	}
 	local mode = components:CreateDropdown(content, title, options, function(value)
-		return state.labelMode == value
+		return self.editState and self.editState.labelMode == value
 	end, function(value) self:SetLabelMode(value) end, 145)
+	self.labelChoices, self.labelModeDropdown = options, mode.DropDown
 	self:AddEditorRow(mode)
 	self:BindHelp(mode, mode.DropDown, title,
 		L("FRIEND_TAGS_EDITOR_LABEL_HELP", "Choose the tag name, custom text, or just the icon. Your custom text is kept when you change modes."), "label")
-	local input = self:CreateLabeledInput(content, options.labels[2], state.labelValue, 32, function(value)
-		state.labelValue = value
+	local input = self:CreateLabeledInput(content, options.labels[2], "", 32, function(value)
+		self.editState.labelValue = value
 	end)
 	self.labelInputRow = self:AddEditorRow(input)
 	self:BindHelp(input, input.input, options.labels[2],
 		L("FRIEND_TAGS_EDITOR_LABEL_HELP", "Choose the tag name, custom text, or just the icon. Your custom text is kept when you change modes."), "label")
 
 	local checkbox = components:CreateCheckbox(content, L("FRIEND_TAGS_EDITOR_ICON_ONLY_CHIP", "Keep Chip Color"),
-		state.iconOnlyChip, function(checked)
-			state.iconOnlyChip = checked == true
+		false, function(checked)
+			if not self.editState then return end
+			self.editState.iconOnlyChip = checked == true
 			self:MarkDraft()
 		end)
 	self.iconOnlyChipHolder = self:AddEditorRow(checkbox)
@@ -1585,8 +1599,8 @@ function FriendTagEditor:CreatePreview(parent)
 end
 
 local function PaintHelpHighlight(texture, pinned)
-	local review = BFL:GetModule("LegacySettingsReview")
-	if review and review:ApplyModernSettingSelection(texture, pinned and 0.75 or 0.45) then return end
+	local style = BFL:GetModule("LegacySettingsStyle")
+	if style and style:ApplyModernSettingSelection(texture, pinned and 0.75 or 0.45) then return end
 	local r, g, b = BFL:GetThemeAccentColor(1, 0.82, 0.3)
 	texture:SetBlendMode("BLEND")
 	texture:SetVertexColor(1, 1, 1, 1)
@@ -1794,6 +1808,7 @@ function FriendTagEditor:RefreshPreview()
 	}
 	preview.renderer = preview.renderer or friends:CreateSettingsSampleContext(preview.rowHost)
 	local renderer = preview.renderer
+	if not renderer then return end
 	renderer.settingsSampleTagSettings = settings
 	renderer.settingsSampleStreamerMode = streamer
 	local width = preview.rowHost:GetWidth()
@@ -1862,32 +1877,45 @@ function FriendTagEditor:CreateLabeledInput(parent, label, value, maxLetters, up
 	input:SetTextInsets(6, 6, 0, 0)
 	SetEditBoxText(input, value)
 	input:SetScript("OnTextChanged", function(editBox, userInput)
-		if not userInput then return end
+		if not userInput or not self.editState then return end
 		update(GetEditBoxText(editBox))
 		self:MarkDraft()
 	end)
 	self:BindEditorInputFocusHandlers(input)
+	self.editorInputs = self.editorInputs or {}
+	self.editorInputs[#self.editorInputs + 1] = input
 	row.input = input
 	return row, input
 end
 
-function FriendTagEditor:CreateSectionControl(parent, state)
+function FriendTagEditor:CreateSectionControl(parent)
 	local noSection = L("FRIEND_TAGS_EDITOR_NO_SECTION", "No Section")
-	local options = { labels = { noSection }, values = { "" } }
-	self.sectionNames = { [""] = noSection }
-	for _, section in ipairs(GetFriendTags():GetTagSections()) do
-		options.labels[#options.labels + 1] = section.name
-		options.values[#options.values + 1] = section.id
-		self.sectionNames[section.id] = section.name
-	end
 	local title = L("FRIEND_TAGS_EDITOR_SECTION", "Section")
+	local options = { labels = { noSection }, values = { "" } }
 	local row = self:AddEditorRow(BFL.SettingsComponents:CreateDropdown(parent, title, options,
-		function(id) return (state.section or "") == id end, function(id)
-			state.section = id ~= "" and id or nil
+		function(id) return self.editState and (self.editState.section or "") == id end, function(id)
+			if not self.editState then return end
+			self.editState.section = id ~= "" and id or nil
 			self:MarkDraft()
 		end, 145))
+	self.sectionChoices, self.sectionDropdown = options, row.DropDown
 	self:BindHelp(row, row.DropDown, title,
 		L("FRIEND_TAGS_EDITOR_SECTION_HELP", "Choose the section that contains this tag in the editor and friend menu."), "section")
+end
+
+function FriendTagEditor:UpdateSectionControl()
+	local choices = self.sectionChoices
+	local noSection = L("FRIEND_TAGS_EDITOR_NO_SECTION", "No Section")
+	wipe(choices.labels)
+	wipe(choices.values)
+	choices.labels[1], choices.values[1] = noSection, ""
+	self.sectionNames = { [""] = noSection }
+	for _, section in ipairs(GetFriendTags():GetTagSections()) do
+		choices.labels[#choices.labels + 1] = section.name
+		choices.values[#choices.values + 1] = section.id
+		self.sectionNames[section.id] = section.name
+	end
+	BFL.SetDropdownText(self.sectionDropdown, self.sectionNames[self.editState.section or ""] or noSection)
 end
 
 function FriendTagEditor:SetIconMode(mode)
@@ -1925,7 +1953,6 @@ function FriendTagEditor:OpenIconSelector(anchor)
 end
 
 function FriendTagEditor:CreateIconControls(parent)
-	local state = self.editState
 	local label = L("FRIEND_TAGS_EDITOR_ICON", "Icon")
 	local row = self:AddEditorRow(CreateEditorRow(parent, label, 36))
 	local remove = CreateSmallButton(row, L("FRIEND_TAGS_EDITOR_ICON_REMOVE", "Remove Icon"), 70,
@@ -1946,8 +1973,8 @@ function FriendTagEditor:CreateIconControls(parent)
 	self:BindHelp(row, button, label,
 		L("FRIEND_TAGS_EDITOR_ICON_HELP", "Click the icon to choose one from the library or enter your own path in the picker."), "icon")
 	local inputRow, input = self:CreateLabeledInput(parent, L("FRIEND_TAGS_EDITOR_ICON_CUSTOM", "Custom Path"),
-		state.customIconPath, 180, function(value)
-			state.customIconPath = value
+		"", 180, function(value)
+			self.editState.customIconPath = value
 			self:UpdateIconControls()
 		end)
 	self.iconInputRow, self.iconInput = self:AddEditorRow(inputRow), input
@@ -1980,7 +2007,6 @@ function FriendTagEditor:UpdateIconControls()
 end
 
 function FriendTagEditor:CreateColorControl(parent, stateKey, labelText, buttonField)
-	local state = self.editState
 	local isIconColor = stateKey == "iconColor"
 	local fallback = (stateKey == "textColor" or isIconColor) and { r = 1, g = 1, b = 1, a = 1 } or nil
 	local row = self:AddEditorRow(CreateEditorRow(parent, labelText))
@@ -2002,14 +2028,16 @@ function FriendTagEditor:CreateColorControl(parent, stateKey, labelText, buttonF
 
 	local resetButton
 	local function UpdateSwatch()
-		local color = CopyColor(state[stateKey], fallback)
+		local value = self.editState and self.editState[stateKey]
+		local color = CopyColor(value, fallback)
 		button:SetBackdropColor(color.r, color.g, color.b, color.a or 1)
 		button:SetBackdropBorderColor(0, 0, 0, 1)
-		if resetButton then resetButton:SetEnabled(state[stateKey] ~= nil) end
+		if resetButton then resetButton:SetEnabled(value ~= nil) end
 	end
 
 	local function UpdateColor(value)
-		state[stateKey] = value
+		if not self.editState then return end
+		self.editState[stateKey] = value
 		UpdateSwatch()
 		self:UpdateIconControls()
 		self:MarkDraft()
@@ -2023,11 +2051,11 @@ function FriendTagEditor:CreateColorControl(parent, stateKey, labelText, buttonF
 		resetButton:SetPoint("RIGHT", button, "LEFT", -8, 0)
 		row.label:SetPoint("RIGHT", resetButton, "LEFT", -8, 0)
 	end
-	UpdateSwatch()
+	self.colorSwatchUpdates[#self.colorSwatchUpdates + 1] = UpdateSwatch
 
 	button:SetScript("OnClick", function()
-		local picker = ColorPickerFrame
-		if not (picker and BFL.ShowColorPicker) or self.colorEdit then return end
+		local state, picker = self.editState, ColorPickerFrame
+		if not (state and picker and BFL.ShowColorPicker) or self.colorEdit then return end
 
 		local original = state[stateKey]
 		local color = CopyColor(original, fallback)
@@ -2075,32 +2103,35 @@ function FriendTagEditor:CancelColorEdit()
 end
 
 function FriendTagEditor:CreateVisibilityControls(parent)
-	local state = self.editState
 	local entries = {
 		{ "visible", L("FRIEND_TAGS_EDITOR_VISIBLE", "Show Tag"), L("FRIEND_TAGS_EDITOR_VISIBLE_DESC", "Show or hide this tag everywhere. Your choices below are kept.") },
 		{ "rowVisible", L("FRIEND_TAGS_EDITOR_ROW_VISIBLE", "Friends List"), L("FRIEND_TAGS_EDITOR_ROW_VISIBLE_DESC", "Show this tag next to friends in the list.") },
 		{ "tooltipVisible", L("FRIEND_TAGS_EDITOR_TOOLTIP_VISIBLE", "Tooltips"), L("FRIEND_TAGS_EDITOR_TOOLTIP_VISIBLE_DESC", "Show this tag in friend tooltips.") },
 		{ "brokerVisible", L("FRIEND_TAGS_EDITOR_BROKER_VISIBLE", "Broker"), L("FRIEND_TAGS_EDITOR_BROKER_VISIBLE_DESC", "Show this tag in the Data Broker tooltip.") },
 	}
-	local surfaces = {}
-	local function UpdateSurfaces()
-		for _, surface in ipairs(surfaces) do
-			surface.checkBox:SetEnabled(state.visible)
-			surface:SetAlpha(state.visible and 1 or 0.55)
-		end
-	end
+	self.visibilityRows = {}
 	for index, entry in ipairs(entries) do
 		local key, title, description = unpack(entry)
-		local row = BFL.SettingsComponents:CreateCheckbox(parent, title, state[key], function(checked)
-			state[key] = checked == true
-			if index == 1 then UpdateSurfaces() end
+		local row = BFL.SettingsComponents:CreateCheckbox(parent, title, false, function(checked)
+			if not self.editState then return end
+			self.editState[key] = checked == true
+			if index == 1 then self:UpdateVisibilityControls() end
 			self:MarkDraft()
 		end)
 		self:BindHelp(row, row.checkBox, title, description, index > 2 and "status" or nil)
-		self:AddEditorRow(row)
-		if index > 1 then surfaces[#surfaces + 1] = row end
+		self.visibilityRows[index] = self:AddEditorRow(row)
+		row.BFL_TagVisibilityKey = key
 	end
-	UpdateSurfaces()
+end
+
+function FriendTagEditor:UpdateVisibilityControls()
+	for index, row in ipairs(self.visibilityRows) do
+		row:SetValue(self.editState[row.BFL_TagVisibilityKey])
+		if index > 1 then
+			row.checkBox:SetEnabled(self.editState.visible)
+			row:SetAlpha(self.editState.visible and 1 or 0.55)
+		end
+	end
 end
 
 function FriendTagEditor:CreateActionButtons(parent)

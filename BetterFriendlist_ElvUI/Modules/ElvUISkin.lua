@@ -564,10 +564,6 @@ end
 
 function ElvUISkin:SkinFrames(E, S)
 	if not self:IsSkinEnabled() then self:HideClassicMainFrameShell(); return end
-	local SettingsDesigner = BFL:GetModule("SettingsDesigner")
-	if SettingsDesigner and SettingsDesigner.ApplyElvUISkin then
-		SettingsDesigner:ApplyElvUISkin(E, S)
-	end
 
 	if not _G.BetterFriendsFrame then
 		return
@@ -1397,10 +1393,6 @@ function ElvUISkin:SkinFrames(E, S)
 	BFL:DebugPrint("ElvUISkin: Skinning Settings")
 	xpcall(function()
 		self:SkinSettings(E, S)
-		local Designer = BFL:GetModule("SettingsDesigner")
-		if Designer and Designer.ApplyElvUISkin then
-			Designer:ApplyElvUISkin(E, S)
-		end
 	end, function(err)
 		BFL:DebugPrint("ElvUISkin: Error skinning Settings: " .. tostring(err))
 	end)
@@ -3569,7 +3561,7 @@ function ElvUISkin:SkinModernScrollableHeader(S, button)
 	-- Both group and request-section headers use ElvUI's opaque control surface.
 	-- The collapse button remains a child and therefore keeps its existing icon
 	-- and click behavior while the translucent Blizzard atlas is removed.
-	self:SkinModernDirectoryHeader(S, button, button._bflTagHeaderColor)
+	self:SkinModernDirectoryHeader(S, button, button._bflGroupHeaderTint)
 	button.BFL_ElvUIModernHeaderSkinned = true
 	SetTextureAlpha(button.GetNormalTexture and button:GetNormalTexture(), 0)
 	SetTextureAlpha(button.GetPushedTexture and button:GetPushedTexture(), 0)
@@ -3582,7 +3574,7 @@ function ElvUISkin:SkinLegacyGroupHeader(S, button)
 		button.BFL_ElvUILegacyHeaderSkinned = true
 	end
 	local backdrop = button.backdrop
-	local tint = button._bflTagHeaderColor
+	local tint = button._bflGroupHeaderTint
 	if backdrop and backdrop.SetBackdropColor and backdrop.GetBackdropColor then
 		if tint then
 			if not button._bflLegacyHeaderBaseColor then
@@ -4250,7 +4242,8 @@ function ElvUISkin:RegisterTests()
 			local selectedSection = FriendsUI:GetSelectedSection()
 			if selectedSection == "friends" and not FriendsUI:IsSimpleModeContactSection(selectedSection) then
 				V:Assert(root.FilterBar.FilterDropdown:IsShown(), "Friends keeps its filter visible after the ElvUI pass")
-				V:Assert(not root.FilterBar.RecentFilterDropdown:IsShown(), "Friends does not resurrect the Recent Allies filter")
+				local recentFilter = root.FilterBar.RecentFilterDropdown
+				V:Assert(not recentFilter or not recentFilter:IsShown(), "Friends keeps the Recent Allies filter hidden")
 				V:Assert(root.FilterBar.SortButton:IsShown(), "Friends keeps its sorter visible after the ElvUI pass")
 			elseif selectedSection == "recent_allies" and not FriendsUI:IsSimpleModeContactSection(selectedSection) then
 				V:Assert(not root.FilterBar.FilterDropdown:IsShown(), "Recent Allies does not resurrect the Friends filter")

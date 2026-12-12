@@ -57,6 +57,12 @@ function Compat:ShouldAnchor()
 	return eqol.db.ignoreAnchorFriendsFrame
 end
 
+function Compat:InitializeFriendsWindow(frame)
+	frame:HookScript("OnShow", function() self:OnFriendsShow() end)
+	frame:HookScript("OnHide", function() self:OnFriendsHide() end)
+	self:HookIgnoreListFrame()
+end
+
 function Compat:Setup()
 	-- Verify EQOL Ignore feature is actually enabled
 	local eqol = _G["EnhanceQoL"]
@@ -64,15 +70,7 @@ function Compat:Setup()
 		return
 	end
 
-	-- Hook Main Frame
-	if BetterFriendsFrame then
-		BetterFriendsFrame:HookScript("OnShow", function()
-			self:OnFriendsShow()
-		end)
-		BetterFriendsFrame:HookScript("OnHide", function()
-			self:OnFriendsHide()
-		end)
-	end
+	if BetterFriendsFrame then self:InitializeFriendsWindow(BetterFriendsFrame) end
 
 	-- Hook Settings Module
 	local Settings = BFL:GetModule("Settings")

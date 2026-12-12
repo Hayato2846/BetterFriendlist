@@ -118,7 +118,7 @@ Get-ChildItem -LiteralPath $source -File | Where-Object Extension -in '.lua', '.
 foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'Textures', 'UI', 'Utils') {
     Copy-CaptureTree (Join-Path $source $folder) (Join-Path $staging $folder)
 }
-$companionAddons = @('BetterFriendlist_DevTools', 'BetterFriendlist_Options', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+$companionAddons = @('BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
 foreach ($companion in $companionAddons) {
     Copy-CaptureTree (Join-Path $source $companion) (Join-Path $addons $companion)
 }
@@ -126,7 +126,9 @@ foreach ($companion in $companionAddons) {
 # Only enable the simulator override for fields the current template declares as left-aligned.
 $leftAlignedFields = @()
 if (-not $RawTextAlignment) {
-    [xml]$templates = Get-Content -LiteralPath (Join-Path $staging 'BetterFriendlist_Modern.xml') -Raw
+    $templatePath = Join-Path $addons 'BetterFriendlist_DeferredViews/MainWindowModern.xml'
+    if (-not (Test-Path -LiteralPath $templatePath)) { $templatePath = Join-Path $staging 'BetterFriendlist_Modern.xml' }
+    [xml]$templates = Get-Content -LiteralPath $templatePath -Raw
     $card = $templates.SelectSingleNode("//*[@name='BFLModernFriendCardTemplate']")
     if ($card) {
         foreach ($field in 'Name', 'Info') {

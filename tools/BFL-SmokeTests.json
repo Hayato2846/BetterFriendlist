@@ -34,6 +34,7 @@
     { "file": "BFL-FriendsListStartupSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-FriendTagPersistenceSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-GlobalSyncManagementSmoke.lua", "arguments": ["{repo}"] },
+    { "file": "BFL-GuildViewReleaseSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-HelpFrameThemeSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-InviteCompatibilitySmoke.lua", "arguments": ["{repo}", "{forever}", "{classic}"] },
     { "file": "BFL-KnownCharactersSmoke.lua", "arguments": ["{repo}"] },

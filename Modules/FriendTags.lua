@@ -642,6 +642,8 @@ local function ClearRuntimeCaches()
 	runtimeFriendCachesDirty = false
 end
 
+local FRIEND_CACHE_ENTRY_LIMIT = 8192
+local FRIEND_ASSIGNMENT_VERSION_LIMIT = 2048
 local FRIEND_CACHE_TAG_SURFACES = { "default", "row", "search", "tooltip", "broker", "group", "menu", "filter" }
 
 local function GetDefinitionVersion()
@@ -671,9 +673,19 @@ local function UpdateAssignmentVersionFromUID(versions, version, uid)
 end
 
 local function MarkAssignmentUID(self, version, uid)
-	if IsUsableFriendUID(uid) then
-		self.friendAssignmentVersions[tostring(uid)] = version
+	if not IsUsableFriendUID(uid) then return end
+	local key = tostring(uid)
+	local versions = self.friendAssignmentVersions
+	if versions[key] == nil then
+		local count = (self.friendAssignmentVersionCount or 0) + 1
+		if count > FRIEND_ASSIGNMENT_VERSION_LIMIT then
+			wipe(versions)
+			self.allFriendAssignmentsVersion = version
+			count = 1
+		end
+		self.friendAssignmentVersionCount = count
 	end
+	versions[key] = version
 end
 
 local function RefreshRuntimeCacheMetadata(self)
@@ -695,6 +707,51 @@ local function ClearRuntimeFriendCaches(cache)
 	if type(cache.searchTextByFriend) == "table" then wipe(cache.searchTextByFriend) else cache.searchTextByFriend = {} end
 	if type(cache.tooltipTextByFriend) == "table" then wipe(cache.tooltipTextByFriend) else cache.tooltipTextByFriend = {} end
 	if type(cache.brokerTextByFriend) == "table" then wipe(cache.brokerTextByFriend) else cache.brokerTextByFriend = {} end
+	cache.friendCacheEntries = 0
+end
+
+local IDLE_PRESENTATION_SURFACES = { row = true, group = true, tooltip = true, menu = true }
+
+function FriendTags:ReleaseIdlePresentationCaches(roster)
+	local cache = self.runtimeCache
+	if not cache then return end
+
+	local retained, removed = {}, 0
+	for key, value in pairs(cache.tagsByFriendSurface) do
+		if IDLE_PRESENTATION_SURFACES[key:match("^[^|]+")] then
+			removed = removed + 1
+		else
+			retained[key] = value
+		end
+	end
+	if removed > 0 then cache.tagsByFriendSurface = retained end
+	for _ in pairs(cache.tooltipTextByFriend) do removed = removed + 1 end
+	if next(cache.tooltipTextByFriend) then cache.tooltipTextByFriend = {} end
+	cache.menuTagLayouts = nil
+	cache.friendCacheEntries = math.max(0, (cache.friendCacheEntries or 0) - removed)
+
+	for _, friend in ipairs(roster or {}) do
+		local keys = friend._bflFriendTagsCacheKeys
+		if keys and (keys.row or keys.group or keys.tooltip or keys.menu or keys.tooltipText or keys.tooltipTextNoLegacy) then
+			local retainedKeys = {}
+			for surface, key in pairs(keys) do
+				if not IDLE_PRESENTATION_SURFACES[surface] and surface ~= "tooltipText" and surface ~= "tooltipTextNoLegacy" then
+					retainedKeys[surface] = key
+				end
+			end
+			friend._bflFriendTagsCacheKeys = retainedKeys
+		end
+	end
+end
+
+local function StoreFriendCacheValue(cache, map, key, value)
+	if map[key] == nil then
+		if (cache.friendCacheEntries or 0) >= FRIEND_CACHE_ENTRY_LIMIT then
+			ClearRuntimeFriendCaches(cache)
+		end
+		cache.friendCacheEntries = (cache.friendCacheEntries or 0) + 1
+	end
+	map[key] = value
 end
 
 local function RefreshSurfaces(refreshCallback, options)
@@ -1278,6 +1335,7 @@ function FriendTags:NormalizeDB()
 		self.normalizedDBReady = false
 		self.roleIconNormalizedDB = nil
 		self.friendAssignmentVersions = {}
+		self.friendAssignmentVersionCount = 0
 		self.allFriendAssignmentsVersion = BFL.FriendTagsAssignmentVersion or 0
 		ClearRuntimeCaches()
 	end
@@ -1294,6 +1352,7 @@ function FriendTags:NormalizeDB()
 			self.normalizedDBReady = false
 			self.roleIconNormalizedDB = nil
 			self.friendAssignmentVersions = {}
+			self.friendAssignmentVersionCount = 0
 			if definitionsChanged or migrationStateChanged or schemaChanged then
 				BumpDefinitionVersion()
 			end
@@ -1528,6 +1587,7 @@ function FriendTags:OnDatabaseImported()
 	self.normalizedDBReady = false
 	self.roleIconNormalizedDB = nil
 	self.friendAssignmentVersions = {}
+	self.friendAssignmentVersionCount = 0
 	self.pendingBlizzardTagSets = {}
 	self.pendingBlizzardTagWrites = {}
 	BumpDefinitionVersion()
@@ -2420,7 +2480,12 @@ function FriendTags:SaveDynamicGroupOrder(rows)
 	local db = self:NormalizeDB()
 	if sectionsChanged then WriteTagSectionOrder(db.friendTagSettings.sections, sections) end
 	if tagsChanged then WriteTagOrder(self, db, tagIds) end
+	local previousVersion = BFL.SettingsVersion
 	RefreshSurfaces()
+	local list = BFL:GetModule("FriendsList")
+	if list and list.PreserveRosterForDisplaySettings then
+		list:PreserveRosterForDisplaySettings(previousVersion)
+	end
 	local editor = BFL:GetModule("FriendTagEditor")
 	if editor and editor.frame and editor.frame:IsShown() then editor:RefreshList() end
 end
@@ -2582,7 +2647,7 @@ function FriendTags:GetBlizzardTagIdSetForFriend(friend, explicitUID, runtimeCac
 	else
 		result = FilterSupportedBlizzardTagSet(GetStoredBlizzardTagIdSet(self, friend, explicitUID))
 	end
-	cache.blizzardTagSets[cacheKey] = result
+	StoreFriendCacheValue(cache, cache.blizzardTagSets, cacheKey, result)
 	return result
 end
 
@@ -2737,7 +2802,7 @@ function FriendTags:GetCustomTagIdSetForFriend(friend, explicitUID, runtimeCache
 		end
 	end
 	result = result or EMPTY_TABLE
-	cache.customTagSets[cacheKey] = result
+	StoreFriendCacheValue(cache, cache.customTagSets, cacheKey, result)
 	return result
 end
 
@@ -3017,7 +3082,7 @@ function FriendTags:GetTagsForFriend(friend, surface)
 	end
 
 	tags = tags or EMPTY_TABLE
-	cache.tagsByFriendSurface[cacheKey] = tags
+	StoreFriendCacheValue(cache, cache.tagsByFriendSurface, cacheKey, tags)
 	return tags
 end
 
@@ -3071,7 +3136,7 @@ function FriendTags:GetSearchText(friend)
 
 	local tags = self:GetTagsForFriend(friend, "search")
 	if #tags == 0 then
-		cache.searchTextByFriend[cacheKey] = ""
+		StoreFriendCacheValue(cache, cache.searchTextByFriend, cacheKey, "")
 		return ""
 	end
 	local parts = {}
@@ -3083,7 +3148,7 @@ function FriendTags:GetSearchText(friend)
 		end
 	end
 	local text = table.concat(parts, " ")
-	cache.searchTextByFriend[cacheKey] = text
+	StoreFriendCacheValue(cache, cache.searchTextByFriend, cacheKey, text)
 	return text
 end
 
@@ -3139,12 +3204,12 @@ function FriendTags:GetTooltipTextForFriend(friend, includeLegacy)
 
 	local tags = self:GetTagsForFriend(friend, "tooltip")
 	if #tags == 0 then
-		cache.tooltipTextByFriend[cacheKey] = false
+		StoreFriendCacheValue(cache, cache.tooltipTextByFriend, cacheKey, false)
 		return nil
 	end
 	local maxTags = tonumber(self:GetSetting("maxTooltipChips", 8)) or 8
 	local text = FormatTagNames(tags, maxTags, includeLegacy)
-	cache.tooltipTextByFriend[cacheKey] = text or false
+	StoreFriendCacheValue(cache, cache.tooltipTextByFriend, cacheKey, text or false)
 	return text
 end
 
@@ -3161,12 +3226,12 @@ function FriendTags:GetBrokerTextForFriend(friend)
 
 	local tags = self:GetTagsForFriend(friend, "broker")
 	if #tags == 0 then
-		cache.brokerTextByFriend[cacheKey] = false
+		StoreFriendCacheValue(cache, cache.brokerTextByFriend, cacheKey, false)
 		return nil
 	end
 	local maxTags = tonumber(self:GetSetting("maxTooltipChips", 8)) or 8
 	local text = FormatTagNames(tags, maxTags)
-	cache.brokerTextByFriend[cacheKey] = text or false
+	StoreFriendCacheValue(cache, cache.brokerTextByFriend, cacheKey, text or false)
 	return text
 end
 
@@ -3221,13 +3286,6 @@ end
 
 function FriendTags:OpenSettings(tagId)
 	local Settings = BFL:GetModule("Settings")
-	if Settings and Settings.IsSettingsCenterEnabled and Settings:IsSettingsCenterEnabled() then
-		local Designer = BFL:GetModule("SettingsDesigner")
-		if Designer and Designer.Show then
-			Designer:Show("groups.friendtags", tagId)
-			return true
-		end
-	end
 	if Settings and Settings.ShowLegacy then
 		Settings:ShowLegacy(13, tagId)
 		return true
@@ -3239,10 +3297,37 @@ function FriendTags:OpenSettings(tagId)
 end
 
 local function NotifyTagAssignment(friend, tagIds)
-	local hints = BFL:GetModule("FriendTagHints")
+	local hints = BFL:GetInteractionModule("FriendTagHints")
 	if hints and #tagIds > 0 then
 		hints:OnAssigned(friend, tagIds)
 	end
+end
+
+local function GetMenuTagLayout(self, hasBlizzardTags, hasCustomTags)
+	local cache = GetRuntimeCache(self)
+	local sourceKey = (hasBlizzardTags and 1 or 0) + (hasCustomTags and 2 or 0)
+	cache.menuTagLayouts = cache.menuTagLayouts or {}
+	local layout = cache.menuTagLayouts[sourceKey]
+	if layout then return layout end
+
+	local definitions = {}
+	local blizzard = hasBlizzardTags and self:GetBlizzardTagDefinitions() or EMPTY_TABLE
+	local custom = hasCustomTags and self:GetCustomTagDefinitions() or EMPTY_TABLE
+	for _, def in ipairs(blizzard) do definitions[#definitions + 1] = def end
+	for _, def in ipairs(custom) do definitions[#definitions + 1] = def end
+	table.sort(definitions, CompareTagDefinitions)
+
+	layout = { groups = self:GroupTagDefinitions(definitions), blizzard = {}, custom = {}, emptyCustom = #custom == 0 }
+	for _, group in ipairs(layout.groups) do
+		if not group.hidden then
+			for _, def in ipairs(group.tags) do
+				local target = def.source == SOURCE_BLIZZARD and layout.blizzard or layout.custom
+				target[#target + 1] = def
+			end
+		end
+	end
+	cache.menuTagLayouts[sourceKey] = layout
+	return layout
 end
 
 function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallback, options)
@@ -3255,8 +3340,8 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 	end
 	local items = {}
 	local hasBlizzardTags = friend.type == "bnet" and (featureEnabled or nativeBlizzardTagsEnabled)
-	local blizzardTags = hasBlizzardTags and self:GetBlizzardTagDefinitions() or EMPTY_TABLE
-	local customTags = featureEnabled and self:GetCustomTagDefinitions() or EMPTY_TABLE
+	local layout = GetMenuTagLayout(self, hasBlizzardTags, featureEnabled)
+	local visibleBlizzardTags, visibleCustomTags = layout.blizzard, layout.custom
 	local workingBlizzardSet = hasBlizzardTags
 		and CopySet(self:GetBlizzardTagIdSetForFriend(friend, explicitUID))
 		or {}
@@ -3271,20 +3356,6 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 			target[def.id] = selected and true or nil
 		end
 		return added
-	end
-
-	local definitions, visibleBlizzardTags, visibleCustomTags = {}, {}, {}
-	for _, def in ipairs(blizzardTags) do definitions[#definitions + 1] = def end
-	for _, def in ipairs(customTags) do definitions[#definitions + 1] = def end
-	table.sort(definitions, CompareTagDefinitions)
-	local groups = self:GroupTagDefinitions(definitions)
-	for _, group in ipairs(groups) do
-		if not group.hidden then
-			for _, def in ipairs(group.tags) do
-				local target = def.source == SOURCE_BLIZZARD and visibleBlizzardTags or visibleCustomTags
-				target[#target + 1] = def
-			end
-		end
 	end
 
 	if options.showHeader then
@@ -3344,13 +3415,19 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 		local tagId = def.id
 		local isBlizzard = def.source == SOURCE_BLIZZARD
 		local workingSet = isBlizzard and workingBlizzardSet or workingCustomSet
+		local iconVersion, iconLocale = GetDefinitionVersion(), BFL.ConfiguredLocale
+		local iconProfile = def.chipProfile
 		items[#items + 1] = {
 			type = "checkbox",
 			text = def.name,
 			iconProfile = def.chipProfile,
 			getIconProfile = function()
-				-- Blizzard can initialize this row more than once for the same menu description.
-				return self:GetChipProfile(tagId)
+				local version, locale = GetDefinitionVersion(), BFL.ConfiguredLocale
+				if iconVersion ~= version or iconLocale ~= locale then
+					iconProfile = self:GetChipProfile(tagId)
+					iconVersion, iconLocale = version, locale
+				end
+				return iconProfile
 			end,
 			checked = function() return workingSet[tagId] == true end,
 			func = function()
@@ -3387,8 +3464,8 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 
 	end
 
-	for _, group in ipairs(groups) do
-		local emptyCustom = featureEnabled and group.id == "|custom" and #customTags == 0
+	for _, group in ipairs(layout.groups) do
+		local emptyCustom = featureEnabled and group.id == "|custom" and layout.emptyCustom
 		if not group.hidden and (#group.tags > 0 or emptyCustom) then
 			AppendHeading(group.name ~= "" and group.name or T("FRIEND_TAGS_EDITOR_NO_SECTION", "No Section"))
 			for _, def in ipairs(group.tags) do AppendTag(def) end
@@ -3480,10 +3557,16 @@ function FriendTags:PopulateMenu(rootDescription, friend, explicitUID, displayNa
 		return false
 	end
 
-	local submenu = rootDescription:CreateButton(self:GetMenuTitle(friend, explicitUID))
+	local title = self:GetMenuTitle(friend, explicitUID)
+	local titleVersion, titleLocale = BFL.FriendTagsVersion, BFL.ConfiguredLocale
+	local submenu = rootDescription:CreateButton(title)
 	if submenu.AddInitializer then
 		submenu:AddInitializer(function(button)
-			local title = self:GetMenuTitle(friend, explicitUID)
+			local version, locale = BFL.FriendTagsVersion, BFL.ConfiguredLocale
+			if titleVersion ~= version or titleLocale ~= locale then
+				title = self:GetMenuTitle(friend, explicitUID)
+				titleVersion, titleLocale = version, locale
+			end
 			if button.fontString and button.fontString.SetTextToFit then
 				button.fontString:SetTextToFit(title)
 			elseif button.Text and button.Text.SetText then
@@ -3491,11 +3574,12 @@ function FriendTags:PopulateMenu(rootDescription, friend, explicitUID, displayNa
 			end
 		end)
 	end
-	if submenu.SetScrollMode then
-		submenu:SetScrollMode(320)
-	end
 
-	return self:PopulateMenuContent(submenu, friend, explicitUID, displayName, refreshCallback, options)
+	local populated = self:PopulateMenuContent(submenu, friend, explicitUID, displayName, refreshCallback, options)
+	if populated then
+		BFL.Compat.SetScrollableMenu(rootDescription, submenu, 320)
+	end
+	return populated
 end
 
 local function CreateAndAssignCustomTag(editBox, data)

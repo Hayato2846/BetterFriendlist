@@ -16,11 +16,12 @@ local function check(value, message) assertions = assertions + 1; assert(value, 
 local function equal(actual, expected, message)
 	check(actual == expected, message .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end
-local source = read(repo, "BetterFriendlist.lua")
+local source = read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua")
 local function setup(nativeRoot)
 	local BFL = { L = {}, IsClassic = not nativeRoot, modules = {} }
 	function BFL:RegisterModule(name, module) self.modules[name] = module; return module end
 	function BFL:GetModule(name) return self.modules[name] end
+	function BFL:GetInteractionModule(name) return self:GetModule(name) end
 	function BFL:IsSecret() return false end
 	local env = setmetatable({ BFL = BFL, ADDON_NAME = "BetterFriendlist", UIParent = {}, SlashCmdList = {}, StaticPopupDialogs = {},
 		Enum = { BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 } },
@@ -89,7 +90,7 @@ local function setup(nativeRoot)
 	end
 	execute(between(source, "local function BFL_AddRafSummonButton(", "local function BFL_AddFavoriteButton(")
 		.. between(source, "local function BFL_AddInviteButton(", "local function BFL_GetBNetAccountInfo(")
-		.. between(source, "function BFL:OpenBetterFriendlistContextMenu(", "\n\t\t\tif Menu and Menu.ModifyMenu then"), "Production context menu and interaction actions")
+		.. between(source, "function BFL:OpenBetterFriendlistContextMenu(", "\nBFL.NativeMenuActions = "), "Production context menu and interaction actions")
 	return { BFL = BFL, env = env, rows = function() return rows end, execute = execute }
 end
 for _, backend in ipairs({ forever, classic, false }) do
@@ -166,7 +167,8 @@ for _, backend in ipairs({ forever, classic, false }) do
 	local popup
 	env.StaticPopup_Show = function(_, _, _, data) popup = data end
 	env.AddGroupsToFriendMenu = context.execute(
-		between(source, "local function BFL_IsOwnMenuContext(", "local function BFL_BuildCopyNameHandler(")
+		between(read(repo, "BetterFriendlist.lua"), "local function BFL_IsOwnMenuContext(", "BFL.NativeMenuSources =")
+		.. between(source, "local function BFL_SafeFieldValue(", "local function BFL_BuildCopyNameHandler(")
 		.. between(source, "local function AddGroupsToFriendMenu(", "local function AddRecentAllyOptions(")
 		.. "\nreturn AddGroupsToFriendMenu", "Production nickname menu")
 	local function Open(menu, data, verified)

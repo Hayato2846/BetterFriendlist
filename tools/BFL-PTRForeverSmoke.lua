@@ -149,10 +149,10 @@ do
 	local function yes() return true end
 	local allies = { searchText = "", tableStyle = false, view = {}, IsSystemEnabled = yes, IsDataReady = yes,
 		SetLoadingSpinnerShown = function() end, BuildDataProvider = function() return {} end }
-	local source = read("Modules/RecentAllies.lua")
+	local source = read("BetterFriendlist_Interactions/Modules/RecentAlliesView.lua")
 	assert(load("local RecentAllies = ...\n"
 		.. between(source, "function RecentAllies:Refresh(", "function RecentAllies:HasActiveFilters()")
-		.. between(source, "function RecentAllies:SetSearchText(", "-- Set loading spinner visibility"),
+		.. read("Modules/RecentAllies.lua"):match("(function RecentAllies:SetSearchText.*)"),
 		"@recent allies visibility", "t", env))(allies)
 	local hadRecentAllies = BFL.HasRecentAllies
 	BFL.HasRecentAllies = true
@@ -259,6 +259,13 @@ before = mutationCount
 -- The complete module loads with APIs absent on Classic as well.
 env.LOCALIZED_CLASS_NAMES_MALE, env.LOCALIZED_CLASS_NAMES_FEMALE = {}, {}
 local who = execute(read("Modules/WhoFrame.lua"), "WhoFrame")
+local addon = "BetterFriendlist_DirectoryViews"
+local namespace = {}
+env.BetterFriendlist = BFL
+for _, file in ipairs({ "Namespace.lua", "WhoFrameRenderer.lua", "WhoWindow.lua" }) do
+	local path = addon .. "/" .. file
+	assert(load(read(path), "@" .. path, "t", env))(addon, namespace)
+end
 local calls = {}
 who._testFriendListAPI = { GetWhoRaceFilters = function() return {} end,
 	SendWho = function(...) calls[#calls + 1] = table.pack(...) end }
@@ -374,6 +381,29 @@ equal(editBox.text, values.whoSearchPresets[1], "Truncated menu labels still loa
 equal(#calls, beforeWho, "Menu callbacks never dispatch a server request")
 
 execute(read("Modules/RecentAllies.lua"), "RecentAllies")
+do
+	local model = BFL:GetModule("RecentAllies")
+	local opened, firstFrame = 0, {}
+	local firstShow = between(read("BetterFriendlist.lua"), "function BetterRecentAlliesFrame_OnLoad(", "-- RAF Frame OnLoad")
+	local report = assert(load("local BFL, model = ...; local function GetRecentAllies() return model end;\n"
+		.. firstShow .. "\nreturn BetterRecentAlliesFrame_OnLoad, BetterRecentAlliesFrame_OnShow",
+		"@Recent Allies lazy tab callbacks", "t", env))
+	local onLoad, onShow = report(BFL, model)
+	BFL.LoadInteractions = function()
+		opened = opened + 1
+		model.OnShow = function(_, frame) check(frame == firstFrame, "first show keeps the requested tab") end
+		return true
+	end
+	onLoad(firstFrame)
+	equal(opened, 0, "building the root does not load Recent Allies")
+	onShow(firstFrame)
+	onShow(firstFrame)
+	equal(opened, 1, "the first Recent Allies tab show loads its renderer once")
+	model.OnShow = nil
+	BFL.LoadInteractions = nil
+end
+
+assert(load(read("BetterFriendlist_Interactions/Modules/RecentAlliesView.lua"), "@RecentAlliesView.lua", "t", env))("BetterFriendlist_DirectoryViews", { BFL = BFL })
 local recent = BFL.modules.RecentAllies
 local raw = { characterData = { guid = "Player-1", name = "Ada", fullName = "Ada-Realm", classID = 8, level = secret },
 	stateData = { isOnline = true, currentLocation = secret, pinExpirationDate = secret },
@@ -514,7 +544,7 @@ BFL.StreamerMode = savedStreamerMode
 
 -- Exercise the real recycled-row click closure, including disabled programmatic clicks.
 local setupInvite = execute("return function(self, button, elementData)\nlocal stateData, characterData = elementData.stateData, elementData.characterData\n"
-	.. between(read("Modules/RecentAllies.lua"), "\t-- Enable/disable party button", "\t-- Setup party button tooltip") .. "\nend", "Recent ally invite callback")
+	.. between(read("BetterFriendlist_Interactions/Modules/RecentAlliesView.lua"), "\t-- Enable/disable party button", "\t-- Setup party button tooltip") .. "\nend", "Recent ally invite callback")
 local row = { elementData = preview, PartyButton = widget() }
 setupInvite(recent, row, preview)
 check(not row.PartyButton.enabled, "Preview invite buttons are disabled")
@@ -533,7 +563,7 @@ env.FriendsUI = {}
 env.GetL = function() return BFL.L end
 local invite = { inviteID = 42, accountName = secret, creationTimestamp = secret, friendLevel = secret }
 env.C_BattleNet.GetFriendInviteInfo = function() return invite end
-execute(between(read("Modules/FriendsUI.lua"), "local function GetInviteInfo(index)", "function FriendsUI:InitializeRequestHeader("), "Request metadata")
+execute(between(read("Modules/FriendsUI.lua"), "local function GetInviteInfo(index)", "function FriendsUI:OpenRequestDeclineMenu("), "Request metadata")
 local normalized = env.FriendsUI:NormalizeInvite(1)
 equal(normalized.accountName, "Unknown", "Secret request names have an inert label")
 equal(normalized.creationTimestamp, nil, "Secret request times never enter age arithmetic")
@@ -583,7 +613,7 @@ env.RaidFrame, env.L = {}, BFL.L
 env.IsPendingRaidRosterName = function() return false end
 env.UnitIsGroupAssistant = function() return false end
 values.raidShortcuts = { promote = { button = "LeftButton", modifier = "CTRL" } }
-execute(between(read("Modules/RaidFrame.lua"), "function RaidFrame:HandleShortcutClick(", "--- Legacy monolithic proxy"), "Raid shortcut click")
+execute(between(read("BetterFriendlist_RaidView/RaidWindow.lua"), "function RaidFrame:HandleShortcutClick(", "function RaidFrame:"), "Raid shortcut click")
 local nativeAssistant = BFL.PromoteToAssistant
 BFL.PromoteToAssistant = function() return false end
 check(not env.RaidFrame:HandleShortcutClick({ unit = "raid1", name = "Ada" }, "LeftButton", "CTRL"), "Rejected promotions never report shortcut success")

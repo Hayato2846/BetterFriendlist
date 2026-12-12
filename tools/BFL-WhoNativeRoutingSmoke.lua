@@ -143,13 +143,14 @@ s.BFL.HasModernScrollBox = true
 env.ClearTopTabSearchState, env.ConfigureUIPanelAttributes = function() end, function() end
 env.BetterFriendsFrame_UpdateRaidTabState = function() return false end
 env.BetterFriendsFrame_ShowTab = function() end
+env.UpdateFriendsDisplay = function() end
 local addonWho = { shown = false }
 function addonWho:IsShown() return self.shown end
 env.BetterFriendsFrame = { WhoFrame = addonWho, shown = false }
 function env.BetterFriendsFrame:IsShown() return self.shown end
 function env.BetterFriendsFrame:Show() self.shown = true; s.addonOpens = s.addonOpens + 1 end
 env.BetterWhoFrame_Update = function() s.who:Update(true) end
-local xml = readFile(repo .. "/BetterFriendlist.xml")
+local xml = readFile(repo .. "/BetterFriendlist_DirectoryViews/Views.xml")
 local xmlStart = assert(xml:find("-- CRITICAL: Set Who data routing FIRST", 1, true))
 local xmlEnd = assert(xml:find("</OnShow>", xmlStart, true))
 local onShow = assert(load("local self = ...\n" .. xml:sub(xmlStart, xmlEnd - 1), "@BetterFriendlist.xml Who OnShow", "t", env))
@@ -161,8 +162,8 @@ end
 local main = readFile(repo .. "/BetterFriendlist.lua")
 loadNative("addon ShowBetterFriendsFrame",
 	between(main, "local function SuspendBetterFriendsFrameUIPanelForCombat()", "function BFL:RestoreBetterFriendsFrameUIPanelAfterCombat()")
-		.. between(main, "function BFL:ShowBetterFriendsWindow()", "-- STORY MODE RAID TAB HANDLING")
-		.. between(main, "function ShowBetterFriendsFrame(tabIndex)", "-- Hide the friends frame"))
+		.. between(main, "local function ConfigureFriendsWindow(", "-- STORY MODE RAID TAB HANDLING")
+		.. between(main, "local function ConfigureOpenedFriendsFrame(", "-- Hide the friends frame"))
 loadNative("Core addon display target", between(core, "function BFL:ApplyBetterFriendsFrameTarget(", "function BFL:ShowBetterFriendsFrameIgnoreList()"))
 function s.BFL:ForceRefreshFriendsList() end
 local nativeToggle = env.ToggleGroupFinderFrame

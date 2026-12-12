@@ -163,7 +163,7 @@ end
 local settingsFile = assert(io.open(root .. "/Modules/Settings.lua", "rb"))
 local settingsSource = settingsFile:read("*a"); settingsFile:close()
 local helperFirst = assert(settingsSource:find("local function HasSettingsScrollOverflow(", 1, true))
-local helperLast = assert(settingsSource:find("local function SetDeleteIconTexture(", helperFirst, true))
+local helperLast = assert(settingsSource:find("function Settings:IsSettingsCenterEnabled(", helperFirst, true))
 local settingsEnv = setmetatable({ Settings = {}, BFL = BFL }, { __index = _G })
 assert(load(settingsSource:sub(helperFirst, helperLast - 1), "@production settings scrollbar visibility", "t", settingsEnv))()
 modules.Settings = settingsEnv.Settings
@@ -460,7 +460,7 @@ elv:SkinSettingsComparison(fakeComparison)
 check(elvModern == picker and elvClassic == picker and elvInput == input,
 	"ElvUI skins both Modern and Classic comparison dropdowns and the input")
 
-assert(loadfile(root .. "/Modules/DarkTheme.lua"))("BetterFriendlist", BFL)
+assert(loadfile(root .. "/BetterFriendlist_BuiltinSkin/Modules/DarkTheme.lua"))("BetterFriendlist_BuiltinSkin", { BFL = BFL })
 local dark = modules.DarkTheme
 local laneRow, hiddenRow = region(), region()
 hiddenRow:Hide()

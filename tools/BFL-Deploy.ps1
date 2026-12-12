@@ -15,12 +15,44 @@ param(
     [int]$MirrorRetries = 1,
     [ValidateRange(0, 30)]
     [int]$MirrorWaitSeconds = 1,
+    [switch]$QABuild,
     [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot\BFL-Paths.ps1"
+
+function Get-BFLQAToc {
+    param([Parameter(Mandatory = $true)][string]$SourceRoot)
+
+    $qaFragment = Join-Path $PSScriptRoot 'BFL-QA.toc'
+    $qaLines = [System.IO.File]::ReadAllLines($qaFragment)
+    foreach ($entry in $qaLines | Where-Object { $_ -and -not $_.StartsWith('#') }) {
+        if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot $entry) -PathType Leaf)) {
+            throw "QA build source is missing: $entry"
+        }
+    }
+
+    $toc = [System.IO.File]::ReadAllText((Join-Path $SourceRoot 'BetterFriendlist.toc'))
+    $anchor = '# Skins and integrations'
+    if (-not $toc.Contains($anchor)) {
+        throw "QA build requires the BetterFriendlist.toc section '$anchor'."
+    }
+
+    $lineBreak = if ($toc.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $toc = $toc -creplace '(?m)^(Locales\\[a-z]{2}[A-Z]{2}\.lua) \[AllowLoadTextLocale [a-z]{2}[A-Z]{2}\](?=\r?$)', '$1'
+    return $toc.Replace($anchor, (($qaLines + '', $anchor) -join $lineBreak))
+}
+
+$qaToc = $null
+if ($QABuild) {
+    if ($Mode -ne 'CleanCopy') {
+        throw '-QABuild is available with -Mode CleanCopy.'
+    }
+    $qaSource = Assert-BFLAddonRootByToc -Path $Source -TocFile 'BetterFriendlist.toc'
+    $qaToc = Get-BFLQAToc -SourceRoot $qaSource
+}
 
 function Invoke-BFLAddonMirror {
     param(
@@ -52,6 +84,18 @@ function Invoke-BFLAddonMirror {
         '*.md', '*.png', '*.ps1', '*.py', '*.txt', '*.zip'
     )
 
+    if ($TocFile -eq 'BetterFriendlist.toc' -and -not $qaToc) {
+        $excludeFiles += 'QA.lua'
+        $sourceToc = Join-Path $SourceRoot $TocFile
+        if (-not (Select-String -LiteralPath $sourceToc -Pattern '^Modules\\TestSuite\.lua\s*$' -Quiet)) {
+            $excludeDirs += 'TestData'
+            $excludeFiles += 'TestSuite.lua'
+        }
+        if (-not (Select-String -LiteralPath $sourceToc -Pattern '^Modules\\FriendLevelDiagnostics\.lua\s*$' -Quiet)) {
+            $excludeFiles += 'FriendLevelDiagnostics.lua'
+        }
+    }
+
     Remove-BFLExcludedArtifacts -DestinationRoot $DestinationRoot -ExcludeDirs $excludeDirs -ExcludeFiles $excludeFiles
 
     $args = @(
@@ -81,6 +125,9 @@ function Invoke-BFLAddonMirror {
     # callers such as ReadyForQA, which correctly treats non-zero as failure.
     $global:LASTEXITCODE = 0
 
+    if ($qaToc -and $TocFile -eq 'BetterFriendlist.toc') {
+        [System.IO.File]::WriteAllText((Join-Path $DestinationRoot $TocFile), $qaToc)
+    }
     Assert-BFLAddonRootByToc -Path $DestinationRoot -TocFile $TocFile | Out-Null
 }
 
@@ -318,9 +365,28 @@ function Set-BFLAddonLink {
     Write-Host "Linked $LinkPath -> $resolvedTarget"
 }
 
+function Install-BFLCleanCopy {
+    param(
+        [string]$From,
+        [string]$ClientPath,
+        [string]$DeployPath,
+        [string]$TocFile,
+        [bool]$Direct,
+        [string[]]$ExtraExcludeDirs = @()
+    )
+
+    if ($Direct) {
+        Write-Host "Mirroring CleanCopy directly to AddOn folder: $ClientPath"
+        Copy-BFLAddonToClientPath -From $From -To $ClientPath -ExpectedPath $ClientPath -TocFile $TocFile -ExtraExcludeDirs $ExtraExcludeDirs
+    } else {
+        Copy-BFLAddon -From $From -To $DeployPath -BFLRoot $rootPath -TocFile $TocFile -ExtraExcludeDirs $ExtraExcludeDirs
+        Set-BFLAddonLink -LinkPath $ClientPath -TargetPath $DeployPath -Type $LinkType -TocFile $TocFile -Force:$Force
+    }
+}
+
 $clients = Resolve-BFLClients $Client
 $rootPath = Resolve-BFLRoot $Root
-
+$sourceRoot = [System.IO.Path]::GetFullPath($Source)
 foreach ($clientName in $clients) {
     $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot
 
@@ -330,53 +396,39 @@ foreach ($clientName in $clients) {
     }
 
     $companionNames = @($info.Companions | ForEach-Object Name)
-    $sourceRoot = [System.IO.Path]::GetFullPath($Source)
+    $availableCompanions = @($info.Companions | Where-Object {
+        ($qaToc -or $_.Name -ne 'BetterFriendlist_DevTools') -and
+        (Test-Path -LiteralPath (Join-Path (Join-Path $sourceRoot $_.Name) $_.TocFile) -PathType Leaf)
+    })
 
     switch ($Mode) {
         'CleanCopy' {
-            if (Test-BFLDirectClientMirrorTarget -Path $info.AddOnPath) {
-                Write-Host "Mirroring CleanCopy directly to existing client AddOn folder: $($info.AddOnPath)"
-                Copy-BFLAddonToClientPath `
-                    -From $Source `
-                    -To $info.AddOnPath `
-                    -ExpectedPath $info.AddOnPath `
-                    -ExtraExcludeDirs $companionNames
-                foreach ($companion in $info.Companions) {
-                    Write-Host "Mirroring CleanCopy directly to companion AddOn folder: $($companion.AddOnPath)"
-                    Copy-BFLAddonToClientPath `
-                        -From (Join-Path $sourceRoot $companion.Name) `
-                        -To $companion.AddOnPath `
-                        -ExpectedPath $companion.AddOnPath `
-                        -TocFile $companion.TocFile
-                }
-                continue
+            $direct = Test-BFLDirectClientMirrorTarget -Path $info.AddOnPath
+            foreach ($companion in $availableCompanions) {
+                Install-BFLCleanCopy -From (Join-Path $sourceRoot $companion.Name) -ClientPath $companion.AddOnPath -DeployPath $companion.DeployPath -TocFile $companion.TocFile -Direct $direct
             }
+            Install-BFLCleanCopy -From $sourceRoot -ClientPath $info.AddOnPath -DeployPath $info.DeployPath -TocFile 'BetterFriendlist.toc' -Direct $direct -ExtraExcludeDirs $companionNames
 
-            Copy-BFLAddon -From $Source -To $info.DeployPath -BFLRoot $rootPath -ExtraExcludeDirs $companionNames
-            Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $info.DeployPath -Type $LinkType -Force:$Force
-            foreach ($companion in $info.Companions) {
-                Copy-BFLAddon `
-                    -From (Join-Path $sourceRoot $companion.Name) `
-                    -To $companion.DeployPath `
-                    -BFLRoot $rootPath `
-                    -TocFile $companion.TocFile
-                Set-BFLAddonLink `
-                    -LinkPath $companion.AddOnPath `
-                    -TargetPath $companion.DeployPath `
-                    -Type $LinkType `
-                    -TocFile $companion.TocFile `
-                    -Force:$Force
+            if (-not $qaToc) {
+                $qaPath = Join-Path $info.AddOnsRoot 'BetterFriendlist_DevTools'
+                if (Test-Path -LiteralPath $qaPath) {
+                    $qaItem = Get-Item -LiteralPath $qaPath -Force
+                    if ($qaItem.FullName -ne [System.IO.Path]::GetFullPath($qaPath) -or
+                        -not (Test-Path -LiteralPath (Join-Path $qaPath 'BetterFriendlist_DevTools.toc') -PathType Leaf)) {
+                        throw "Unexpected QA companion at $qaPath"
+                    }
+                    if ($qaItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                        Remove-Item -LiteralPath $qaPath -Force
+                    } else {
+                        Remove-Item -LiteralPath $qaPath -Recurse -Force
+                    }
+                }
             }
         }
         'Link' {
-            Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $Source -Type $LinkType -Force:$Force
-            foreach ($companion in $info.Companions) {
-                Set-BFLAddonLink `
-                    -LinkPath $companion.AddOnPath `
-                    -TargetPath (Join-Path $sourceRoot $companion.Name) `
-                    -Type $LinkType `
-                    -TocFile $companion.TocFile `
-                    -Force:$Force
+            Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $sourceRoot -Type $LinkType -Force:$Force
+            foreach ($companion in $availableCompanions) {
+                Set-BFLAddonLink -LinkPath $companion.AddOnPath -TargetPath (Join-Path $sourceRoot $companion.Name) -Type $LinkType -TocFile $companion.TocFile -Force:$Force
             }
         }
         'Zip' {
@@ -386,7 +438,7 @@ foreach ($clientName in $clients) {
             $zipDeploy = Expand-BFLReleaseZip `
                 -ZipPath $Zip `
                 -To $info.DeployPath `
-                -Companions $info.Companions `
+                -Companions @($info.Companions | Where-Object Name -ne 'BetterFriendlist_DevTools') `
                 -BFLRoot $rootPath
             Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $info.DeployPath -Type $LinkType -Force:$Force
             foreach ($companion in $info.Companions) {

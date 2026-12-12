@@ -5,7 +5,7 @@ local slash = assert(SlashCmdList.BETTERFRIENDLIST, "BetterFriendlist did not re
 assert(BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON), "BetterFriendlist_DevTools could not be loaded")
 local preview = assert(BFL:GetModule("PreviewMode"))
 local settings = assert(BFL:GetModule("FrameSettings"))
-local frame = assert(BetterFriendsFrame)
+local frame = assert(BetterFriendsFrame or BFL:EnsureFriendsWindow())
 local profileID, profileDefinition = preview:GetProfileDefinition(profile)
 assert(profileDefinition, "Unknown BFL preview profile: " .. profile)
 
@@ -34,7 +34,10 @@ if profileDefinition.components and profileDefinition.components.recent_allies t
 	C_RecentAllies = C_RecentAllies or {}
 	C_RecentAllies.IsSystemEnabled = function() return true end
 	BFL.HasRecentAllies = true
-	BFL:GetModule("RecentAllies"):OnLoad(frame.RecentAlliesFrame)
+	local recentAllies = BFL:GetModule("RecentAllies")
+	if recentAllies.OnLoad and frame.RecentAlliesFrame then
+		recentAllies:OnLoad(frame.RecentAlliesFrame)
+	end
 end
 local layout = settings:GetLayoutKey()
 local defaultWidth, height = settings:GetDefaultSize(layout)
@@ -512,7 +515,7 @@ end
 if feedbackScene then
 	local db = BFL:GetModule("DB")
 	local settingsUI = BFL:GetModule("Settings")
-	local review = BFL:GetModule("LegacySettingsReview")
+	local review
 	local themes = BFL:GetModule("ThemeManager")
 	if feedbackScene == "window-fonts" or feedbackScene == "input" or feedbackScene == "scroll"
 		or ((feedbackScene == "filters" or feedbackScene == "diagnostics" or feedbackScene == "diagnostics-warning"
@@ -646,6 +649,7 @@ if feedbackScene then
 		db:Set("enableInGameGroup", true)
 	end
 	settingsUI:ShowLegacy()
+	review = assert(BFL:GetModule("LegacySettingsReview"), "Opening Settings did not load the review")
 	frame = BetterFriendlistSettingsFrame
 	frame:ClearAllPoints()
 	frame:SetPoint("CENTER", UIParent, "CENTER")
@@ -653,7 +657,6 @@ if feedbackScene then
 		frame:SetSize(760, 620)
 		review:Layout()
 	end
-
 	if feedbackScene == "eui-title" then
 		review:Navigate("behavior")
 		Advance()
@@ -1242,21 +1245,6 @@ if feedbackScene then
 		review:Navigate("layout")
 		Advance()
 		assert(scroll:GetVerticalScroll() == 0, "A category change resumed the old scroll animation")
-		local designer = BFL:GetModule("SettingsDesigner")
-		settingsUI:HideLegacyWindow()
-		local center = designer:Show("appearance.fonts")
-		center.Scroll:SetVerticalScroll(0)
-		center.Scroll:GetScript("OnMouseWheel")(center.Scroll, -1)
-		A_Admin.AdvanceTime(0.016)
-		assert(center.Scroll:GetVerticalScroll() > 0 and center.Scroll:GetVerticalScroll() < 64,
-			"The optional Settings Center does not animate wheel input")
-		center.Scroll:SetVerticalScroll(0)
-		Advance()
-		assert(center.Scroll:GetVerticalScroll() == 0, "Settings Center navigation did not stop the animation")
-		designer:Hide()
-		settingsUI:ShowLegacy()
-		review:Navigate("layout")
-		Advance()
 		row = FindRow(BFL.L.SETTINGS_WINDOW_SMOOTH_SCROLLING)
 		row.checkBox:SetChecked(false)
 		row.checkBox:GetScript("OnClick")(row.checkBox)

@@ -63,14 +63,14 @@ equal(#entries, 1, "A single blocked account remains visible in the invite menu 
 equal(entries[1].restrictionText, display.restrictionText, "Menu uses the exact detail reason")
 equal(blocked.fresh, 0, "Building data and menu models performs no fresh target API reads")
 
-local staleMetadata = copy(blocked.friend.gameAccountInfo)
+local staleMetadata = copy(blocked.current[1])
 staleMetadata.bflIsInvitable, staleMetadata.bflRestriction = true, 0
 local pure = blocked.list:BuildAccountDisplay(staleMetadata)
 check(not pure.isInvitable and pure.restriction == 14, "Pure Ruleset check overrides stale eligible metadata")
 check(staleMetadata.bflIsInvitable and staleMetadata.bflRestriction == 0, "Display model does not rewrite caller metadata")
 equal(pure.gameAccountID, staleMetadata.gameAccountID, "Display model preserves game account identity")
 equal(pure.playerGuid, staleMetadata.playerGuid, "Display model preserves character identity")
-local recoveredMetadata = copy(blocked.friend.gameAccountInfo)
+local recoveredMetadata = copy(blocked.current[1])
 recoveredMetadata.realmName = "UnrecognizedRealm"
 local recoveredDisplay = blocked.list:BuildAccountDisplay(recoveredMetadata)
 check(recoveredDisplay.isInvitable and recoveredDisplay.restrictionText == nil,
@@ -162,10 +162,11 @@ secretState.list:UpdateFriendsList()
 check(secretState.list.friendsList[1].canInvite, "Readable identity recovers on the normal friend refresh")
 
 -- Run the actual TravelPass model-to-widget branch with painting mocked.
-local travelStart = assert(source:find("\t\t-- Handle TravelPass button for Battle.net friends", 1, true))
-local travelEnd = assert(source:find("\t\t-- Text handled by optimized shared cache", travelStart, true))
+local rendererSource = read("BetterFriendlist_DeferredViews/FriendsListRenderer.lua")
+local travelStart = assert(rendererSource:find("\t\t-- Handle TravelPass button for Battle.net friends", 1, true))
+local travelEnd = assert(rendererSource:find("\t\t-- Text handled by optimized shared cache", travelStart, true))
 blocked.env.SetTravelPassButtonTextures = function(button, atlas) button.atlas = atlas end
-local applyTravel = assert(load("return function(button, friend)\n" .. source:sub(travelStart, travelEnd - 1)
+local applyTravel = assert(load("return function(button, friend)\n" .. rendererSource:sub(travelStart, travelEnd - 1)
 	.. "\nend", "@production TravelPass rendering", "t", blocked.env))()
 local function button()
 	return { travelPassButton = { Enable = function(self) self.enabled = true end,
@@ -190,9 +191,10 @@ for _, item in ipairs(capturedItems) do
 	if item.value == 2 then foundDetail = item.text:find(focus.list:BuildAccountDisplay(focus.current[2]).restrictionText, 1, true) ~= nil end
 end
 check(foundDetail, "Account focus picker includes the exact Ruleset detail")
+assert(focus.BFL:LoadDeferredViews())
 local rowBuilder
 for index = 1, 30 do
-	local name, value = debug.getupvalue(focus.list.UpdateMultiAccountRow, index)
+	local name, value = debug.getupvalue(focus.list.windowRenderer.UpdateMultiAccountRow, index)
 	if not name then break end
 	if name == "BuildMultiAccountRowData" then rowBuilder = value end
 end
@@ -211,8 +213,9 @@ for _, item in ipairs(capturedItems) do
 		foundAlternate = item.text:find("RP-PvP", 1, true) and item.text:find("Tirisfal Glades", 1, true)
 	end
 end
-check(foundAlternate, "Alternate focus choices display the correct ruleset and zone")
-rowData = assert(rowBuilder)(focus.list, focus.friend)
+check(foundAlternate, "Alternate focus choices display the current ruleset and zone before a roster refresh")
+focus.list:UpdateFriendsList()
+rowData = assert(rowBuilder)(focus.list, focus.list.friendsList[1])
 equal(rowData.entries[1].ruleset, "RP-PvP", "Additional row carries its own ruleset")
 equal(rowData.entries[1].zone, "Tirisfal Glades", "Additional row keeps the ruleset separate from its zone")
 

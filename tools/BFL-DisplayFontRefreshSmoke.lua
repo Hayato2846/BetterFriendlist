@@ -164,6 +164,10 @@ combat = false
 -- Both native ScrollBox layouts and the Classic header pool dispatch only
 -- headers, without rebuilding friend data, changing selection or scrolling.
 Load("Modules/FriendsList.lua")
+if not BFL.modules.FriendsList.RefreshGroupHeadersAfterDisplayChange then
+	assert(loadfile((before or root) .. "/BetterFriendlist_DeferredViews/FriendsListWindow.lua", "t", env))(
+		"BetterFriendlist_DeferredViews", { BFL = BFL })
+end
 local list, calls = BFL.modules.FriendsList, 0
 local function Header(shown, kind)
 	return { IsVisible = function() return shown end, elementData = { buttonType = kind or 2 } }

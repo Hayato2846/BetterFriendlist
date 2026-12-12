@@ -17,6 +17,7 @@ local function between(source, first, last)
 end
 local BFL = { L = {}, modules = {}, IsRetail = true }
 function BFL:RegisterModule(name, module) self.modules[name] = module; return module end
+function BFL:GetInteractionModule(name) return self:GetModule(name) end
 function BFL:GetModule(name) return self.modules[name] end
 function BFL:RegisterLocale() end
 local secret = setmetatable({}, { __tostring = function() error("secret inspected") end })
@@ -36,7 +37,7 @@ execute(read(repo, "Locales/enUS.lua"), "Locales/enUS.lua")
 execute(read(repo, "Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
 execute(read(repo, "Utils/FriendNotes.lua"), "Utils/FriendNotes.lua")
 execute(read(repo, "Utils/FriendActions.lua"), "Utils/FriendActions.lua")
-execute(read(repo, "Modules/Dialogs.lua"), "Modules/Dialogs.lua")
+execute(read(repo, "BetterFriendlist_Interactions/Modules/Dialogs.lua"), "BetterFriendlist_Interactions/Modules/Dialogs.lua")
 execute(read(forever, "Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"), "Blizzard Camelot NameUtil")
 local assertions = 0
 local function check(value, message) assertions = assertions + 1; assert(value, message) end
@@ -330,7 +331,7 @@ env.BetterFriendlistDB, env.C_ChatInfo, env.C_Timer = nil, nil, nil
 
 -- Run the production request event callbacks through Blizzard's actual toast handler.
 local requestCallbacks = execute(between(read(repo, "Modules/FriendsList.lua"),
-	"local EventCallback_BNetInviteListInitialized,", "local function HookScript_OnFrameShow(")
+	"local EventCallback_BNetInviteListInitialized,", "local function EventCallback_BNetInviteRemoved(")
 	.. "\nreturn { added = EventCallback_BNetInviteAdded, initialized = EventCallback_BNetInviteListInitialized }",
 	"friend request callbacks")
 local toastCVars = { showToastWindow = "1", showToastFriendRequest = "1" }
@@ -367,7 +368,7 @@ env.BNToastFrame, env.GetCVar, env.GetCVarBool = nil, originalGetCVar, originalG
 BFL.IsGameRuleActive, BFL.FriendsList = originalGameRule, originalFriendsList
 
 -- Exercise the production copy handler for focused accounts and plain contexts.
-local legacy = read(repo, "BetterFriendlist.lua")
+local legacy = read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua")
 local buildCopy = execute(between(legacy, "local function BFL_BuildCopyNameHandler(", "local function BFL_ReplaceCopyNameButton(") .. "\nreturn BFL_BuildCopyNameHandler", "copy menu handler")
 local account = { gameAccountInfo = { characterName = "Ada-Lovelace", realmName = "Realm" }, battleTag = "Tag#1234" }
 env.C_BattleNet.GetAccountInfoByID = function() return account end
@@ -397,7 +398,7 @@ local friends = { friendsList = { { type = "bnet", bnetAccountID = 42, gameAccou
 function friends:BuildAccountDisplay(raw) return { text = raw.characterName, raw = raw } end
 env.GetFriendsList = function() return friends end
 env.BFL_IsOwnMenuContext = function(context) return context.bflOwn == true end
-local replaceCopy = execute(between(legacy, "local function BFL_ReplaceCopyNameButton(", "\n\t\t\tlocal function BFL_GetDisplayedInviteTypeSafe(") .. "\nreturn BFL_ReplaceCopyNameButton", "multi-account copy menu")
+local replaceCopy = execute(between(legacy, "local function BFL_ReplaceCopyNameButton(", "\nlocal function BFL_GetDisplayedInviteTypeSafe(") .. "\nreturn BFL_ReplaceCopyNameButton", "multi-account copy menu")
 local function element(text)
 	local value = { text = text, children = {} }
 	function value:SetResponder(callback) self.callback = callback end
@@ -600,10 +601,10 @@ do
 end
 
 -- Modern and Legacy buttons both route through the shared opener.
-check(read(repo, "BetterFriendlist.xml"):find("BFL.ShowAddFriendDialog()", 1, true), "Legacy button routes through the shared opener")
+check(read(repo, "BetterFriendlist_DeferredViews/MainWindow.xml"):find("BFL.ShowAddFriendDialog()", 1, true), "Legacy button routes through the shared opener")
 check(read(repo, "BetterFriendlist_Classic.xml"):find("BFL.ShowAddFriendDialog()", 1, true), "Classic button routes through the same native opener")
 env.FriendsUI = { GetContactChrome = function() return { action = "add_friend" } end }
-execute(between(read(repo, "Modules/FriendsUI.lua"), "function FriendsUI:PerformContactAction()", "function FriendsUI:ShouldReserveModernActionFooter("), "Modern contact action")
+execute(between(read(repo, "Modules/FriendsUI.lua"), "function FriendsUI:PerformContactAction()", "function FriendsUI:ApplyFriendsRestrictionState("), "Modern contact action")
 before = nativeOpens
 env.FriendsUI:PerformContactAction()
 equal(nativeOpens, before + 1, "Modern contact action opens Blizzard's actual input")
@@ -922,7 +923,7 @@ end]], "friend display identity")
 	env.GetFriendsList = function() return friends end
 	env.PlaySound, env.SOUNDKIT = function() end, {}
 	function BFL:OpenFriendMenuFallback(owner, target) fallbackOwner, fallbackFriend = owner, target end
-	execute(between(legacy, "function BetterFriendsList_Button_OnClick(", "function BetterFriendsList_Button_OnDoubleClick("),
+	execute(between(read(repo, "BetterFriendlist.lua"), "function BetterFriendsList_Button_OnClick(", "function BetterFriendsList_Button_OnDoubleClick("),
 		"friend row fallback click")
 	env.BetterFriendsList_Button_OnClick(row, "RightButton")
 	check(fallbackOwner == row and fallbackFriend == row.friendData, "a click that misses the link opens the BFL menu for the current row")
@@ -1518,7 +1519,8 @@ end]], "friend display identity")
 
 	local function createGuildBroker(tooltip)
 		local factory = execute("return function(tooltip)\nlocal GuildBroker = {}\n"
-			.. between(read(repo, "Modules/GuildBroker.lua"), "function GuildBroker:OpenMemberContextMenu(", "-- ElvUI Tooltip Skin Helpers")
+			.. "\nlocal viewState = { tooltip = tooltip }; BFL.QTip = LQT\n"
+			.. between(read(repo, "BetterFriendlist_Brokers/Modules/GuildBroker.lua"), "function GuildBroker:OpenMemberContextMenu(", "-- ElvUI Tooltip Skin Helpers")
 			.. "\nreturn GuildBroker end", "Guild Broker context menu handoff")
 		return factory(tooltip)
 	end
@@ -1698,10 +1700,10 @@ do
 	provider("NativeAddon", "Duplicate fallback")
 	provider("ProviderOnly", "Explicit provider")
 	local populate = execute(
-		between(legacy, "local function BFL_GetDisplayedInviteTypeSafe(", "\n\t\t\t-- Multi-Game-Account:")
+		between(legacy, "local function BFL_GetDisplayedInviteTypeSafe(", "\n-- Multi-Game-Account:")
 		.. between(legacy, "local function BFL_FindBNetFriendData(", "local function BFL_GetBNetAccountInfo(")
 		.. between(legacy, "function BFL:OpenBetterFriendlistContextMenu(", "local function BFL_CreateFriendMenuContext(")
-		.. between(legacy, "local function BFL_CreateFriendMenuContext(", "\n\t\t\tif Menu and Menu.ModifyMenu then")
+		.. between(legacy, "local function BFL_CreateFriendMenuContext(", "\nBFL.NativeMenuActions = ")
 		.. "\nreturn BFL_AddNativeFriendMenu", "native menu extension")
 
 	local nativeWhisper, nativeInvite = function() end, function() end
@@ -1997,7 +1999,7 @@ do
 		self.spec = env.StaticPopupDialogs[which]
 		self.spec.OnShow({ EditBox = box })
 	end
-	local editor = between(read(repo, "Modules/Dialogs.lua"), "function Dialogs:ShowGamepadFriendNote(", "-- Links and explicit copy actions")
+	local editor = between(read(repo, "BetterFriendlist_Interactions/Modules/Dialogs.lua"), "function Dialogs:ShowGamepadFriendNote(", "-- Links and explicit copy actions")
 	assert(load(editor, "@gamepad-note-editor", "t", env))()
 	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend")
 	equal(target, "Friend", "The editor uses the selected friend's display name")
@@ -2040,7 +2042,7 @@ do
 		},
 		GetGroups = function() return groups end,
 	}, { __index = _G })
-	local helper = between(read(repo, "BetterFriendlist.lua"), "local function BFL_AddGroupMembershipButtons(", "local function AddGroupsToFriendMenu(")
+	local helper = between(read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua"), "local function BFL_AddGroupMembershipButtons(", "local function AddGroupsToFriendMenu(")
 	local buildGroups = assert(load(helper .. "\nreturn BFL_AddGroupMembershipButtons", "@gamepad-group-memberships", "t", groupEnv))()
 	buildGroups(menu, "bnet_8", true, matchingKey)
 	groupIDs[3] = "added while open"
@@ -2052,7 +2054,7 @@ do
 	equal(#groupIDs, 0, "Remove all clears current group membership, including changes made with the menu open")
 end
 
-local updateRow = between(read(repo, "Modules/FriendsList.lua"), "function FriendsList:UpdateFriendButton(", "function FriendsList:OnFriendsUIStyleChanged()")
+local updateRow = between(read(repo, "BetterFriendlist_DeferredViews/FriendsListRenderer.lua"), "function renderer.UpdateFriendButton(", "function renderer.UpdateInviteHeaderButton(")
 check(updateRow:find("friendMenu:UpdateRow(self, button, friend)", 1, true), "native routing is installed by the shared friend row update")
 
 -- A keyboard event reaches Blizzard only when the addon lets it propagate.
@@ -2124,21 +2126,29 @@ do
 	execute(between(main, "local function SuspendBetterFriendsFrameUIPanelForCombat()", "-- STORY MODE RAID TAB HANDLING")
 		.. between(main, "function HideBetterFriendsFrame()", "-- Toggle the friends frame"), "BFL window lifecycle")
 	env.GetFriendsList = function() end
+	env.UpdateFriendsDisplay = function() end
 	local modern = read(repo, "Modules/FriendsUI.lua")
 	local social = {
 		IsSectionAvailable = function() return true end,
 		GetSectionForSocialTab = function(_, id) return id end,
 		GetSelectedSection = function(self) return self.section end,
-		SelectSection = function(self, id) self.section = id end,
+		SelectSection = function(self, id)
+			self.section = id
+			self.openingView = BFL.openingFriendsWindowView
+			return id
+		end,
 	}
 	env.FriendsUI = social
-	execute(between(modern, "function FriendsUI:OpenSocialUISection(", "function FriendsUI:ToggleSocialUIReplacement(")
-		.. between(modern, "function FriendsUI:ToggleSection(", "function FriendsUI:OnTextScaleUpdated("), "BFL Social controls")
+	execute(between(modern, "local SECTION_DEFINITIONS =", "local CONTACT_CHROME =")
+		.. between(modern, "local function OpenSectionInWindow(", "function FriendsUI:OnTextScaleUpdated(")
+		.. between(modern, "function FriendsUI:OpenSocialUISection(", "function FriendsUI:ToggleSocialUIReplacement("), "BFL Social controls")
 	check(BFL:InstallLocalEscapeHandler(friends), "Forever installs the frame-local handler")
 	local spellbook = { shown = true, IsShown = friends.IsShown }
 	local groupFinder = { shown = true, IsShown = friends.IsShown }
 	social:OpenSocialUISection("raid")
 	check(slots.left == friends and social.section == "raid", "The Social controls open the requested section as a panel")
+	check(social.openingView == "RaidFrame" and not BFL.openingFriendsWindowView,
+		"The Social controls provide the target view for the opening transaction")
 	slots.center, slots.right = spellbook, groupFinder
 	friends:OnKeyDown("A")
 	check(friends.shown and friends.propagate, "Ordinary keys still propagate")
@@ -2214,10 +2224,11 @@ do
 		ClearFilterSortPreview = function() filterPreviewClears = filterPreviewClears + 1 end,
 		HideFilterSortEditorPanel = function() filterEditorCloses = filterEditorCloses + 1 end,
 	}
-	local settingsSource = read(repo, "Modules/Settings.lua")
-	execute(between(settingsSource, "function Settings:OnLoad(frame)", "function Settings:IsSettingsCenterEnabled()"),
+	local settingsSource = read(repo, "BetterFriendlist_Settings/Modules/SettingsPanel.lua")
+	execute(between(settingsSource, "function Settings:OnLoad(frame)", "function Settings:RefreshVisibleWindowAnchor()"),
 		"BFL Settings initialization")
-	for _, path in ipairs({ "BetterFriendlist_Settings.xml", "BetterFriendlist_Settings_Classic.xml" }) do
+	for _, path in ipairs({ "BetterFriendlist_Settings/BetterFriendlist_Settings.xml",
+		"BetterFriendlist_Settings/BetterFriendlist_Settings_Classic.xml" }) do
 		check(read(repo, path):find("BetterFriendlistSettings_OnLoad(self)", 1, true), path .. " passes its Settings frame on load")
 	end
 	env.Settings:OnLoad(settings)

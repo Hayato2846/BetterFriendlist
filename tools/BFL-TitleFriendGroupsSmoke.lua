@@ -389,6 +389,14 @@ env.C_BattleNet.GetAccountInfoByID = function(id)
 end
 local titleAction = actions.Capture({ type = "bnet", accountInfo = blank })
 check(titleAction.groupKey == menuKey and actions.Resolve(titleAction) == blank, "a displayed Title link resolves the live contact")
+check(actions.Same(actions.CaptureBNetAccount(blank), titleAction), "the direct account path preserves the Title group identity")
+local unlinked = titleFriend(302, "")
+unlinked.gameAccountInfo = { playerGuid = "Player-302" }
+local characterAction = actions.CaptureBNetAccount(unlinked)
+check(characterAction and characterAction.title and characterAction.guid == "Player-302",
+	"the direct account path preserves the character fallback for an unlinked Title friend")
+check(not actions.CaptureBNetAccount(secret) and not actions.CaptureBNetAccount({ bnetAccountID = secret }),
+	"protected accounts and account IDs cannot produce action identities")
 roster[1] = titleFriend(blank.bnetAccountID, notes.AppendTitleGroupToken("", "DDDDDDDD"))
 check(not actions.Resolve(titleAction), "the same numeric ID with a different Title link cannot receive a social action")
 roster[1], roster[3] = blank, titleFriend(301, blank.note)

@@ -90,6 +90,9 @@ local function fixture(regional, separator)
 		or "Interface/AddOns/Blizzard_FrameXMLUtil/NameUtil.lua")
 	local identity = execute(repo, "Modules/ContactIdentity.lua")
 	local assist = execute(repo, "Modules/AutoRaidAssist.lua")
+	assert(not assist.BuildCandidateList and assist.Evaluate, "Auto Assist runtime is available before its editor")
+	local editorPath = "BetterFriendlist_Settings/Modules/AutoAssistEditor.lua"
+	assert(load(read(repo, editorPath), "@" .. editorPath, "t", env))("BetterFriendlist_Settings", { BFL = BFL })
 	BFL.modules.FriendsList = { friendsList = state.friends, GetDisplayName = function(_, friend) return friend.displayName end }
 	BFL.modules.DB = { GetNickname = function() return nil end }
 	assist.lastPromotionAttempt, assist.promotionAttemptCounts, assist.promotionQueue = {}, {}, {}
@@ -281,11 +284,6 @@ for _, separator in ipairs({ "-", " " }) do
 	local foundTitle = false
 	for _, value in ipairs(widgets) do if value.text == "Find Friend / First name-Last name" then foundTitle = true end end
 	check(foundTitle, "Forever editor does not request a realm")
-	local controls = {}
-	assist:RegisterSettingsDesignerControls({ RegisterControl = function(_, _, control) controls[control.id] = control end },
-		{ includeEditor = false })
-	equal(controls["autoRaidAssist.manage"].description,
-		"Choose friends, nickname matches, or manual First name-Last name targets.", "Forever manager help omits realm requirement")
 end
 
 local assist, identity, BFL, env, state = fixture(false)

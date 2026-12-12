@@ -20,8 +20,7 @@ $compatAllowedPathPatterns = @(
     '^tools/BFL-ContextMenuSectionsSmoke\.lua$',
     # These smoke tests mock native menu calls within their own Lua environments.
     '^tools/BFL-RaidMenuSmoke\.lua$',
-    '^tools/BFL-RulesetLocationSmoke\.lua$',
-    '^Libs/LibSettingsDesigner/'
+    '^tools/BFL-RulesetLocationSmoke\.lua$'
 )
 
 $compatViolations = @()
@@ -92,8 +91,7 @@ $atlasApiPattern = 'SetAtlas\s*\(|C_Texture\.GetAtlasInfo|CreateAtlasMarkup|\|A:
 $atlasAllowedPathPatterns = @(
     '^Core\.lua$',
     '^Utils/ClassicCompat\.lua$',
-    '^BetterFriendlist_DevTools/Modules/TestSuite\.lua$',
-    '^Libs/LibSettingsDesigner/'
+    '^BetterFriendlist_DevTools/Modules/TestSuite\.lua$'
 )
 
 $atlasViolations = @()
@@ -124,8 +122,10 @@ Write-Host '[OK] Atlas compatibility APIs are centralized.'
 
 $classicXmlAtlasFiles = @(
     'BetterFriendlist_Classic.xml',
+    'BetterFriendlist_DirectoryViews/Views_Classic.xml',
+    'BetterFriendlist_RaidView/Raid_Classic.xml',
     'BetterFriendlist_InviteTemplates.xml',
-    'BetterFriendlist_Settings_Classic.xml'
+    'BetterFriendlist_Settings/BetterFriendlist_Settings_Classic.xml'
 )
 
 $classicXmlAtlasViolations = @()
@@ -247,7 +247,7 @@ $trackedFiles = & git ls-files
 $internalFiles = @(
     foreach ($file in $trackedFiles) {
         $normalizedFile = ($file -replace '\\', '/')
-        if ($normalizedFile -match '^(\.github/|\.vscode/|\.codex-worktrees/|\.ai-context/|docs/|memory-bank/|old_version/|plans/|predecessor/|reference/|tools/)' -or
+        if ($normalizedFile -match '^(\.github/|\.vscode/|\.codex-worktrees/|\.ai-context/|docs/|memory-bank/|old_version/|plans/|predecessor/|reference/|tools/|TestData/|BetterFriendlist_DevTools/|Utils/QA\.lua$|Modules/(?:TestSuite|FriendLevelDiagnostics)\.lua$)' -or
             $normalizedFile -match '\.(md|ps1|py|txt|zip|log|bak)$' -or
             $normalizedFile -match '\.lua\.bak$' -or
             $normalizedFile -in @('.gitignore', '.pkgmeta')) {
@@ -287,6 +287,24 @@ if (-not (Test-Path -LiteralPath $mainTocPath -PathType Leaf)) {
 }
 
 $mainTocText = Get-Content -LiteralPath $mainTocPath -Raw
+if ($mainTocText -match '(?im)^[^#\S]*(?:TestData[\\/]|Utils[\\/]QA\.lua|Modules[\\/](?:TestSuite|FriendLevelDiagnostics)\.lua)') {
+    throw 'BetterFriendlist.toc must keep QA tools out of the release load list.'
+}
+if ($mainTocText -cnotmatch '(?m)^Locales\\enUS\.lua[^\S\r\n]*\r?$') {
+    throw 'BetterFriendlist.toc must load the enUS fallback unconditionally.'
+}
+foreach ($localeFile in Get-ChildItem -LiteralPath 'Locales' -File -Filter '*.lua') {
+    if ($localeFile.BaseName -ceq 'enUS' -or $localeFile.BaseName -ceq 'Locales') {
+        continue
+    }
+    $expectedLocaleEntry = [regex]::Escape("Locales\$($localeFile.Name) [AllowLoadTextLocale $($localeFile.BaseName)]")
+    $localeEntries = [regex]::Matches($mainTocText, ('(?im)^Locales\\' + [regex]::Escape($localeFile.Name) + '[^\r\n]*'))
+    if ($localeEntries.Count -ne 1 -or $localeEntries[0].Value -cnotmatch "^$expectedLocaleEntry\s*$") {
+        throw "BetterFriendlist.toc must load $($localeFile.Name) only for $($localeFile.BaseName)."
+    }
+}
+Write-Host '[OK] Release TOC loads the English fallback and the client locale without QA tools.'
+
 if ($mainTocText -notmatch '(?m)^## OptionalDeps:.*!BetterFriendlist_MenuBridge') {
     throw 'BetterFriendlist.toc must list !BetterFriendlist_MenuBridge in OptionalDeps.'
 }
@@ -317,7 +335,7 @@ if ($menuBridgeLuaText -notmatch 'BetterFriendlist_MenuBridgeCaptures') {
     throw 'Companion Lua must publish BetterFriendlist_MenuBridgeCaptures for BetterFriendlist import.'
 }
 
-$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Options', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
 foreach ($companion in $onDemandCompanions) {
     $companionTocPath = Join-Path (Join-Path (Get-Location) $companion) "$companion.toc"
     if (-not (Test-Path -LiteralPath $companionTocPath -PathType Leaf)) {
@@ -327,7 +345,7 @@ foreach ($companion in $onDemandCompanions) {
     if ($companionTocText -notmatch '(?m)^## LoadOnDemand:\s*1\s*$') {
         throw "$companion must be LoadOnDemand."
     }
-    if ($companionTocText -notmatch '(?m)^## Dependencies:\s*BetterFriendlist\s*$') {
+    if ($companionTocText -notmatch '(?m)^## Dependencies:[ \t]*BetterFriendlist[ \t]*(?:,|\r?$)') {
         throw "$companion must depend on BetterFriendlist."
     }
     if ($companionTocText -match '(?m)^##\s*SavedVariables') {
@@ -340,9 +358,39 @@ foreach ($companion in $onDemandCompanions) {
         throw "BetterFriendlist.toc must not load files from $companion."
     }
     $moveFolderPattern = "(?m)^\s*BetterFriendlist/$([regex]::Escape($companion))\s*:\s*[""']?$([regex]::Escape($companion))[""']?\s*$"
-    if ($pkgmetaText -notmatch $moveFolderPattern) {
+    if ($companion -eq 'BetterFriendlist_DevTools') {
+        if ($pkgmetaText -match $moveFolderPattern) { throw 'DevTools is QA-only.' }
+    } elseif ($pkgmetaText -notmatch $moveFolderPattern) {
         throw ".pkgmeta must move BetterFriendlist/$companion to a sibling $companion addon folder."
     }
 }
 
 Write-Host '[OK] Companion addon metadata is release-ready.'
+
+$settingsAddonPath = Join-Path (Get-Location) 'BetterFriendlist_Settings'
+$settingsTocPath = Join-Path $settingsAddonPath 'BetterFriendlist_Settings.toc'
+$settingsTocText = Get-Content -LiteralPath $settingsTocPath -Raw
+if ($settingsTocText -notmatch '(?m)^## LoadOnDemand: 1\r?$' -or
+    $settingsTocText -notmatch '(?m)^## Dependencies: BetterFriendlist\r?$') {
+    throw 'The settings addon must load on demand and depend on BetterFriendlist.'
+}
+if ([regex]::Match($settingsTocText, '(?m)^## Interface:[^\r\n]*').Value -ne
+    [regex]::Match($mainTocText, '(?m)^## Interface:[^\r\n]*').Value) {
+    throw 'The settings addon must support the same Interface versions as BetterFriendlist.'
+}
+if ($pkgmetaText -notmatch '(?m)^\s*BetterFriendlist/BetterFriendlist_Settings\s*:\s*BetterFriendlist_Settings\s*$') {
+    throw '.pkgmeta must move BetterFriendlist_Settings to a sibling addon folder.'
+}
+if ($mainTocText -match '(?m)^## (OptionalDeps|Dependencies):[^\r\n]*\bBetterFriendlist_Settings\b') {
+    throw 'BetterFriendlist must not pull the settings addon into its startup dependencies.'
+}
+foreach ($line in Get-Content -LiteralPath $settingsTocPath | Where-Object { $_ -and -not $_.StartsWith('#') }) {
+    $settingsEntry = $line.Trim() -replace '\s+\[AllowLoad[^\]]+\]$', ''
+    if (-not (Test-Path -LiteralPath (Join-Path $settingsAddonPath $settingsEntry) -PathType Leaf)) {
+        throw "The settings TOC references a missing file: $settingsEntry"
+    }
+    if ($mainTocText -match ('(?m)^' + [regex]::Escape($settingsEntry) + '(?:\s|$)')) {
+        throw "The release TOC must leave $settingsEntry for the on-demand settings addon."
+    }
+}
+Write-Host '[OK] Settings addon is packaged as a load-on-demand sibling.'

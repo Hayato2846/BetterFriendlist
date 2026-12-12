@@ -8,8 +8,8 @@ local theme="dark";function BFL:GetEffectiveTheme() return theme end
 local db={Get=function(_,k) return profile[k] end,Set=function(_,k,v) profile[k]=v end};modules.DB=db
 modules.Changelog={GetNewBadge=function() error("Settings still use an inline badge texture") end}
 local env=setmetatable({BFL=BFL},{__index=_G})
-assert(loadfile(root.."/BetterFriendlist_Options/Data/LegacySettingsCatalog.lua","t",env))("BFL",BFL)
-assert(loadfile(root.."/BetterFriendlist_Options/Modules/SettingsNewFlags.lua","t",env))("BFL",BFL)
+assert(loadfile(root.."/BetterFriendlist_Settings/Data/LegacySettingsCatalog.lua","t",env))("BFL",BFL)
+assert(loadfile(root.."/BetterFriendlist_Settings/Modules/SettingsNewFlags.lua","t",env))("BFL",BFL)
 local flags=modules.SettingsNewFlags
 function flags:EnsureListener() end
 local function region(parent,kind)
@@ -167,6 +167,7 @@ profile.enableBetaFeatures=false
 flags:MarkRead("friendTags.dynamicTagGroupFilter", review)
 flags:MarkRead("highestGroupOnly", review)
 flags:MarkRead("enableRulesetGroups.retail", review)
+flags:MarkRead("groupHeaderBackgrounds", review)
 local tertiaryToggle=row("SETTINGS_ENABLE_TERTIARY_SORT","SETTINGS_GROUP_MANAGEMENT")
 flags:RefreshNavigation(review)
 check(tertiaryToggle.BFL_NewBadgeShown and review.navButtons[3].BFL_NewBadgeShown,"third sort opt-in is missing its New badge")
@@ -218,6 +219,13 @@ local function checkNewRow(key, id)
 end
 
 openRoute("headers")
+profile.settingsNewReadState.groupHeaderBackgrounds = nil
+local background = checkNewRow("SETTINGS_GROUP_HEADER_BACKGROUND", "groupHeaderBackgrounds")
+function review:GetHoveredGuideRow() return background end
+flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+check(profile.settingsNewReadState.groupHeaderBackgrounds == "3.3.0" and not background.BFL_NewBadgeShown,
+	"the central group background is marked read in Classic without Table")
 local priority = checkNewRow("SETTINGS_HIGHEST_GROUP_ONLY", "highestGroupOnly")
 local rulesets = row("SETTINGS_RULESET_GROUPS")
 check(not rulesets.BFL_NewBadgeShown, "Ruleset Groups is badged in Classic")

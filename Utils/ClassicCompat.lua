@@ -1128,9 +1128,6 @@ function Compat.InitializeDropdown(dropdown, options, getter, setter, scrollHeig
 		end
 		Compat.PrepareOwnedMenuDropdown(dropdown)
 		dropdown:SetupMenu(function(dropdown, rootDescription)
-			if scrollHeight and rootDescription.SetScrollMode then
-				rootDescription:SetScrollMode(scrollHeight)
-			end
 			if type(options.populateRootDescription) == "function" then
 				options.populateRootDescription(rootDescription, dropdown)
 			else
@@ -1163,6 +1160,9 @@ function Compat.InitializeDropdown(dropdown, options, getter, setter, scrollHeig
 						end
 					end
 				end
+			end
+			if scrollHeight then
+				Compat.SetScrollableMenu(rootDescription, rootDescription, scrollHeight)
 			end
 			SkinDropdownMenu(rootDescription, options)
 		end)
@@ -1251,9 +1251,6 @@ function Compat.InitializeMultiSelectDropdown(dropdown, options, getter, setter,
 	if Compat.IsModernDropdown(dropdown) then
 		Compat.PrepareOwnedMenuDropdown(dropdown)
 		dropdown:SetupMenu(function(dropdown, rootDescription)
-			if scrollHeight and rootDescription.SetScrollMode then
-				rootDescription:SetScrollMode(scrollHeight)
-			end
 			for i, label in ipairs(options.labels) do
 				local value = options.values[i]
 				local element = rootDescription:CreateCheckbox(label, function()
@@ -1276,6 +1273,9 @@ function Compat.InitializeMultiSelectDropdown(dropdown, options, getter, setter,
 						end
 					end
 				end
+			end
+			if scrollHeight then
+				Compat.SetScrollableMenu(rootDescription, rootDescription, scrollHeight)
 			end
 			SkinDropdownMenu(rootDescription, options)
 		end)
@@ -2728,6 +2728,64 @@ function Compat.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
 	}
 	scrollBarRegistrations[scrollBar] = scrollBox
 	return true
+end
+
+-- A pooled Blizzard menu ScrollBox keeps its OnScroll callback after the data
+-- provider is removed. Observe the actual registration so we can remove just
+-- this menu's callback, using the same owner the registry received.
+local scrollableMenuStates = setmetatable({}, { __mode = "k" })
+
+local function ObserveMenuScrollRegistration(scrollBox, event, _, owner)
+	local state = scrollableMenuStates[scrollBox]
+	if not state or event ~= state.event or BFL:IsSecret(owner) or type(owner) ~= "table" then return end
+	if issecrettable and issecrettable(owner) then return end
+	-- The owner is the native menu object. Match its frame proxy as other code
+	-- can register for OnScroll on the same ScrollBox.
+	local toProxy = ProxyConvertableMixin and ProxyConvertableMixin.ToProxy
+	if not toProxy or owner.ToProxy ~= toProxy then return end
+	local ok, menu = pcall(toProxy, owner)
+	if ok and not BFL:IsSecret(menu) and menu == state.menu then
+		state.owner = owner
+	end
+end
+
+local function OnScrollableMenuRowInitialized(_, _, menu)
+	local scrollBox = menu and menu.ScrollBox
+	local event = BaseScrollBoxEvents and BaseScrollBoxEvents.OnScroll
+	if not (event and scrollBox and scrollBox.RegisterCallback and scrollBox.UnregisterCallback) then return end
+
+	local state = scrollableMenuStates[scrollBox]
+	if state and state.menu == menu then return end
+	if state == nil and not pcall(hooksecurefunc, scrollBox, "RegisterCallback", ObserveMenuScrollRegistration) then
+		return
+	end
+	scrollableMenuStates[scrollBox] = { menu = menu, event = event }
+end
+
+local function ReleaseScrollableMenu(menu)
+	local scrollBox = menu and menu.ScrollBox
+	local state = scrollBox and scrollableMenuStates[scrollBox]
+	if not state or state.menu ~= menu then return end
+	scrollableMenuStates[scrollBox] = false -- Keep the single hook on the pooled frame.
+	if state.owner then
+		pcall(scrollBox.UnregisterCallback, scrollBox, state.event, state.owner)
+	end
+end
+
+function Compat.SetScrollableMenu(rootDescription, menuDescription, height)
+	if not menuDescription.SetScrollMode then return end
+	menuDescription:SetScrollMode(height)
+	if not (rootDescription.AddMenuReleasedCallback and menuDescription.EnumerateElementDescriptions and hooksecurefunc) then return end
+	-- A dropdown can replace its description while open, including with an empty
+	-- menu. Release the existing owner even when this generation has no rows.
+	rootDescription:AddMenuReleasedCallback(ReleaseScrollableMenu)
+	-- Blizzard creates the scroll layout after initializing the element frames.
+	for _, element in menuDescription:EnumerateElementDescriptions() do
+		if element.AddInitializer then
+			element:AddInitializer(OnScrollableMenuRowInitialized)
+			break
+		end
+	end
 end
 
 -- Create button pool for Classic scroll frames

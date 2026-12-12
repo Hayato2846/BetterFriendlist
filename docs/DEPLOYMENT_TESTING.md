@@ -198,6 +198,65 @@ Default target is Retail:
 .\tools\BFL-Deploy.ps1 -Mode CleanCopy -Client retail -Source .
 ```
 
+For in-game developer tests and language switching, build a QA copy with
+`-QABuild`. It installs the load-on-demand DevTools companion and loads all translations, so
+`/bfl test`, `/bfl locale deDE` and `/bfllvldiag` are available. Run another CleanCopy
+without `-QABuild` to return to the release configuration.
+
+```powershell
+.\tools\BFL-Deploy.ps1 -Mode CleanCopy -Client retail -Source . -QABuild
+```
+
+### Retail memory comparison
+
+Use the same character, profile, client build and enabled addons for both builds.
+Stage each build with CleanCopy under a separate WoW root containing a real
+`_retail_/Interface/AddOns/BetterFriendlist` directory. Keep that clean copy as
+the source for every run. Prepare a new run directory for each repetition.
+
+```powershell
+./tools/BFL-MemoryBenchmark.ps1 -Action Prepare -BuildRoot $cleanCopy -RunDirectory $run -BuildKey $revision -Mode Clean
+./tools/BFL-MemoryBenchmark.ps1 -Action Install -RunDirectory $run
+./tools/BFL-MemoryBenchmark.ps1 -Action Archive -RunDirectory $run
+```
+
+After installation use `/reload`, then follow the probe's in-game prompts to
+open, close and reopen the same window. The first message identifies the build
+and run. An interrupted reload saves the current checkpoint for diagnosis.
+For `-Scenario Settings`, visit the same
+categories in the same order during each round. Reload again when the probe
+reports completion. The archive command reads only the fresh SavedVariables
+export for that run and writes `summary.tsv` beside the raw measurement.
+
+Compare runs of the same mode in paired order with
+`python tools/BFL-MemoryReport.py --baseline <run dirs> --candidate <run dirs>`.
+
+`Clean` measures at startup and after closing with 30 seconds for ordinary
+garbage collection. It samples the open window five seconds after it is ready.
+`GC` is a separate two-round run using forced collection. It waits two seconds
+at startup and one second at each open or closed checkpoint. A roster worker
+must finish before a closed-window sample. Compare GC runs with other GC runs.
+The second round fills both roster buffers even when only one scan ran on the
+first opening. `Peak` samples during opening and provides a lower bound for
+the observed peak. `Startup`, `First` and `Warm` prepare instrumented Perfy
+copies. First-use and warm traces advance as soon as the relevant open or close
+transition completes. Use `-LuaLsExe` if LuaLS is outside PATH. Finish the Perfy export before
+reloading. The archive keeps CPU and allocation stacks for that exact run.
+
+`StartupRetained -TocBreakdown -StartupRepeats 3` records the resident addon
+memory and the Lua heap after garbage collection at TOC boundaries.
+`StartupTiming -TocBreakdown -StartupRepeats 3` measures elapsed time at the
+same boundaries without forced collection. Prepare each mode in its own run
+directory from the same CleanCopy. Keep BetterFriendlist windows closed and
+reload at each prompt. The archive stores ordered `retained` or `timing`
+rows. Compare group deltas within a round and use the median across rounds.
+Check the retained end point against `StartupClean` before using phase deltas.
+
+Keep the run directories beside each other so they share the original Perfy
+backup. Use `-Action RestorePerfy` and a fresh CleanCopy when returning Retail to
+ordinary use. The probe belongs to the measurement install and can be disabled
+in the addon list when the comparison is over.
+
 Use `-Client all` when the change affects cross-flavor loading, TOC/XML structure,
 compatibility code, or release packaging.
 
@@ -279,7 +338,7 @@ Back up Retail SavedVariables:
    `main` locally. Keep `codex/*` branches local.
 2. Create a release-candidate worktree from `main`.
 3. Update both TOC versions and date the version entry in `CHANGELOG.md`. Run
-   `.\tools\BFL-PackageCheck.ps1` to sync `Modules/Changelog.lua` and verify package exclusions.
+   `.\tools\BFL-PackageCheck.ps1` to sync the release index and Settings release notes and verify package exclusions.
 4. **Review the exact public copy.** Read the entire version entry through its last line and
    compare it with the in-game entry. Inspect every slash command, including text carried forward
    from the draft. Remove test, debug, diagnostic, and internal recovery commands. Describe the

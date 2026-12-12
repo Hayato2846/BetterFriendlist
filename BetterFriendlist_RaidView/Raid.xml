@@ -1,0 +1,594 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<Button name="BetterRaidReadyCheckVisualTemplate" inherits="SquareIconButtonTemplate" virtual="true">
+	<KeyValues>
+		<KeyValue key="icon"
+			value="Interface\AddOns\BetterFriendlist\Icons\user-check.blp"
+			type="string" />
+		<KeyValue key="iconSize" value="14" type="number" />
+	</KeyValues>
+	<Size x="22" y="22" />
+	</Button>
+
+	<Button name="BetterRaidMemberVisualTemplate" virtual="true">
+		<Size x="180" y="20" />
+		<Layers>
+			<Layer level="BACKGROUND">
+				<!-- Background using Blizzard's Raid-Bar-Hp-Bg texture -->
+				<Texture parentKey="Background" file="Interface\RaidFrame\Raid-Bar-Hp-Bg">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="0" y="0" />
+						<Anchor point="BOTTOMRIGHT" x="0" y="0" />
+					</Anchors>
+					<TexCoords left="0" right="1" top="0" bottom="0.53125" />
+				</Texture>
+			</Layer>
+			<Layer level="BACKGROUND" textureSubLevel="1">
+				<!-- Class color tint overlay -->
+				<Texture parentKey="ClassColorTint" hidden="true">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="1" y="-1" />
+						<Anchor point="BOTTOMRIGHT" x="-1" y="1" />
+					</Anchors>
+					<Color r="0" g="0" b="0" a="0.5" />
+				</Texture>
+			</Layer>
+			<Layer level="BORDER">
+				<!-- Combat Overlay - shown during combat to indicate drag&drop is disabled -->
+				<Texture parentKey="CombatOverlay" hidden="true">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="1" y="-1" />
+						<Anchor point="BOTTOMRIGHT" x="-1" y="1" />
+					</Anchors>
+					<Color r="0.5" g="0.5" b="0.5" a="0.5" />
+				</Texture>
+			</Layer>
+			<Layer level="ARTWORK">
+				<!-- Class Icon (left side) -->
+				<Texture parentKey="ClassIcon" hidden="false">
+					<Size x="16" y="16" />
+					<Anchors>
+						<Anchor point="LEFT" x="2" y="0" />
+					</Anchors>
+				</Texture>
+
+				<!-- Level display (after class icon) -->
+				<FontString parentKey="Level" inherits="BetterFriendlistFontNormalSmall"
+					justifyH="LEFT">
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.ClassIcon" relativePoint="RIGHT"
+							x="2" y="0" />
+					</Anchors>
+				</FontString>
+
+				<!-- Member Name with class color (after level) -->
+				<FontString parentKey="Name" inherits="BetterFriendlistFontNormalSmall"
+					justifyH="LEFT">
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.Level" relativePoint="RIGHT" x="2"
+							y="0" />
+						<Anchor point="RIGHT" x="-20" y="0" />
+					</Anchors>
+				</FontString>
+
+				<!-- Empty slot text (centered, gray) -->
+				<FontString parentKey="EmptyText" inherits="BetterFriendlistFontDisable"
+					text="Empty" hidden="true">
+					<Anchors>
+						<Anchor point="CENTER" />
+					</Anchors>
+				</FontString>
+			</Layer>
+			<Layer level="OVERLAY">
+				<!-- 12.1.5 secret-safe PvP / prestige indicator. The secure Blizzard
+				     updater controls which of these overlapping textures is visible. -->
+				<Texture parentKey="PvPIcon" hidden="true">
+					<Size x="14" y="14" />
+					<Anchors>
+						<Anchor point="CENTER" relativeKey="$parent.ClassIcon" />
+					</Anchors>
+				</Texture>
+				<Texture parentKey="PrestigePortrait" hidden="true">
+					<Size x="14" y="14" />
+					<Anchors>
+						<Anchor point="CENTER" relativeKey="$parent.ClassIcon" />
+					</Anchors>
+				</Texture>
+				<Texture parentKey="PrestigeBadge" hidden="true">
+					<Size x="14" y="14" />
+					<Anchors>
+						<Anchor point="CENTER" relativeKey="$parent.ClassIcon" />
+					</Anchors>
+				</Texture>
+				<!-- Role Icon - Tank/Healer/DPS (right side) -->
+				<Texture parentKey="RoleIcon" hidden="true">
+					<Size x="16" y="16" />
+					<Anchors>
+						<Anchor point="RIGHT" x="-2" y="0" />
+					</Anchors>
+				</Texture>
+				<!-- Leader/Assistant Icon (left of role icon) -->
+				<Texture parentKey="RankIcon" hidden="true">
+					<Size x="16" y="16" />
+					<Anchors>
+						<Anchor point="RIGHT" relativeKey="$parent.RoleIcon" relativePoint="LEFT"
+							x="-5" y="1" />
+					</Anchors>
+				</Texture>
+				<!-- Main Tank Icon (left of rank icon) -->
+				<Texture parentKey="MainTankIcon" hidden="true">
+					<Size x="12" y="12" />
+					<Anchors>
+						<Anchor point="RIGHT" relativeKey="$parent.RankIcon" relativePoint="LEFT"
+							x="-2" y="0" />
+					</Anchors>
+				</Texture>
+				<!-- Main Assist Icon (left of rank icon, same position as MainTank - only one
+				shows) -->
+				<Texture parentKey="MainAssistIcon" hidden="true">
+					<Size x="12" y="12" />
+					<Anchors>
+						<Anchor point="RIGHT" relativeKey="$parent.RankIcon" relativePoint="LEFT"
+							x="-2" y="0" />
+					</Anchors>
+				</Texture>
+				<!-- Master Looter Icon (left of raid assignment icon) -->
+				<Texture parentKey="MasterLooterIcon" hidden="true"
+					file="Interface\GroupFrame\UI-Group-MasterLooter">
+					<Size x="12" y="12" />
+					<Anchors>
+						<Anchor point="RIGHT" relativeKey="$parent.MainTankIcon" relativePoint="LEFT"
+							x="-2" y="0" />
+					</Anchors>
+				</Texture>
+				<!-- Ready Check Icon (center overlay) -->
+				<Texture parentKey="ReadyCheckIcon" hidden="true">
+					<Size x="20" y="20" />
+					<Anchors>
+						<Anchor point="CENTER" />
+					</Anchors>
+				</Texture>
+			</Layer>
+		</Layers>
+	</Button>
+
+	<Button name="BetterRaidMemberButtonTemplate" inherits="InsecureActionButtonTemplate,BetterRaidMemberVisualTemplate" virtual="true">
+		<Scripts>
+			<OnLoad>
+				BetterRaidMemberButton_OnLoad(self);
+				self:RegisterForDrag("LeftButton");
+				self:SetMovable(true);
+			</OnLoad>
+			<OnEnter>
+				BetterRaidMemberButton_OnEnter(self);
+			</OnEnter>
+			<OnLeave>
+				BetterRaidMemberButton_OnLeave(self);
+			</OnLeave>
+			<PostClick>
+				BetterRaidMemberButton_PostClick(self, button);
+			</PostClick>
+			<OnDragStart>
+				if not InCombatLockdown() then
+				BetterRaidMemberButton_OnDragStart(self);
+				end
+			</OnDragStart>
+			<OnDragStop>
+				if not InCombatLockdown() then
+				BetterRaidMemberButton_OnDragStop(self);
+				end
+			</OnDragStop>
+		</Scripts>
+		<HighlightTexture parentKey="Highlight" alphaMode="ADD"
+			file="Interface\QuestFrame\UI-QuestTitleHighlight" />
+	</Button>
+
+	<Frame name="BFLModernRaidRoleCountTemplate" virtual="true">
+		<Size x="48" y="24" />
+		<Layers>
+			<Layer level="ARTWORK">
+				<FontString parentKey="Count" inherits="GameFontHighlight" text="0">
+					<Size y="24" />
+					<Anchors>
+						<Anchor point="LEFT" />
+					</Anchors>
+				</FontString>
+				<Texture parentKey="Icon">
+					<Size x="24" y="24" />
+					<Anchors>
+						<Anchor point="LEFT" relativeKey="$parent.Count" relativePoint="RIGHT" x="4" />
+					</Anchors>
+				</Texture>
+			</Layer>
+		</Layers>
+	</Frame>
+
+	<Frame name="BetterRaidGroupSurfaceTemplate" virtual="true">
+		<Size x="180" y="115" />
+		<Layers>
+			<Layer level="BACKGROUND">
+				<Texture parentKey="Background" setAllPoints="true">
+					<Color r="0" g="0" b="0" a="0" />
+				</Texture>
+			</Layer>
+			<Layer level="ARTWORK">
+				<!-- Group Title -->
+				<FontString parentKey="GroupTitle" inherits="BetterFriendlistFontNormalSmall"
+					justifyH="CENTER">
+					<Anchors>
+						<Anchor point="TOP" x="0" y="-7" />
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+	</Frame>
+
+	<Frame name="BetterRaidGroupTemplate" inherits="BetterRaidGroupSurfaceTemplate" virtual="true">
+		<Frames>
+			<!-- 5 Member Button Slots -->
+			<Button parentKey="Slot1" inherits="BetterRaidMemberButtonTemplate" id="1">
+				<Anchors>
+					<Anchor point="TOP" x="0" y="-20" />
+				</Anchors>
+			</Button>
+			<Button parentKey="Slot2" inherits="BetterRaidMemberButtonTemplate" id="2">
+				<Anchors>
+					<Anchor point="TOP" relativeKey="$parent.Slot1" relativePoint="BOTTOM" x="0"
+						y="-2" />
+				</Anchors>
+			</Button>
+			<Button parentKey="Slot3" inherits="BetterRaidMemberButtonTemplate" id="3">
+				<Anchors>
+					<Anchor point="TOP" relativeKey="$parent.Slot2" relativePoint="BOTTOM" x="0"
+						y="-2" />
+				</Anchors>
+			</Button>
+			<Button parentKey="Slot4" inherits="BetterRaidMemberButtonTemplate" id="4">
+				<Anchors>
+					<Anchor point="TOP" relativeKey="$parent.Slot3" relativePoint="BOTTOM" x="0"
+						y="-2" />
+				</Anchors>
+			</Button>
+			<Button parentKey="Slot5" inherits="BetterRaidMemberButtonTemplate" id="5">
+				<Anchors>
+					<Anchor point="TOP" relativeKey="$parent.Slot4" relativePoint="BOTTOM" x="0"
+						y="-2" />
+				</Anchors>
+			</Button>
+		</Frames>
+	</Frame>
+
+	<Frame name="BFLDeferredRaidFrameTemplate" virtual="true" hidden="true">
+		<Anchors>
+			<Anchor point="TOPLEFT" relativeKey="$parent" x="4" y="-10" />
+			<Anchor point="BOTTOMRIGHT" relativeKey="$parent" x="-4" y="5" />
+		</Anchors>
+		<Frames>
+			<!-- Control Panel (Top) - OUTSIDE the dark inset -->
+			<Frame parentKey="ControlPanel">
+				<Size x="360" y="48" />
+				<Anchors>
+					<Anchor point="TOPLEFT" x="14" y="-8" />
+					<Anchor point="TOPRIGHT" x="-14" y="-8" />
+				</Anchors>
+				<Frames>
+					<!-- Raid Info Button (top right) -->
+					<Button parentKey="RaidInfoButton" inherits="UIPanelButtonTemplate"
+						text="RAID_INFO" motionScriptsWhileDisabled="true">
+						<NormalFont style="BetterFriendlistFontNormal" />
+						<HighlightFont style="BetterFriendlistFontHighlight" />
+						<DisabledFont style="BetterFriendlistFontDisable" />
+						<Size x="90" y="22" />
+						<Anchors>
+							<Anchor point="TOPRIGHT" x="0" y="-15" />
+						</Anchors>
+						<Scripts>
+							<OnClick>
+								BetterRaidFrame_RaidInfoButton_OnClick(self);
+							</OnClick>
+							<OnEnter>
+								BetterRaidFrame_RaidInfoButton_OnEnter(self);
+							</OnEnter>
+							<OnLeave>
+								BetterRaidFrame_RaidInfoButton_OnLeave(self);
+							</OnLeave>
+						</Scripts>
+					</Button>
+					<Button parentKey="ReadyCheckButton" inherits="BetterRaidReadyCheckVisualTemplate" hidden="true" motionScriptsWhileDisabled="true">
+						<Anchors>
+							<Anchor point="RIGHT" relativeKey="$parent.RaidInfoButton"
+								relativePoint="LEFT" x="-5" y="0" />
+						</Anchors>
+						<Scripts>
+							<OnClick>
+								BetterRaidFrame_DoReadyCheck(self);
+							</OnClick>
+							<OnEnter>
+								BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+								BFL_Tooltip:SetText(READY_CHECK, 1.0, 0.82, 0, 1.0);
+								if self.tooltip then
+									BFL_Tooltip:AddLine(self.tooltip, 1.0, 0.1, 0.1, true);
+								end
+								BFL_Tooltip:Show();
+							</OnEnter>
+							<OnLeave>
+								BFL_Tooltip:Hide();
+							</OnLeave>
+						</Scripts>
+					</Button>							<!--
+					Everyone is Assistant Checkbox -->
+					<CheckButton parentKey="EveryoneAssistCheckbox"
+						inherits="UICheckButtonTemplate">
+						<Size x="24" y="24" />
+						<Anchors>
+							<Anchor point="TOPLEFT" x="31" y="-10" />
+						</Anchors>
+						<Scripts>
+							<OnLoad>
+								BetterRaidFrame_EveryoneAssistCheckbox_OnLoad(self);
+							</OnLoad>
+							<OnEvent>
+								BetterRaidFrame_EveryoneAssistCheckbox_OnEvent(self);
+							</OnEvent>
+							<OnClick>
+								BetterRaidFrame_EveryoneAssistCheckbox_OnClick(self);
+							</OnClick>
+							<OnEnter>
+								BetterRaidFrame_EveryoneAssistCheckbox_OnEnter(self);
+							</OnEnter>
+							<OnLeave>
+								BetterRaidFrame_EveryoneAssistCheckbox_OnLeave(self);
+							</OnLeave>
+						</Scripts>
+					</CheckButton>
+				</Frames>
+				<Layers>
+					<Layer level="OVERLAY">
+						<Texture parentKey="EveryoneAssistIcon" hidden="true">
+							<Anchors>
+								<Anchor point="LEFT"
+									relativeKey="$parent.EveryoneAssistCheckbox"
+									relativePoint="RIGHT" x="2" />
+							</Anchors>
+						</Texture>
+						<!-- Member Count Display - Right next to Role Summary -->
+						<FontString parentKey="MemberCount"
+							inherits="BetterFriendlistFontHighlight" justifyH="LEFT">
+							<Anchors>
+								<Anchor point="LEFT" relativeKey="$parent.RoleSummary"
+									relativePoint="RIGHT" x="10" y="0" />
+							</Anchors>
+						</FontString>
+
+						<!-- Everyone is Assistant Label with crown icon -->
+						<FontString parentKey="EveryoneAssistLabel"
+							inherits="BetterFriendlistFontNormal">
+							<Anchors>
+								<Anchor point="LEFT"
+									relativeKey="$parent.EveryoneAssistCheckbox"
+									relativePoint="RIGHT" x="0" y="0" />
+							</Anchors>
+						</FontString>
+					</Layer>
+				</Layers>
+				<Frames>
+					<Frame parentKey="RoleSummary" inherits="RoleCountNoScriptsTemplate">
+						<Anchors>
+							<Anchor point="RIGHT" relativeKey="$parent.RaidInfoButton"
+								relativePoint="LEFT" x="-85" y="0" />
+						</Anchors>
+					</Frame>
+					<Frame parentKey="TankFrame" inherits="BFLModernRaidRoleCountTemplate"
+						hidden="true" />
+					<Frame parentKey="HealerFrame" inherits="BFLModernRaidRoleCountTemplate"
+						hidden="true" />
+					<Frame parentKey="DamagerFrame" inherits="BFLModernRaidRoleCountTemplate"
+						hidden="true" />
+					<!-- Combat Icon - Shows between MemberCount and RaidInfo button during
+					combat -->
+					<Button parentKey="CombatIcon" hidden="true">
+						<Size x="16" y="16" />
+						<Anchors>
+							<Anchor point="RIGHT" relativeKey="$parent.RaidInfoButton"
+								relativePoint="LEFT" x="-3" y="-1" />
+						</Anchors>
+						<Layers>
+							<Layer level="ARTWORK">
+								<Texture parentKey="Icon">
+									<Anchors>
+										<Anchor point="CENTER" />
+									</Anchors>
+									<Size x="16" y="16" />
+								</Texture>
+							</Layer>
+						</Layers>
+						<Scripts>
+							<OnLoad>
+								self.Icon:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew");
+								self.Icon:SetTexCoord(0, 1, 0, 1);
+							</OnLoad>
+							<OnEnter>
+								BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+								BFL_Tooltip:SetText("In Combat", 1.0, 0.82, 0, 1.0);
+								BFL_Tooltip:AddLine("Players cannot be moved between groups during combat.", 1.0, 1.0, 1.0, true);
+								BFL_Tooltip:AddLine(" ", 1.0, 1.0, 1.0);
+								BFL_Tooltip:AddLine("This restriction is enforced by Blizzard to prevent errors.", 0.8, 0.8, 0.8, true);
+								BFL_Tooltip:Show();
+							</OnEnter>
+							<OnLeave>
+								BFL_Tooltip:Hide();
+							</OnLeave>
+						</Scripts>
+					</Button>
+				</Frames>
+			</Frame>					<!--
+			Raid Groups Inset holds the dark background and keeps the control panel outside
+			the shaded area -->
+			<Frame parentKey="GroupsInset" inherits="InsetFrameTemplate">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.ControlPanel" relativePoint="BOTTOMLEFT" x="-4" y="10" />
+					<Anchor point="BOTTOMRIGHT" x="-2" y="21" />
+				</Anchors>
+				<Frames>
+					<!-- GroupsContainer lives inside the inset so only the raid groups
+					receive the dark background -->
+					<Frame parentKey="GroupsContainer">
+						<Anchors>
+							<Anchor point="TOPLEFT" x="10" y="-2" />
+							<Anchor point="BOTTOMRIGHT" x="-10" y="2" />
+						</Anchors>
+						<Frames>
+							<!-- Row 1: Group 1 and 2 -->
+							<Frame parentKey="Group1" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" x="0" y="0" />
+								</Anchors>
+							</Frame>
+							<Frame parentKey="Group2" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group1"
+										relativePoint="TOPRIGHT" x="10" y="0" />
+								</Anchors>
+							</Frame>
+
+							<!-- Row 2: Group 3 and 4 -->
+							<Frame parentKey="Group3" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group1"
+										relativePoint="BOTTOMLEFT" x="0" y="-8" />
+								</Anchors>
+							</Frame>
+							<Frame parentKey="Group4" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group3"
+										relativePoint="TOPRIGHT" x="10" y="0" />
+								</Anchors>
+							</Frame>
+
+							<!-- Row 3: Group 5 and 6 -->
+							<Frame parentKey="Group5" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group3"
+										relativePoint="BOTTOMLEFT" x="0" y="-8" />
+								</Anchors>
+							</Frame>
+							<Frame parentKey="Group6" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group5"
+										relativePoint="TOPRIGHT" x="10" y="0" />
+								</Anchors>
+							</Frame>
+
+							<!-- Row 4: Group 7 and 8 -->
+							<Frame parentKey="Group7" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group5"
+										relativePoint="BOTTOMLEFT" x="0" y="-8" />
+								</Anchors>
+							</Frame>
+							<Frame parentKey="Group8" inherits="BetterRaidGroupTemplate">
+								<Anchors>
+									<Anchor point="TOPLEFT" relativeKey="$parent.Group7"
+										relativePoint="TOPRIGHT" x="10" y="0" />
+								</Anchors>
+							</Frame>
+						</Frames>
+					</Frame>
+				</Frames>
+			</Frame>
+
+			<!-- Convert Group/Raid Button -->
+			<Button parentKey="ConvertToRaidButton" inherits="UIPanelButtonTemplate"
+				text="CONVERT_TO_RAID">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="150" y="21" />
+				<Anchors>
+					<Anchor point="BOTTOMRIGHT" relativeKey="$parent" x="-2" y="-1" />
+				</Anchors>
+				<Scripts>
+					<OnLoad>
+						self:SetMotionScriptsWhileDisabled(true);
+					</OnLoad>
+					<OnClick>
+						BetterRaidFrame_ConvertToRaidButton_OnClick(self);
+					</OnClick>
+					<OnEnter>
+						if self.tooltip then
+						BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+						BFL_Tooltip:SetText(self.tooltip, 1, 0.1, 0.1, 1, true);
+						BFL_Tooltip:Show();
+						end
+					</OnEnter>
+					<OnLeave>
+						BFL_Tooltip:Hide();
+					</OnLeave>
+				</Scripts>
+			</Button>
+
+			<!-- Raid Tools Button (bottom left, mirrors ConvertToRaidButton) -->
+			<Button parentKey="RaidToolsButton" inherits="UIPanelButtonTemplate" text="Tools">
+				<NormalFont style="BetterFriendlistFontNormal" />
+				<HighlightFont style="BetterFriendlistFontHighlight" />
+				<DisabledFont style="BetterFriendlistFontDisable" />
+				<Size x="150" y="21" />
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.GroupsInset" relativePoint="BOTTOMLEFT" x="-2" y="-1" />
+				</Anchors>
+				<Scripts>
+					<OnLoad>
+						self:SetMotionScriptsWhileDisabled(true);
+					</OnLoad>
+					<OnClick>
+						BetterRaidFrame_RaidToolsButton_OnClick(self);
+					</OnClick>
+					<OnEnter>
+						if self.tooltip then
+						BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+						BFL_Tooltip:SetText(self.tooltip, 1, 0.1, 0.1, 1, true);
+						BFL_Tooltip:Show();
+						end
+					</OnEnter>
+					<OnLeave>
+						BFL_Tooltip:Hide();
+					</OnLeave>
+				</Scripts>
+			</Button>
+		</Frames>
+		<Layers>
+			<Layer level="ARTWORK">
+				<!-- Match Blizzard's Raid tab explanation when no raid is active. -->
+				<FontString parentKey="NotInRaid" inherits="BetterFriendlistFontNormal"
+					text="RAID_DESCRIPTION" hidden="true"
+					wordwrap="true" justifyH="LEFT" justifyV="TOP">
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.GroupsInset" x="20" y="-20" />
+						<Anchor point="BOTTOMRIGHT" relativeKey="$parent.GroupsInset" x="-20" y="20" />
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnLoad>
+				self:GetParent().RaidFrame = self
+				self:RegisterEvent("UPDATE_INSTANCE_INFO");
+				self:RegisterEvent("GROUP_ROSTER_UPDATE");
+			</OnLoad>
+			<OnEvent>
+				if event == "UPDATE_INSTANCE_INFO" then
+				BetterRaidFrame_UpdateRaidInfoButton();
+				elseif event == "GROUP_ROSTER_UPDATE" then
+				if self:IsShown() then
+				BetterRaidFrame_Update();
+				end
+				end
+			</OnEvent>
+			<OnShow>
+				BetterRaidFrame_OnShow(self);
+			</OnShow>
+			<OnHide>
+				BetterRaidFrame_OnHide(self);
+			</OnHide>
+		</Scripts>
+	</Frame>
+</Ui>

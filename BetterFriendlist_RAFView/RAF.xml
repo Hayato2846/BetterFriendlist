@@ -1,0 +1,462 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<Button name="BetterRecruitActivityButtonTemplate" virtual="true"
+		registerForClicks="LeftButtonUp">
+		<Size x="35" y="34" />
+		<Layers>
+			<Layer level="ARTWORK">
+				<Texture parentKey="Icon">
+					<Anchors>
+						<Anchor point="CENTER" />
+					</Anchors>
+				</Texture>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnClick>
+				BetterRecruitActivityButton_OnClick(self)
+			</OnClick>
+			<OnEnter>
+				BetterRecruitActivityButton_OnEnter(self)
+			</OnEnter>
+			<OnLeave>
+				BetterRecruitActivityButton_OnLeave(self)
+			</OnLeave>
+		</Scripts>
+	</Button>
+
+	<Button name="BetterRecruitListButtonTemplate" virtual="true"
+		registerForClicks="LeftButtonUp, RightButtonUp">
+		<Size x="298" y="34" />
+		<Layers>
+			<Layer level="BACKGROUND" textureSubLevel="0">
+				<Texture parentKey="Background">
+					<Anchors>
+						<Anchor point="TOPLEFT" x="0" y="-1" />
+						<Anchor point="BOTTOMRIGHT" x="0" y="1" />
+					</Anchors>
+				</Texture>
+			</Layer>
+			<Layer level="BACKGROUND" textureSubLevel="1">
+				<Texture parentKey="Icon" hidden="true" atlas="recruitafriend_friendslist_v3_icon">
+					<Size x="44" y="33" />
+					<Anchors>
+						<Anchor point="CENTER" x="17" />
+					</Anchors>
+				</Texture>
+			</Layer>
+			<Layer level="ARTWORK">
+				<Texture parentKey="DividerTexture"
+					file="Interface\FriendsFrame\UI-FriendsFrame-OnlineDivider" setAllPoints="true"
+					hidden="true" />
+				<FontString parentKey="Name" inherits="BetterFriendlistFriendsFontNormal"
+					justifyH="LEFT">
+					<Size x="190" y="12" />
+					<Anchors>
+						<Anchor point="TOPLEFT" x="5" y="-4" />
+					</Anchors>
+				</FontString>
+				<FontString parentKey="InfoText" inherits="BetterFriendlistFriendsFontSmall"
+					justifyH="LEFT">
+					<Size x="190" y="10" />
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.Name"
+							relativePoint="BOTTOMLEFT" y="-3" />
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+		<Frames>
+			<!-- Activity Buttons (up to 3 activities) -->
+			<Button parentArray="Activities" inherits="BetterRecruitActivityButtonTemplate">
+				<Anchors>
+					<Anchor point="RIGHT" x="-70" />
+				</Anchors>
+			</Button>
+			<Button parentArray="Activities" inherits="BetterRecruitActivityButtonTemplate">
+				<Anchors>
+					<Anchor point="RIGHT" x="-35" />
+				</Anchors>
+			</Button>
+			<Button parentArray="Activities" inherits="BetterRecruitActivityButtonTemplate">
+				<Anchors>
+					<Anchor point="RIGHT" />
+				</Anchors>
+			</Button>
+		</Frames>
+		<Scripts>
+			<OnEnter>
+				BetterRecruitListButton_OnEnter(self)
+			</OnEnter>
+			<OnLeave>
+				BFL_Tooltip:Hide()
+			</OnLeave>
+			<OnClick>
+				BetterRecruitListButton_OnClick(self, button)
+			</OnClick>
+		</Scripts>
+		<HighlightTexture file="Interface\QuestFrame\UI-QuestTitleHighlight" alphaMode="ADD"
+			setAllPoints="true" />
+	</Button>
+
+	<Frame name="BFLDeferredRecruitAFriendFrameTemplate" virtual="true" hidden="true">
+		<Anchors>
+			<Anchor point="TOPLEFT" relativeKey="$parent.Inset" />
+			<Anchor point="BOTTOMRIGHT" relativeKey="$parent.Inset" />
+		</Anchors>
+		<Frames>
+			<!-- Reward Claiming Panel (top section with next reward) -->
+			<Frame parentKey="RewardClaiming" useParentLevel="true">
+				<Size x="330" y="100" />
+				<Anchors>
+					<Anchor point="TOPLEFT" x="4" y="-4" />
+					<Anchor point="TOPRIGHT" x="-4" y="-4" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND" textureSubLevel="0">
+						<Texture parentKey="Background"
+							atlas="RecruitAFriend_ClaimPane_Parchment" useAtlasSize="false">
+							<Anchors>
+								<Anchor point="TOPLEFT" y="-3" />
+								<Anchor point="BOTTOMRIGHT" y="3" />
+							</Anchors>
+						</Texture>
+					</Layer>
+					<Layer level="BACKGROUND" textureSubLevel="1">
+						<Texture parentKey="Bracket_TopLeft"
+							atlas="RecruitAFriend_ClaimPane_CornerBracket_LeftTop"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor relativeKey="$parent.Background" point="TOPLEFT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="Bracket_TopRight"
+							atlas="RecruitAFriend_ClaimPane_CornerBracket_RightTop"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor relativeKey="$parent.Background" point="TOPRIGHT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="Bracket_BottomRight"
+							atlas="RecruitAFriend_ClaimPane_CornerBracket_RightBottom"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor relativeKey="$parent.Background" point="BOTTOMRIGHT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="Bracket_BottomLeft"
+							atlas="RecruitAFriend_ClaimPane_CornerBracket_LeftBottom"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor relativeKey="$parent.Background" point="BOTTOMLEFT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="Watermark"
+							atlas="recruitafriend_v3_watermark_medium" useAtlasSize="true">
+							<Anchors>
+								<Anchor point="RIGHT" relativeKey="$parent.Background"
+									x="-7" y="-7" />
+							</Anchors>
+						</Texture>
+					</Layer>
+					<Layer level="ARTWORK">
+						<FontString parentKey="EarnInfo" inherits="BetterFriendlistFontNormal"
+							justifyH="LEFT">
+							<Size x="230" y="12" />
+							<Anchors>
+								<Anchor point="TOPLEFT" relativeKey="$parent.Background"
+									x="90" y="-33" />
+							</Anchors>
+						</FontString>
+					</Layer>
+				</Layers>
+				<Frames>
+					<!-- Month Count Display -->
+					<Frame parentKey="MonthCount"
+							inherits="TruncatedTooltipFontStringWrapperTemplate">
+						<Anchors>
+							<Anchor point="TOPLEFT" relativeKey="$parent.Background" x="90"
+								y="-15" />
+						</Anchors>
+						<Layers>
+							<Layer level="OVERLAY">
+								<FontString parentKey="Text"
+									inherits="BetterFriendlistFontLarge" justifyH="LEFT">
+									<Size x="230" y="14" />
+									<Color color="NORMAL_FONT_COLOR" />
+								</FontString>
+							</Layer>
+						</Layers>
+					</Frame>
+					<!-- Next Reward Name Display -->
+					<Frame parentKey="NextRewardName"
+							inherits="TruncatedTooltipFontStringWrapperTemplate">
+						<Anchors>
+							<Anchor point="TOPLEFT" relativeKey="$parent.Background" x="90"
+								y="-48" />
+						</Anchors>
+						<Layers>
+							<Layer level="OVERLAY">
+								<FontString parentKey="Text" inherits="BetterFriendlistFontNormal"
+									justifyH="LEFT">
+									<Size x="230" y="12" />
+								</FontString>
+							</Layer>
+						</Layers>
+					</Frame>
+					<!-- Next Reward Info Button -->
+					<Button parentKey="NextRewardInfoButton">
+						<Size x="48" y="48" />
+						<Anchors>
+							<Anchor point="BOTTOMRIGHT" relativeKey="$parent.Background"
+								x="-2" y="2" />
+						</Anchors>
+						<NormalTexture file="Interface\common\help-i" />
+						<HighlightTexture file="Interface\common\help-i" alphaMode="ADD" />
+						<Scripts>
+							<OnEnter>
+								BFL_Tooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 0, 40)
+								GameTooltip_AddNormalLine(BFL_Tooltip, (BFL.L and BFL.L.RAF_NEXT_REWARD_HELP) or "Information about RAF rewards")
+								BFL_Tooltip:Show()
+							</OnEnter>
+							<OnLeave>
+								BFL_Tooltip:Hide()
+							</OnLeave>
+						</Scripts>
+					</Button>
+					<!-- Next Reward Button (icon display) -->
+					<Button parentKey="NextRewardButton"
+						registerForClicks="LeftButtonUp, RightButtonUp">
+						<Size x="49" y="49" />
+						<Anchors>
+							<Anchor point="CENTER" relativeKey="$parent.Background"
+								relativePoint="LEFT" x="46" />
+						</Anchors>
+						<Layers>
+							<Layer level="ARTWORK">
+								<Texture parentKey="Icon" setAllPoints="true" />
+								<MaskTexture parentKey="CircleMask"
+									file="Interface\CharacterFrame\TempPortraitAlphaMask"
+									hWrapMode="CLAMPTOBLACKADDITIVE"
+									vWrapMode="CLAMPTOBLACKADDITIVE" setAllPoints="true">
+									<MaskedTextures>
+										<MaskedTexture childKey="Icon" />
+									</MaskedTextures>
+								</MaskTexture>
+							</Layer>
+							<Layer level="OVERLAY" textureSubLevel="2">
+								<Texture parentKey="IconOverlay" setAllPoints="true">
+									<Color color="SEPIA_COLOR" a="0.4" />
+								</Texture>
+							</Layer>
+							<Layer level="OVERLAY" textureSubLevel="3">
+								<Texture parentKey="IconBorder"
+									atlas="RecruitAFriend_ClaimPane_SepiaRing"
+									useAtlasSize="true">
+									<Anchors>
+										<Anchor point="CENTER" />
+									</Anchors>
+								</Texture>
+							</Layer>
+						</Layers>
+						<Scripts>
+							<OnClick>
+								BetterRAF_NextRewardButton_OnClick(self, button)
+							</OnClick>
+							<OnEnter>
+								BetterRAF_NextRewardButton_OnEnter(self)
+							</OnEnter>
+							<OnLeave>
+								BetterRAF_NextRewardButton_OnLeave(self)
+							</OnLeave>
+						</Scripts>
+					</Button>
+					<!-- Claim or View Reward Button -->
+					<Button parentKey="ClaimOrViewRewardButton"
+						inherits="UIPanelDynamicResizeButtonTemplate"
+						text="RAF_VIEW_ALL_REWARDS" motionScriptsWhileDisabled="true">
+						<Size x="155" y="21" />
+						<Anchors>
+							<Anchor point="BOTTOM" x="7" y="10" />
+						</Anchors>
+						<Scripts>
+							<OnLoad>
+								self:SetEnabled(false)
+							</OnLoad>
+							<OnClick>
+								BetterRAF_ClaimOrViewRewardButton_OnClick(self)
+							</OnClick>
+						</Scripts>
+					</Button>
+				</Frames>
+			</Frame>
+			<!-- Recruit List Section -->
+			<Frame parentKey="RecruitList" useParentLevel="true">
+				<Anchors>
+					<Anchor point="TOPLEFT" relativeKey="$parent.RewardClaiming"
+						relativePoint="BOTTOMLEFT" />
+					<Anchor point="BOTTOMRIGHT" x="0" y="3" />
+				</Anchors>
+				<Frames>
+					<!-- No Recruits Description -->
+					<SimpleHTML parentKey="NoRecruitsDesc" resizeToFitContents="true">
+						<Size x="300" />
+						<Anchors>
+							<Anchor point="CENTER" x="-10" />
+						</Anchors>
+						<Scripts>
+							<OnHyperlinkClick function="GetURLIndexAndLoadURL" />
+						</Scripts>
+						<FontString inherits="BetterFriendlistFontNormalLarge" justifyH="CENTER" />
+					</SimpleHTML>
+					<!-- Header with Recruit Count -->
+					<Frame parentKey="Header">
+						<Size y="20" />
+						<Anchors>
+							<Anchor point="TOPLEFT" />
+							<Anchor point="TOPRIGHT" />
+						</Anchors>
+						<Layers>
+							<Layer level="BACKGROUND">
+								<Texture parentKey="Background"
+									atlas="RecruitAFriend_Frame_StoneDivider">
+									<Size y="20" />
+									<Anchors>
+										<Anchor point="TOPLEFT" />
+										<Anchor point="TOPRIGHT" />
+									</Anchors>
+								</Texture>
+							</Layer>
+							<Layer level="ARTWORK">
+								<FontString parentKey="RecruitedFriends"
+									inherits="BetterFriendlistFontNormal"
+									text="RAF_RECRUITED_FRIENDS">
+									<Anchors>
+										<Anchor point="LEFT" x="5" />
+									</Anchors>
+									<Color color="NORMAL_FONT_COLOR" />
+								</FontString>
+								<FontString parentKey="Count" inherits="BetterFriendlistFontNormal"
+									justifyH="RIGHT">
+									<Anchors>
+										<Anchor point="RIGHT" x="-5" />
+									</Anchors>
+									<Color color="WHITE_FONT_COLOR" />
+								</FontString>
+							</Layer>
+						</Layers>
+					</Frame>
+					<!-- ScrollBox for Recruit List -->
+					<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">
+						<Size y="188" />
+						<Anchors>
+							<Anchor point="TOPLEFT" relativeKey="$parent.Header"
+								relativePoint="BOTTOMLEFT" y="-3" />
+							<Anchor point="BOTTOMRIGHT" x="-22" y="1" />
+						</Anchors>
+					</Frame>
+					<!-- ScrollBar for Recruit List -->
+					<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
+						<Anchors>
+							<Anchor point="TOPLEFT" relativeKey="$parent.ScrollBox"
+								relativePoint="TOPRIGHT" x="2" y="0" />
+							<Anchor point="BOTTOMLEFT" relativeKey="$parent.ScrollBox"
+								relativePoint="BOTTOMRIGHT" x="2" y="0" />
+						</Anchors>
+						<Scripts>
+							<OnLoad inherit="append">
+								BFL:GetModule("ScrollbarStyle"):Register(self, self:GetParent())
+							</OnLoad>
+						</Scripts>
+					</EventFrame>
+				</Frames>
+			</Frame>
+			<!-- Splash Screen (shown on first view) -->
+			<Frame parentKey="SplashFrame" hidden="true" frameLevel="10">
+				<Anchors>
+					<Anchor point="CENTER" y="-41" />
+				</Anchors>
+				<Size x="335" y="335" />
+				<Layers>
+					<Layer level="BACKGROUND" textureSubLevel="0">
+						<Texture parentKey="Background"
+							atlas="RecruitAFriend_Splash_Parchment_Generic"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor point="CENTER" />
+							</Anchors>
+						</Texture>
+					</Layer>
+					<Layer level="ARTWORK">
+						<Texture parentKey="Picture" atlas="RecruitAFriend_Splash_Picture"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor point="CENTER" y="40" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="PictureFrame"
+							atlas="RecruitAFriend_Splash_PictureFrame" useAtlasSize="true">
+							<Anchors>
+								<Anchor point="CENTER" relativeKey="$parent.Picture" />
+							</Anchors>
+						</Texture>
+						<FontString parentKey="Title" inherits="BetterFriendlistFontLarge"
+							text="RAF_SPLASH_SCREEN_TITLE">
+							<Size x="300" />
+							<Anchors>
+								<Anchor point="TOP" y="-13" />
+							</Anchors>
+						</FontString>
+						<FontString parentKey="Description"
+							inherits="BetterFriendlistFontNormalMed3"
+							text="RAF_SPLASH_SCREEN_DESCRIPTION" spacing="3">
+							<Size x="300" />
+							<Anchors>
+								<Anchor point="TOP" relativeKey="$parent.PictureFrame"
+									relativePoint="BOTTOM" y="-26" />
+							</Anchors>
+							<Color color="WARBOARD_OPTION_TEXT_COLOR" />
+						</FontString>
+					</Layer>
+					<Layer level="BACKGROUND" textureSubLevel="1">
+						<Texture parentKey="Watermark"
+							atlas="recruitafriend_v3_iwatermark_big" alpha="0.75"
+							useAtlasSize="true">
+							<Anchors>
+								<Anchor point="TOP" relativeKey="$parent.Picture"
+									relativePoint="BOTTOM" y="-3" />
+							</Anchors>
+						</Texture>
+					</Layer>
+				</Layers>
+				<Frames>
+					<Button parentKey="OKButton" inherits="UIPanelButtonTemplate"
+						text="OKAY">
+						<Anchors>
+							<Anchor point="BOTTOM" y="20" />
+						</Anchors>
+						<Scripts>
+							<OnClick>
+								PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+								self:GetParent():Hide()
+							</OnClick>
+						</Scripts>
+					</Button>
+				</Frames>
+			</Frame>
+		</Frames>
+		<Scripts>
+			<OnLoad>
+				self:GetParent().RecruitAFriendFrame = self
+			</OnLoad>
+			<OnShow>
+				BetterRAF_OnShow(self)
+			</OnShow>
+			<OnEvent>
+				BetterRAF_OnEvent(self, event, ...)
+			</OnEvent>
+			<OnHide>
+				BetterRAF_OnHide(self)
+			</OnHide>
+		</Scripts>
+	</Frame>
+</Ui>

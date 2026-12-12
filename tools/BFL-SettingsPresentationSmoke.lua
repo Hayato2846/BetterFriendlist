@@ -11,6 +11,7 @@ end
 local modules,theme={},"blizzard"
 local BFL={L={},modules=modules}
 function BFL:RegisterModule(name,m) modules[name]=m;return m end
+function BFL:GetInteractionModule(name) return self:GetModule(name) end
 function BFL:GetModule(name) return modules[name] end
 function BFL:GetEffectiveTheme() return theme end
 function BFL:UsesDarkSkinTheme() return theme=="dark" or theme=="custom" end
@@ -25,11 +26,111 @@ check(settings.opens==3,"settings/changelog/compatibility link did not open stan
 check(env.BetterFriendlistDB.enableSettingsCenterBeta==true,"routing rewrote an imported profile")
 local toc=read("BetterFriendlist.toc")
 check(not toc:find("LibSettingsDesigner",1,true) and not toc:find("Modules\\SettingsDesigner.lua",1,true),"retired Center still loads")
-check(not read("BetterFriendlist_Options/Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
+check(not read("BetterFriendlist_Settings/Data/LegacySettingsCatalog.lua"):find("SETTINGS_ENABLE_SETTINGS_CENTER",1,true),"retired option remains searchable")
+
+do
+ local loadAttempts, opened, fallback, loadsSuccessfully = 0, nil, nil, false
+ local owner = {internals={}}
+ local oldSettings = modules.Settings
+ modules.Settings = owner
+ BFL.UI = {CONSTANTS={}}
+ BFL.OPTIONS_ADDON = "BetterFriendlist_Settings"
+ local frame = {Show=function() end}
+ local frameSettings = {
+  IsSettingsWindowDetached=function() return true end,
+  InitializeSettingsWindow=function() end,
+  ApplySettingsWindowAttachment=function() end,
+ }
+ local oldFrameSettings = modules.FrameSettings
+ modules.FrameSettings = frameSettings
+ local openingEnv = setmetatable({Settings=owner, BFL=BFL, _G={BetterFriendlist=BFL}}, {__index=_G})
+ openingEnv.StaticPopupDialogs = {}
+ local oldChangelog = modules.Changelog
+ assert(load(read("Modules/Changelog.lua"), "core Changelog", "t", openingEnv))("BetterFriendlist", BFL)
+ assert(load(read("Modules/Database.lua"), "core DB", "t", openingEnv))("BetterFriendlist", BFL)
+ assert(load(read("Modules/FilterSortRegistry.lua"), "core FilterSortRegistry", "t", openingEnv))("BetterFriendlist", BFL)
+ assert(load(read("Modules/SettingsComponents.lua"), "core SettingsComponents", "t", openingEnv))("BetterFriendlist", BFL)
+ assert(load(read("Modules/AutoRaidAssist.lua"), "core AutoRaidAssist", "t", openingEnv))("BetterFriendlist", BFL)
+ openingEnv.C_AddOns = {LoadAddOn=function(addon)
+  loadAttempts=loadAttempts+1
+  assert(addon=="BetterFriendlist_Settings")
+  if not loadsSuccessfully then return false,"MISSING" end
+  local namespace = {}
+  for path in read(addon.."/"..addon..".toc"):gmatch("[^\n]+") do
+   if path:match("%.lua$") then
+    assert(load(read(addon.."/"..path:gsub("\\","/")), path, "t", openingEnv))(addon,namespace)
+   elseif path:match("^BetterFriendlist_Settings%.xml ") then
+    openingEnv.BetterFriendlistSettingsFrame = frame
+   end
+  end
+  function owner:LoadSettings() end
+  function owner:RefreshCategories() end
+  function owner:RefreshVisibleWindowAnchor() end
+  function owner:SelectCategory(category) fallback=category end
+  function owner:ScrollToLegacySection() end
+  check(namespace.BFL==BFL and modules.LegacySettingsReview and modules.SettingsPreviewDock
+    and BFL.LegacySettingsCatalog and BFL.LegacySettingsSocialSamples and owner.ProfileDialogFrames
+    and modules.Changelog.ReadReleaseNotes and owner.ProfileTransfer and modules.FilterSortRegistry.CreateCustomQuickFilter
+    and BFL.SettingsComponents.CreateSliderWithColorPicker and modules.AutoRaidAssist.RenderSettingsPage,
+    "lazy settings used the wrong addon namespace")
+  modules.LegacySettingsReview.Open=function(_, actualFrame, actualOwner, category, section)
+   check(actualFrame==frame and actualOwner==owner,"lazy settings changed the frame or owner")
+   opened={category,section}
+  end
+  return true
+ end}
+ function BFL:LoadOnDemandAddOn(name) return openingEnv.C_AddOns.LoadAddOn(name) end
+ method("Modules/Settings.lua","Settings","LoadReview",openingEnv)
+ method("Modules/Settings.lua","Settings","ShowLegacy",openingEnv)
+ check(loadAttempts==0 and not modules.LegacySettingsReview and not openingEnv.BetterFriendlistSettingsFrame
+   and not modules.Changelog.ReadReleaseNotes and not BFL.SettingsComponents.CreateSliderWithColorPicker
+   and not modules.AutoRaidAssist.RenderSettingsPage,"settings loaded before the first open")
+ owner:ShowLegacy(2)
+ check(loadAttempts==1 and not fallback,"a missing settings companion opened an empty window")
+ loadsSuccessfully=true
+ owner:ShowLegacy("groups","layout")
+ check(loadAttempts==2 and opened[1]=="groups" and opened[2]=="layout","first open lost its requested settings route")
+ owner:ShowLegacy("theme")
+ check(loadAttempts==2 and opened[1]=="theme","reopening settings loaded the same addon again")
+ modules.FrameSettings,modules.LegacySettingsReview,modules.SettingsPreviewDock=oldFrameSettings,nil,nil
+ modules.Changelog = oldChangelog
+ modules.Settings, BFL.LoadOnDemandAddOn = oldSettings, nil
+ BFL.LegacySettingsCatalog,BFL.LegacySettingsSocialSamples=nil,nil
+end
+-- Revisit a shared page, then change the profile and revisit it again.
+do
+ local pageSettings = {}
+ local tab = { Show = function() end }
+ local refreshes, presentations = 0, 0
+ local review = { active = true, route = "layout" }
+ modules.LegacySettingsReview = review
+ function review:OnBuilt() presentations = presentations + 1 end
+ function pageSettings:RefreshMainFrameControls() end
+ local pageEnv = setmetatable({ Settings = pageSettings, BFL = BFL }, { __index = _G })
+ method("BetterFriendlist_Settings/Modules/SettingsPanel.lua", "Settings", "NotifyLegacyReviewTabBuilt", pageEnv)
+ method("BetterFriendlist_Settings/Modules/SettingsPanel.lua", "Settings", "ShowCategoryControls", pageEnv)
+ local function refresh()
+  refreshes = refreshes + 1
+  tab.components = {}
+  pageSettings:NotifyLegacyReviewTabBuilt(tab)
+ end
+ pageSettings:ShowCategoryControls(tab, refresh)
+ local controls = tab.components
+ review.route = "behavior"
+ pageSettings:ShowCategoryControls(tab, refresh)
+ check(refreshes == 1 and presentations == 2 and tab.components == controls, "shared routes rebuilt their controls")
+ BFL.SettingsVersion = 1
+ pageSettings:ShowCategoryControls(tab, refresh)
+ check(refreshes == 2 and tab.components ~= controls, "a profile change left the page stale")
+ pageSettings:ShowCategoryControls(tab, refresh)
+ check(refreshes == 2 and presentations == 4, "the newly built page was not reused")
+ BFL.SettingsVersion, modules.LegacySettingsReview = nil, nil
+end
 -- Table routes through the existing Settings window without creating general controls.
 do
  local oldReview=modules.LegacySettingsReview
  local oldTable=modules.TableView
+ local oldUI,oldLoadTable=BFL:GetModule("FriendsUI"),BFL.LoadTableView
  local previous={Hide=function(self) self.hidden=true end}
  local current={Hide=function(self) self.hidden=true end}
  local tab={components={previous}}
@@ -41,36 +142,45 @@ do
   rows[1]=current
   self.onLayoutChanged=onLayoutChanged
  end
- modules.TableView={IsActive=function() return true end}
+ local loads=0
+ modules.TableView=nil
+ modules.FriendsUI={IsTableActive=function() return true end}
+ function BFL:LoadTableView()
+  if not modules.TableView then
+   loads=loads+1
+   modules.TableView={}
+  end
+  return modules.TableView
+ end
  modules.TableSettings=editor
  modules.LegacySettingsReview={active=true,route="table"}
  local pageSettings={}
  function pageSettings:ShowLegacy(category,anchor) self.anchor=anchor end
- local pageFrame={ContentScrollFrame={Content={GeneralTab=tab}}}
- function pageSettings:GetLegacyFrame() return pageFrame end
  local pageEnv=setmetatable({
-  BFL=BFL,Settings=pageSettings,
+  BFL=BFL,Settings=pageSettings,settingsFrame={ContentScrollFrame={Content={GeneralTab=tab}}},
   Components=setmetatable({},{__index=function() error("Table opened an unrelated Settings control") end}),
   GetDB=function() return {} end,
-  NotifyLegacyReviewTabBuilt=function(parent)
-   check(parent==tab and tab.components[1]==current,"only current Table rows reach the shared Settings layout")
-   layouts=layouts+1
-  end,
  },{__index=_G})
+ function pageSettings:NotifyLegacyReviewTabBuilt(parent)
+  check(parent==tab and tab.components[1]==current,"only current Table rows reach the shared Settings layout")
+  layouts=layouts+1
+ end
  method("Modules/Settings.lua","Settings","ShowLegacyReview",pageEnv)
- for _,n in ipairs({"RefreshTablePage","RefreshGeneralTab"}) do method("BetterFriendlist_Options/Modules/SettingsTabs.lua","Settings",n,pageEnv) end
+ method("BetterFriendlist_Settings/Modules/SettingsPanel.lua","Settings","GetLegacyFrame",pageEnv)
+ for _,n in ipairs({"RefreshTablePage","RefreshGeneralTab"}) do method("BetterFriendlist_Settings/Modules/SettingsTabs.lua","Settings",n,pageEnv) end
  pageSettings:ShowLegacyReview("table")
  check(pageSettings.anchor=="table","the direct Table route skips the Settings home page")
- check(pageSettings:RefreshGeneralTab() and previous.hidden,"the Table route replaces visible general controls")
+ check(pageSettings:RefreshGeneralTab() and previous.hidden and loads==1,"the Table route loads its model before building controls")
  check(pageSettings:RefreshGeneralTab() and not current.hidden and collects==2,"reopening retains displayed Table rows")
  editor.onLayoutChanged()
  check(layouts==3,"editor layout changes use the same shared Settings route")
  modules.TableSettings=nil
  modules.TableView,modules.LegacySettingsReview=oldTable,oldReview
+ modules.FriendsUI,BFL.LoadTableView=oldUI,oldLoadTable
 end
 local hints={frame={Hide=function() end}}
 local hintEnv=setmetatable({BFL=BFL,FeatureHints=hints,HasAction=function() return true end},{__index=_G})
-method("Modules/FeatureHints.lua","FeatureHints","OpenEntry",hintEnv)
+method("BetterFriendlist_Interactions/Modules/FeatureHints.lua","FeatureHints","OpenEntry",hintEnv)
 hints:OpenEntry({page="groups.management",category=3,legacySection="groupManagement"})
 check(settings.opened[1]==3 and settings.opened[2]=="groupManagement","hint lost its direct standard-Settings destination")
 local function widget()
@@ -94,7 +204,7 @@ modules.SkinEngine={IsActive=function() return BFL:UsesDarkSkinTheme() end,Resto
 for _,key in ipairs({"SkinFrame","SkinEditBox","SkinButton"}) do modules.SkinEngine[key]=function(_,w) w.theme=theme end end
 local dialogs={inputDialog=frame}
 local dialogEnv=setmetatable({BFL=BFL,Dialogs=dialogs},{__index=_G})
-method("Modules/Dialogs.lua","Dialogs","RefreshInputDialogTheme",dialogEnv)
+method("BetterFriendlist_Interactions/Modules/Dialogs.lua","Dialogs","RefreshInputDialogTheme",dialogEnv)
 local shared={theme="FrameColor"};dialogEnv.StaticPopup1=shared
 for _,nextTheme in ipairs({"blizzard","dark","custom","ellesmereui","elvui"}) do
  theme=nextTheme;dialogs:RefreshInputDialogTheme()
@@ -111,22 +221,12 @@ check(styled[assist],"EUI Assist All checkbox was skipped")
 -- Execute the real list icon construction with atlas, legacy texture and custom references.
 assert(loadfile(root.."/Modules/FilterSortRegistry.lua","t",env))("BetterFriendlist",BFL)
 local registry=modules.FilterSortRegistry
+local sharedFilterRegistry = registry
 BFL.HasAtlas=function() return true end
 BFL.GetAtlasOrTextureMarkup=function(atlas,_,height,width) return string.format("|A%s:%d:%d|a",atlas,height,width) end
 check(registry:GetQuickFilterIcon("wowonline")==registry:GetQuickFilterIcon("wow"),"WoW Online and WoW Only use different built-in icons")
 BFL.Compat={GetAtlasInfo=function() return {width=96,height=64} end}
 check(registry:FormatIcon("logo-wow-forever",24):find(":27:18",1,true),"Forever icon loses its native aspect ratio or remains undersized")
-local source=read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
-local first=assert(source:find('\t\tlocal iconButton = CreateFrame("Button", nil, row)',1,true))
-local last=assert(source:find('\n\t\tlocal name = row:CreateFontString',first,true))
-for _,ref in ipairs({"logo-wow-retail","logo-wow-forever","friends-status-online","Interface\\Icons\\INV_Misc_QuestionMark",12345}) do
- local icon
- local rowEnv=setmetatable({Registry=registry,entry={icon=ref},SelectEntry=function() end,
-  CreateFrame=function() local w={};function w:SetSize() end;function w:SetPoint() end;function w:SetHighlightTexture() end;function w:SetScript() end
-   function w:CreateFontString() icon={SetPoint=function() end,SetText=function(self,text) self.text=text end};return icon end;return w end},{__index=_G})
- assert(load(source:sub(first,last-1),"production list icon","t",rowEnv))()
- check(icon.text==registry:FormatIcon(ref,24),"Settings list disagrees with the shared menu icon formatter")
-end
 -- Use the actual EUI state binder for both Modern buttons and Classic dropdowns.
 local euiSource=read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua")
 local a=assert(euiSource:find("local function ReflectControlState(",1,true))
@@ -165,7 +265,7 @@ function tint:Show() self.shown=true end
 function tint:Hide() self.shown=false end
 review.hoverTint=tint
 local hoverEnv=setmetatable({Review=review,BFL=BFL},{__index=_G})
-method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","ShowSettingHelpHighlight",hoverEnv)
+method("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua","Review","ShowSettingHelpHighlight",hoverEnv)
 review:ShowSettingHelpHighlight({BFL_SettingDisabled=true,GetWidth=function() return 300 end,GetFrameLevel=function() return 10 end},1)
 check(tint.shown,"disabled setting rows suppress their hover highlight")
 -- The real hover callback must not exclude Tab Position or any Friend Tabs slot.
@@ -176,8 +276,8 @@ review.GetHoveredGuideRow=function() return hoverRow end
 review.GetGuideSlot=function() return 1 end
 review.ShowSettingHelp=function(self, _, _, highlight) self.previewHighlighted=highlight end
 review.ShowSettingHelpHighlight=function() review.highlighted=true end
-method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
-method("BetterFriendlist_Options/Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
+method("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua","Review","ShouldHighlightSettingHover",hoverEnv)
+method("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua","Review","UpdateSettingHelpHover",hoverEnv)
 review:UpdateSettingHelpHover()
 check(review.highlighted,"Friend Tabs settings suppress their hover highlight")
 review.highlighted=false;hoverRow.BFL_SettingsExactSlots=true
@@ -235,9 +335,14 @@ creationEnv.CreateFrame=function(_,_,parent,template)
  return w
 end
 method("Modules/SettingsComponents.lua","Components","GetActionButtonTemplate",creationEnv)
+local componentSource = read("Modules/SettingsComponents.lua")
+local helperStart = assert(componentSource:find("local function BuildFrame(", 1, true))
+local helperEnd = assert(componentSource:find("local function BindSlider(", helperStart, true))
+assert(load(componentSource:sub(helperStart, helperEnd - 1) .. "\n_G.BuildFrame, _G.BindBuildScript = BuildFrame, BindBuildScript",
+	"Settings button helpers", "t", setmetatable({ _G = creationEnv }, { __index = creationEnv })))()
 method("Modules/SettingsComponents.lua","Components","CreateButton",creationEnv)
 local dock={};creationEnv.Dock=dock
-method("BetterFriendlist_Options/Modules/SettingsPreviewDock.lua","Dock","CreateToggle",creationEnv)
+method("BetterFriendlist_Settings/Modules/SettingsPreviewDock.lua","Dock","CreateToggle",creationEnv)
 local style={};local styleEnv=setmetatable({BFL=BFL,LegacySettingsStyle=style},{__index=_G})
 method("Modules/LegacySettingsStyle.lua","LegacySettingsStyle","SkinActions",styleEnv)
 elvEnv.SetTextureAlpha=function(t,v) if t then t:SetAlpha(v) end end
@@ -274,10 +379,10 @@ check(BFL:GetWelcomeMessage(" (WoW Forever)")=="|cff00ccaaBetterFriendlist v3.2.
  "welcome text keeps a hardcoded green in Custom")
 theme="blizzard"
 check(BFL:GetWelcomeMessage():find("|cff00ff00",1,true)==1,"Blizzard welcome text loses its original color")
-check(read("BetterFriendlist_Options/Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
+check(read("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
 
 -- The basic filter and sort choices are available without Beta Features.
-local settingsSource = read("BetterFriendlist_Options/Modules/SettingsTabs.lua")
+local settingsSource = read("BetterFriendlist_Settings/Modules/SettingsTabs.lua")
 local favorites = assert(settingsSource:find('RegisterLegacySection(self, "showFavoritesGroup"', 1, true))
 local first = assert(settingsSource:find('\n\tif IsLegacyReviewActive()', favorites, true))
 local last = assert(settingsSource:find('\n\t-- Recently Added Group checkbox', first, true))
@@ -332,4 +437,243 @@ check(#inline.allFrames == 5 and inline.allFrames[4].label == "SORT_TERTIARY_LAB
 inline.allFrames[5].setter("retail")
 check(friends.filterMode == "retail" and settings.inlineRefreshed, "visible QuickFilter applies its selection")
 check(inline.DB:Get("enableInGameGroup", false) == false, "QuickFilter unexpectedly changes In-Game group membership")
+-- Exercise the ordinary Settings overview with real row binding and mocked native widgets.
+do
+	local function noop() end
+	local Widget = {}
+	Widget.__index = Widget
+	for _, methodName in ipairs({
+		"SetPoint", "ClearAllPoints", "SetAllPoints", "SetJustifyH", "SetHeight", "SetWidth", "SetSize",
+		"SetTextColor", "SetColorTexture", "SetAlpha", "SetHighlightTexture", "SetWordWrap",
+		"EnableMouse", "RegisterForClicks", "RegisterForDrag", "SetEnabled", "SetAutoFocus", "SetFontObject", "SetTextInsets",
+	}) do Widget[methodName] = noop end
+	function Widget:SetText(value) self.text = value end
+	function Widget:GetText() return self.text end
+	function Widget:GetFontString() return self end
+	function Widget:GetStringWidth() return #tostring(self.text or "") end
+	function Widget:GetStringHeight() return 20 end
+	function Widget:GetParent() return self.parent end
+	function Widget:SetScript(key, callback) self.scripts[key] = callback end
+	function Widget:GetScript(key) return self.scripts[key] end
+	function Widget:GetHeight() return 30 end
+	function Widget:IsShown() return self.shown end
+	function Widget:GetChildren() return table.unpack(self.children or {}) end
+	function Widget:ClickText(text)
+		local callback
+		for _, child in ipairs(self.children or {}) do
+			if child.shown and child.text == text then
+				callback = child.scripts.OnClick
+				if callback then callback(child); return end
+			end
+		end
+		error("missing enabled action: " .. text)
+	end
+	function Widget:SetChecked(value) self.checked = value end
+	function Widget:GetChecked() return self.checked end
+	function Widget:Show() self.shown = true end
+	function Widget:Hide() self.shown = false end
+	function Widget:CreateFontString() return setmetatable({ scripts = {} }, Widget) end
+	Widget.CreateTexture = Widget.CreateFontString
+
+	local parent = setmetatable({ components = {} }, Widget)
+	local formatIcon = function(icon) return sharedFilterRegistry:FormatIcon(icon, 24) end
+	local owner = { internals = {} }
+	owner.internals.HideComponentList = function(tab)
+		for _, child in ipairs(tab.components) do child:Hide() end
+		tab.components = {}
+	end
+	function owner:GetFilterSortTabHost() return parent end
+	function owner:NotifyLegacyReviewTabBuilt() end
+	function owner:RequestFilterSortLayout() end
+	local entryA = { id = "a", name = "Alpha", icon = "a", visible = true }
+	local entryB = { id = "b", name = "Beta", icon = "b", visible = false, isCustom = true }
+	local entries = { entryA, entryB }
+	local changedId
+	local registry = {
+		NormalizeDB = noop,
+		GetQuickFilters = function() return entries end,
+		GetFilterFieldCatalog = function() return {} end,
+		GetSortFieldCatalog = function() return {} end,
+		FormatIcon = function(_, icon) return formatIcon(icon) end,
+		ResolveQuickFilter = function() return entries[1] end,
+		SetQuickFilterVisibility = function(_, id) changedId = id end,
+	}
+	local components = {
+
+		AnchorChain = noop,
+		GetActionButtonTemplate = function() return "TestButton" end,
+	}
+	local modulesForFilters = { Settings = owner, FilterSortRegistry = registry }
+	local bfl = { L = {}, UI = { CONSTANTS = {} }, SettingsComponents = components }
+	function bfl:GetModule(name) return modulesForFilters[name] end
+	local framesCreated = 0
+	local overviewEnv = setmetatable({
+		wipe = function(values) for key in pairs(values) do values[key] = nil end end,
+		unpack = table.unpack,
+		CreateFrame = function(_, _, widgetParent)
+			local widget = setmetatable({ parent = widgetParent, scripts = {}, shown = true }, Widget)
+			if widgetParent then
+				widgetParent.children = widgetParent.children or {}
+				table.insert(widgetParent.children, widget)
+			end
+			framesCreated = framesCreated + 1
+			return widget
+		end,
+	}, { __index = _G })
+	function components:CreateHeader(host) return self:BuildFrame("test-header", "Frame", nil, host) end
+	function components:CreateLabel(host) return self:BuildRegion("test-label", host, "FontString") end
+	function components:CreateButton(host, name, onClick)
+		local button = self:BuildFrame("test-action", "Button", nil, host)
+		button:SetText(name)
+		self:BindBuildScript(button, "OnClick", onClick)
+		return button
+	end
+	function components:CreateModernDropdown(host)
+		return self:BuildFrame("test-dropdown", "DropdownButton", nil, host)
+	end
+	assert(load(read("BetterFriendlist_Settings/Modules/ControlReuse.lua"), "Control reuse", "t", overviewEnv))(
+		"BetterFriendlist_Settings", { BFL = bfl })
+	assert(load(settingsSource, "Filter sorter overview", "t", overviewEnv))("BetterFriendlist_Settings", bfl)
+	function owner:EnsureFilterSortEditorPanel() end
+	owner:RefreshFilterSortTab()
+	local rows = parent.BFL_FilterSortEntryRows.default
+	local firstRow, secondRow = rows[1], rows[2]
+	check(firstRow.entryId == "a" and secondRow.entryId == "b", "initial filter row bindings")
+	for _, icon in ipairs({ "logo-wow-retail", "logo-wow-forever", "friends-status-online",
+		"Interface\\Icons\\INV_Misc_QuestionMark", 12345 }) do
+		entryA.icon = icon
+		owner:RefreshFilterSortTab()
+		check(firstRow.bflIconButton.icon.text == formatIcon(icon), "rebound row uses the shared menu icon formatter")
+	end
+	for i = 1, 100 do
+		entries = i % 2 == 1 and { entryB, entryA } or { entryA, entryB }
+		owner:RefreshFilterSortTab()
+		check(rows[1] == firstRow and rows[2] == secondRow and #rows == 2, "reorder reuses native filter rows")
+		check(firstRow.entryId == entries[1].id and firstRow.bflCheck:GetChecked() == entries[1].visible,
+			"reused filter rows show the current entry and toggle")
+	end
+	entries = { entryB }
+	owner:RefreshFilterSortTab()
+	firstRow.bflCheck.scripts.OnClick(firstRow.bflCheck)
+	check(changedId == "b", "rebound checkbox acts on the current filter")
+	check(not secondRow.shown and secondRow.entryId == nil and secondRow.bflCheck.scripts.OnClick == nil,
+		"a spare filter row releases content and actions while hidden")
+
+	local a = { type = "condition", field = "zone", op = "is", value = "Alpha" }
+	local b = { type = "condition", field = "zone", op = "is", value = "Beta" }
+	local ast = { type = "group", children = { a, b } }
+	local entryC = { id = "c", name = "Test sorter", icon = "c", isCustom = true }
+	local chain = { { field = "name", direction = "asc" }, { field = "level", direction = "desc" } }
+	overviewEnv.BetterFriendlistDB = {
+		customQuickFilters = { b = { ast = ast, name = "Beta" } },
+		customSorters = { c = { chain = chain, name = "Test sorter" } },
+	}
+	registry.GetFilterFieldCatalog = function() return { { id = "zone", type = "text" } } end
+	registry.GetSortFieldCatalog = function() return { { id = "name" }, { id = "level" } } end
+	registry.GetSorters = function() return { entryC } end
+	registry.ResolveSorter = function() return entryC end
+	registry.GetOperatorsForField = function() return { "is", "empty" } end
+	registry.CountQuickFilterMatches = function() return 0, 0 end
+	local writes = 0
+	function registry:UpdateCustomQuickFilter(id, patch)
+		check(id == "b" and patch.ast == ast, "save binds the current custom filter")
+		writes = writes + 1
+	end
+	function registry:UpdateCustomSorter(id, patch)
+		check(id == "c" and patch.chain == chain, "save binds the current sorter")
+		writes = writes + 1
+	end
+	function bfl.InitializeDropdown(widget, _, _, setter) widget.setter = setter end
+	function bfl.SetDropdownText(widget, value) widget:SetText(value) end
+	function bfl.FormatIcon() return "" end
+	function bfl:ForceRefreshFriendsList() end
+	local panel = overviewEnv.CreateFrame()
+	panel.Content = overviewEnv.CreateFrame(nil, nil, panel)
+	panel.title = panel:CreateFontString()
+	function owner:EnsureFilterSortEditorPanel() return panel end
+	parent.bflSelectedFilterId = "b"
+	owner:RefreshFilterSortTab()
+
+	local function row(role, n)
+		local slots = panel.Content.BFL_SettingsBuild.owners[panel.Content]
+		return slots[role .. "/"][n].widget
+	end
+	local first = row("condition", 1)
+	local spare = row("condition", 2)
+	local highWater = framesCreated
+	for i = 1, 50 do
+		first:ClickText("Down")
+		check(ast.children[1] == (i % 2 == 1 and b or a), "condition movement uses current position")
+		check(row("condition", 1) == first and framesCreated == highWater, "condition edits reuse native controls")
+	end
+	first:ClickText("X")
+	check(#ast.children == 1 and ast.children[1] == b, "deleting uses the current row binding")
+	check(not spare:IsShown(), "an old condition row is hidden")
+	check(next(spare.children[#spare.children].BFL_SettingsSlot.scripts) == nil, "retired condition actions release callbacks")
+	ast.children[2] = a
+	owner:RefreshFilterSortTab()
+	check(row("condition", 2) == spare and spare:IsShown() and framesCreated == highWater, "a regrown condition list reuses its spare")
+	parent.bflBuilderKind = "sorter"
+	owner:RefreshFilterSortTab()
+	first, spare = row("sort-step", 1), row("sort-step", 2)
+	highWater = framesCreated
+	for i = 1, 50 do
+		first:ClickText("Down")
+		check(chain[1].field == (i % 2 == 1 and "level" or "name"), "sorter movement uses current position")
+		check(row("sort-step", 1) == first and framesCreated == highWater, "sorter edits reuse native controls")
+	end
+	first:ClickText("X")
+	check(#chain == 1 and chain[1].field == "level" and not spare:IsShown() and writes == 102,
+		"sorting and deleting save once, and spare controls are hidden")
+
+	-- Blizzard's SetupMenu queries selected text synchronously, including on a
+	-- reused dropdown that has moved from a single-select to a multi-select slot.
+	local compatSource = read("Utils/ClassicCompat.lua")
+	local first = assert(compatSource:find("function Compat.InitializeMultiSelectDropdown(", 1, true))
+	local stop = assert(compatSource:find("\nend", first, true)) + #"\nend"
+	local compat = { IsModernDropdown = function() return true end, PrepareOwnedMenuDropdown = noop }
+	local compatEnv = setmetatable({ Compat = compat, SkinDropdownMenu = noop }, { __index = _G })
+	assert(load(compatSource:sub(first, stop - 1), "multi-select initialization", "t", compatEnv))()
+	local host = overviewEnv.CreateFrame()
+	local function defaultTranslator(selection) return selection.text end
+	local function CreateDropdown()
+		local dropdown = components:BuildFrame("font-dropdown", "DropdownButton", nil, host, nil, function()
+			local button = overviewEnv.CreateFrame(nil, nil, host)
+			button.selectionTranslator = defaultTranslator
+			function button:SetSelectionTranslator(translator) self.selectionTranslator = translator end
+			function button:SetSelectionText(selectionFunc) self.selectionFunc = selectionFunc end
+			function button:ClearMenuState() self.menuCleared = true end
+			function button:SetupMenu(callback)
+				local selections = {}
+				callback(self, { CreateCheckbox = function(_, text, selected)
+					if selected() then selections[#selections + 1] = { text = text } end
+				end })
+				self.setupText = self.selectionFunc and self.selectionFunc() or self.selectionTranslator(selections[1])
+			end
+			return button
+		end)
+		components:TrackBuiltDropdown(dropdown)
+		return dropdown
+	end
+	components:BeginControlBuild(host)
+	local dropdown = CreateDropdown()
+	dropdown:SetSelectionTranslator(function() return "old binding" end)
+	dropdown:SetSelectionText(function() return "old selection" end)
+	components:FinishControlBuild(host)
+	components:BeginControlBuild(host)
+	check(CreateDropdown() == dropdown, "group font dropdown reuses its native widget")
+	compat.InitializeMultiSelectDropdown(dropdown, { labels = { "Outline" }, values = { "outline" } },
+		function() return true end, noop, function() return "Outline" end)
+	check(dropdown.setupText == "Outline", "SetupMenu can translate selected items during the rebuild")
+	components:FinishControlBuild(host)
+	components:BeginControlBuild(host)
+	components:FinishControlBuild(host)
+	check(dropdown.menuCleared and dropdown.selectionFunc == nil and dropdown.selectionTranslator == defaultTranslator,
+		"a retired dropdown clears old selection bindings and keeps the template translator")
+	components:BeginControlBuild(host)
+	check(CreateDropdown() == dropdown and dropdown.selectionTranslator == defaultTranslator,
+		"rebinding after retirement still keeps the template translator")
+	components:FinishControlBuild(host)
+end
+
 io.write(string.format("PASS: Settings retirement, private dialog themes, Assist All and list icons (%d checks)\n",checks))

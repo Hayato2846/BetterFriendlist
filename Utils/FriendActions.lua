@@ -20,6 +20,30 @@ local function IsID(value)
 end
 
 -- Only copy readable identity fields. Roster records and row tables are pooled.
+local function CaptureBNetAccount(account, groupKey, friend)
+	local id = Read(account, "bnetAccountID")
+	if not IsID(id) then return end
+	local tag = Name(Read(account, "battleTag"))
+	if tag then return { kind = "bnet", id = id, tag = tag } end
+	if not (BFL.IsTitleFriend and BFL.IsTitleFriend(account)) then return end
+	local db = BFL:GetModule("DB")
+	if groupKey == nil and db and db.GetTitleFriendGroupActionKey then
+		groupKey = db:GetTitleFriendGroupActionKey("bnet_" .. id, Read(friend, "rawNote") or Read(account, "note"))
+	end
+	local titleNotes = BFL.TitleFriendNotes
+	if groupKey and titleNotes and titleNotes:IsEnabled() then return { kind = "bnet", id = id, groupKey = groupKey } end
+
+	-- Before enrollment or with BFL notes disabled, use the character's
+	-- identity. Forever character names are unique in their region.
+	local game = Read(account, "gameAccountInfo") or Read(friend, "gameAccountInfo")
+	local guid = Name(Read(game, "playerGuid"))
+	local name = BFL.IsForever and BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled()
+		and Name(Read(game, "characterName"))
+	if guid or name then return { kind = "bnet", id = id, guid = guid, name = name, title = true } end
+end
+
+Actions.CaptureBNetAccount = CaptureBNetAccount
+
 function Actions.Capture(friend, groupKey)
 	local captured = Read(friend, "bflFriendAction")
 	if captured ~= nil then return captured or nil end
@@ -30,26 +54,7 @@ function Actions.Capture(friend, groupKey)
 			return { kind = kind, name = name, guid = Name(Read(friend, "guid")) }
 		end
 	elseif kind == "bnet" then
-		local account = Read(friend, "accountInfo") or friend
-		local id = Read(account, "bnetAccountID")
-		if not IsID(id) then return end
-		local tag = Name(Read(account, "battleTag"))
-		if tag then return { kind = kind, id = id, tag = tag } end
-		if not (BFL.IsTitleFriend and BFL.IsTitleFriend(account)) then return end
-		local db = BFL:GetModule("DB")
-		if groupKey == nil and db and db.GetTitleFriendGroupActionKey then
-			groupKey = db:GetTitleFriendGroupActionKey("bnet_" .. id, Read(friend, "rawNote") or Read(account, "note"))
-		end
-		local titleNotes = BFL.TitleFriendNotes
-		if groupKey and titleNotes and titleNotes:IsEnabled() then return { kind = kind, id = id, groupKey = groupKey } end
-
-		-- Before enrollment or with BFL notes disabled, use the character's
-		-- identity. Forever character names are unique in their region.
-		local game = Read(account, "gameAccountInfo") or Read(friend, "gameAccountInfo")
-		local guid = Name(Read(game, "playerGuid"))
-		local name = BFL.IsForever and BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled()
-			and Name(Read(game, "characterName"))
-		if guid or name then return { kind = kind, id = id, guid = guid, name = name, title = true } end
+		return CaptureBNetAccount(Read(friend, "accountInfo") or friend, groupKey, friend)
 	end
 end
 

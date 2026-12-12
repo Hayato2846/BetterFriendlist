@@ -5,6 +5,7 @@ local FriendsList = BFL:RegisterModule("FriendsList", {})
 local L = BFL.L -- Localization table
 local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
 local EMPTY_TABLE = {}
+local ROSTER_REOPEN_SECONDS = 15
 if table.freeze then
 	table.freeze(EMPTY_TABLE)
 end
@@ -329,6 +330,8 @@ local isUpdatingFriendsList = false
 local hasPendingUpdate = false
 -- Declare before the OnShow callbacks so they read this local dirty flag.
 local needsRenderOnShow = true
+-- Reused scratch arrays for OptimizedGroupToggle.
+local _ogtItems, _ogtNewItems = {}, {}
 
 -- ========================================
 -- PERFY OPTIMIZATION (Phase 2A): Named Event Callbacks
@@ -430,43 +433,6 @@ local function EventCallback_BNetInviteRemoved()
 	BFL.FriendsList:ScheduleRefresh("bnet-invite", 0.05)
 end
 
-local function HookScript_OnFrameShow()
-	local self = BFL.FriendsList
-	local recentlyAdded = BFL:GetModule("RecentlyAdded")
-	if recentlyAdded and recentlyAdded.FlushSourceUpdates then
-		recentlyAdded:FlushSourceUpdates()
-	end
-	if BFL.IsForever and BFL.TitleFriendNotes then
-		BFL.TitleFriendNotes:ResumeProcessing()
-	end
-	-- CRITICAL FIX: Update layout immediately when shown
-	-- This ensures SearchBox appears instantly in Simple Mode,
-	-- instead of waiting for the threaded UpdateFriendsList -> RenderDisplay cycle
-	self:UpdateScrollBoxExtent()
-
-	if needsRenderOnShow then
-		-- BFL:DebugPrint("|cff00ffffFriendsList:|r Frame shown, dirty flag set - triggering refresh")
-		self:UpdateFriendsList()
-	end
-end
-
-local function HookScript_OnScrollFrameShow()
-	local self = BFL.FriendsList
-	-- Force layout here too, as switching tabs shows ScrollFrame
-	self:UpdateScrollBoxExtent()
-end
-
--- Bound method for UpdateSearchBoxWidth timer
-local function Timer_UpdateSearchBoxWidth()
-	if BFL.FriendsList and BFL.FriendsList.UpdateSearchBoxWidth then
-		BFL.FriendsList:UpdateSearchBoxWidth()
-	end
-	-- Also ensure extent is correct if frame wasn't ready
-	if BFL.FriendsList and BFL.FriendsList.UpdateScrollBoxExtent then
-		BFL.FriendsList:UpdateScrollBoxExtent()
-	end
-end
-
 -- Bound method for UpdateFriendsList throttle timer
 local function Timer_UpdateFriendsList()
 	if BFL.FriendsList then
@@ -478,6 +444,7 @@ end
 local RENDER_ONLY_REFRESH_REASONS = {
 	["friend-tags"] = true,
 	["friend-tags-assignment"] = true,
+	["group-order"] = true,
 	["native-friend-search"] = true,
 	["native-friend-search-release"] = true,
 	filter = true,
@@ -1004,16 +971,12 @@ local function AreSafeValuesEqual(left, right)
 end
 
 local function AreFriendTagsEqual(left, right)
-	if type(left) ~= "table" or type(right) ~= "table" then
-		return left == right
-	end
-	if #left ~= #right then
-		return false
-	end
+	if not FriendsList:IsReadableInviteRecord(left) or not FriendsList:IsReadableInviteRecord(right) then return nil end
+	if #left ~= #right then return false end
 	for index = 1, #left do
-		if left[index] ~= right[index] then
-			return false
-		end
+		local old, current = left[index], right[index]
+		if BFL:IsSecret(old) or BFL:IsSecret(current) then return nil end
+		if old ~= current then return false end
 	end
 	return true
 end
@@ -1035,7 +998,6 @@ local GAME_ACCOUNT_COMPARE_FIELDS = {
 	"realmID",
 	"hasRealmInfo",
 	"factionName",
-	"raceName",
 	"classID",
 	"className",
 	"classFilename",
@@ -1043,8 +1005,6 @@ local GAME_ACCOUNT_COMPARE_FIELDS = {
 	"characterLevel",
 	"richPresence",
 	"playerGuid",
-	"canSummon",
-	"hasFocus",
 	"regionID",
 	"isInCurrentRegion",
 	"timerunningSeasonID",
@@ -1052,31 +1012,106 @@ local GAME_ACCOUNT_COMPARE_FIELDS = {
 	"inviteRestriction",
 }
 
-local function AreGameAccountInfosEqual(left, right)
+local function AreGameAccountInfosEqual(left, right, keepRace)
+	if BFL:IsSecret(left) or BFL:IsSecret(right) then return false end
 	if type(left) ~= "table" or type(right) ~= "table" then
 		return left == right
 	end
+	if not FriendsList:IsReadableInviteRecord(left) or not FriendsList:IsReadableInviteRecord(right) then return false end
 	for _, fieldName in ipairs(GAME_ACCOUNT_COMPARE_FIELDS) do
 		if not AreSafeValuesEqual(left[fieldName], right[fieldName]) then
 			return false
 		end
 	end
-	return true
+	return not keepRace or AreSafeValuesEqual(left.raceName, right.raceName)
 end
 
-local function IsVisibleGameAccount(gameAccountInfo)
-	local clientProgram = gameAccountInfo and gameAccountInfo.clientProgram
-	return clientProgram ~= BNET_CLIENT_APP
-		and clientProgram ~= "CLNT"
-		and clientProgram ~= "BSAp"
+do
+	-- Array storage keeps one copy of the account data and a shared field map.
+	-- Missing values have a sentinel so nil and false keep their distinct meanings.
+	local missing = {}
+	local fields, slots = {}, {}
+	for _, field in ipairs(GAME_ACCOUNT_COMPARE_FIELDS) do fields[#fields + 1] = field end
+	fields[#fields + 1] = "bflRestriction"
+	fields[#fields + 1] = "bflIsInvitable"
+	fields[#fields + 1] = "raceName" -- Last slot, retained only for opted-in observation.
+	for slot, field in ipairs(fields) do slots[field] = slot end
+
+	local compact = {
+		__index = function(account, field)
+			local slot = slots[field]
+			local value = slot and rawget(account, slot)
+			if value ~= missing then return value end
+		end,
+	}
+
+	function FriendsList:IsCompactGameAccount(account)
+		return self:IsReadableInviteRecord(account) and getmetatable(account) == compact
+	end
+
+	local function Pack(self, account, keepRace, cache)
+		if not self:IsReadableInviteRecord(account) then return account end
+		local prior = cache[account]
+		if prior then return prior end
+		local packed, last = {}, 0
+		for slot = 1, keepRace and #fields or #fields - 1 do
+			local value = account[fields[slot]]
+			-- Preserve protected fields and their fail-closed behavior on the
+			-- exceptional path. They must not be used as table keys or compared.
+			if BFL:IsSecret(value) then return account end
+			if value ~= nil then
+				for gap = last + 1, slot - 1 do packed[gap] = missing end
+				packed[slot], last = value, slot
+			end
+		end
+		packed = setmetatable(packed, compact)
+		cache[account] = packed
+		return packed
+	end
+
+	local function PackList(self, list, keepRace, cache)
+		for index, account in ipairs(list or EMPTY_TABLE) do
+			list[index] = Pack(self, account, keepRace, cache)
+		end
+	end
+
+	function FriendsList:CompactRosterGameAccounts(friend, keepRace, cache)
+		local selected = friend.gameAccountInfo
+		local focused = friend.originalGameAccountInfo or selected
+		local focusedSource = focused
+		local id = self:GetReadableInviteField(focused, "gameAccountID")
+		if type(id) == "number" and id > 0 then
+			for _, account in ipairs(friend.gameAccounts or friend.invitableAccounts or EMPTY_TABLE) do
+				if self:GetReadableInviteField(account, "gameAccountID") == id
+					and AreGameAccountInfosEqual(focused, account, keepRace) then
+					focusedSource = account
+					break
+				end
+			end
+		end
+
+		local packedFocus = Pack(self, focusedSource, keepRace, cache)
+		if friend.originalGameAccountInfo then friend.originalGameAccountInfo = packedFocus end
+		if friend.knownCharacterPrimary then friend.knownCharacterPrimary = packedFocus end
+		if not BFL:IsSecret(selected) and not BFL:IsSecret(focused) and selected == focused then
+			friend.gameAccountInfo = packedFocus
+		else
+			friend.gameAccountInfo = Pack(self, selected, keepRace, cache)
+		end
+		PackList(self, friend.gameAccounts, keepRace, cache)
+		PackList(self, friend.invitableAccounts, keepRace, cache)
+		wipe(cache)
+	end
+end
+
+local function IsVisibleGameAccount(client)
+	return client ~= BNET_CLIENT_APP and client ~= "CLNT" and client ~= "BSAp"
 end
 
 local function FindGameAccountByID(gameAccounts, gameAccountID)
-	if type(gameAccounts) ~= "table" then
-		return nil
-	end
+	if not FriendsList:IsReadableInviteRecord(gameAccounts) then return nil end
 	for _, gameAccountInfo in ipairs(gameAccounts) do
-		if gameAccountInfo.gameAccountID == gameAccountID then
+		if FriendsList:GetReadableInviteField(gameAccountInfo, "gameAccountID") == gameAccountID then
 			return gameAccountInfo
 		end
 	end
@@ -1389,18 +1424,6 @@ end
 local function ClearGroupHeaderTextRetry(button)
 	button._deferredHeaderUpdateCallback = nil
 	button._deferredHeaderUpdateElementData = nil
-end
-
-function FriendsList:GetCenteredGroupHeaderWidth(button)
-	if button._bflTagHeaderWidth then
-		return button._bflTagHeaderWidth
-	end
-	local fs = GetGroupHeaderFontString(button)
-	local width = fs and fs:GetStringWidth() or 0
-	if button.CountText and button.CountText:IsShown() then
-		width = width + GROUP_HEADER_TEXT_GAP + (button.CountText:GetStringWidth() or 0)
-	end
-	return width
 end
 
 local function ApplyModernGroupCollapseButton(button, collapsed, showArrow, arrowAlign, textAlign, color)
@@ -1825,12 +1848,15 @@ local function GetItemHeight(item, isCompactMode, nameSize, infoSize, self, info
 		local minimumHeight = isCompactMode and COMPACT_ROW_MINIMUM or (isModern and MODERN_ROW_MINIMUM or LEGACY_ROW_MINIMUM)
 
 		if self then
-			local line1Text = friend and friend._cache_text_line1
-			if friend and not line1Text and self.GetFormattedButtonText then
-				line1Text = self:GetFormattedButtonText(friend)
+			local formatted = self.formattedButtonText and self.formattedButtonText[friend]
+			local line1Text, line1BaseText, line1SuffixText
+			if formatted then
+				line1Text, line1BaseText, line1SuffixText = formatted.line1, formatted.base, formatted.suffix
+			elseif friend and self.GetFormattedButtonText then
+				local unneededLine2
+				line1Text, unneededLine2, line1BaseText, line1SuffixText = self:GetFormattedButtonText(friend)
 			end
-			local line1BaseText = friend and friend._cache_text_line1_base or line1Text or ""
-			local line1SuffixText = friend and friend._cache_text_line1_suffix or ""
+			line1BaseText, line1SuffixText = line1BaseText or line1Text or "", line1SuffixText or ""
 			local showFavIcon = friend
 				and (friend.type == "bnet")
 				and friend.isFavorite
@@ -1918,53 +1944,6 @@ end
 -- ========================================
 -- ScrollBox/DataProvider Functions (NEW - Phase 1)
 -- ========================================
-
--- Build DataProvider for ScrollBox system (replaces BuildDisplayList logic)
--- Returns a DataProvider object with elementData for each button
--- Build Display List (Optimization: Returns simplified table instead of DataProvider)
--- This allows for diffing before committing to ScrollBox
-local function AcquireDisplayBuildList(self)
-	if not BFL.HasModernScrollBox then
-		return {}
-	end
-	local displayList = self.inactiveDisplayBuildList
-	if not displayList or displayList == self.activeProviderDisplayList then
-		displayList = self.cachedDisplayList
-		if displayList == self.activeProviderDisplayList then
-			displayList = nil
-		end
-	end
-	displayList = displayList or {}
-	local pool = displayList._bflEntryPool
-	if type(pool) ~= "table" then
-		pool = {}
-		displayList._bflEntryPool = pool
-	end
-	for index = #displayList, 1, -1 do
-		local entry = displayList[index]
-		displayList[index] = nil
-		if type(entry) == "table" then
-			for key in pairs(entry) do
-				entry[key] = nil
-			end
-			pool[#pool + 1] = entry
-		end
-	end
-	return displayList
-end
-
-local function AppendDisplayBuildEntry(displayList)
-	local pool = displayList._bflEntryPool
-	local entry
-	if pool and #pool > 0 then
-		entry = pool[#pool]
-		pool[#pool] = nil
-	else
-		entry = {}
-	end
-	displayList[#displayList + 1] = entry
-	return entry
-end
 
 function FriendsList:AppendDynamicTagGroups(tags, virtualTagGroupByTagId, groupedFriends, assignedGroups, friendGroupIds, prioritize, rank)
 	local highest
@@ -2070,903 +2049,24 @@ function FriendsList:GetRosterDisplayGroupContext(db)
 	return self:CreateDisplayGroupContext(db, friendGroups), { friendGroups.favorites, friendGroups.nogroup }
 end
 
-local function BuildDisplayList(self)
-	-- PERFY OPTIMIZATION (Phase 2B): Input Version Tracking
-	-- Skip expensive rebuild if inputs unchanged (600+ friends = 600+ operations!)
-	local numInvitesForSignature
-	if BFL.MockFriendInvites and BFL.MockFriendInvites.enabled then
-		numInvitesForSignature = #BFL.MockFriendInvites.invites
-	else
-		numInvitesForSignature = (BNGetNumFriendInvites and BNGetNumFriendInvites()) or 0
-	end
-
-	local invitesCollapsed = GetCVarBool("friendInvitesCollapsed") and 1 or 0
-	local buttonWidthForSignature = math.floor((self:GetButtonWidth() or 0) + 0.5)
-	local FriendTags = BFL:GetModule("FriendTags")
-	local friendTagsDefinitionVersion = FriendTags and FriendTags.GetDefinitionVersion and FriendTags:GetDefinitionVersion()
-		or BFL.FriendTagsVersion
-		or 0
-	local friendTagsEnabled = FriendTags
-		and FriendTags.IsEnabled
-		and FriendTags:IsEnabled()
-	local enableDynamicTagGroups = friendTagsEnabled
-		and FriendTags.GetSetting
-		and FriendTags:GetSetting("enableDynamicTagGroups", false) == true
-	local tagAssignmentsAffectDisplay = (self.searchText or "") ~= "" or enableDynamicTagGroups == true
-	local QuickFilters = BFL:GetModule("QuickFilters")
-	if not tagAssignmentsAffectDisplay and QuickFilters and QuickFilters.GetActiveTagFilterDefinitions then
-		local activeTagFilters = QuickFilters:GetActiveTagFilterDefinitions()
-		tagAssignmentsAffectDisplay = #activeTagFilters > 0
-	end
-	local Registry = GetFilterSortRegistry()
-	if not tagAssignmentsAffectDisplay and Registry and Registry.ResolveQuickFilter then
-		local resolvedFilter = Registry:ResolveQuickFilter(self.filterMode or "all", true)
-		tagAssignmentsAffectDisplay = resolvedFilter and resolvedFilter.isCustom == true
-	end
-	if
-		not tagAssignmentsAffectDisplay
-		and not (self.settingsCache and self.settingsCache.infoDisabled)
-		and FriendTags
-		and FriendTags.CanDisplayTags
-		and FriendTags:CanDisplayTags("row")
-	then
-		tagAssignmentsAffectDisplay = true
-	end
-	local friendTagsAssignmentVersion = tagAssignmentsAffectDisplay
-		and FriendTags
-		and FriendTags.GetAssignmentVersion
-		and FriendTags:GetAssignmentVersion()
-		or 0
-	local friendsVersion = BFL.FriendsListVersion or 0
-	local settingsVersion = BFL.SettingsVersion or 0
-	local streamerModeActive = BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true or false
-	local registryVersion = BFL.FilterSortRegistryVersion or 0
-	local filterMode = self.filterMode or "all"
-	local searchText = self.searchText or ""
-	local knownCharactersVersion = searchText ~= "" and (BFL.KnownCharactersSearchVersion or 0) or 0
-	local inputs = self.lastBuildInputs
-	if
-		self.lastBuildSignature ~= nil
-		and inputs
-		and inputs.friendsVersion == friendsVersion
-		and inputs.settingsVersion == settingsVersion
-		and inputs.streamerModeActive == streamerModeActive
-		and inputs.friendTagsDefinitionVersion == friendTagsDefinitionVersion
-		and inputs.friendTagsAssignmentVersion == friendTagsAssignmentVersion
-		and inputs.registryVersion == registryVersion
-		and inputs.filterMode == filterMode
-		and inputs.searchText == searchText
-		and inputs.knownCharactersVersion == knownCharactersVersion
-		and inputs.buttonWidth == buttonWidthForSignature
-		and inputs.numInvites == numInvitesForSignature
-		and inputs.invitesCollapsed == invitesCollapsed
-		and self.cachedDisplayList
-	then
-		-- BFL:DebugPrint("|cff00ff00BuildDisplayList:|r Cache HIT (inputs unchanged)")
-		self.groupedFriends = self.cachedGroupedFriends or self.groupedFriends or {}
-		return self.cachedDisplayList, true -- cacheHit flag
-	end
-
-	-- BFL:DebugPrint("|cffff8800BuildDisplayList:|r Cache MISS (rebuilding)")
-	local displayList = AcquireDisplayBuildList(self)
-
-	-- Optimization: SyncGroups removed (Called by UpdateFriendsList before Render)
-	-- self:SyncGroups()
-
-	-- Get DB
-	local DB = GetDB()
-	if not DB then
-		return displayList -- Return empty list if DB missing
-	end
-
-	local context, orderedGroups = self:GetRosterDisplayGroupContext(DB)
-	local displayGroups = context.groups
-
-	-- Feature: Embedded Search Box (Simple Mode)
-	-- REFACTORED (Phase 21): Use Persistent SearchBox instead of ScrollBox row
-	-- Logic moved to UpdateLayout / UpdateScrollBoxExtent
-	-- local simpleMode = DB:Get("simpleMode", false)
-	-- local showSearch = DB:Get("simpleModeShowSearch", true)
-
-	-- if simpleMode and showSearch then
-	-- 	table.insert(displayList, {
-	-- 		buttonType = BUTTON_TYPE_SEARCH,
-	-- 		searchText = self.searchText or ""
-	-- 	})
-	-- end
-
-	-- Legacy keeps friend requests inline. Retail Modern owns a separate request provider.
-	local numInvites = numInvitesForSignature
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	local showInvitesInline = not FriendsUI or FriendsUI:ShouldShowInvitesInline()
-
-	if showInvitesInline and numInvites and numInvites > 0 then
-		local inviteHeader = AppendDisplayBuildEntry(displayList)
-		inviteHeader.buttonType = BUTTON_TYPE_INVITE_HEADER
-		inviteHeader.count = numInvites
-
-		if not GetCVarBool("friendInvitesCollapsed") then
-			for i = 1, numInvites do
-				local invite = AppendDisplayBuildEntry(displayList)
-				invite.buttonType = BUTTON_TYPE_INVITE
-				invite.inviteIndex = i
-			end
-
-			-- Add divider if there are friends below
-			if #self.friendsList > 0 then
-				AppendDisplayBuildEntry(displayList).buttonType = BUTTON_TYPE_DIVIDER
-			end
-		end
-	end
-
-	-- Resolve placement once per friend, before filters and collapse state are applied.
-	local groupedFriends, totalGroupCounts, onlineGroupCounts = { nogroup = {} }, {}, {}
-	for groupId in pairs(displayGroups) do groupedFriends[groupId] = {} end
-
-	local friendGroupIds, assignedGroups = {}, {}
-	for _, friend in ipairs(self.friendsList) do
-		self:CollectDisplayGroups(friend, context, friendGroupIds, assignedGroups)
-		local passesFilters = self:PassesFilters(friend)
-		for _, groupId in ipairs(friendGroupIds) do
-			totalGroupCounts[groupId] = (totalGroupCounts[groupId] or 0) + 1
-			if friend.connected then onlineGroupCounts[groupId] = (onlineGroupCounts[groupId] or 0) + 1 end
-			if passesFilters then table.insert(groupedFriends[groupId], friend) end
-		end
-	end
-
-	local hasActiveFilter = filterMode ~= "all" or searchText ~= ""
-	local hideGroupsWithoutOnline = self.settingsCache.hideEmptyGroups
-		and not (Registry and Registry:KeepsOfflineGroupMatches(filterMode))
-
-	local tableView = BFL:GetModule("TableView")
-	-- Groups share the same roster records during a single display build.
-	local friendSortKeys = tableView and tableView:IsActive() and {}
-	for _, groupData in ipairs(orderedGroups) do
-		local groupFriends = groupedFriends[groupData.id]
-		if groupFriends then
-			if friendSortKeys then tableView:Sort("friends", groupFriends, groupData.id, nil, friendSortKeys) end
-			local shouldSkip = false
-			if #groupFriends == 0 then
-				shouldSkip = hasActiveFilter or hideGroupsWithoutOnline or groupData.virtualTagGroup or groupData.ruleset
-			elseif hideGroupsWithoutOnline then
-				shouldSkip = true
-				for _, friend in ipairs(groupFriends) do
-					if friend.connected then
-						shouldSkip = false
-						break
-					end
-				end
-			end
-
-			if not shouldSkip then
-				-- Add group header
-				local groupHeader = AppendDisplayBuildEntry(displayList)
-				groupHeader.buttonType = BUTTON_TYPE_GROUP_HEADER
-				groupHeader.groupId = groupData.id
-				groupHeader.name = groupData.name
-				groupHeader.count = #groupFriends
-				groupHeader.totalCount = totalGroupCounts[groupData.id] or 0
-				groupHeader.onlineCount = onlineGroupCounts[groupData.id] or 0
-				groupHeader.onlineOnly = groupData.onlineOnly
-				groupHeader.collapsed = groupData.collapsed
-				groupHeader.ruleset = groupData.ruleset
-				groupHeader.virtualTagGroup = groupData.virtualTagGroup
-				groupHeader.tagId = groupData.tagId
-				groupHeader.tagProfile = groupData.tagProfile
-
-				-- Add friends if not collapsed
-				if not groupData.collapsed then
-					for _, friend in ipairs(groupFriends) do
-						local friendEntry = AppendDisplayBuildEntry(displayList)
-						friendEntry.buttonType = BUTTON_TYPE_FRIEND
-						friendEntry.friend = friend
-						friendEntry.groupId = groupData.id
-						friendEntry._hasMultiAccountRow = ShouldShowMultiAccountRow(self, friend)
-					end
-				end
-			end
-		end
-	end
-
-	-- PERFY OPTIMIZATION (Phase 2B): Cache built display list
-	inputs = inputs or {}
-	inputs.friendsVersion = friendsVersion
-	inputs.settingsVersion = settingsVersion
-	inputs.streamerModeActive = streamerModeActive
-	inputs.friendTagsDefinitionVersion = friendTagsDefinitionVersion
-	inputs.friendTagsAssignmentVersion = friendTagsAssignmentVersion
-	inputs.registryVersion = registryVersion
-	inputs.filterMode = filterMode
-	inputs.searchText = searchText
-	inputs.knownCharactersVersion = knownCharactersVersion
-	inputs.buttonWidth = buttonWidthForSignature
-	inputs.numInvites = numInvitesForSignature
-	inputs.invitesCollapsed = invitesCollapsed
-	self.lastBuildInputs = inputs
-	self.lastBuildSignature = true
-	self.cachedDisplayList = displayList
-	self.groupedFriends = groupedFriends
-	self.cachedGroupedFriends = groupedFriends
-
-	return displayList
-end
-
--- Create element factory for ScrollBox button creation
--- Returns a factory function that creates buttons based on elementData.buttonType
-local function CreateElementFactory(friendsList) -- Capture friendsList reference in closure
-	local self = friendsList
-
-	-- Pre-define initializers to avoid closure allocation per row (Phase 9.3 Optimization)
-	local function InitInviteHeader(button, data)
-		self:UpdateInviteHeaderButton(button, data)
-	end
-
-	local function InitInviteButton(button, data)
-		self:UpdateInviteButton(button, data)
-	end
-
-	local function InitGroupHeader(button, data)
-		self:UpdateGroupHeaderButton(button, data)
-	end
-
-	-- REFACTORED (Phase 21): Removed InitSearchBox - using Persistent Frame
-	-- local function InitSearchBox(frame, data) ... end
-
-	local function InitFriendButton(button, data)
-		local tableView = BFL:GetModule("TableView")
-		if self.sampleTableHost then
-			tableView:RenderSettingsSampleRow(self, button, data)
-			return
-		end
-		if tableView and tableView:IsActive() and not self.settingsSample then
-			button:RegisterForDrag("LeftButton")
-			button:SetScript("OnDragStart", Button_OnDragStart)
-			button:SetScript("OnDragStop", Button_OnDragStop)
-			tableView:UpdateFriendRow(self, button, data)
-			return
-		end
-		-- One-time setup for recycled buttons (Phase 5 Optimization)
-		if not button.initialized then
-			-- Create drag overlay
-			if not button.dragOverlay then
-				local dragOverlay = button:CreateTexture(nil, "OVERLAY")
-				dragOverlay:SetAllPoints()
-				dragOverlay:SetColorTexture(1.0, 0.843, 0.0, 0.5) -- Gold with 50% alpha
-				dragOverlay:SetBlendMode("ADD")
-				dragOverlay:Hide()
-				button.dragOverlay = dragOverlay
-			end
-
-			-- Modern SocialUI cards own Blizzard's native
-			-- friends-card-selected highlight. Keep the old QuestLog texture
-			-- strictly for templates that do not provide one.
-			if not button.selectionHighlight and not button.highlight then
-				local selectionHighlight = button:CreateTexture(nil, "BACKGROUND")
-				selectionHighlight:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
-				selectionHighlight:SetBlendMode("ADD")
-				selectionHighlight:SetAllPoints()
-				selectionHighlight:SetVertexColor(0.510, 0.773, 1.0, 0.5)
-				selectionHighlight:Hide()
-				button.selectionHighlight = selectionHighlight
-			end
-
-			-- Create favorite icon (Phase 5 Optimization: Static Init)
-			if not button.favoriteIcon then
-				button.favoriteIcon = button:CreateTexture(nil, "OVERLAY")
-				button.favoriteIcon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\star")
-				button.favoriteIcon:Hide()
-			end
-
-			if not button.gameAccountBadge then
-				local badge = self:CreateGameAccountBadge(button)
-				button.gameAccountBadge = badge
-				button.gameAccountBadgeBg = badge.gameAccountBadgeBg
-				button.gameAccountBadgeText = badge.gameAccountBadgeText
-			end
-
-			-- Dedicated multi-account row (icons + names)
-			if not button.multiAccountRow then
-				local row = CreateFrame("Frame", nil, button)
-				row:SetHeight(14)
-				row:Hide()
-				row.entries = {}
-
-				for i = 1, MAX_MULTI_ACCOUNT_ROW_ENTRIES do
-					local entry = CreateFrame("Frame", nil, row)
-					entry:SetHeight(14)
-					entry.icon = entry:CreateTexture(nil, "ARTWORK")
-					entry.icon:SetSize(12, 12)
-					entry.icon:SetPoint("LEFT", entry, "LEFT", 0, 0)
-					entry.text = entry:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontSmall")
-					entry.text:SetJustifyH("LEFT")
-					entry.text:SetWordWrap(false)
-					entry.text:SetPoint("LEFT", entry.icon, "RIGHT", 4, 0)
-					row.entries[i] = entry
-				end
-
-				row.remainderText = row:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontSmall")
-				row.remainderText:SetJustifyH("LEFT")
-
-				button.multiAccountRow = row
-			end
-
-			local TagChips = BFL:GetModule("TagChips")
-			if TagChips and TagChips.EnsureRow then
-				TagChips:EnsureRow(button)
-			end
-
-			-- Clickable overlay on game icon for switching preferred game account
-			if not self.settingsSample and not button.gameIconOverlay then
-				local overlay = CreateFrame("Button", nil, button)
-				overlay.BFL_DarkInvisibleOverlayButton = true
-				overlay:SetSize(28, 28)
-				overlay:Hide()
-				overlay:SetScript("OnClick", function(self)
-					local FL = BFL:GetModule("FriendsList")
-					if FL and self.friendData then
-						FL:ShowGameAccountPicker(self, self.friendData)
-					end
-				end)
-				overlay:SetScript("OnEnter", function(self)
-					if self.friendData and self.friendData.gameAccounts and #self.friendData.gameAccounts > 1 then
-						BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-						BFL_Tooltip:SetText((L and L.MENU_SWITCH_GAME_ACCOUNT) or "Switch Game Account", 1, 1, 1)
-						BFL_Tooltip:Show()
-					end
-				end)
-				overlay:SetScript("OnLeave", function()
-					BFL_Tooltip:Hide()
-				end)
-				button.gameIconOverlay = overlay
-			end
-			if not self.settingsSample then
-				button.gameIconOverlay.BFL_DarkInvisibleOverlayButton = true
-				button:RegisterForDrag("LeftButton")
-				button:SetScript("OnDragStart", Button_OnDragStart)
-				button:SetScript("OnDragStop", Button_OnDragStop)
-				button:HookScript("OnHide", FriendsList.CancelFriendDrag)
-			end
-
-			-- PERFY OPTIMIZATION (Phase 2A): Use pre-defined handler
-			-- FIX: Responsive Layout (Phase 28)
-			-- Ensure text width updates when button width changes (e.g. resizing frame)
-			if not button.resizeHooked then
-				button:SetScript("OnSizeChanged", FriendButton_OnSizeChanged)
-				button.resizeHooked = true
-			end
-
-			button.initialized = true
-		end
-
-		self:UpdateFriendButton(button, data)
-	end
-
-	return function(factory, elementData)
-		local buttonType = elementData.buttonType
-		local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-		local modern = FriendsUI and FriendsUI:IsModernActive()
-
-		if buttonType == BUTTON_TYPE_DIVIDER then
-			factory("BetterFriendsDividerTemplate")
-		elseif buttonType == BUTTON_TYPE_INVITE_HEADER then
-			factory("BFL_FriendInviteHeaderTemplate", InitInviteHeader)
-		elseif buttonType == BUTTON_TYPE_INVITE then
-			factory("BFL_FriendInviteButtonTemplate", InitInviteButton)
-		elseif buttonType == BUTTON_TYPE_GROUP_HEADER then
-			factory(modern and "BFLModernGroupHeaderTemplate" or "BetterFriendsGroupHeaderTemplate", InitGroupHeader)
-
-		-- elseif buttonType == BUTTON_TYPE_SEARCH then
-		-- 	factory("BetterFriendsSearchBoxTemplate", InitSearchBox)
-		else -- BUTTON_TYPE_FRIEND
-			local tableView = BFL:GetModule("TableView")
-			local template = modern and "BFLModernFriendCardTemplate" or "BetterFriendsListButtonTemplate"
-			if self.sampleTableHost then
-				template = "BFLModernSocialCardSurfaceTemplate"
-			elseif not self.settingsSample and tableView and tableView:IsActive() then
-				template = "BFLTableFriendRowTemplate"
-			end
-			factory(template, InitFriendButton)
-		end
-	end
-end
-
--- Create extent calculator for dynamic button heights
--- Returns a function that calculates height based on elementData.buttonType
-local function CreateExtentCalculator(self)
-	-- PERFY OPTIMIZATION: Direct cache access (no DB dependency in closure)
-	return function(dataIndex, elementData)
-		local isCompactMode = self.settingsCache.compactMode or false
-		local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-		local modern = FriendsUI and FriendsUI:IsModernActive()
-		-- Fix #35/#40: Get font sizes from settings cache for dynamic row height
-		local nameSize = self.settingsCache.fontSizeFriendName or 12
-		local infoSize = self.settingsCache.fontSizeFriendInfo or 10
-
-		if elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
-			return modern and 24 or 22
-		elseif elementData.buttonType == BUTTON_TYPE_INVITE_HEADER then
-			return 22
-		elseif elementData.buttonType == BUTTON_TYPE_INVITE then
-			return 34
-		elseif elementData.buttonType == BUTTON_TYPE_DIVIDER then
-			return 8
-		elseif elementData.buttonType == BUTTON_TYPE_SEARCH then
-			return 30
-		elseif elementData.buttonType == BUTTON_TYPE_FRIEND then
-			local height = GetItemHeight(
-				elementData,
-				isCompactMode,
-				nameSize,
-				infoSize,
-				self,
-				self.settingsCache and self.settingsCache.infoDisabled,
-				modern
-			)
-			elementData._bflCalculatedHeight = height
-			return height
-		else
-			return 34
-		end
-	end
-end
-
--- ========================================
--- Settings examples share the list's factory, extent calculation and renderer.
--- Their receiver owns its measurements, selection and text caches.
-function FriendsList:CreateSettingsSampleContext(parent)
-	local tags = BFL:GetModule("TagChips")
-	local context = setmetatable({
-		settingsSample = true,
-		settingsSampleParent = parent,
-		sampleFrames = {},
-		settingsCache = {},
-		settingsCacheVersion = false,
-		fontCache = {},
-		fontCacheVersion = 0,
-		nameMeasure = false,
-		displayNameCache = {},
-		tagChips = tags and setmetatable({}, { __index = tags }),
-		GetButtonWidth = function(self) return self.sampleWidth end,
-	}, { __index = self })
-	context.factory = CreateElementFactory(context)
-	context.extent = CreateExtentCalculator(context)
-	return context
-end
-
-function FriendsList:GetSettingsSampleRowHeight(index, data, width)
-	self.sampleWidth = width
-	self:UpdateFontCache()
-	self:UpdateSettingsCache()
-	data.buttonType = data.friend and BUTTON_TYPE_FRIEND or BUTTON_TYPE_GROUP_HEADER
-	local tableView = BFL:GetModule("TableView")
-	self.sampleTableHost = tableView and tableView:IsActive() and tableView:CreateSettingsSampleHost(self, width) or nil
-	if self.sampleTableHost and data.friend then
-		return tableView:GetRowHeight("friends", data.friend, width, self.sampleTableHost.geometry, nil, data.groupId, nil, self)
-	end
-	return self.extent(index, data)
-end
-
-function FriendsList:RenderSettingsSample(parent, widgets, index, data, width)
-	local height = self:GetSettingsSampleRowHeight(index, data, width)
-	self.factory(function(template, initialize)
-		local frames = self.sampleFrames[index]
-		if not frames then
-			frames = {}
-			self.sampleFrames[index] = frames
-		end
-		local previous = widgets[index]
-		if previous and previous.sampleTemplate ~= template then
-			previous:Hide()
-			previous:ClearAllPoints()
-			previous.elementData = nil
-			previous.friendData = nil
-		end
-		local frame = frames[template]
-		if not frame then
-			frame = CreateFrame("Button", nil, parent, template)
-			frame.sampleTemplate = template
-			frames[template] = frame
-			-- XML templates carry production handlers even on a fresh frame.
-			for _, target in pairs({ row = frame, invite = frame.travelPassButton, collapse = frame.CollapseButton }) do
-				for _, script in ipairs({ "OnClick", "OnDoubleClick", "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
-					target:SetScript(script, nil)
-				end
-				target:EnableMouse(false)
-			end
-		end
-		widgets[index] = frame
-		frame:SetWidth(width)
-		frame:SetHeight(height)
-		initialize(frame, data)
-	end, data)
-	return widgets[index]
-end
-
 -- Responsive ScrollBox Functions (Phase 3)
 -- ========================================
 
 -- Update SearchBox visibility and anchors (Phase 22 Fix)
-function FriendsList:UpdateSearchBoxState()
-	if BFL.NativeFriendsSearch then BFL.NativeFriendsSearch:QueueLayout() end
-	local frame = BetterFriendsFrame
-	if not frame or not frame.ScrollFrame then
-		return
-	end
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	if FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() then
-		-- Modern section selection owns its geometry. RenderDisplay reaches this
-		-- helper on every refresh, so applying the entire layout here caused a
-		-- redundant theme/layout pass even when the section did not change.
-		return
-	end
-
-	-- CRITICAL: Refresh cache before reading simpleMode to prevent stale state
-	-- when called from OnSimpleModeChanged before ForceRefreshFriendsList has run
-	self:UpdateSettingsCache()
-
-	-- PERFY OPTIMIZATION: Direct cache access
-	local simpleMode = self.settingsCache.simpleMode or false
-	local showSearch = self.settingsCache.simpleModeShowSearch
-	if showSearch == nil then
-		showSearch = true
-	end
-	local titleContainer = frame.TitleContainer
-	if titleContainer then
-		-- ButtonFrameTemplate reserves a portrait-sized title inset. Simple mode
-		-- hides that portrait, so use Blizzard's no-portrait title bounds instead.
-		titleContainer:ClearAllPoints()
-		titleContainer:SetPoint("TOPLEFT", frame, "TOPLEFT", simpleMode and 30 or 58, -1)
-		titleContainer:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -24, -1)
-	end
-	local searchBox = frame.FriendsTabHeader and frame.FriendsTabHeader.SearchBox
-	local scrollFrame = frame.ScrollFrame
-
-	-- Check if we are on the Contacts bottom tab (which hosts Friends, Recent Allies, RAF)
-	local isContactsTab = (PanelTemplates_GetSelectedTab(frame) or 1) == 1
-
-	-- Relaxed check: If the scroll frame is shown, we are definitely on the contacts tab
-	-- This fixes Scenario 3 where toggling simpleMode hides variable elements
-	if scrollFrame and scrollFrame:IsShown() then
-		isContactsTab = true
-	end
-
-	-- Check which top tab is active (1=Friends, 2=Recent Allies, 3=RAF)
-	local activeTopTab = 1
-	if frame.FriendsTabHeader then
-		activeTopTab = PanelTemplates_GetSelectedTab(frame.FriendsTabHeader) or 1
-	end
-	local isFriendsTopTab = (activeTopTab == 1)
-
-	if simpleMode then
-		if showSearch and searchBox then
-			-- Persistent SearchBox Mode (Simple Mode - SHOW)
-			-- We reparent to the main frame to keep it visible even when TabHeader is hidden
-			searchBox:SetParent(frame)
-			searchBox:ClearAllPoints()
-
-			-- Shifted 2px to the right to correct centering (Left: 8, Right: -4)
-			-- Adjusted (Phase 29): Reduced top padding (-5 -> -2) to reduce "air" above
-			-- Adjusted (Phase 30): Optimized Simple Mode spacing based on user feedback
-			searchBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 8, -1)
-			-- Adjusted (Phase 31): Extended width to right edge (was -4)
-			searchBox:SetPoint("TOPRIGHT", frame.Inset, "TOPRIGHT", -1, -1)
-
-			searchBox:SetWidth(0) -- Let anchors decide width
-			-- Adjusted (Phase 30): Reduced height (28 -> 22) for tighter layout
-			-- Note: SearchBoxTemplate textures might clip if too small, but 22 is usually safe for standard fonts.
-			searchBox:SetHeight(22)
-			searchBox:SetFrameLevel(frame:GetFrameLevel() + 20)
-
-			-- Show SearchBox on any Contacts sub-tab (Friends, Recent Allies, RAF)
-			if isContactsTab then
-				searchBox:Show()
-			else
-				searchBox:Hide()
-			end
-
-			-- Push ScrollFrame down only on Friends top tab (scrollFrame is Friends-specific)
-			if isFriendsTopTab then
-				-- Adjusted (Phase 30): Maximum tightness (-25 -> -22)
-				scrollFrame:ClearAllPoints()
-				scrollFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 4, -22)
-				scrollFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -22, 2)
-			end
-
-			-- Push content frames for tabs 2/3 down to make room for SearchBox
-			if frame.RecentAlliesFrame then
-				frame.RecentAlliesFrame:ClearAllPoints()
-				frame.RecentAlliesFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 3, -22)
-				frame.RecentAlliesFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -3, 2)
-			end
-			if frame.RecruitAFriendFrame then
-				frame.RecruitAFriendFrame:ClearAllPoints()
-				frame.RecruitAFriendFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 0, -22)
-				frame.RecruitAFriendFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", 0, 0)
-			end
-		elseif searchBox then
-			-- Persistent SearchBox Mode (Simple Mode - HIDE)
-			searchBox:Hide()
-
-			-- Reset ScrollFrame to top
-			scrollFrame:ClearAllPoints()
-			scrollFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 4, -4)
-			scrollFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -22, 2)
-
-			-- Reset content frames for tabs 2/3 (no SearchBox = no offset)
-			if frame.RecentAlliesFrame then
-				frame.RecentAlliesFrame:ClearAllPoints()
-				frame.RecentAlliesFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 3, -4)
-				frame.RecentAlliesFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -3, 2)
-			end
-			if frame.RecruitAFriendFrame then
-				frame.RecruitAFriendFrame:ClearAllPoints()
-				frame.RecruitAFriendFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 0, -4)
-				frame.RecruitAFriendFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", 0, 0)
-			end
-		end
-	else
-		-- Normal Mode
-		if searchBox and frame.FriendsTabHeader then
-			searchBox:SetParent(frame.FriendsTabHeader)
-			searchBox:ClearAllPoints()
-
-			-- Reset FrameLevel (Simple Mode elevates it by +20 for overlay)
-			searchBox:SetFrameLevel(frame.FriendsTabHeader:GetFrameLevel() + 2)
-
-			-- Invalidate width cache: Simple Mode sets SetWidth(0), but BFL_LastWidth
-			-- retains the previous Normal Mode value. Without clearing this,
-			-- UpdateSearchBoxWidth() skips the SetWidth call (cache hit) and the
-			-- SearchBox stays at width 0.
-			searchBox.BFL_LastWidth = nil
-
-			if BFL.IsClassic then
-				-- Classic Normal Mode: Restore XML Defaults
-				-- XML: <Anchor point="TOPLEFT" relativeKey="$parent.$parent.Inset" x="10" y="50"/>
-				-- Adjusted (Phase 29): Shifted 0.5px left for pixel-perfect alignment
-				searchBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 9.5, 50)
-				searchBox:SetPoint("TOPRIGHT", frame.Inset, "TOPRIGHT", -10, 50)
-				searchBox:SetWidth(0) -- Let anchors decide width
-			else
-				-- Restore XML exact layout (Retail)
-				-- <Anchor point="TOPLEFT" relativeKey="$parent.$parent.Inset" x="10" y="60"/>
-				-- Adjusted (Phase 29): Shifted 0.5px left for pixel-perfect alignment
-				local flatThemeActive = BFL.UsesFlatTheme and BFL:UsesFlatTheme()
-				local searchLeftOffset = flatThemeActive and 4 or 9.5
-				searchBox.BFL_NormalModeRowLeftOffset = searchLeftOffset
-				searchBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", searchLeftOffset, 60)
-
-				-- Fixed: Do not hardcode width (220), use responsive width calculation (Phase 28)
-				if self.UpdateSearchBoxWidth then
-					self:UpdateSearchBoxWidth()
-				else
-					searchBox:SetWidth(220) -- Fallback
-				end
-			end
-
-			local normalSearchHeight = (BFL.UsesFlatTheme and BFL:UsesFlatTheme()) and 24 or 28
-			searchBox:SetHeight(normalSearchHeight)
-
-			-- Re-anchor dropdowns after reparenting
-			-- XML anchors ($parent.SearchBox) may be invalidated when SearchBox
-			-- was reparented to BetterFriendsFrame during Simple Mode
-			local header = frame.FriendsTabHeader
-			if BFL.IsClassic then
-				local isClassicElvUISkinActive = BFL.IsElvUISkinActive and BFL:IsElvUISkinActive()
-				local useModernHeaderDropdowns = IsModernDropdown(header.QuickFilterDropdown)
-					and IsModernDropdown(header.PrimarySortDropdown)
-					and IsModernDropdown(header.SecondarySortDropdown)
-				local classicSortSpacing = isClassicElvUISkinActive and 8 or (useModernHeaderDropdowns and 5 or -10)
-				local classicSecondarySpacing = isClassicElvUISkinActive and 8 or (useModernHeaderDropdowns and 5 or -15)
-				local classicDropdownXOffset = useModernHeaderDropdowns and 0 or -16
-
-				-- Classic keeps a separate row above the SearchBox because the frame is
-				-- narrower than Retail. Modern dropdowns use Retail-like compact spacing;
-				-- UIDropDownMenu fallbacks keep their larger legacy offsets.
-				if header.QuickFilterDropdown then
-					header.QuickFilterDropdown:ClearAllPoints()
-					header.QuickFilterDropdown:SetPoint("TOPLEFT", searchBox, "TOPLEFT", classicDropdownXOffset, 32)
-					if useModernHeaderDropdowns and header.QuickFilterDropdown.SetWidth then
-						header.QuickFilterDropdown:SetWidth(51)
-					end
-					header.QuickFilterDropdown:SetHeight(24)
-				end
-				if header.PrimarySortDropdown and header.QuickFilterDropdown then
-					header.PrimarySortDropdown:ClearAllPoints()
-					header.PrimarySortDropdown:SetPoint(
-						"LEFT",
-						header.QuickFilterDropdown,
-						"RIGHT",
-						classicSortSpacing,
-						0
-					)
-					if useModernHeaderDropdowns and header.PrimarySortDropdown.SetWidth then
-						header.PrimarySortDropdown:SetWidth(51)
-					end
-					header.PrimarySortDropdown:SetHeight(24)
-				end
-				if header.SecondarySortDropdown and header.PrimarySortDropdown then
-					header.SecondarySortDropdown:ClearAllPoints()
-					header.SecondarySortDropdown:SetPoint(
-						"LEFT",
-						header.PrimarySortDropdown,
-						"RIGHT",
-						classicSecondarySpacing,
-						0
-					)
-					if useModernHeaderDropdowns and header.SecondarySortDropdown.SetWidth then
-						header.SecondarySortDropdown:SetWidth(51)
-					end
-					header.SecondarySortDropdown:SetHeight(24)
-				end
-			else
-				-- Retail: WowStyle1DropdownTemplate buttons are small (51px),
-				-- so place them to the right of the SearchBox on the same row
-				if header.QuickFilterDropdown then
-					header.QuickFilterDropdown:ClearAllPoints()
-					header.QuickFilterDropdown:SetPoint("LEFT", searchBox, "RIGHT", 5, 0)
-					header.QuickFilterDropdown:SetHeight(24)
-				end
-				if header.PrimarySortDropdown and header.QuickFilterDropdown then
-					header.PrimarySortDropdown:ClearAllPoints()
-					header.PrimarySortDropdown:SetPoint("LEFT", header.QuickFilterDropdown, "RIGHT", 5, 0)
-					header.PrimarySortDropdown:SetHeight(24)
-				end
-				if header.SecondarySortDropdown and header.PrimarySortDropdown then
-					header.SecondarySortDropdown:ClearAllPoints()
-					header.SecondarySortDropdown:SetPoint("LEFT", header.PrimarySortDropdown, "RIGHT", 5, 0)
-					header.SecondarySortDropdown:SetHeight(24)
-				end
-			end
-
-			-- CRITICAL FIX: Ensure SearchBox is visible in Normal Mode
-			if not searchBox:IsShown() then
-				searchBox:Show()
-			end
-
-			-- ALSO Ensure TabHeader is visible if on Friends Tab
-			if isContactsTab and not frame.FriendsTabHeader:IsShown() then
-				frame.FriendsTabHeader:Show()
-			end
-		end
-
-		-- Restore ScrollFrame (Normal Mode usually has header space if not Simple)
-		scrollFrame:ClearAllPoints()
-		scrollFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 4, -4)
-		scrollFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -22, 2)
-	end
-end
 
 -- Update ScrollBox/ScrollFrame height when frame is resized (called from MainFrameEditMode)
-function FriendsList:UpdateScrollBoxExtent()
-	local frame = BetterFriendsFrame
-	if not frame or not frame.ScrollFrame then
-		return
-	end
-
-	-- Update SearchBox state and anchors
-	self:UpdateSearchBoxState()
-
-	-- Retail: ScrollBox updates automatically with anchor changes
-	-- We do NOT trigger FullUpdate here as it causes lag/delay (Regression Phase 21)
-	-- Pass
-end
 
 -- Get button width based on current frame size (Phase 3)
-function FriendsList:GetButtonWidth()
-	local scrollBoxWidth = self.scrollBox and self.scrollBox.GetWidth and self.scrollBox:GetWidth()
-	if scrollBoxWidth and scrollBoxWidth > 0 then
-		return scrollBoxWidth
-	end
-
-	local frame = BetterFriendsFrame
-	if not frame then
-		return 398 -- Default width from XML
-	end
-
-	-- Frame width minus padding, scrollbar, and inset borders
-	-- Frame width - left padding (8px) - right padding (6px) - scrollbar (22px) - inset borders (8px)
-	local frameWidth = frame:GetWidth()
-	local buttonWidth = frameWidth - 44
-
-	-- Ensure minimum width
-	if buttonWidth < 300 then
-		buttonWidth = 300
-	end
-
-	return buttonWidth
-end
 
 -- ========================================
 -- ScrollBox Initialization (NEW - Phase 1)
 -- ========================================
 
 -- Apply the saved Mainline preference before binding, or immediately after a live settings change.
-function FriendsList:ApplyScrollInterpolation(scrollBox, scrollBar)
-	if not BFL.IsMainline or not BFL.HasModernScrollBox then return false end
-	local frame = BetterFriendsFrame
-	scrollBox = scrollBox or (frame and frame.ScrollFrame and frame.ScrollFrame.ScrollBox) or self.scrollBox
-	scrollBar = scrollBar or (frame and frame.MinimalScrollBar) or self.scrollBar
-	if not (scrollBox and scrollBar and scrollBox.SetInterpolateScroll and scrollBar.SetInterpolateScroll) then return false end
-	local DB = BFL:GetModule("DB")
-	local enabled = DB and DB:Get("enableSmoothScrolling", false) == true or false
-	scrollBox:SetInterpolateScroll(enabled)
-	scrollBar:SetInterpolateScroll(enabled)
-	if not enabled then
-		local wasAnimating = false
-		for _, control in ipairs({ scrollBox, scrollBar }) do
-			-- GetScrollInterpolator creates one lazily. Inspect only an existing
-			-- interpolator so the default immediate mode allocates no animation.
-			local interpolator = control.interpolator
-			if interpolator and interpolator.Cancel then
-				wasAnimating = wasAnimating or (interpolator.GetInterpolateTo and interpolator:GetInterpolateTo() ~= nil)
-				interpolator:Cancel()
-			end
-		end
-		if wasAnimating and scrollBox.GetScrollPercentage and scrollBox.SetScrollPercentage and scrollBar.SetScrollPercentage then
-			-- Native SetInterpolateScroll only changes a flag; it does not stop a
-			-- running ticker. Freeze the visible content and align the thumb.
-			local percentage = scrollBox:GetScrollPercentage()
-			local immediate = true
-			if ScrollBoxConstants and ScrollBoxConstants.NoScrollInterpolation ~= nil then
-				immediate = ScrollBoxConstants.NoScrollInterpolation
-			end
-			scrollBox:SetScrollPercentage(percentage, immediate)
-			scrollBar:SetScrollPercentage(percentage, immediate)
-		end
-	end
-	return enabled
-end
 
 -- Initialize scroll system (called once in Initialize())
 -- Retail: Modern ScrollBox/DataProvider system
 -- Classic: FauxScrollFrame with button pool
-function FriendsList:InitializeScrollBox()
-	local scrollFrame = BetterFriendsFrame.ScrollFrame
-	if not scrollFrame then
-		return
-	end
-
-	-- Classic: Use FauxScrollFrame approach
-	if not BFL.HasModernScrollBox then
-		-- BFL:DebugPrint("|cff00ffffFriendsList:|r Using Classic FauxScrollFrame mode")
-		self:InitializeClassicScrollFrame(scrollFrame)
-		return
-	end
-
-	-- Retail: Use modern ScrollBox system
-	-- BFL:DebugPrint("|cff00ffffFriendsList:|r Using Retail ScrollBox mode")
-
-	-- Create ScrollBox if it doesn't exist
-	if not scrollFrame.ScrollBox then
-		-- Create ScrollBox container (replaces FauxScrollFrame)
-		local scrollBox = CreateFrame("Frame", nil, scrollFrame, "WowScrollBoxList")
-		scrollBox:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, 0)
-		scrollBox:SetPoint("BOTTOMRIGHT", scrollFrame, "BOTTOMRIGHT", 0, 0)
-		scrollFrame.ScrollBox = scrollBox
-	end
-
-	-- Use existing MinimalScrollBar (already defined in XML)
-	local scrollBar = BetterFriendsFrame.MinimalScrollBar
-	if not scrollBar then
-		return
-	end
-
-	local scrollBox = scrollFrame.ScrollBox
-	if self.scrollBox == scrollBox and self.scrollBar == scrollBar
-		and self.scrollView and scrollBox:GetView() == self.scrollView then return end
-
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementFactory(CreateElementFactory(self))
-	view:SetElementExtentCalculator(CreateExtentCalculator(self))
-
-	-- Blizzard requires both controls to opt in before their initial binding.
-	self:ApplyScrollInterpolation(scrollBox, scrollBar)
-	if not BFL.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view) then return end
-	-- The compatibility helper keeps the existing callbacks for an already bound pair.
-	if scrollBox:GetView() ~= view then scrollBox:SetView(view) end
-
-	self.scrollBox, self.scrollBar, self.scrollView = scrollBox, scrollBar, view
-end
 
 -- ========================================
 -- Classic FauxScrollFrame Implementation
@@ -2978,377 +2078,6 @@ local CLASSIC_COMPACT_BUTTON_HEIGHT = 24
 local CLASSIC_MAX_BUTTONS = 50 -- Max visible buttons (Increased for safety)
 
 -- Initialize Classic FauxScrollFrame with button pool
-function FriendsList:InitializeClassicScrollFrame(scrollFrame) -- Store reference to scrollFrame for Classic mode
-	-- Safety: Destroy orphaned buttons from previous initialization to prevent duplicate rendering
-	if self.classicButtonPool then
-		for _, button in ipairs(self.classicButtonPool) do
-			button:Hide()
-			button:SetParent(nil)
-		end
-	end
-	if self.classicHeaderPool then
-		for _, header in ipairs(self.classicHeaderPool) do
-			header:Hide()
-			header:SetParent(nil)
-		end
-	end
-	if self.classicInviteHeaderPool then
-		for _, b in ipairs(self.classicInviteHeaderPool) do
-			b:Hide()
-			b:SetParent(nil)
-		end
-	end
-	if self.classicInviteButtonPool then
-		for _, b in ipairs(self.classicInviteButtonPool) do
-			b:Hide()
-			b:SetParent(nil)
-		end
-	end
-	if self.classicDividerPool then
-		for _, b in ipairs(self.classicDividerPool) do
-			b:Hide()
-			b:SetParent(nil)
-		end
-	end
-
-	self.classicScrollFrame = scrollFrame
-	self.classicButtonPool = {}
-	self.classicDisplayList = {}
-
-	-- Create FauxScrollFrame if needed
-	if not scrollFrame.FauxScrollFrame then
-		-- Create the scroll frame
-		local fauxScroll =
-			CreateFrame("ScrollFrame", "BetterFriendsClassicScrollFrame", scrollFrame, "FauxScrollFrameTemplate")
-		fauxScroll:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, 0)
-		-- Fix Phase 27: Remove double padding (ScrollFrame is already -22, so we don't need another -22 here)
-		fauxScroll:SetPoint("BOTTOMRIGHT", scrollFrame, "BOTTOMRIGHT", 0, 0)
-		scrollFrame.FauxScrollFrame = fauxScroll
-
-		-- Z-Order Fix: Ensure ScrollBar (child of fauxScroll) is above content
-		fauxScroll:SetFrameLevel(scrollFrame:GetFrameLevel() + 10)
-
-		-- Fix ScrollBar Anchor: Re-anchor to be outside the list (in the reserved 22px space)
-		-- Note: We removed SetClipsChildren(true) from the XML to allow this
-		local scrollBar = _G[fauxScroll:GetName() .. "ScrollBar"] or _G["BetterFriendsClassicScrollFrameScrollBar"]
-		if scrollBar then
-			scrollBar:ClearAllPoints()
-			scrollBar:SetPoint("TOPLEFT", fauxScroll, "TOPRIGHT", 0, -16)
-			scrollBar:SetPoint("BOTTOMLEFT", fauxScroll, "BOTTOMRIGHT", 0, 16)
-		end
-
-		-- Explicitly disable clipping on the container to ensure ScrollBar (outside) is visible
-		scrollFrame:SetClipsChildren(false)
-
-		-- Set OnVerticalScroll handler
-		fauxScroll:SetScript("OnVerticalScroll", function(self, offset)
-			FauxScrollFrame_OnVerticalScroll(self, offset, CLASSIC_BUTTON_HEIGHT, function()
-				BFL.FriendsList:RenderClassicButtons()
-			end)
-		end)
-	end
-
-	-- Create content frame for buttons (same size as FauxScrollFrame)
-	if not scrollFrame.ContentFrame then
-		local content = CreateFrame("Frame", nil, scrollFrame)
-		content:SetPoint("TOPLEFT", scrollFrame.FauxScrollFrame, "TOPLEFT", 0, 0)
-		content:SetPoint("BOTTOMRIGHT", scrollFrame.FauxScrollFrame, "BOTTOMRIGHT", 0, 0)
-		scrollFrame.ContentFrame = content
-
-		-- Ensure content frame clips its children (buttons) so they don't overflow the viewport
-		-- This prevents the "too long" list overlapping bottom buttons
-		content:SetClipsChildren(true)
-
-		-- Z-Order Fix: Ensure content is below ScrollBar
-		content:SetFrameLevel(scrollFrame:GetFrameLevel() + 1)
-	end
-
-	-- Calculate how many buttons we need
-	local frameHeight = scrollFrame:GetHeight() or 400
-	local numButtons = math.ceil(frameHeight / CLASSIC_COMPACT_BUTTON_HEIGHT) + 5 -- +5 extra for variable heights (headers are smaller)
-	numButtons = math.min(numButtons, CLASSIC_MAX_BUTTONS)
-
-	-- Create button pool using friend button template
-	for i = 1, numButtons do
-		local button = CreateFrame(
-			"Button",
-			"BetterFriendsListButton" .. i,
-			scrollFrame.ContentFrame,
-			"BetterFriendsListButtonTemplate"
-		)
-		button:SetPoint("TOPLEFT", scrollFrame.ContentFrame, "TOPLEFT", 2, -((i - 1) * CLASSIC_BUTTON_HEIGHT)) -- 2px left padding
-		button:SetPoint("RIGHT", scrollFrame.ContentFrame, "RIGHT", 5, 0) -- 12px - 2px right padding = 10px
-		button:SetHeight(CLASSIC_BUTTON_HEIGHT)
-		button.classicIndex = i
-		button:Hide()
-
-		-- Create selection highlight (Fix for Classic missing selection state)
-		if not button.selectionHighlight then
-			local selectionHighlight = button:CreateTexture(nil, "BACKGROUND")
-			selectionHighlight:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
-			selectionHighlight:SetBlendMode("ADD")
-			selectionHighlight:SetAllPoints()
-			selectionHighlight:SetVertexColor(0.510, 0.773, 1.0, 0.5)
-			selectionHighlight:Hide()
-			button.selectionHighlight = selectionHighlight
-		end
-
-		-- Create drag overlay (Fix for Classic missing drag visual)
-		if not button.dragOverlay then
-			local dragOverlay = button:CreateTexture(nil, "OVERLAY")
-			dragOverlay:SetAllPoints()
-			dragOverlay:SetColorTexture(1.0, 0.843, 0.0, 0.5) -- Gold with 50% alpha
-			dragOverlay:SetBlendMode("ADD")
-			dragOverlay:Hide()
-			button.dragOverlay = dragOverlay
-		end
-
-		-- Create favorite icon (Fix for Classic)
-		if not button.favoriteIcon then
-			button.favoriteIcon = button:CreateTexture(nil, "OVERLAY")
-			button.favoriteIcon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\star")
-			button.favoriteIcon:Hide()
-		end
-
-		-- Enable drag handlers
-		button:RegisterForDrag("LeftButton")
-		button:SetScript("OnDragStart", Button_OnDragStart)
-		button:SetScript("OnDragStop", Button_OnDragStop)
-		button:HookScript("OnHide", FriendsList.CancelFriendDrag)
-
-		-- FIX: Responsive Layout (Phase 28) - Classic Implementation
-		-- Ensure text width updates when button width changes (e.g. resizing frame)
-		if not button.resizeHooked then
-			button:SetScript("OnSizeChanged", function(self, width, height)
-				local padding = self.textRightPadding or 80 -- Default fallback
-				local nameWidth = width - 44 - padding
-				if nameWidth < 10 then
-					nameWidth = 10
-				end
-				if self.Name then
-					self.Name:SetWidth(nameWidth)
-				end
-				if self.Info then
-					self.Info:SetWidth(nameWidth)
-				end
-			end)
-			button.resizeHooked = true
-		end
-
-		self.classicButtonPool[i] = button
-	end
-
-	-- Also create group header buttons
-	self.classicHeaderPool = {}
-	for i = 1, numButtons do -- Dynamic pool size matching friend buttons (Fix for >10 groups)
-		local header = CreateFrame(
-			"Button",
-			"BetterFriendsGroupHeader" .. i,
-			scrollFrame.ContentFrame,
-			"BetterFriendsGroupHeaderTemplate"
-		)
-		header:SetPoint("LEFT", scrollFrame.ContentFrame, "LEFT", 2, 0) -- 2px left padding
-		header:SetPoint("RIGHT", scrollFrame.ContentFrame, "RIGHT", 3, 0) -- Match friend buttons
-		header:SetHeight(22)
-		header:Hide()
-		self.classicHeaderPool[i] = header
-	end
-
-	-- Create invite header buttons (Phase 6 Fix)
-	self.classicInviteHeaderPool = {}
-	for i = 1, 5 do -- Max 5 invite headers (usually only 1)
-		local header = CreateFrame(
-			"Button",
-			"BetterFriendsInviteHeader" .. i,
-			scrollFrame.ContentFrame,
-			"BFL_FriendInviteHeaderTemplate"
-		)
-		header:SetPoint("LEFT", scrollFrame.ContentFrame, "LEFT", 2, 0)
-		header:SetPoint("RIGHT", scrollFrame.ContentFrame, "RIGHT", 3, 0)
-		header:SetHeight(22)
-		header:Hide()
-		self.classicInviteHeaderPool[i] = header
-	end
-
-	-- Create invite buttons (Phase 6 Fix)
-	self.classicInviteButtonPool = {}
-	for i = 1, numButtons do -- Dynamic pool size (Fix for >10 invites)
-		local button = CreateFrame(
-			"Button",
-			"BetterFriendsInviteButton" .. i,
-			scrollFrame.ContentFrame,
-			"BFL_FriendInviteButtonTemplate"
-		)
-		button:SetPoint("LEFT", scrollFrame.ContentFrame, "LEFT", 2, 0)
-		button:SetPoint("RIGHT", scrollFrame.ContentFrame, "RIGHT", 3, 0)
-		button:SetHeight(34)
-		button:Hide()
-		self.classicInviteButtonPool[i] = button
-	end
-
-	-- Create divider buttons (Phase 6 Fix)
-	self.classicDividerPool = {}
-	for i = 1, 5 do -- Max 5 dividers
-		local divider =
-			CreateFrame("Frame", "BetterFriendsDivider" .. i, scrollFrame.ContentFrame, "BetterFriendsDividerTemplate")
-		divider:SetPoint("LEFT", scrollFrame.ContentFrame, "LEFT", 2, 0)
-		divider:SetPoint("RIGHT", scrollFrame.ContentFrame, "RIGHT", 3, 0)
-		divider:SetHeight(8)
-		divider:Hide()
-		self.classicDividerPool[i] = divider
-	end
-
-	-- BFL:DebugPrint(string.format("|cff00ffffFriendsList:|r Created Classic button pool with %d buttons", numButtons))
-end
-
--- Render buttons in Classic FauxScrollFrame mode
-function FriendsList:RenderClassicButtons()
-	if not self.classicScrollFrame or not self.classicButtonPool then
-		return
-	end
-
-	local displayList = self.classicDisplayList or {}
-	local numItems = #displayList
-	local offset = FauxScrollFrame_GetOffset(self.classicScrollFrame.FauxScrollFrame) or 0
-	local numButtons = #self.classicButtonPool
-
-	-- PERFY OPTIMIZATION: Direct cache access
-	-- Get compact mode setting
-	local isCompactMode = self.settingsCache.compactMode or false
-	local nameSize = self.fontCache and self.fontCache.nameSize or BASE_FONT_SIZE
-	local infoSize = self.fontCache and self.fontCache.infoSize or BASE_FONT_SIZE
-
-	-- Calculate total content height for accurate scrolling with variable item heights
-	local totalHeight = 0
-	for _, elementData in ipairs(displayList) do
-		totalHeight = totalHeight
-			+ GetItemHeight(
-				elementData,
-				isCompactMode,
-				nameSize,
-				infoSize,
-				self,
-				self.settingsCache and self.settingsCache.infoDisabled,
-				false
-			)
-	end
-
-	-- FIX: Do NOT set ContentFrame height to totalHeight for FauxScrollFrame.
-	-- This causes the frame to expand downwards and overlap other UI elements.
-	-- ContentFrame should remain anchored to the viewport (set in InitializeClassicScrollFrame).
-	-- self.classicScrollFrame.ContentFrame:SetHeight(math.max(totalHeight, self.classicScrollFrame:GetHeight() or 400))
-
-	-- Calculate number of VISIBLE buttons (not pool size!)
-	local scrollHeight = isCompactMode and CLASSIC_COMPACT_BUTTON_HEIGHT or CLASSIC_BUTTON_HEIGHT
-	local frameHeight = self.classicScrollFrame:GetHeight() or 400
-	local numVisibleButtons = math.floor(frameHeight / scrollHeight)
-
-	FauxScrollFrame_Update(self.classicScrollFrame.FauxScrollFrame, numItems, numVisibleButtons, scrollHeight)
-
-	-- Track current Y position for variable height items
-	local yOffset = 0
-	local buttonIndex = 1
-	local headerIndex = 1
-	local inviteHeaderIndex = 1
-	local inviteButtonIndex = 1
-	local dividerIndex = 1
-
-	-- Hide all buttons and headers first
-	for _, button in ipairs(self.classicButtonPool) do
-		button:Hide()
-	end
-	for _, header in ipairs(self.classicHeaderPool) do
-		header:Hide()
-	end
-	if self.classicInviteHeaderPool then
-		for _, b in ipairs(self.classicInviteHeaderPool) do
-			b:Hide()
-		end
-	end
-	if self.classicInviteButtonPool then
-		for _, b in ipairs(self.classicInviteButtonPool) do
-			b:Hide()
-		end
-	end
-	if self.classicDividerPool then
-		for _, b in ipairs(self.classicDividerPool) do
-			b:Hide()
-		end
-	end
-
-	-- Render visible items
-	for i = 1, numButtons do
-		local dataIndex = offset + i
-		if dataIndex <= numItems then
-			local elementData = displayList[dataIndex]
-
-			-- Use appropriate button type
-			local button
-			if elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
-				-- Use header from header pool
-				button = self.classicHeaderPool[headerIndex]
-				headerIndex = headerIndex + 1
-			elseif elementData.buttonType == BUTTON_TYPE_INVITE_HEADER then
-				-- Use invite header from pool
-				if self.classicInviteHeaderPool then
-					button = self.classicInviteHeaderPool[inviteHeaderIndex]
-					inviteHeaderIndex = inviteHeaderIndex + 1
-				end
-			elseif elementData.buttonType == BUTTON_TYPE_INVITE then
-				-- Use invite button from pool
-				if self.classicInviteButtonPool then
-					button = self.classicInviteButtonPool[inviteButtonIndex]
-					inviteButtonIndex = inviteButtonIndex + 1
-				end
-			elseif elementData.buttonType == BUTTON_TYPE_DIVIDER then
-				-- Use divider from pool
-				if self.classicDividerPool then
-					button = self.classicDividerPool[dividerIndex]
-					dividerIndex = dividerIndex + 1
-				end
-			else
-				-- Use friend button from button pool
-				button = self.classicButtonPool[buttonIndex]
-				buttonIndex = buttonIndex + 1
-			end
-
-			if button and elementData then
-				-- Position button (set BOTH TOPLEFT and RIGHT for full width)
-				-- Right point set to -2 (small padding) because ScrollFrame is already -22 from edge
-				button:ClearAllPoints()
-				button:SetPoint("TOPLEFT", self.classicScrollFrame.ContentFrame, "TOPLEFT", 2, -yOffset) -- 2px left padding
-				button:SetPoint("RIGHT", self.classicScrollFrame.ContentFrame, "RIGHT", -2, 0)
-
-				-- Get height for this item type (using font sizes for dynamic friend row height)
-				local itemHeight = GetItemHeight(
-					elementData,
-					isCompactMode,
-					nameSize,
-					infoSize,
-					self,
-					self.settingsCache and self.settingsCache.infoDisabled,
-					false
-				)
-				button:SetHeight(itemHeight)
-
-				-- Update button based on type
-				if elementData.buttonType == BUTTON_TYPE_FRIEND then
-					self:UpdateFriendButton(button, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
-					self:UpdateGroupHeaderButton(button, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_INVITE_HEADER then
-					self:UpdateInviteHeaderButton(button, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_INVITE then
-					self:UpdateInviteButton(button, elementData)
-				end
-
-				button:Show()
-				yOffset = yOffset + itemHeight
-			end
-			-- Continue iterating to process other items in the logic (offset calculation)
-		end
-	end
-end
 
 -- ========================================
 -- Legacy Helper Functions
@@ -3459,7 +2188,31 @@ function FriendsList:GetGameAccountInviteRestriction(gameAccountInfo, playerFact
 	return INVITE_RESTRICTION_NONE
 end
 
-function FriendsList:BuildAccountDisplay(gameAccountInfo)
+function FriendsList:GetGameAccountDetails(friend, snapshot)
+	-- Preview and native records already carry the full data. For roster
+	-- projections, resolve the current owner and account only on UI entry.
+	if not self:IsReadableInviteRecord(friend) then return snapshot end
+	if not (self:IsCompactGameAccount(snapshot) or self:IsCompactGameAccount(friend.gameAccountInfo)) then return snapshot end
+	if self:GetReadableInviteField(snapshot, "isOnline") ~= true then return snapshot end
+	local actions = BFL.FriendActions
+	local identity = actions and actions.ResolveGameAccount and actions.Capture(friend)
+	if not identity then return snapshot end
+	local id = self:GetReadableInviteField(snapshot, "gameAccountID")
+	local guid = self:GetReadableInviteField(snapshot, "playerGuid")
+	local live = actions.ResolveGameAccount(identity, id, guid)
+	if not self:IsReadableInviteRecord(live) then return snapshot end
+	if not guid or guid == "" then
+		for _, field in ipairs({ "clientProgram", "wowProjectID", "characterName", "realmName" }) do
+			local stored = snapshot[field]
+			if BFL:IsSecret(stored) or (stored ~= nil and not AreSafeValuesEqual(stored, live[field])) then return snapshot end
+		end
+	end
+	return live, true
+end
+
+function FriendsList:BuildAccountDisplay(gameAccountInfo, friend)
+	local live
+	if friend then gameAccountInfo, live = self:GetGameAccountDetails(friend, gameAccountInfo) end
 	if not self:IsReadableInviteRecord(gameAccountInfo) then
 		return {
 			text = "Unknown",
@@ -3489,7 +2242,10 @@ function FriendsList:BuildAccountDisplay(gameAccountInfo)
 	local isInvitable
 
 	local cachedInvitable = self:GetReadableInviteField(gameAccountInfo, "bflIsInvitable")
-	if cachedInvitable ~= nil then
+	if live then
+		restriction = self:GetGameAccountInviteRestriction(gameAccountInfo)
+		isInvitable = restriction == restrictionNone
+	elseif cachedInvitable ~= nil then
 		isInvitable = cachedInvitable
 	elseif restrictionNone then
 		isInvitable = restriction == restrictionNone
@@ -3545,9 +2301,9 @@ function FriendsList:GetInviteAccountEntries(friend)
 		if not self:IsReadableInviteRecord(account) then return end
 		local id = account.gameAccountID
 		if (BFL.IsSecret and BFL:IsSecret(id)) or type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or seen[id] then return end
-		local entry = self:BuildAccountDisplay(account)
+		local entry = self:BuildAccountDisplay(account, friend)
 		if rulesetOnly and (entry.restriction ~= BFL.INVITE_RESTRICTION_RULESET
-			or self:GetGameAccountInviteRestriction(account) ~= BFL.INVITE_RESTRICTION_RULESET) then return end
+			or self:GetGameAccountInviteRestriction(entry.raw) ~= BFL.INVITE_RESTRICTION_RULESET) then return end
 		seen[id] = true
 		entries[#entries + 1] = entry
 	end
@@ -3636,37 +2392,6 @@ local function CountTableEntries(t)
 		count = count + 1
 	end
 	return count
-end
-
--- Get last online time text (from Blizzard's FriendsFrame)
-local function GetLastOnlineTime(timeDifference)
-	if not timeDifference then
-		timeDifference = 0
-	end
-
-	timeDifference = time() - timeDifference
-
-	if timeDifference < 60 then
-		return LASTONLINE_SECS
-	elseif timeDifference >= 60 and timeDifference < 3600 then
-		return string.format(LASTONLINE_MINUTES, math.floor(timeDifference / 60))
-	elseif timeDifference >= 3600 and timeDifference < 86400 then
-		return string.format(LASTONLINE_HOURS, math.floor(timeDifference / 3600))
-	elseif timeDifference >= 86400 and timeDifference < 2592000 then
-		return string.format(LASTONLINE_DAYS, math.floor(timeDifference / 86400))
-	elseif timeDifference >= 2592000 and timeDifference < 31536000 then
-		return string.format(LASTONLINE_MONTHS, math.floor(timeDifference / 2592000))
-	else
-		return string.format(LASTONLINE_YEARS, math.floor(timeDifference / 31536000))
-	end
-end
-
-local function GetLastOnlineText(accountInfo)
-	if not accountInfo or not accountInfo.lastOnlineTime or accountInfo.lastOnlineTime == 0 then
-		return FRIENDS_LIST_OFFLINE
-	else
-		return string.format(BNET_LAST_ONLINE_TIME, GetLastOnlineTime(accountInfo.lastOnlineTime))
-	end
 end
 
 -- Get friend unique ID (matching BetterFriendlist.lua format)
@@ -3930,78 +2655,6 @@ local function GetColoredLevelText(level)
 	return tostring(level)
 end
 
-local function FormatLevelLine(level, levelText)
-	local formatString = (L and L.LEVEL_FORMAT) or "Level %d"
-	local ok, formatted = pcall(string.format, formatString, level)
-	if not ok then
-		formatted = tostring(level)
-	end
-	if levelText and levelText ~= "" and levelText ~= tostring(level) then
-		-- LEVEL_FORMAT is localized and normally uses %d. Replacing the
-		-- already-formatted number preserves its grammar while allowing the
-		-- difficulty color to affect only the level, not the zone/status text.
-		formatted = formatted:gsub(tostring(level), levelText, 1)
-	end
-	return formatted
-end
-
--- Build a short summary of online game accounts for the info line (BNet only)
-local function BuildMultiAccountInfoLine(self, friend)
-	if not self or not friend or friend.type ~= "bnet" then
-		return nil
-	end
-
-	if not self.settingsCache or not self.settingsCache.showMultiAccountInfo then
-		return nil
-	end
-
-	if not friend.connected then
-		return nil
-	end
-
-	local accounts = friend.gameAccounts
-	local totalAccounts = friend.numGameAccounts or (accounts and #accounts) or 0
-	if not accounts or #accounts == 0 or totalAccounts <= 1 then
-		return nil
-	end
-
-	local additionalAccounts = CollectAdditionalGameAccounts(friend)
-	local additionalCount = totalAccounts - 1 -- exclude focus account from total
-	if additionalCount <= 0 or not additionalAccounts or #additionalAccounts == 0 then
-		return nil
-	end
-
-	local names = {}
-	local maxNames = 2
-	for _, ga in ipairs(additionalAccounts) do
-		local display = self.BuildAccountDisplay and self:BuildAccountDisplay(ga)
-		local nameText = display and (display.coloredName or display.text)
-		if display and display.ruleset and display.ruleset ~= "" then nameText = display.text end
-		if not nameText or nameText == "" then
-			nameText = ga.characterName or ga.richPresence or ga.gameAccountName or ga.name
-		end
-		if nameText and nameText ~= "" then
-			names[#names + 1] = nameText
-		end
-		if #names >= maxNames then
-			break
-		end
-	end
-
-	local infoText = "+" .. tostring(additionalCount)
-	if #names > 0 then
-		infoText = infoText .. " (" .. table.concat(names, ", ") .. ")"
-	end
-
-	local extraCount = additionalCount - #names
-	if extraCount > 0 then
-		local remainderFmt = (L and L.INFO_MULTI_ACCOUNT_REMAINDER) or " (+%d)"
-		infoText = infoText .. string.format(remainderFmt, extraCount)
-	end
-
-	return infoText
-end
-
 local function BuildMultiAccountRowData(self, friend)
 	if not ShouldShowMultiAccountRow(self, friend) then
 		return nil
@@ -4086,241 +2739,6 @@ function FriendsList:GetFormatGameName(friend)
 	presence = self:GetReadableInviteField(account, "richPresence")
 	if type(presence) == "string" and presence ~= "" then return presence end
 	return type(client) == "string" and client or ""
-end
-
-function FriendsList:FormatInfoLine(friend)
-	local infoPreset = self.settingsCache.infoFormatPreset or "default"
-
-	local function AppendMultiAccountInfo(baseText)
-		-- Skip info-line summary when the dedicated multi-account row is shown
-		if ShouldShowMultiAccountRow(self, friend) then
-			return baseText
-		end
-		local extra = BuildMultiAccountInfoLine(self, friend)
-		if extra and extra ~= "" then
-			if baseText and baseText ~= "" then
-				return baseText .. " | " .. extra
-			end
-			return extra
-		end
-		return baseText
-	end
-
-	-- Disabled: No info line at all
-	if infoPreset == "disabled" then
-		return nil
-	end
-
-	local hideMaxLevel = self.settingsCache.hideMaxLevel
-	local maxLevel = BFL.GetMaxLevel and BFL.GetMaxLevel() or 60
-
-	-- Determine raw data values
-	local isBNet = (friend.type == "bnet")
-	local level = friend.level
-	local hasValidLevel = type(level) == "number" and level > 0
-	local zone = isBNet and friend.areaName or friend.area or ""
-	local className = friend.className or ""
-	local gameName = friend.gameName or ""
-	local realmName, locationKind = self:GetDisplayLocation(friend)
-	local ruleset = locationKind == "ruleset" and realmName or ""
-	local note = not self:IsStreamerModeActive() and (friend.note or friend.notes) or ""
-	local awayStatus
-	if friend.isAFK or friend.afk then
-		awayStatus = CHAT_FLAG_AFK or "AFK"
-	elseif friend.isDND or friend.dnd then
-		awayStatus = CHAT_FLAG_DND or "DND"
-	end
-	local statusText = awayStatus or (friend.connected and (L.ONLINE_STATUS or "Online") or (L.OFFLINE_STATUS or "Offline"))
-
-	-- Last online text
-	local lastOnlineText = ""
-	if not friend.connected and friend.lastOnlineTime then
-		lastOnlineText = GetLastOnlineText(friend) or ""
-	end
-
-	-- Level text (respects hideMaxLevel and colorLevelByDifficulty)
-	local levelText = ""
-	if hasValidLevel then
-		if hideMaxLevel and level == maxLevel then
-			levelText = ""
-		else
-			local colorByDifficulty = self.settingsCache.colorLevelByDifficulty
-			if colorByDifficulty == nil then
-				colorByDifficulty = true
-			end
-			if colorByDifficulty and friend.connected then
-				levelText = GetColoredLevelText(level) or tostring(level)
-			else
-				levelText = tostring(level)
-			end
-		end
-	end
-
-	-- Include a known Forever target's ruleset regardless of the viewer's client.
-	if infoPreset == "default" then
-		if friend.connected then
-			local text
-			local activity = isBNet and BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(friend.gameAccountInfo)
-			if activity then
-				text = activity
-			elseif hasValidLevel and zone and zone ~= "" then
-				if hideMaxLevel and level == maxLevel then
-					text = zone
-				else
-					text = FormatLevelLine(level, levelText) .. ", " .. zone
-				end
-			elseif hasValidLevel then
-				text = hideMaxLevel and level == maxLevel and (L.FRIEND_MAX_LEVEL or "")
-					or FormatLevelLine(level, levelText)
-			elseif zone and zone ~= "" then
-				text = zone
-			elseif isBNet and gameName ~= "" then
-				text = gameName
-			else
-				text = L.ONLINE_STATUS or "Online"
-			end
-			if ruleset ~= "" then
-				text = text ~= "" and (text .. ", " .. ruleset) or ruleset
-			end
-			return isBNet and AppendMultiAccountInfo(text) or text
-		else
-			-- Offline
-			if isBNet then
-				if friend.lastOnlineTime then
-					return GetLastOnlineText(friend) or L.OFFLINE_STATUS or "Offline"
-				else
-					return L.OFFLINE_STATUS or "Offline"
-				end
-			else
-				return L.OFFLINE_STATUS or "Offline"
-			end
-		end
-	end
-
-	-- Custom or preset format: Replace tokens
-	local formatString = self.settingsCache.infoFormatString or "%level%, %zone%"
-	local conditionalStatus = HasTokenCaseInsensitive(formatString, "statusonline")
-	local colors = infoPreset == "custom" and self.settingsCache.friendFormatColors
-
-	-- An explicit conditional status also allows custom fields to render offline.
-	if not friend.connected then
-		if conditionalStatus or (HasTokenCaseInsensitive(formatString, "lastonline") and lastOnlineText ~= "") then
-			local result = ReplaceTokenCaseInsensitive(formatString, "statusonline", "")
-			result = ReplaceTokenCaseInsensitive(result, "lastonline", lastOnlineText, colors)
-			-- Clear other tokens that don't apply to offline friends
-			result = ReplaceTokenCaseInsensitive(result, "level", "")
-			result = ReplaceTokenCaseInsensitive(result, "zone", "")
-			result = ReplaceTokenCaseInsensitive(result, "class", "")
-			result = ReplaceTokenCaseInsensitive(result, "game", "")
-			result = ReplaceTokenCaseInsensitive(result, "realm", "")
-			result = ReplaceTokenCaseInsensitive(result, "ruleset", "")
-			result = ReplaceTokenCaseInsensitive(result, "note", note, colors)
-			result = ReplaceTokenCaseInsensitive(result, "status", statusText, colors)
-			-- Phase 22b: Unified tokens - name tokens in info format
-			result = ReplaceTokenCaseInsensitive(
-				result,
-				"name",
-				isBNet and BFL:GetSafeAccountName(friend.accountName, friend.battleTag) or (friend.name or "Unknown"),
-				colors
-			)
-			result = ReplaceTokenCaseInsensitive(
-				result,
-				"battletag",
-				friend.battleTag and (friend.battleTag:match("([^#]+)") or friend.battleTag) or "",
-				colors
-			)
-			local DB = GetDB()
-			local uid = friend.uid or GetFriendUID(friend)
-			result = ReplaceTokenCaseInsensitive(result, "nickname", (self.settingsSample and friend.sampleNickname) or (not self.settingsSample and DB and DB:GetNickname(uid)) or "", colors)
-			result = ReplaceTokenCaseInsensitive(result, "character", friend.characterName or "", colors)
-			-- Multi-Game-Account tokens (empty for offline)
-			result = ReplaceTokenCaseInsensitive(result, "accounts", "")
-			result = ReplaceTokenCaseInsensitive(result, "games", "")
-			-- Cleanup empty delimiters
-			result = result:gsub("%(%)", "")
-			result = result:gsub("%[%]", "")
-			result = result:gsub(",%s*,", ",")
-			result = result:gsub("^%s*,%s*", "")
-			result = result:gsub("%s*,%s*$", "")
-			result = result:match("^%s*(.-)%s*$")
-			if result == "" and not conditionalStatus then
-				return lastOnlineText ~= "" and lastOnlineText or (L.OFFLINE_STATUS or "Offline")
-			end
-			return result
-		else
-			return lastOnlineText ~= "" and lastOnlineText or (L.OFFLINE_STATUS or "Offline")
-		end
-	end
-
-	-- Replace tokens for online friends
-	local result = formatString
-	result = ReplaceTokenCaseInsensitive(result, "statusonline", awayStatus or "", colors)
-	result = ReplaceTokenCaseInsensitive(result, "level", levelText, colors)
-	result = ReplaceTokenCaseInsensitive(result, "zone", zone, colors)
-	result = ReplaceTokenCaseInsensitive(result, "class", className, colors)
-	result = ReplaceTokenCaseInsensitive(result, "game", self:GetFormatGameName(friend), colors)
-	result = ReplaceTokenCaseInsensitive(result, "realm", realmName, colors)
-	result = ReplaceTokenCaseInsensitive(result, "ruleset", ruleset, colors)
-	result = ReplaceTokenCaseInsensitive(result, "note", note, colors)
-	result = ReplaceTokenCaseInsensitive(result, "status", statusText, colors)
-	result = ReplaceTokenCaseInsensitive(result, "lastonline", "")
-	-- Phase 22b: Unified tokens - name tokens in info format
-	local nameValue = isBNet and (BFL:GetSafeAccountName(friend.accountName, friend.battleTag) or "Unknown")
-		or (friend.name or "Unknown")
-	result = ReplaceTokenCaseInsensitive(result, "name", nameValue, colors)
-	local battletag = friend.battleTag and (friend.battleTag:match("([^#]+)") or friend.battleTag) or ""
-	result = ReplaceTokenCaseInsensitive(result, "battletag", battletag, colors)
-	local DB = GetDB()
-	local uid = friend.uid or GetFriendUID(friend)
-	result = ReplaceTokenCaseInsensitive(result, "nickname", (self.settingsSample and friend.sampleNickname) or (not self.settingsSample and DB and DB:GetNickname(uid)) or "", colors)
-	result = ReplaceTokenCaseInsensitive(result, "character", friend.characterName or friend.name or "", colors)
-
-	-- Multi-Game-Account tokens
-	local accountCount = friend.numGameAccounts or (isBNet and 1 or 1)
-	result = ReplaceTokenCaseInsensitive(result, "accounts", tostring(accountCount), colors)
-
-	local gamesText = ""
-	if friend.gameAccounts and #friend.gameAccounts > 0 then
-		local seen = {}
-		local gameList = {}
-		for _, ga in ipairs(friend.gameAccounts) do
-			local gn = ga.richPresence or ga.clientProgram or ""
-			if gn ~= "" and not seen[gn] then
-				seen[gn] = true
-				gameList[#gameList + 1] = gn
-			end
-		end
-		gamesText = table.concat(gameList, ", ")
-	elseif gameName ~= "" then
-		gamesText = gameName
-	end
-	result = ReplaceTokenCaseInsensitive(result, "games", gamesText, colors)
-
-	-- Append multi-account summary only when no dedicated row is shown
-	if not ShouldShowMultiAccountRow(self, friend) then
-		local multiAccountInfo = BuildMultiAccountInfoLine(self, friend)
-		if multiAccountInfo and multiAccountInfo ~= "" then
-			if result ~= "" then
-				result = result .. " | " .. multiAccountInfo
-			else
-				result = multiAccountInfo
-			end
-		end
-	end
-
-	-- Cleanup empty delimiters and extra commas/spaces
-	result = result:gsub("%(%)", "")
-	result = result:gsub("%[%]", "")
-	result = result:gsub(",%s*,", ",")
-	result = result:gsub("^%s*,%s*", "")
-	result = result:gsub("%s*,%s*$", "")
-	result = result:match("^%s*(.-)%s*$")
-
-	if result == "" and not conditionalStatus then
-		return L.ONLINE_STATUS or "Online"
-	end
-
-	return result
 end
 
 -- Get display name based on format setting
@@ -4814,22 +3232,6 @@ end
 -- Sync groups from Groups module
 	self:SyncGroups()
 
-	-- Initialize ScrollBox system (NEW - Phase 1)
-	self:InitializeScrollBox()
-
-	-- Force Initial Layout (Fix for delayed SearchBox in Simple Mode)
-	self:UpdateScrollBoxExtent()
-
-	-- NOTE: We do NOT call UpdateFriendsList(true) here anymore.
-	-- At ADDON_LOADED time, BNet data is often incomplete (missing battleTags),
-	-- causing friends to appear under "No Group" until FRIENDLIST_UPDATE fires
-	-- with complete data. The needsRenderOnShow flag (default: true) ensures
-	-- the list renders correctly when the frame is first opened.
-
-	-- PERFY OPTIMIZATION (Phase 2A): Use named function for timer
-	-- Initialize responsive SearchBox width
-	C_Timer.After(0.1, Timer_UpdateSearchBoxWidth)
-
 	-- PERFY OPTIMIZATION (Phase 2A): Use pre-defined named event callbacks
 	-- Register event callbacks for friend list updates
 	BFL:RegisterEventCallback("FRIENDLIST_UPDATE", EventCallback_FriendListUpdate, 10)
@@ -4845,25 +3247,105 @@ end
 	BFL:RegisterEventCallback("BN_CONNECTED", EventCallback_BNetConnected, 10)
 	BFL:RegisterEventCallback("BN_DISCONNECTED", EventCallback_BNetDisconnected, 10)
 	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", EventCallback_GroupRosterUpdate, 10)
+	BFL:RegisterEventCallback("PLAYER_ENTERING_WORLD", function() self:InvalidateReopenRoster() end, 10)
 
 	-- Register friend invite events
 	BFL:RegisterEventCallback("BN_FRIEND_INVITE_LIST_INITIALIZED", EventCallback_BNetInviteListInitialized, 10)
 	BFL:RegisterEventCallback("BN_FRIEND_INVITE_ADDED", EventCallback_BNetInviteAdded, 10)
 	BFL:RegisterEventCallback("BN_FRIEND_INVITE_REMOVED", EventCallback_BNetInviteRemoved, 10)
 
-	-- PERFY OPTIMIZATION (Phase 2A): Use named functions for HookScript
-	-- Hook OnShow to re-render if data changed while hidden
+	self:UpdateFontCache()
 	if BetterFriendsFrame then
-		BetterFriendsFrame:HookScript("OnShow", HookScript_OnFrameShow)
+		self:InitializeFriendsWindow(BetterFriendsFrame)
+	end
+end
 
-		-- Also hook ScrollFrame OnShow for tab switching
-		if BetterFriendsFrame.ScrollFrame then
-			BetterFriendsFrame.ScrollFrame:HookScript("OnShow", HookScript_OnScrollFrameShow)
+local function HookScript_OnFrameShow()
+	local self = BFL.FriendsList
+	local recentlyAdded = BFL:GetModule("RecentlyAdded")
+	if recentlyAdded and recentlyAdded.FlushSourceUpdates then
+		recentlyAdded:FlushSourceUpdates()
+	end
+	if BFL.IsForever and BFL.TitleFriendNotes then
+		BFL.TitleFriendNotes:ResumeProcessing()
+	end
+	-- CRITICAL FIX: Update layout immediately when shown
+	-- This ensures SearchBox appears instantly in Simple Mode,
+	-- instead of waiting for the threaded UpdateFriendsList -> RenderDisplay cycle
+	self:UpdateScrollBoxExtent()
+
+	if needsRenderOnShow and not self:DeferRosterRefreshForOtherView() then
+		if self:CanReuseRosterOnOpen() then
+			self:RenderReusedRoster()
+		else
+			self:UpdateFriendsList()
 		end
 	end
+end
 
-	-- Initialize font cache (Performance Optimization)
-	self:UpdateFontCache()
+function FriendsList:ScheduleIdlePresentationRelease(frame, delay)
+	local friendTags = BFL:GetModule("FriendTags")
+	if not (self.chunkedTableSnapshot or (friendTags and friendTags.runtimeCache)) then return end
+	if not (C_Timer and C_Timer.NewTimer) then return end
+
+	local timer
+	self.idlePresentationTimer = C_Timer.NewTimer(delay or ROSTER_REOPEN_SECONDS, function()
+		if self.idlePresentationTimer ~= timer then return end
+		self.idlePresentationTimer = nil
+		if self.friendsWindowOwner ~= frame or frame:IsShown() then return end
+		if isUpdatingFriendsList or self.chunkedFriendsListUpdate then
+			self:ScheduleIdlePresentationRelease(frame, 0.25)
+			return
+		end
+
+		-- The Table comparison snapshot is only used by the next scan. The
+		-- published roster and its indexes still serve background consumers.
+		self.chunkedTableSnapshot = nil
+		if friendTags then friendTags:ReleaseIdlePresentationCaches(self.friendsList) end
+	end)
+	timer = self.idlePresentationTimer
+end
+
+function FriendsList:InitializeFriendsWindow(frame)
+	if self.friendsWindowOwner == frame then return end
+	self.friendsWindowOwner = frame
+
+	local function EnsureLayout(owner)
+		if self.friendsWindowLayoutReady == owner then return true end
+		if not self.InitializeFriendsWindowLayout and not BFL:LoadDeferredViews() then return false end
+		self:InitializeFriendsWindowLayout()
+		self.friendsWindowLayoutReady = owner
+		return true
+	end
+
+	-- Mainline creates this frame on demand. Classic's frame already exists
+	-- during login, so its hidden view can wait for the first OnShow.
+	if not BFL.IsClassic or frame:IsShown() then EnsureLayout(frame) end
+	frame:HookScript("OnShow", function()
+		local idleTimer = self.idlePresentationTimer
+		if idleTimer then
+			self.idlePresentationTimer = nil
+			idleTimer:Cancel()
+		end
+		if EnsureLayout(frame) then HookScript_OnFrameShow() end
+	end)
+	frame:HookScript("OnHide", function()
+		self:ReleaseInactiveRoster()
+		self:ScheduleIdlePresentationRelease(frame)
+		if self.ReleaseWindowPresentation then
+			if self.activeFriendDrag then self.CancelFriendDrag(self.activeFriendDrag.button) end
+			self:ClearSelection()
+			wipe(_ogtItems)
+			wipe(_ogtNewItems)
+			needsRenderOnShow = true
+			self:ReleaseWindowPresentation()
+		end
+	end)
+	if frame.ScrollFrame then
+		frame.ScrollFrame:HookScript("OnShow", function()
+			if self.friendsWindowLayoutReady == frame then self:UpdateScrollBoxExtent() end
+		end)
+	end
 end
 
 -- Update cached font paths and colors to avoid lookups in render loop
@@ -5071,141 +3553,215 @@ function FriendsList:UpdateSettingsCache()
 	self.playerFaction = UnitFactionGroup("player")
 end
 
--- Handle friend list update events
+-- The client may omit the index, including during Battle.net event bursts.
+local function BNetFriendEventIndex(value)
+	if not BFL:IsSecret(value) and type(value) == "number"
+		and value > 0 and value < math.huge and value % 1 == 0 then return value end
+end
+
 function FriendsList:HasBNetFriendInfoChanged(friendIndex)
-	self.lastBNetFriendInfoEventIndex = friendIndex
-	self.lastBNetFriendInfoEventTagsChanged = nil
-	if type(friendIndex) ~= "number" or friendIndex < 1 then
-		return true
-	end
-
 	local friend = self.bnetFriendsByIndex and self.bnetFriendsByIndex[friendIndex]
-	local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(friendIndex)
-	if not friend or friend.type ~= "bnet" or not accountInfo then
-		return true
+	local getFriend = BFL.GetBNetFriendInfo
+	if not friend or friend.type ~= "bnet" or not getFriend then return true end
+	local ok, accountInfo = pcall(getFriend, friendIndex)
+	if not ok then return true end
+	local changed, tagsChanged, indexChanged = self:CompareBNetFriendSnapshot(friendIndex, friend, accountInfo)
+	self.lastBNetFriendInfoEventTagsChanged = tagsChanged
+	return changed, indexChanged
+end
+
+function FriendsList:CompareBNetFriendSnapshot(friendIndex, friend, accountInfo, favoriteCount)
+	if not self:IsReadableInviteRecord(accountInfo) then return true end
+	local accountID, battleTag = accountInfo.bnetAccountID, accountInfo.battleTag
+	if not BNetFriendEventIndex(accountID) then return true end
+	if not AreSafeValuesEqual(friend.bnetAccountID, accountID) then return true, nil, true end
+	if not AreSafeValuesEqual(friend.battleTag, battleTag) then return true end
+
+	if BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled() then
+		local equal = AreFriendTagsEqual(friend.friendTags, accountInfo.friendTags)
+		if equal == nil then return true end
+		if not equal then return true, true end
 	end
 
-	local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
-	self.lastBNetFriendInfoEventTagsChanged = friendTagsEnabled
-		and not AreFriendTagsEqual(friend.friendTags, accountInfo.friendTags)
-		or false
-
-	if
-		friend.bnetAccountID ~= accountInfo.bnetAccountID
+	local favorite = accountInfo.isFavorite
+	if BFL:IsSecret(accountInfo.accountName) or BFL:IsSecret(favorite)
 		or not AreSafeValuesEqual(friend.accountName, GetSafeBNetAccountName(accountInfo))
-		or not AreSafeValuesEqual(friend.battleTag, accountInfo.battleTag)
-		or friend.friendLevel ~= accountInfo.friendLevel
-		or friend.lastOnlineTime ~= accountInfo.lastOnlineTime
-		or friend.isAFK ~= accountInfo.isAFK
-		or friend.isDND ~= accountInfo.isDND
-		or friend.isFavorite ~= (accountInfo.isFavorite or false)
+		or not AreSafeValuesEqual(friend.friendLevel, accountInfo.friendLevel)
+		or not AreSafeValuesEqual(friend.lastOnlineTime, accountInfo.lastOnlineTime)
+		or not AreSafeValuesEqual(friend.isAFK, accountInfo.isAFK)
+		or not AreSafeValuesEqual(friend.isDND, accountInfo.isDND)
+		or not AreSafeValuesEqual(friend.isFavorite, favorite or (favoriteCount and friendIndex <= favoriteCount) or false)
 		or not AreSafeValuesEqual(friend.rawNote, accountInfo.note)
 		or not AreSafeValuesEqual(friend.customMessage, accountInfo.customMessage)
-		or friend.customMessageTime ~= accountInfo.customMessageTime
-	then
-		return true
-	end
-
-	if self.lastBNetFriendInfoEventTagsChanged then
-		return true
-	end
+		or not AreSafeValuesEqual(friend.customMessageTime, accountInfo.customMessageTime)
+	then return true, false end
 
 	local titleFriendCustomNamesEnabled = BFL.AreTitleFriendCustomNamesEnabled
 		and BFL.AreTitleFriendCustomNamesEnabled()
 	if titleFriendCustomNamesEnabled and BFL.IsTitleFriend and BFL.IsTitleFriend(accountInfo) then
-		local titleCustomName = BFL.GetCustomTitleFriendName
-			and BFL.GetCustomTitleFriendName(accountInfo.bnetAccountID)
-		if BFL:IsSecret(titleCustomName) then
-			return true
-		end
-		if titleCustomName == "" then
-			titleCustomName = nil
-		end
-		if not AreSafeValuesEqual(friend.titleCustomName, titleCustomName) then
-			return true
-		end
+		local getCustomName = BFL.GetCustomTitleFriendName
+		if not getCustomName then return true, false end
+		local readable, titleCustomName = pcall(getCustomName, accountID)
+		if not readable or BFL:IsSecret(titleCustomName) then return true, false end
+		if titleCustomName == "" then titleCustomName = nil end
+		if not AreSafeValuesEqual(friend.titleCustomName, titleCustomName) then return true, false end
 	elseif friend.titleCustomName ~= nil then
+		return true, false
+	end
+
+	local known = BFL:GetModule("KnownCharacters")
+	local keepRace = known and known:IsObservingBattleNet()
+	if keepRace and (not AreSafeValuesEqual(friend.knownCharacterAppearOffline, accountInfo.appearOffline)
+		or not AreSafeValuesEqual(friend.knownCharacterIsFriend, accountInfo.isFriend)) then return true, false end
+
+	local focused = friend.originalGameAccountInfo or friend.gameAccountInfo
+	local liveFocus = accountInfo.gameAccountInfo
+	if not AreGameAccountInfosEqual(focused, liveFocus, keepRace) then return true, false end
+	if liveFocus == nil then return false, false end
+	local online = self:GetReadableInviteField(liveFocus, "isOnline")
+	if online == false then return false, false end
+	if online ~= true then return true, false end
+
+	local getCount = C_BattleNet and C_BattleNet.GetFriendNumGameAccounts
+	local getGame = BFL.GetBNetFriendGameAccountInfo
+	if not getCount or not getGame then return true, false end
+	local countOK, count = pcall(getCount, friendIndex)
+	if not countOK or BFL:IsSecret(count) or type(count) ~= "number" or count < 0
+		or count >= math.huge or count % 1 ~= 0 or count ~= (friend.totalGameAccounts or 0) then return true, false end
+
+	local visible = 0
+	for gameIndex = 1, count do
+		local readable, game = pcall(getGame, friendIndex, gameIndex)
+		local client = readable and self:GetReadableInviteField(game, "clientProgram")
+		if type(client) ~= "string" or client == "" then return true, false end
+		if count == 1 then
+			local previous = friend.invitableAccounts and friend.invitableAccounts[1] or focused
+			if not AreGameAccountInfosEqual(previous, game, keepRace) then return true, false end
+		elseif IsVisibleGameAccount(client) then
+			visible = visible + 1
+			local id = self:GetReadableInviteField(game, "gameAccountID")
+			local previous
+			if favoriteCount then
+				-- Game accounts inside a contact also have an order in BFL's
+				-- account picker. Verify that only the friend indices changed.
+				previous = friend.gameAccounts and friend.gameAccounts[visible]
+			else
+				previous = BNetFriendEventIndex(id) and FindGameAccountByID(friend.gameAccounts, id)
+			end
+			if not previous or not AreGameAccountInfosEqual(previous, game, keepRace) then return true, false end
+		elseif favoriteCount and self:GetGameAccountInviteRestriction(game) ~= INVITE_RESTRICTION_CLIENT then
+			return true, false
+		end
+	end
+	if count > 1 and visible ~= (friend.numGameAccounts or 0) then return true, false end
+
+	-- Indexed reads must still belong to the same contact after an API reorder.
+	local verified, current = pcall(BFL.GetBNetFriendInfo, friendIndex)
+	if not verified or not self:IsReadableInviteRecord(current)
+		or not AreSafeValuesEqual(accountID, current.bnetAccountID)
+		or not AreSafeValuesEqual(battleTag, current.battleTag) then
 		return true
 	end
-
-	local focusedGameAccount = friend.originalGameAccountInfo or friend.gameAccountInfo
-	if not AreGameAccountInfosEqual(focusedGameAccount, accountInfo.gameAccountInfo) then
-		return true
-	end
-
-	if accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline then
-		if not (C_BattleNet and C_BattleNet.GetFriendNumGameAccounts) then
-			return true
-		end
-		local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(friendIndex) or 0
-		if (friend.totalGameAccounts or 0) ~= numGameAccounts then
-			return true
-		end
-
-		if numGameAccounts > 1 then
-			local visibleGameAccountCount = 0
-			for gameAccountIndex = 1, numGameAccounts do
-				local gameAccountInfo = BFL.GetBNetFriendGameAccountInfo
-					and BFL.GetBNetFriendGameAccountInfo(friendIndex, gameAccountIndex)
-				if not gameAccountInfo then
-					return true
-				end
-				if IsVisibleGameAccount(gameAccountInfo) then
-					visibleGameAccountCount = visibleGameAccountCount + 1
-					local previousGameAccount = FindGameAccountByID(
-						friend.gameAccounts,
-						gameAccountInfo.gameAccountID
-					)
-					if not previousGameAccount or not AreGameAccountInfosEqual(previousGameAccount, gameAccountInfo) then
-						return true
-					end
-				end
-			end
-			if visibleGameAccountCount ~= (friend.numGameAccounts or 0) then
-				return true
-			end
-		end
-	end
-
-	return false
+	return false, false
 end
 
 function FriendsList:GetLastBNetFriendInfoEventTagsChanged(friendIndex)
-	if self.lastBNetFriendInfoEventIndex ~= friendIndex then
-		return nil
-	end
+	friendIndex = BNetFriendEventIndex(friendIndex)
+	if self.lastBNetFriendInfoEventIndex ~= friendIndex then return nil end
 	local friend = self.bnetFriendsByIndex and self.bnetFriendsByIndex[friendIndex]
-	return self.lastBNetFriendInfoEventTagsChanged,
-		friend,
-		self.bnetFriendTagSnapshotComplete == true
+	return self.lastBNetFriendInfoEventTagsChanged, friend, self.bnetFriendTagSnapshotComplete == true
 end
 
 function FriendsList:OnBNetFriendInfoChanged(friendIndex)
-	-- FriendTags consumes this event after FriendsList. Start unknown so hidden,
-	-- Classic, invalid, and incomplete payloads retain its conservative fallback.
+	friendIndex = BNetFriendEventIndex(friendIndex)
+	-- FriendTags consumes this result after FriendsList. Unknown events keep
+	-- its conservative fallback, while a closed list can use a valid index.
 	self.lastBNetFriendInfoEventIndex = friendIndex
 	self.lastBNetFriendInfoEventTagsChanged = nil
 
-	-- Do not query a single account while hidden. The regular visibility gate keeps
-	-- the list dirty and performs one authoritative rebuild on the next open.
-	if not BetterFriendsFrame or not BetterFriendsFrame:IsShown() then
+	-- An in-flight scan or verification may already have read this contact.
+	-- Keep the authoritative refresh path for events in that interval.
+	if not self.bnetDataReady or isUpdatingFriendsList or self.chunkedFriendsListUpdate or self.bnetSnapshotCheckActive then
+		self:OnFriendListUpdate()
+		return
+	end
+	if self.bnetSnapshotTimer then return end
+
+	if friendIndex then
+		local changed, indexChanged = self:HasBNetFriendInfoChanged(friendIndex)
+		if not changed then return end
+		if not indexChanged then
+			self:OnFriendListUpdate()
+			return
+		end
+	end
+
+	local snapshot = self.reopenRoster
+	if not snapshot or not snapshot.completedAt or self.rosterChanged then
 		self:OnFriendListUpdate()
 		return
 	end
 
-	-- The optional friendIndex contract is verified for Retail. Keep every Classic
-	-- flavor on the established full-refresh behavior until each live contract is
-	-- independently current and verified.
-	if not BFL.IsRetail then
-		self:OnFriendListUpdate()
-		return
+	-- A burst can report a generic update and several indexes from the new
+	-- order. Validate the entire snapshot once after that burst.
+	self.bnetSnapshotTimer = C_Timer.NewTimer(0.1, function()
+		if not self:FlushBNetSnapshotCheck() then self:OnFriendListUpdate() end
+	end)
+end
+
+function FriendsList:CancelBNetSnapshotCheck()
+	local timer = self.bnetSnapshotTimer
+	if timer then
+		self.bnetSnapshotTimer = nil
+		timer:Cancel()
+	end
+end
+
+function FriendsList:FlushBNetSnapshotCheck()
+	self:CancelBNetSnapshotCheck()
+	self.bnetSnapshotCheckActive = true
+	local checked, reconciled = pcall(self.ReconcileBNetSnapshot, self)
+	self.bnetSnapshotCheckActive = nil
+	if checked and reconciled then return true end
+	self:InvalidateReopenRoster()
+	return false
+end
+
+function FriendsList:ReconcileBNetSnapshot()
+	if not self:IsRosterCurrentForReuse() then return false end
+
+	local snapshot, index = self.reopenRoster, self.bnetFriendsByIndex
+	local getFriend = BFL.GetBNetFriendInfo
+	if not index or not getFriend then return false end
+	local previousByID, candidate = {}, {}
+	for _, friend in pairs(index) do
+		local id = self:GetReadableInviteField(friend, "bnetAccountID")
+		if not BNetFriendEventIndex(id) or previousByID[id] then return false end
+		previousByID[id] = friend
 	end
 
-	-- Retail supplies an optional friendIndex. Nil/invalid payloads, incomplete
-	-- initial data, or real semantic changes keep the conservative full-refresh path.
-	if not self.bnetDataReady or self:HasBNetFriendInfoChanged(friendIndex) then
-		self:OnFriendListUpdate()
+	local reordered = false
+	for friendIndex = 1, snapshot.bnetCount do
+		local ok, account = pcall(getFriend, friendIndex)
+		local id = ok and self:GetReadableInviteField(account, "bnetAccountID")
+		local friend = BNetFriendEventIndex(id) and previousByID[id]
+		if not friend or self:CompareBNetFriendSnapshot(friendIndex, friend, account, snapshot.bnetFavorites) then
+			return false
+		end
+		previousByID[id] = nil
+		candidate[friendIndex] = friend
+		if friend ~= index[friendIndex] then reordered = true end
 	end
+	if next(previousByID) or self.reopenRoster ~= snapshot or self.bnetFriendsByIndex ~= index
+		or not self:IsRosterCurrentForReuse() then return false end
+
+	-- Publish the new positions only after every contact has been verified.
+	-- The roster array, UI order and version stay valid across a native reorder.
+	if reordered then
+		for friendIndex, friend in ipairs(candidate) do friend.index = friendIndex end
+		self.bnetFriendsByIndex = candidate
+	end
+	return true
 end
 
 function FriendsList:HasWoWFriendListGrown()
@@ -5217,6 +3773,7 @@ function FriendsList:HasWoWFriendListGrown()
 end
 
 function FriendsList:OnFriendListUpdate(forceImmediate) -- Event Coalescing (Micro-Throttling)
+	self:InvalidateReopenRoster()
 	-- Batch ordinary friend status changes.
 	-- This handles "event bursts" (e.g. 50 friends coming online at once) by updating only once.
 	-- Visibility is the first gate: BNet readiness is only relevant when the list
@@ -5228,6 +3785,7 @@ function FriendsList:OnFriendListUpdate(forceImmediate) -- Event Coalescing (Mic
 		end
 		return
 	end
+	if self:DeferRosterRefreshForOtherView() then return end
 
 	if self.scheduledRefreshNextFrame and forceImmediate ~= true then
 		return
@@ -5266,13 +3824,15 @@ function FriendsList:CancelScheduledRefresh()
 end
 
 function FriendsList:ScheduleRefresh(reason, delay, ignoreVisibility)
+	local renderOnly = IsRenderOnlyRefresh(reason)
+	if not renderOnly then self:InvalidateReopenRoster() end
 	if not ignoreVisibility and (not BetterFriendsFrame or not BetterFriendsFrame:IsShown()) then
 		if not needsRenderOnShow then
 			needsRenderOnShow = true
 		end
 		return
 	end
-	local renderOnly = IsRenderOnlyRefresh(reason)
+	if not ignoreVisibility and self:DeferRosterRefreshForOtherView() then return end
 	local nextFrame = delay == 0
 	if nextFrame and not renderOnly and self.updateTimer then
 		self.updateTimer:Cancel()
@@ -5612,7 +4172,29 @@ local sortNumericKey = {
 }
 
 -- Update the friends list from WoW API
+function FriendsList:InvalidateReopenRoster()
+	self.rosterChanged = true
+	self:CancelBNetSnapshotCheck()
+end
+
+do
+	local rosterIndependentViews = { "RecruitAFriendFrame", "RaidFrame", "QuickJoinFrame" }
+
+	function FriendsList:DeferRosterRefreshForOtherView()
+		local frame, targetView = BetterFriendsFrame, BFL.openingFriendsWindowView
+		for _, name in ipairs(rosterIndependentViews) do
+			local view = frame and frame[name]
+			if targetView == name or (view and view:IsVisible()) then
+				self.rosterRefreshDeferred = true
+				return true
+			end
+		end
+		return false
+	end
+end
+
 function FriendsList:MarkNeedsRenderOnShow()
+	self:InvalidateReopenRoster()
 	if needsRenderOnShow then
 		return false
 	end
@@ -5639,6 +4221,25 @@ local function CanRunChunkedFriendsListUpdate()
 		and C_Timer.After
 end
 
+function FriendsList:DropRosterReserve()
+	local buffer = self.chunkedFriendsListBuffer
+	if not buffer or buffer == self.friendsList then return end
+
+	-- Other consumers can still own individual records or a Table snapshot.
+	-- Dropping the reserve references lets those readers finish with intact data.
+	self.chunkedFriendsListBuffer = nil
+	if self.chunkedBNetIndexBuffer ~= self.bnetFriendsByIndex then
+		self.chunkedBNetIndexBuffer = nil
+	end
+end
+
+function FriendsList:ReleaseInactiveRoster()
+	if isUpdatingFriendsList or self.chunkedFriendsListUpdate or (BetterFriendsFrame and BetterFriendsFrame:IsShown()) then
+		return
+	end
+	self:DropRosterReserve()
+end
+
 local function ResumeChunkedFriendsListUpdate(self, updateThread, ignoreVisibility, snapshotPublished)
 	if self.chunkedFriendsListUpdate ~= updateThread then
 		return
@@ -5650,6 +4251,7 @@ local function ResumeChunkedFriendsListUpdate(self, updateThread, ignoreVisibili
 		isUpdatingFriendsList = false
 		self:ClearPendingUpdate()
 		needsRenderOnShow = true
+		self:ReleaseInactiveRoster()
 		return
 	end
 
@@ -5664,6 +4266,7 @@ local function ResumeChunkedFriendsListUpdate(self, updateThread, ignoreVisibili
 	if coroutine.status(updateThread) == "dead" then
 		self.chunkedFriendsListUpdate = nil
 		self.chunkedFriendsListIgnoreVisibility = nil
+		self:ReleaseInactiveRoster()
 		return
 	end
 
@@ -5760,8 +4363,112 @@ function FriendsList:CanReuseTableSnapshot(snapshot)
 		and (not BNGetNumFriendInvites or BNGetNumFriendInvites() == 0)
 end
 
+function FriendsList:GetReopenInviteState()
+	if InCombatLockdown and InCombatLockdown() then return nil end
+	local gameMode
+	if C_GameRules and C_GameRules.GetActiveGameMode then
+		local ok, mode = pcall(C_GameRules.GetActiveGameMode)
+		if not ok or BFL:IsSecret(mode) or type(mode) ~= "number" then return nil end
+		gameMode = mode
+	end
+	if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then
+		local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
+		if not ok or BFL:IsSecret(locked) or locked ~= false then return nil end
+	end
+	if C_QuestSession and C_QuestSession.Exists then
+		local ok, active = pcall(C_QuestSession.Exists)
+		if not ok or BFL:IsSecret(active) or type(active) ~= "boolean" then return nil end
+		if active then return "quest-session", gameMode end
+	end
+	if C_PartyInfo and C_PartyInfo.CanFormCrossFactionParties then
+		local ok, allowed = pcall(C_PartyInfo.CanFormCrossFactionParties)
+		if not ok or BFL:IsSecret(allowed) or type(allowed) ~= "boolean" then return nil end
+		if not allowed then return "same-faction", gameMode end
+	end
+	return "cross-faction", gameMode
+end
+
+-- Group and tag order are applied when arranging display rows. Advance the
+-- completed roster only across a single known display-only settings write.
+function FriendsList:PreserveRosterForDisplaySettings(previousVersion)
+	local snapshot = self.reopenRoster
+	if type(previousVersion) == "number" and BFL.SettingsVersion == previousVersion + 1
+		and snapshot and snapshot.completedAt and snapshot.settingsVersion == previousVersion
+	then
+		snapshot.settingsVersion = BFL.SettingsVersion
+	end
+end
+
+function FriendsList:CanReuseRosterOnOpen()
+	if self.bnetSnapshotCheckActive then return false end
+	if self.bnetSnapshotTimer then return self:FlushBNetSnapshotCheck() end
+	return self:IsRosterCurrentForReuse()
+end
+
+function FriendsList:IsRosterCurrentForReuse()
+	local snapshot = self.reopenRoster
+	if not snapshot or not snapshot.completedAt or self.rosterChanged or isUpdatingFriendsList or hasPendingUpdate
+		or self.chunkedFriendsListUpdate or self.updateTimer
+		or (self.scheduledRefreshTimer and not self.scheduledRefreshRenderOnly)
+		or BFL.pendingUpdateTicker or BFL.callbackTicker or self.bnetZeroFallbackTimer
+		or self.bnetFriendTagSnapshotComplete == false
+		or snapshot.rosterVersion ~= BFL.FriendsListVersion or snapshot.settingsVersion ~= BFL.SettingsVersion
+		or snapshot.registryVersion ~= BFL.FilterSortRegistryVersion or snapshot.locale ~= BFL.ConfiguredLocale
+		or snapshot.streamerMode ~= (BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true)
+		-- The roster API has no revision token. Reuse applies to brief reopenings.
+		or GetTime() - snapshot.completedAt > ROSTER_REOPEN_SECONDS
+		or not (BNConnected and BNGetNumFriends and BNGetNumFriendInvites and BFL.GetNumWoWFriends)
+		or (BFL.IsBattleNetFriendsListEnabled and not BFL.IsBattleNetFriendsListEnabled())
+		or (BFL.MockFriendInvites and BFL.MockFriendInvites.enabled)
+	then return false end
+	local preview = BFL:GetModule("PreviewMode")
+	if preview and preview.IsComponentEnabled and preview:IsComponentEnabled("friends") then return false end
+	local connected, invites = BNConnected(), BNGetNumFriendInvites()
+	if BFL:IsSecret(connected) or connected ~= true or BFL:IsSecret(invites) or invites ~= 0 then return false end
+	local inviteState, gameMode = self:GetReopenInviteState()
+	if inviteState ~= snapshot.inviteState or gameMode ~= snapshot.gameMode then return false end
+	local total, online, favorites = BNGetNumFriends()
+	local wowCount, faction = BFL.GetNumWoWFriends(), UnitFactionGroup("player")
+	return not (BFL:IsSecret(total) or BFL:IsSecret(online) or BFL:IsSecret(favorites)
+		or BFL:IsSecret(wowCount) or BFL:IsSecret(faction))
+		and total == snapshot.bnetCount and online == snapshot.bnetOnline
+		and favorites == snapshot.bnetFavorites and wowCount == self.wowFriendCount and faction == snapshot.faction
+end
+
+function FriendsList:RenderReusedRoster()
+	self.rosterRefreshDeferred = nil
+	self:UpdateSettingsCache()
+	self:SyncGroups()
+	self:RenderDisplay()
+	self:UpdateSendMessageButton()
+end
+
+function FriendsList:ResumeDeferredRosterRefresh()
+	if not self.rosterRefreshDeferred then return false end
+	local frame = BetterFriendsFrame
+	if not (frame and frame:IsShown() and frame.ScrollFrame and frame.ScrollFrame:IsShown())
+		or self:DeferRosterRefreshForOtherView()
+	then
+		return false
+	end
+	if self:CanReuseRosterOnOpen() then
+		self:RenderReusedRoster()
+	else
+		self:UpdateFriendsList()
+	end
+	return true
+end
+
 function FriendsList:AreTableSnapshotRecordsEqual(current, previous, depth)
 	if not self:IsReadableInviteRecord(current) or not self:IsReadableInviteRecord(previous) then return false end
+
+	if self:IsCompactGameAccount(current) then
+		if not self:IsCompactGameAccount(previous) or #current ~= #previous then return false end
+		for slot = 1, #current do
+			if current[slot] ~= previous[slot] then return false end
+		end
+		return true
+	end
 
 	local fields = 0
 	for key, value in pairs(current) do
@@ -5790,6 +4497,11 @@ function FriendsList:FinishRosterRefresh(ignoreVisibility)
 		self:UpdateSendMessageButton()
 	end
 	isUpdatingFriendsList = false
+	local snapshot = self.reopenRoster
+	if snapshot and snapshot.readable and not self.rosterChanged and not hasPendingUpdate then
+		snapshot.rosterVersion = BFL.FriendsListVersion
+		snapshot.completedAt = GetTime()
+	end
 
 	-- A request received after collection starts can include data already read.
 	if hasPendingUpdate then
@@ -5800,13 +4512,16 @@ function FriendsList:FinishRosterRefresh(ignoreVisibility)
 end
 
 function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Visibility Optimization:
+	if not ignoreVisibility and not isChunkedUpdate and self:DeferRosterRefreshForOtherView() then return end
 	-- If the frame is hidden, we don't need to fetch data or rebuild the list.
 	-- Just mark it as dirty so it updates when shown.
 	if (not BetterFriendsFrame or not BetterFriendsFrame:IsShown()) and not ignoreVisibility then
+		self:InvalidateReopenRoster()
 		needsRenderOnShow = true
 		return
 	end
 
+	self.rosterRefreshDeferred = nil
 	-- Prevent concurrent updates and merge requests into a worker that has yet to start.
 	if not isChunkedUpdate and self.chunkedFriendsListUpdate then
 		self:StartChunkedFriendsListUpdate(ignoreVisibility)
@@ -5819,6 +4534,14 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	end
 
 	isUpdatingFriendsList = true
+	self:CancelBNetSnapshotCheck()
+	self.rosterChanged = false
+	local reopenRoster = self.reopenRoster or {}
+	self.reopenRoster = reopenRoster
+	reopenRoster.completedAt, reopenRoster.readable = nil, false
+	reopenRoster.settingsVersion, reopenRoster.registryVersion = BFL.SettingsVersion, BFL.FilterSortRegistryVersion
+	reopenRoster.locale = BFL.ConfiguredLocale
+	reopenRoster.streamerMode = BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true
 	local updateBudget = isChunkedUpdate and CreateChunkedFriendsListUpdateBudget(0) or nil
 
 	-- Update settings cache before processing
@@ -5841,6 +4564,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	local previousSnapshot = self.chunkedTableSnapshot
 	local snapshotUnchanged = tableSnapshot and self:CanReuseTableSnapshot(previousSnapshot)
 	local listIndex = 0
+	local tagChips = self.tagChips or BFL:GetModule("TagChips")
 
 	-- Helper to get next recycled object
 	local function GetNextFriendObject()
@@ -5850,6 +4574,10 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 			f = {}
 			friendsList[listIndex] = f
 		else
+			-- A recycled roster table can describe a different friend or changed
+			-- account. Its display caches have the same lifetime as the old data.
+			if self.formattedButtonText then self.formattedButtonText[f] = nil end
+			if tagChips and tagChips.transientRowDataByFriend then tagChips.transientRowDataByFriend[f] = nil end
 			wipe(f)
 		end
 		return f
@@ -5867,6 +4595,11 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	-- Classic safeguard: BNGetNumFriends may not exist
 	if bnetFriends and BNGetNumFriends then
 		local numBNetTotal, numBNetOnline, numBNetFavorite = BNGetNumFriends()
+		if BFL:IsSecret(numBNetTotal) or type(numBNetTotal) ~= "number" or numBNetTotal < 0
+			or numBNetTotal >= math.huge or numBNetTotal % 1 ~= 0 then
+			self:DeferIncompleteBNetData(ignoreVisibility)
+			return
+		end
 		if updateBudget then
 			updateBudget.maxBatchSize = GetChunkedFriendsListUpdateMaxBatchSize(numBNetTotal)
 		end
@@ -5879,6 +4612,14 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 			self:StartChunkedFriendsListUpdate(ignoreVisibility)
 			return
 		end
+		reopenRoster.bnetCount, reopenRoster.bnetOnline, reopenRoster.bnetFavorites = numBNetTotal, numBNetOnline, numBNetFavorite
+		reopenRoster.inviteState, reopenRoster.gameMode = self:GetReopenInviteState()
+		reopenRoster.faction = self.playerFaction
+		local connected = BNConnected and BNConnected()
+		reopenRoster.readable = not (BFL:IsSecret(connected) or BFL:IsSecret(numBNetOnline) or BFL:IsSecret(numBNetFavorite)
+			or BFL:IsSecret(reopenRoster.faction)) and connected == true and numBNetTotal > 0
+			and type(numBNetOnline) == "number" and type(numBNetFavorite) == "number"
+			and reopenRoster.inviteState ~= nil
 		local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
 		local titleFriendCustomNamesEnabled = BFL.AreTitleFriendCustomNamesEnabled
 			and BFL.AreTitleFriendCustomNamesEnabled()
@@ -5906,7 +4647,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 				return
 			else
 				local firstInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(1)
-				if IsBNetFriendIdentityReady(firstInfo) then
+				if self:IsReadableInviteRecord(firstInfo) and IsBNetFriendIdentityReady(firstInfo) then
 					self.bnetDataReady = true
 					-- Cancel zero fallback timer if it was pending from a previous call
 					if self.bnetZeroFallbackTimer then
@@ -5927,9 +4668,14 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		local bnetAccountInfos = {}
 		for i = 1, numBNetTotal do
 			local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
-			if not accountInfo then
+			if not self:IsReadableInviteRecord(accountInfo) then
 				self:DeferIncompleteBNetData(ignoreVisibility)
 				return
+			end
+			if reopenRoster.readable then
+				local id = accountInfo.bnetAccountID
+				reopenRoster.readable = not BFL:IsSecret(id) and type(id) == "number" and id > 0
+					and IsBNetFriendIdentityReady(accountInfo)
 			end
 			bnetAccountInfos[i] = accountInfo
 			YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
@@ -5947,6 +4693,8 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		local friendTagSnapshotComplete = true
 		local FriendTags = friendTagsEnabled and BFL:GetModule("FriendTags") or nil
 		local KnownCharacters = BFL:GetModule("KnownCharacters")
+		local keepRace = KnownCharacters and KnownCharacters:IsObservingBattleNet()
+		local compactAccounts = {}
 
 		for i = 1, numBNetTotal do
 			local accountInfo = bnetAccountInfos[i]
@@ -5975,7 +4723,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 
 				friend.connected = accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline or false
 				friend.rawNote = accountInfo.note
-				friend.bflFriendAction = BFL.FriendActions.Capture({ type = "bnet", accountInfo = accountInfo }) or false
+				friend.bflFriendAction = BFL.FriendActions.CaptureBNetAccount(accountInfo) or false
 				friend.note = BFL.FriendNotes.GetBNetDisplayNote(accountInfo)
 				friend.customMessage = accountInfo.customMessage
 				friend.customMessageTime = accountInfo.customMessageTime
@@ -6076,12 +4824,15 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 				if friend.connected then
 					local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(i)
 					if (BFL.IsSecret and BFL:IsSecret(numGameAccounts)) or type(numGameAccounts) ~= "number"
-						or numGameAccounts < 0 or numGameAccounts >= math.huge or numGameAccounts % 1 ~= 0 then numGameAccounts = 0 end
+						or numGameAccounts < 0 or numGameAccounts >= math.huge or numGameAccounts % 1 ~= 0 then
+						numGameAccounts = 0
+						reopenRoster.readable = false
+					end
 					friend.numGameAccounts = numGameAccounts
 					friend.totalGameAccounts = numGameAccounts
 					local gameAccounts = numGameAccounts > 1 and {} or nil
 					local observeIndexed = gameAccounts and KnownCharacters and KnownCharacters:BeginIndexedObservation(accountInfo, i)
-					local invitableAccounts = {}
+					local invitableAccounts
 					local restriction
 					local playerFactionGroup = UnitFactionGroup("player")
 					local playerRealmID = (GetNativeRealmID and GetNativeRealmID()) or (GetRealmID and GetRealmID())
@@ -6093,20 +4844,24 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 								gameAccounts[#gameAccounts + 1] = gameAccountInfo
 							end
 							local accountRestriction = self:GetGameAccountInviteRestriction(gameAccountInfo, playerFactionGroup, playerRealmID)
+							if accountRestriction == INVITE_RESTRICTION_INFO then reopenRoster.readable = false end
 							gameAccountInfo.bflRestriction = accountRestriction
 							gameAccountInfo.bflIsInvitable = accountRestriction == INVITE_RESTRICTION_NONE
 							if accountRestriction == INVITE_RESTRICTION_NONE then
+								invitableAccounts = invitableAccounts or {}
 								invitableAccounts[#invitableAccounts + 1] = gameAccountInfo
 							end
 							if not restriction or accountRestriction > restriction then restriction = accountRestriction end
+						else
+							reopenRoster.readable = false
 						end
 					end
 					if observeIndexed then observedIndexedAccounts = observeIndexed(gameAccounts) end
 					friend.gameAccounts = gameAccounts
-					friend.invitableAccounts = #invitableAccounts > 0 and invitableAccounts or nil
-					friend.numInvitableAccounts = #invitableAccounts
+					friend.invitableAccounts = invitableAccounts
+					friend.numInvitableAccounts = invitableAccounts and #invitableAccounts or 0
 					if gameAccounts then friend.numGameAccounts = #gameAccounts end
-					if #invitableAccounts > 0 then restriction = INVITE_RESTRICTION_NONE end
+					if invitableAccounts then restriction = INVITE_RESTRICTION_NONE end
 					friend.inviteRestriction = restriction or INVITE_RESTRICTION_NO_GAME_ACCOUNTS
 					friend.canInvite = friend.inviteRestriction == INVITE_RESTRICTION_NONE
 					if friend.canInvite then
@@ -6212,6 +4967,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 					friend.knownCharacterIsFriend = accountInfo.isFriend
 					if not observedIndexedAccounts then KnownCharacters:ObserveAccount(accountInfo) end
 				end
+				self:CompactRosterGameAccounts(friend, keepRace, compactAccounts)
 				if friendTagAssignmentChanged and FriendTags and FriendTags.InvalidateFriendAssignment then
 					FriendTags:InvalidateFriendAssignment(friend)
 				end
@@ -6234,12 +4990,17 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 
 	-- Get WoW friends
 	local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
+	if BFL:IsSecret(numWoWFriends) or type(numWoWFriends) ~= "number" or numWoWFriends < 0
+		or numWoWFriends >= math.huge or numWoWFriends % 1 ~= 0 then
+		self:DeferIncompleteBNetData(ignoreVisibility)
+		return
+	end
 	-- Optimization: Cache player realm to avoid repeated API calls in loop
 	local playerRealm = GetNormalizedRealmName()
 
 	for i = 1, numWoWFriends do
 		local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
-		if friendInfo then
+		if self:IsReadableInviteRecord(friendInfo) then
 			-- Normalize to a stable Name-Realm or regional full-name identity.
 			local normalizedName = BFL:NormalizeWoWFriendName(friendInfo.name, playerRealm)
 
@@ -6282,7 +5043,11 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 				if snapshotUnchanged then
 					snapshotUnchanged = self:AreTableSnapshotRecordsEqual(friend, previousSnapshot.records[listIndex], 0)
 				end
+			else
+				reopenRoster.readable = false
 			end
+		else
+			reopenRoster.readable = false
 		end
 		YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
 	end
@@ -6296,6 +5061,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	-- produced the same data. RenderDisplay still handles changed inputs and live row state.
 	if snapshotUnchanged and listIndex == #previousSnapshot.records and numWoWFriends == self.wowFriendCount
 		and self:CanReuseTableSnapshot(previousSnapshot) then
+		self:DropRosterReserve()
 		self:RenderDisplay(ignoreVisibility, nil, true)
 		self:FinishRosterRefresh(ignoreVisibility)
 		return
@@ -7113,11 +5879,12 @@ function FriendsList:ShowGameAccountPicker(anchorFrame, friend, accounts)
 			local isWoW = client == (BNET_CLIENT_WOW or "WoW")
 			local label
 			if isWoW then
-				local display = self:BuildAccountDisplay(ga)
+				local display = self:BuildAccountDisplay(ga, friend)
 				label = display and (display.coloredName or display.text) or self:GetReadableInviteField(ga, "characterName") or "Unknown"
 				if display and display.ruleset and display.ruleset ~= "" then label = display.text end
-				local area = (BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(ga))
-					or self:GetReadableInviteField(ga, "areaName")
+				local details = display and display.raw or ga
+				local area = (BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(details))
+					or self:GetReadableInviteField(details, "areaName")
 				if type(area) ~= "string" or area == "" then area = display and display.presenceArea end
 				if area and area ~= "" then label = label .. " - " .. area end
 				if display and display.restrictionText then label = label .. " (" .. display.restrictionText .. ")" end
@@ -7372,10 +6139,6 @@ function FriendsList:GetFriendsForGroup(targetGroupId)
 	return groupFriends
 end
 
--- PERF: Pre-allocated tables for OptimizedGroupToggle (avoid per-call allocation)
-local _ogtItems = {}
-local _ogtNewItems = {}
-
 -- Attempt optimized group toggle without full list rebuild
 -- PERF (Round 3): Batch rebuild instead of per-item InsertAtIndex (O(N^2) → O(N))
 function FriendsList:OptimizedGroupToggle(groupId, expanding, groupFriends) -- Only possible with ScrollBox
@@ -7567,7 +6330,7 @@ function FriendsList:CreateGroup(groupName, friendUID, expectedGroupKey)
 		local assigned = friendUID and Groups:ToggleFriendInGroup(friendUID, result, expectedGroupKey)
 		self:SyncGroups()
 		BFL:ForceRefreshFriendsList()
-		local hints = BFL:GetModule("NewGroupHints")
+		local hints = BFL:GetInteractionModule("NewGroupHints")
 		if hints then hints:OnCreated(self, assigned and friendUID or nil) end
 	end
 
@@ -7973,7 +6736,8 @@ function FriendsList:RenderDisplay(ignoreVisibility, reopening, snapshotUnchange
 		return
 	end
 
-	if (not BetterFriendsFrame or not BetterFriendsFrame:IsShown()) and not ignoreVisibility then
+	if not BetterFriendsFrame or not self.RenderDisplayRows
+		or (not BetterFriendsFrame:IsShown() and (not ignoreVisibility or self.windowPresentationReleased)) then
 		needsRenderOnShow = true
 		return
 	end
@@ -7981,6 +6745,10 @@ function FriendsList:RenderDisplay(ignoreVisibility, reopening, snapshotUnchange
 	local tableView = BFL:GetModule("TableView")
 	if tableView and tableView:DeferOpeningRender(ignoreVisibility) then
 		return true -- The opening batch owns the pending row render and skin update.
+	end
+	if BFL.deferringFriendsOpenDisplay and not ignoreVisibility and not self.settingsSample then
+		needsRenderOnShow = true
+		return true
 	end
 
 	-- Keep layout (SearchBox) in sync before visible or explicitly forced renders.
@@ -8004,196 +6772,7 @@ function FriendsList:RenderDisplay(ignoreVisibility, reopening, snapshotUnchange
 	-- Clear dirty flag since we're rendering now
 	needsRenderOnShow = false
 
-	-- Build Display List (Returns simple table now)
-	local newDisplayList, cacheHit = BuildDisplayList(self)
-
-	-- Classic: Use FauxScrollFrame rendering
-	if not BFL.HasModernScrollBox then
-		-- Convert DataProvider to display list for Classic
-		self.classicDisplayList = newDisplayList
-		-- Render with Classic button pool
-		self:RenderClassicButtons()
-		return
-	end
-
-	-- Retail: Optimized ScrollBox Rendering using Diffing
-	if self.scrollBox then
-		local currentProvider = self.scrollBox:GetDataProvider()
-		local tableMode = tableView and tableView:IsActive() and not self.settingsSample
-		local ui = tableMode and BFL:GetModule("FriendsUI")
-		local skin = tableMode and BFL:GetModule("SkinEngine")
-		local rendered = tableMode and self.tableRenderedDisplay
-		local reuseRows = (reopening or snapshotUnchanged) and cacheHit and rendered and currentProvider and not self.forceLayoutRebuild
-			and rendered.list == newDisplayList and rendered.provider == currentProvider
-			and rendered.fontVersion == self.fontCacheVersion and rendered.tagsVersion == BFL.FriendTagsVersion
-			and rendered.theme == (ui and ui.currentTheme) and rendered.skinVersion == (skin and skin.activationVersion)
-
-		if reuseRows then
-			self.scrollBox:ForEachFrame(function(frame, elementData)
-				if elementData.buttonType == BUTTON_TYPE_FRIEND then
-					if not tableView:ReuseFriendRow(self, frame, elementData) then
-						self:UpdateFriendButton(frame, elementData)
-					end
-				elseif elementData.buttonType == BUTTON_TYPE_GROUP_HEADER and frame.elementData ~= elementData then
-					self:UpdateGroupHeaderButton(frame, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_INVITE then
-					self:UpdateInviteButton(frame, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_INVITE_HEADER then
-					self:UpdateInviteHeaderButton(frame, elementData)
-				end
-			end)
-			return true -- The theme hook can retain the skin on these existing rows.
-		end
-
-		self.tableRenderedDisplay = nil
-		local function RememberTableRender(provider)
-			if not tableMode then return end
-			rendered = rendered or {}
-			rendered.list, rendered.provider = newDisplayList, provider
-			rendered.fontVersion, rendered.tagsVersion = self.fontCacheVersion, BFL.FriendTagsVersion
-			rendered.theme, rendered.skinVersion = ui and ui.currentTheme, skin and skin.activationVersion
-			self.tableRenderedDisplay = rendered
-		end
-		local structureChanged = true
-
-		-- PERF: Skip diffing when BuildDisplayList returned cached data
-		if cacheHit and currentProvider and not self.forceLayoutRebuild then
-			structureChanged = false
-		elseif currentProvider then
-			local currentSize = (currentProvider.GetSize and currentProvider:GetSize())
-				or (currentProvider.Count and currentProvider:Count())
-				or 0
-
-			if currentSize == #newDisplayList then
-				structureChanged = false
-				local index = 1
-				-- Enumerate is linear, so this compares in order
-				for _, oldData in currentProvider:Enumerate() do
-					local newData = newDisplayList[index]
-					if not CompareElementData(oldData, newData) then
-						structureChanged = true
-						break
-					end
-					index = index + 1
-				end
-			end
-		end
-
-		-- Fix #35/#40: Force full rebuild if font sizes changed (affects row heights)
-		if self.forceLayoutRebuild then
-			structureChanged = true
-			self.forceLayoutRebuild = false
-		end
-
-		-- The rows themselves are structurally stable, but settings, tag
-		-- assignments, and live account data can change their calculated extent.
-		-- Rebuild only when the top-down content stack actually gained or lost
-		-- height; otherwise keep the fast in-place visual refresh.
-		if not structureChanged and not cacheHit and currentProvider then
-			local isCompactMode = self.settingsCache.compactMode or false
-			local nameSize = self.settingsCache.fontSizeFriendName or BASE_FONT_SIZE
-			local infoSize = self.settingsCache.fontSizeFriendInfo or BASE_FONT_SIZE
-			local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-			local modern = FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive()
-			local index = 1
-			for _, oldData in currentProvider:Enumerate() do
-				local newData = newDisplayList[index]
-				if
-					oldData.buttonType == BUTTON_TYPE_FRIEND
-					and oldData.friend
-					and newData
-					and newData.buttonType == BUTTON_TYPE_FRIEND
-				then
-					local newHeight = GetItemHeight(
-						newData,
-						isCompactMode,
-						nameSize,
-						infoSize,
-						self,
-						self.settingsCache.infoDisabled,
-						modern
-					)
-					newData._bflCalculatedHeight = newHeight
-					if oldData._bflCalculatedHeight == nil or oldData._bflCalculatedHeight ~= newHeight then
-						structureChanged = true
-						break
-					end
-				end
-				index = index + 1
-			end
-		end
-
-		if not structureChanged then
-			-- SMART UPDATE: Structure is identical, so we just update properties
-			-- This avoids a full ScrollBox layout/rebuild!
-
-			local index = 1
-			for _, oldData in currentProvider:Enumerate() do
-				local newData = newDisplayList[index]
-
-				-- Copy value properties from new data to old data (in place)
-				-- This ensures the existing elementData has the latest counts/states
-				if newData.buttonType == BUTTON_TYPE_GROUP_HEADER then
-					oldData.count = newData.count
-					oldData.totalCount = newData.totalCount
-					oldData.onlineCount = newData.onlineCount
-					oldData.onlineOnly = newData.onlineOnly
-					oldData.name = newData.name -- Fix #31/#32/#37: Copy renamed group name
-					-- Virtual Friend Tag groups can keep the same structural identity while
-					-- their presentation changes. The active provider owns the old element
-					-- tables, so carry every render-relevant value across the smart update.
-					oldData.ruleset = newData.ruleset
-					oldData.virtualTagGroup = newData.virtualTagGroup
-					oldData.tagId = newData.tagId
-					oldData.tagProfile = newData.tagProfile
-					oldData.color = newData.color
-					oldData.collapsed = newData.collapsed
-				elseif newData.buttonType == BUTTON_TYPE_FRIEND then
-					-- A stable UID does not guarantee a stable table reference: the
-					-- collection pool can remap a friend to another table after an API
-					-- reorder. Keep the active provider attached to the fresh record.
-					oldData.friend = newData.friend
-					oldData.groupId = newData.groupId
-					oldData._hasMultiAccountRow = newData._hasMultiAccountRow
-					oldData._bflCalculatedHeight = newData._bflCalculatedHeight
-					oldData._bflNameContentHeight = newData._bflNameContentHeight
-					oldData._bflTagChipsRowData = newData._bflTagChipsRowData
-				end
-
-				index = index + 1
-			end
-
-			-- Force visible frames to refresh their visual state
-			-- Loop only visible frames (SUPER FAST)
-			self.scrollBox:ForEachFrame(function(frame, elementData)
-				if elementData.buttonType == BUTTON_TYPE_FRIEND then
-					self:UpdateFriendButton(frame, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
-					self:UpdateGroupHeaderButton(frame, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_INVITE then
-					self:UpdateInviteButton(frame, elementData)
-				elseif elementData.buttonType == BUTTON_TYPE_INVITE_HEADER then
-					self:UpdateInviteHeaderButton(frame, elementData)
-				end
-			end)
-
-			RememberTableRender(currentProvider)
-			return
-		end
-
-		-- Structure Changed: Full Rebuild
-		-- if BFL.DebugPrint then BFL:DebugPrint("Full Render: Rebuilding DataProvider") end
-
-		local dataProvider = CreateDataProvider()
-		-- Bulk insert is usually faster if available, but Insert loop is fine
-		for _, data in ipairs(newDisplayList) do
-			dataProvider:Insert(data)
-		end
-		self.scrollBox:SetDataProvider(dataProvider, true) -- retainScrollPosition = true
-		RememberTableRender(dataProvider)
-		self.inactiveDisplayBuildList = self.activeProviderDisplayList
-		self.activeProviderDisplayList = newDisplayList
-	end
+	return self:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnchanged, tableView)
 end
 
 -- Check if render is needed (called when frame is shown)
@@ -8328,7 +6907,7 @@ local function BuildGroupHeaderMenuItems(groupId, includeDelete)
 		table.insert(items, {
 			text = BFL.L.MENU_DELETE_GROUP,
 			func = function()
-				StaticPopup_Show("BETTER_FRIENDLIST_DELETE_GROUP", nil, nil, groupId)
+				BFL.ShowInteractionPopup("BETTER_FRIENDLIST_DELETE_GROUP", nil, nil, groupId)
 			end,
 		})
 	end
@@ -8357,454 +6936,14 @@ local function BuildGroupHeaderMenuItems(groupId, includeDelete)
 end
 
 -- Update group header button (NEW - Phase 1)
-function FriendsList:RefreshGroupHeadersAfterDisplayChange()
-	if InCombatLockdown() or not (BetterFriendsFrame and BetterFriendsFrame:IsShown()) then return 0 end
-	local count = 0
-	local function Refresh(button, data)
-		data = data or button.elementData
-		if data and data.buttonType == BUTTON_TYPE_GROUP_HEADER and button:IsVisible() then
-			self:UpdateGroupHeaderButton(button, data)
-			count = count + 1
-		end
-	end
-	if BFL.HasModernScrollBox and self.scrollBox and self.scrollBox.ForEachFrame then
-		self.scrollBox:ForEachFrame(Refresh)
-	else
-		for _, button in ipairs(self.classicHeaderPool or {}) do Refresh(button) end
-	end
-	return count
-end
-
-function FriendsList:FormatGroupHeaderCount(elementData)
-	local format = self.settingsCache.headerCountFormat or "visible"
-	local visible, online, total = elementData.count, elementData.onlineCount or 0, elementData.totalCount or 0
-	local singleTotal = elementData.onlineOnly and online == total
-
-	if format == "online" then
-		return singleTotal and online or string.format("%d/%d", online, total)
-	elseif format == "both" and not singleTotal then
-		return string.format("%d / %d / %d", visible, online, total)
-	elseif total > visible then
-		return string.format("%d/%d", visible, total)
-	end
-	return visible
-end
 
 function FriendsList:UpdateGroupHeaderButton(button, elementData)
-	local groupId = elementData.groupId
-	local name = elementData.name
-	local collapsed = elementData.collapsed
-
-	local Groups = not self.settingsSample and GetGroups()
-
-	-- Store group data on button
-	button.groupId = groupId
-	button.elementData = elementData
-
-	-- Create drop target highlight if it doesn't exist
-	if not button.dropHighlight then
-		local dropHighlight = button:CreateTexture(nil, "BACKGROUND")
-		dropHighlight:SetAllPoints()
-		dropHighlight:SetColorTexture(0, 1, 0, 0.2)
-		dropHighlight:Hide()
-		button.dropHighlight = dropHighlight
+	local renderer = self.windowRenderer
+	if not renderer then
+		if not BFL:LoadDeferredViews() then return end
+		renderer = self.windowRenderer
 	end
-
-	-- Get group color (Default name color)
-	local r, g, b, a = 1, 1, 1, 1 -- Default white
-
-	-- Count and arrow colors default to white.
-	local countR, countG, countB, countA = 1, 1, 1, 1
-	local arrowR, arrowG, arrowB, arrowA = 1, 1, 1, 1
-
-	local tagStyle
-	if elementData.virtualTagGroup and elementData.tagProfile then
-		local tags = BFL:GetModule("FriendTags")
-		local settings = self.settingsSampleTagSettings
-		local style = settings and settings.dynamicTagGroupHeaderStyle or tags and tags:GetSetting("dynamicTagGroupHeaderStyle", "standard")
-		if style and style ~= "standard" then
-			tagStyle = style
-		end
-	end
-	if tagStyle == "chip" and elementData.tagProfile.color then
-		local color = elementData.tagProfile.color
-		local tint = button._bflTagHeaderColor or {}
-		tint[1], tint[2], tint[3], tint[4] = color.r or 1, color.g or 1, color.b or 1, color.a or 1
-		button._bflTagHeaderColor = tint
-	else
-		button._bflTagHeaderColor = nil
-	end
-
-	if elementData.color then
-		r = elementData.color.r or elementData.color[1] or r
-		g = elementData.color.g or elementData.color[2] or g
-		b = elementData.color.b or elementData.color[3] or b
-		a = elementData.color.a or elementData.color[4] or a
-	end
-
-	if (Groups or self.settingsSample) and not elementData.virtualTagGroup then
-		local group = self.settingsSample and elementData.sampleColors or (Groups and Groups:Get(groupId))
-		if group and group.color then
-			r = group.color.r or group.color[1] or 1
-			g = group.color.g or group.color[2] or 1
-			b = group.color.b or group.color[3] or 1
-			a = group.color.a or group.color[4] or 1
-		end
-
-		-- Default to White (No Inheritance)
-		countR, countG, countB = 1, 1, 1
-		arrowR, arrowG, arrowB = 1, 1, 1
-
-		-- Override if specific colors are set
-		if group and group.countColor then
-			countR, countG, countB = group.countColor.r, group.countColor.g, group.countColor.b
-			countA = group.countColor.a or 1
-		end
-		if group and group.arrowColor then
-			arrowR, arrowG, arrowB = group.arrowColor.r, group.arrowColor.g, group.arrowColor.b
-			arrowA = group.arrowColor.a or 1
-		end
-	end
-
-	local tagTextColor = tagStyle and elementData.tagProfile.textColor
-	if tagTextColor then
-		r, g, b, a = tagTextColor.r or 1, tagTextColor.g or 1, tagTextColor.b or 1, tagTextColor.a or 1
-	end
-	if tagStyle == "chip" then
-		countR, countG, countB, countA = r, g, b, a
-		arrowR, arrowG, arrowB, arrowA = r, g, b, a
-	end
-
-	local DB = self.settingsSampleDB or GetDB()
-
-	local countText = self:FormatGroupHeaderCount(elementData)
-
-	-- PERFY OPTIMIZATION: Direct cache access
-	-- Apply Text Alignment and Font Settings (Feature Request)
-	local align = self.settingsCache.groupHeaderAlign or "LEFT"
-	local showArrow = self.settingsCache.showGroupArrow
-	if showArrow == nil then
-		showArrow = true
-	end
-	local arrowAlign = self.settingsCache.groupArrowAlign or "LEFT"
-	button._bflTagHeaderArrow = (tagStyle or elementData.ruleset) and showArrow and arrowAlign or nil
-	local arrowColor = { r = arrowR, g = arrowG, b = arrowB, a = arrowA }
-	local usesModernCollapse =
-		ApplyModernGroupCollapseButton(button, collapsed, showArrow, arrowAlign, align, arrowColor)
-	local useNativeMultilingualFont, scriptFont = self:ShouldUseNativeMultilingualGroupHeaderFont(button, name)
-
-	local fs = GetGroupHeaderFontString(button)
-	if fs then
-		-- Font Settings
-		local appliedFont = false
-		local fontSize = 12
-		local fontOutline = ""
-		local fontShadow = false
-		if DB then
-			local fontName = DB:Get("fontGroupHeader", "Friz Quadrata TT")
-			fontSize = DB:Get("fontSizeGroupHeader", 12)
-			fontOutline = DB:Get("fontOutlineGroupHeader", "NONE")
-			fontShadow = DB:Get("fontShadowGroupHeader", false)
-			local fontFlags = fontOutline
-			if BFL.FontManager and BFL.FontManager.GetFontFlags then
-				fontFlags = BFL.FontManager:GetFontFlags(fontOutline)
-			end
-
-			if useNativeMultilingualFont and _G.GameFontNormal then
-				-- Keep the initialized family as a fallback. Apply a single face
-				-- for known scripts without creating a runtime FontFamily in a header.
-				fs:SetFontObject(_G.GameFontNormal)
-				if scriptFont then SafeSetFont(fs, scriptFont, fontSize, fontFlags) end
-				appliedFont = true
-				if fontShadow then
-					fs:SetShadowColor(0, 0, 0, 1)
-					fs:SetShadowOffset(1, -1)
-				else
-					fs:SetShadowColor(0, 0, 0, 0)
-					fs:SetShadowOffset(0, 0)
-				end
-			else
-				local fontPath = BFL.FontManager:ResolveFontPath(fontName)
-				-- Use FontManager to apply font with Alphabet support
-				if fontPath and BFL.FontManager and BFL.FontManager.GetOrCreateFontFamily then
-					-- For Group Headers (Buttons), we must set the Normal/Highlight FontObject
-					-- instead of just setting the FontString, otherwise interaction resets it
-					local familyObj = BFL.FontManager:GetOrCreateFontFamily(fontPath, fontSize, fontFlags, fontShadow)
-					if familyObj then
-						-- Modern headers use a dedicated FontString so the engine
-						-- never has to reconcile a FontFamily with Button font
-						-- states. Legacy headers keep their normal/highlight state.
-						if not button.HeaderText then
-							button:SetNormalFontObject(familyObj)
-							button:SetHighlightFontObject(familyObj)
-						end
-						fs:SetFontObject(familyObj)
-						appliedFont = true
-					end
-				elseif fontPath then
-					SafeSetFont(fs, fontPath, fontSize, fontFlags)
-					appliedFont = true
-
-					if fontShadow then
-						fs:SetShadowColor(0, 0, 0, 1)
-						fs:SetShadowOffset(1, -1)
-					else
-						fs:SetShadowColor(0, 0, 0, 0)
-						fs:SetShadowOffset(0, 0)
-					end
-				end
-			end
-		end
-
-		if not appliedFont then
-			local outline = fontOutline
-			if BFL.FontManager and BFL.FontManager.GetFontFlags then
-				outline = BFL.FontManager:GetFontFlags(outline)
-			end
-			if outline == "NONE" then
-				outline = ""
-			end
-			SafeSetFont(fs, STANDARD_TEXT_FONT, fontSize, outline)
-			if fontShadow then
-				fs:SetShadowColor(0, 0, 0, 1)
-				fs:SetShadowOffset(1, -1)
-			else
-				fs:SetShadowColor(0, 0, 0, 0)
-				fs:SetShadowOffset(0, 0)
-			end
-		end
-
-		ApplyGroupHeaderText(
-			button,
-			name,
-			countText,
-			{ r = r, g = g, b = b, a = a },
-			{ r = countR, g = countG, b = countB, a = countA },
-			align,
-			tagStyle
-		)
-	end
-
-	-- Reset visibility first
-	if button.DownArrow then
-		button.DownArrow:Hide()
-	end
-	if button.RightArrow then
-		button.RightArrow:Hide()
-	end
-
-	if showArrow and not usesModernCollapse then
-		local targetArrow = collapsed and button.RightArrow or button.DownArrow
-		if targetArrow then
-			targetArrow:Show()
-			targetArrow:SetDesaturated(true)
-			targetArrow:SetVertexColor(arrowR, arrowG, arrowB, arrowA)
-			targetArrow:ClearAllPoints()
-
-			-- Restore normal textures first (resetting any overrides)
-			SetGroupHeaderArrowTexture(targetArrow, targetArrow == button.DownArrow and "down" or "right", false)
-
-			-- Base coordinates for unpressed state
-			local point, x, y
-			if arrowAlign == "RIGHT" then
-				point = "RIGHT"
-
-				-- Override texture for Right Arrow (Collapsed state) to point Left
-				if targetArrow == button.RightArrow then
-					SetGroupHeaderArrowTexture(targetArrow, "right", true)
-				end
-
-				x = (targetArrow == button.DownArrow) and -8 or -6
-				y = (targetArrow == button.DownArrow) and -2 or 0
-			elseif arrowAlign == "CENTER" then
-				point = "CENTER"
-
-				if align == "CENTER" then
-					-- If text is also centered, offset arrow to the left of text
-					x = -(self:GetCenteredGroupHeaderWidth(button) / 2) - 12
-				else
-					x = (targetArrow == button.DownArrow) and 0 or 2
-				end
-
-				y = (targetArrow == button.DownArrow) and -2 or 0
-			else -- LEFT (Default)
-				point = "LEFT"
-				x = (targetArrow == button.DownArrow) and 6 or 8
-				y = (targetArrow == button.DownArrow) and -2 or 0
-			end
-
-			targetArrow:SetPoint(point, x, y)
-
-			-- Override mouse scripts to support alignment (only once per button)
-			if not self.settingsSample and not button.isArrowScriptHooked then
-				button:SetScript("OnMouseDown", function(self)
-					if self.DownArrow and self.DownArrow:IsShown() then
-						local p, relativeTo, relativePoint, x, y = self.DownArrow:GetPoint()
-						if p then
-							self.DownArrow:SetPoint(p, relativeTo, relativePoint, x + 1, y - 1)
-						end
-					end
-					if self.RightArrow and self.RightArrow:IsShown() then
-						local p, relativeTo, relativePoint, x, y = self.RightArrow:GetPoint()
-						if p then
-							self.RightArrow:SetPoint(p, relativeTo, relativePoint, x + 1, y - 1)
-						end
-					end
-				end)
-
-				button:SetScript(
-					"OnMouseUp",
-					function(self) -- Trigger update to reset positions based on current settings
-						if FriendsList and FriendsList.UpdateGroupHeaderButton and self.elementData then
-							FriendsList:UpdateGroupHeaderButton(self, self.elementData)
-						end
-					end
-				)
-				button.isArrowScriptHooked = true
-			end
-		end
-	end
-
-	-- Apply font scaling
-	local FontManager = GetFontManager()
-	local headerFs = GetGroupHeaderFontString(button)
-	if FontManager and headerFs then
-		EnsureGroupHeaderFont(headerFs)
-		if IsFontReady(headerFs) and not useNativeMultilingualFont then
-			pcall(FontManager.ApplyFontSize, FontManager, headerFs)
-		end
-	end
-
-	if usesModernCollapse and showArrow and arrowAlign == "CENTER" and align == "CENTER" then
-		-- Re-evaluate CENTER after the configurable header font and final strings
-		-- have their measured widths.
-		ApplyModernGroupCollapseButton(button, collapsed, showArrow, arrowAlign, align, arrowColor)
-	end
-
-	if self.settingsSample then
-		local ui = BFL:GetModule("FriendsUI")
-		if ui and ui.StyleGroupHeader then ui:StyleGroupHeader(button) end
-		button:Show()
-		return
-	end
-
-	-- Tooltips for group headers
-	button:SetScript("OnEnter", function(self) -- Check if we're currently dragging a friend
-		local isDragging = FriendsList.activeFriendDrag ~= nil
-
-		local Groups = GetGroups()
-		local friendGroups = Groups and Groups:GetAll() or {}
-
-		if isDragging and self.groupId and friendGroups[self.groupId] and not friendGroups[self.groupId].builtin then
-			-- Show drop target tooltip
-			BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-			BFL_Tooltip:SetText(L.TOOLTIP_DROP_TO_ADD, 1, 1, 1)
-			BFL_Tooltip:AddLine(L.TOOLTIP_HOLD_SHIFT, 0.7, 0.7, 0.7, true)
-			BFL_Tooltip:Show()
-		else
-			-- Show group info tooltip
-			if self.groupId and friendGroups[self.groupId] then
-				local groupData = friendGroups[self.groupId]
-
-				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-				BFL_Tooltip:SetText(groupData.name, 1, 1, 1)
-				BFL_Tooltip:AddLine(BFL.L.HINT_RIGHT_CLICK_OPTIONS, 0.7, 0.7, 0.7, true)
-				if not groupData.builtin then
-					BFL_Tooltip:AddLine(L.TOOLTIP_DRAG_HERE, 0.5, 0.8, 1.0, true)
-				end
-				BFL_Tooltip:Show()
-			end
-		end
-	end)
-
-	button:SetScript("OnLeave", function(self)
-		BFL_Tooltip:Hide()
-	end)
-
-	if elementData.virtualTagGroup then
-		button:SetScript("OnEnter", function(self)
-			BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-			BFL_Tooltip:SetText(name or self.groupId, 1, 1, 1)
-			BFL_Tooltip:AddLine(
-				L.FRIEND_TAGS_DYNAMIC_GROUP_TOOLTIP or "Dynamic friend tag group. Assignments are stored as tags, not friend groups.",
-				0.7,
-				0.7,
-				0.7,
-				true
-			)
-			BFL_Tooltip:Show()
-		end)
-		button:SetScript("OnLeave", function()
-			BFL_Tooltip:Hide()
-		end)
-		button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		button:SetScript("OnClick", function(self, buttonName)
-			if buttonName == "RightButton" and BFL.OpenSimpleContextMenu then
-				local targetGroupId, targetTagId = self.groupId, self.elementData.tagId
-				local items = {
-					{
-						type = "title",
-						text = name or self.groupId,
-					},
-					{
-						text = L.FRIEND_TAGS_EDITOR_EDIT or EDIT or "Edit",
-						func = function()
-							local FriendTags = BFL:GetModule("FriendTags")
-							if FriendTags and FriendTags.OpenSettings then
-								FriendTags:OpenSettings(targetTagId)
-							end
-						end,
-					},
-					{
-						text = L.MENU_CREATE_GROUP,
-						func = function() BFL.ShowInputDialog("BETTER_FRIENDLIST_CREATE_GROUP") end,
-					},
-				}
-				local count = FriendsList:GetInvitableCount(targetGroupId)
-				if count > 0 then
-					items[#items + 1] = {
-						text = L.MENU_INVITE_GROUP .. " (" .. count .. ")",
-						func = function() FriendsList:InviteGroupToParty(targetGroupId) end,
-					}
-				end
-				AddGroupCollapseMenuItems(items)
-				BFL.OpenSimpleContextMenu(self, "BFL_VirtualTagGroupDropdown", items)
-			else
-				FriendsList:ToggleGroup(self.groupId)
-			end
-		end)
-		local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-		if FriendsUI and FriendsUI.StyleGroupHeader then
-			FriendsUI:StyleGroupHeader(button)
-		end
-		button:Show()
-		return
-	end
-
-	-- Add right-click menu functionality
-	if Groups then
-		local group = Groups:Get(groupId)
-		local includeDelete = group and not group.builtin
-		button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		button:SetScript("OnClick", function(self, buttonName)
-			if buttonName == "RightButton" and BFL.OpenSimpleContextMenu then
-				local targetGroupId = self.groupId
-				BFL.OpenSimpleContextMenu(self, "BFL_GroupHeaderDropdown", function()
-					return BuildGroupHeaderMenuItems(targetGroupId, includeDelete)
-				end)
-			else
-				FriendsList:ToggleGroup(self.groupId)
-			end
-		end)
-	end
-
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	if FriendsUI and FriendsUI.StyleGroupHeader then
-		FriendsUI:StyleGroupHeader(button)
-	end
-
-	-- Ensure button is visible
-	button:Show()
+	return renderer.UpdateGroupHeaderButton(self, button, elementData)
 end
 
 -- ========================================
@@ -9054,242 +7193,6 @@ end
 -- Friend Text Optimization (Phase 21)
 -- ========================================
 
--- Helper: Get formatted text for friend button (Cached)
--- This moves expensive string concatenation out of the render loop
-function FriendsList:GetFormattedButtonText(friend)
-	local DB = GetDB()
-	local factionIcon, factionName = self:GetFriendFactionIcon(friend)
-	if not self.settingsCache.showFactionIcons then factionIcon = "" end
-	local locationText, locationKind, _, _, _, ruleset = self:GetDisplayLocation(friend)
-	local grayRuleset = false
-	if self.settingsCache.grayOtherRuleset and friend.type == "bnet" then
-		local registry = GetFilterSortRegistry()
-		grayRuleset = registry and registry:IsOtherForeverRuleset(friend, friend.gameAccountInfo,
-			self.settingsSample and "PVP" or nil, ruleset or false) or false
-	end
-
-	-- [STREAMER MODE LOGIC INTEGRATED]
-	-- We removed the early return here to allow formatted names (e.g. Nicknames)
-	-- AND show friend info (Character Name, Zone, etc.) which is desired by the user.
-	-- GetDisplayName (called below) handles the primary name masking.
-
-	-- PERFY OPTIMIZATION: Direct cache access
-	local isCompactMode = self.settingsCache.compactMode or false
-	local currentSettingsVersion = BFL.SettingsVersion or 1
-
-	-- Check cache (Fastest Path)
-	if
-		friend._cache_text_version == currentSettingsVersion
-		and friend._cache_text_compact == isCompactMode
-		and friend._cache_text_factionIcon == factionIcon
-		and friend._cache_text_location == locationText
-		and friend._cache_text_locationKind == locationKind
-		and friend._cache_text_grayRuleset == grayRuleset
-		and friend._cache_text_line1
-	then
-		return friend._cache_text_line1, friend._cache_text_line2
-	end
-
-	-- Cache Miss - Calculate text (Slow Path - Happens once per friend/setting change)
-	local line1Text = ""
-	local line1BaseText = ""
-	local line1SuffixText = ""
-	local line2Text = ""
-
-	-- GetDisplayName validates its persistent cache, including faction changes.
-	local displayName = self:GetDisplayName(friend)
-
-	-- External Formatter Support (FriendListColors)
-	-- If FriendListColors is loaded, use it to format the name text (Line 1)
-	local usedExternalFormatter = false
-	-- Safety check: Ensure Format function exists
-	-- Only supporting the official public API (FriendListColorsAPI)
-	local formatFunc = nil
-	if _G.FriendListColorsAPI and type(_G.FriendListColorsAPI.Format) == "function" then
-		formatFunc = _G.FriendListColorsAPI.Format
-	end
-
-	if formatFunc then
-		local flcData = {}
-		flcData.isBNet = (friend.type == "bnet")
-
-		-- Match Native FLC Logic: Only treat as "Online" for coloring if playing WoW
-		-- FLC's internal package logic only merges game data (including isOnline) if client is WoW
-		if friend.type == "bnet" then
-			local isWoW = (friend.gameAccountInfo and friend.gameAccountInfo.clientProgram == "WoW")
-			flcData.isOnline = isWoW and friend.connected
-			flcData.connected = isWoW and friend.connected
-		else
-			flcData.isOnline = friend.connected
-			flcData.connected = friend.connected
-		end
-
-		flcData.notes = not self:IsStreamerModeActive() and (friend.note or friend.notes) or ""
-
-		if friend.type == "bnet" then
-			local private = self:IsStreamerModeActive()
-			if private then
-				local safeName = displayName or self:GetDisplayName(friend)
-				flcData.accountName = safeName
-				flcData.name = friend.characterName or safeName
-			else
-				local safeAccountName = BFL:GetSafeAccountName(friend.accountName, friend.battleTag)
-				flcData.accountName = safeAccountName
-				flcData.name = friend.characterName or safeAccountName
-			end
-			flcData.battleTag = not private and self:GetReadableInviteField(friend, "battleTag") or nil
-			flcData.characterName = friend.characterName
-			flcData.level = friend.level
-			flcData.className = friend.className
-			flcData.areaName = friend.areaName
-			flcData.factionName = factionName
-			flcData.timerunningSeasonID = friend.timerunningSeasonID
-			flcData.gameAccountInfo = friend.gameAccountInfo
-		else
-			flcData.name = friend.name
-			flcData.level = friend.level
-			flcData.className = friend.className
-			flcData.area = friend.area
-		end
-
-		-- Use pcall for safety against external errors
-		local success, flcText = pcall(formatFunc, flcData)
-		if success and flcText and flcText ~= "" then
-			line1Text = flcText
-			usedExternalFormatter = true
-		end
-	end
-
-	if friend.type == "bnet" then
-		-- Battle.net Friend (PERFY OPTIMIZATION: Direct cache access)
-		local playerFactionGroup = UnitFactionGroup("player")
-		local grayOtherFaction = self.settingsCache.grayOtherFaction or false
-
-		if friend.connected then
-			local isOppositeFaction = factionName and factionName ~= playerFactionGroup
-			local shouldGray = grayRuleset or (grayOtherFaction and isOppositeFaction)
-			if shouldGray then
-				line1Text = BFL.FormatDimmedFriendText(usedExternalFormatter and line1Text or displayName)
-			elseif not usedExternalFormatter then
-				line1Text = displayName
-			end
-		else
-			-- Offline
-			if not usedExternalFormatter then
-				line1Text = "|cff7f7f7f" .. displayName .. "|r"
-			end
-		end
-
-		-- Compact Mode Append (BNet)
-		local infoDisabled = self.settingsCache.infoDisabled or false
-		if isCompactMode or infoDisabled then
-			if not usedExternalFormatter then
-				line1BaseText = line1Text
-				-- Phase 22: Use FormatInfoLine for compact suffix
-				local infoLine = not infoDisabled and self:FormatInfoLine(friend)
-				if infoLine and infoLine ~= "" then
-					local infoColor = self.settingsCache.fontColorFriendInfo or { r = 0.5, g = 0.5, b = 0.5, a = 1 }
-					local infoHex = FormatColorCode(infoColor.r, infoColor.g, infoColor.b, infoColor.a)
-					if friend.connected then
-						line1SuffixText = infoHex .. " - " .. infoLine .. "|r"
-					else
-						line1SuffixText = " " .. infoHex .. "- " .. infoLine .. "|r"
-					end
-					line1Text = line1Text .. line1SuffixText
-				end
-			end
-		else
-			-- Normal Mode Line 2 (Phase 22: Use FormatInfoLine)
-			line2Text = self:FormatInfoLine(friend) or ""
-		end
-	else
-		-- WoW Friend
-		local playerFactionGroup = UnitFactionGroup("player")
-		local grayOtherFaction = self.settingsCache.grayOtherFaction
-		local showRealmName = self.settingsCache.showRealmName
-
-		if friend.connected then
-			local isOppositeFaction = factionName and factionName ~= playerFactionGroup
-			local shouldGray = grayOtherFaction and isOppositeFaction
-			if shouldGray and usedExternalFormatter then
-				line1Text = BFL.FormatDimmedFriendText(line1Text)
-			elseif not usedExternalFormatter then
-				local characterName = displayName
-
-				local useClassColor = self.settingsCache.colorClassNames
-				if useClassColor == nil then
-					useClassColor = true
-				end
-
-				if useClassColor and not shouldGray then
-					local classFile = GetClassFileForFriend(friend)
-					local classColor = BFL.ClassUtils:GetClassColorByFile(classFile)
-					if classColor then
-						line1Text = "|c" .. (classColor.colorStr or BFL.ClassUtils:GetClassColorHex(friend)) .. characterName .. "|r"
-					else
-						line1Text = characterName
-					end
-				else
-					if shouldGray then
-						line1Text = "|cff808080" .. characterName .. "|r"
-					else
-						line1Text = characterName
-					end
-				end
-			end
-		else
-			if not usedExternalFormatter then
-				line1Text = "|cff7f7f7f" .. displayName .. "|r"
-			end
-		end
-
-		-- Compact Mode Append (WoW)
-		local infoDisabledWow = self.settingsCache.infoDisabled or false
-		if isCompactMode or infoDisabledWow then
-			if not usedExternalFormatter then
-				line1BaseText = line1Text
-				-- Phase 22: Use FormatInfoLine for compact suffix
-				local infoLine = not infoDisabledWow and self:FormatInfoLine(friend)
-				if infoLine and infoLine ~= "" and friend.connected then
-					local infoColor = self.settingsCache.fontColorFriendInfo or { r = 0.5, g = 0.5, b = 0.5, a = 1 }
-					local infoHex = FormatColorCode(infoColor.r, infoColor.g, infoColor.b, infoColor.a)
-					line1SuffixText = infoHex .. " - " .. infoLine .. "|r"
-					line1Text = line1Text .. line1SuffixText
-				end
-			end
-		else
-			-- Normal Mode Line 2 (Phase 22: Use FormatInfoLine)
-			line2Text = self:FormatInfoLine(friend) or ""
-		end
-	end
-
-	-- %character% normally owns the icon. Name-only/custom/external formats need
-	-- a row-level fallback, without duplicating an icon already in the name.
-	if factionIcon ~= "" and not line1Text:find("|TInterface\\FriendsFrame\\PlusManz-Alliance", 1, true)
-		and not line1Text:find("|TInterface\\FriendsFrame\\PlusManz-Horde", 1, true)
-	then
-		line1Text = factionIcon .. line1Text
-		if line1BaseText ~= "" then line1BaseText = factionIcon .. line1BaseText end
-	end
-	if line1BaseText == "" then
-		line1BaseText = line1Text
-	end
-
-	-- Store in cache
-	friend._cache_text_version = currentSettingsVersion
-	friend._cache_text_compact = isCompactMode
-	friend._cache_text_factionIcon = factionIcon
-	friend._cache_text_location = locationText
-	friend._cache_text_locationKind = locationKind
-	friend._cache_text_grayRuleset = grayRuleset
-	friend._cache_text_line1 = line1Text
-	friend._cache_text_line1_base = line1BaseText
-	friend._cache_text_line1_suffix = line1SuffixText
-	friend._cache_text_line2 = line2Text
-
-	return line1Text, line2Text
-end
-
 local function ApplyLegacyClientIcon(texture, clientProgram)
 	if clientProgram and BNet_GetClientTexture then
 		local ok, texturePath = pcall(BNet_GetClientTexture, clientProgram)
@@ -9525,146 +7428,12 @@ function BFL:GetClientEmbeddedIcon(clientProgram, size, subIcon)
 end
 
 function FriendsList:UpdateMultiAccountRow(button, friend, availableWidth)
-	local row = button and button.multiAccountRow
-	if not row then
-		return
+	local renderer = self.windowRenderer
+	if not renderer then
+		if not BFL:LoadDeferredViews() then return end
+		renderer = self.windowRenderer
 	end
-
-	local data = BuildMultiAccountRowData(self, friend)
-	if not data or not data.entries or #data.entries == 0 then
-		row:Hide()
-		if button then
-			button.lastHasMultiAccountRow = false
-		end
-		return
-	end
-
-	button.lastHasMultiAccountRow = true
-	local infoFontPath = self.fontCache and self.fontCache.infoPath
-	local infoFontSize = self.fontCache and self.fontCache.infoSize or BASE_FONT_SIZE
-	local infoFontOutline = self.fontCache and self.fontCache.infoOutline or "NONE"
-	if infoFontOutline == "NONE" then
-		infoFontOutline = ""
-	end
-	local infoShadow = self.fontCache and self.fontCache.infoShadow
-	local infoR = (self.fontCache and self.fontCache.infoR) or 0.5
-	local infoG = (self.fontCache and self.fontCache.infoG) or 0.5
-	local infoB = (self.fontCache and self.fontCache.infoB) or 0.5
-	local infoA = (self.fontCache and self.fontCache.infoA) or 1
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	local modern = FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive()
-
-	local rowWidth = availableWidth or row:GetWidth() or (button and button.Name and button.Name:GetWidth()) or 0
-	if not rowWidth or rowWidth <= 0 then
-		rowWidth = (self.GetButtonWidth and self:GetButtonWidth()) or 200
-	end
-	rowWidth = math.max(rowWidth, 120) -- Ensure usable width for text/icon layout
-	local iconSize = math.max(12, math.floor(infoFontSize * 1.2))
-	local rowHeight = GetMultiAccountLineHeight(infoFontSize)
-	row:SetHeight(rowHeight)
-	row:SetWidth(rowWidth)
-
-	row:ClearAllPoints()
-	row:SetPoint("TOPLEFT", button.Info, "BOTTOMLEFT", 0, -FRIEND_ROW_LINE_GAP)
-	row:SetPoint("TOPRIGHT", button.Info, "BOTTOMRIGHT", 0, -FRIEND_ROW_LINE_GAP)
-
-	for _, entry in ipairs(row.entries) do
-		entry:Hide()
-	end
-	if row.remainderText then
-		row.remainderText:Hide()
-	end
-
-	local cursorX = 0
-	for idx, entryData in ipairs(data.entries or {}) do
-		local entryFrame = row.entries[idx]
-		if not entryFrame then
-			break
-		end
-
-		entryFrame:ClearAllPoints()
-		entryFrame:SetPoint("LEFT", row, "LEFT", cursorX, 0)
-		entryFrame:SetSize(rowWidth - cursorX, rowHeight)
-
-		ApplyClientIcon(
-			entryFrame.icon,
-			entryData.clientProgram,
-			iconSize,
-			Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Small,
-			modern,
-			entryData.previewTitleIcon,
-			entryData.subIcon,
-			entryData.taleboundIcon
-		)
-		entryFrame.icon:SetSize(iconSize, iconSize)
-		entryFrame.icon:Show()
-
-		if infoFontPath then
-			SafeSetFont(entryFrame.text, infoFontPath, infoFontSize, infoFontOutline)
-		end
-		if infoShadow then
-			entryFrame.text:SetShadowOffset(1, -1)
-		else
-			entryFrame.text:SetShadowOffset(0, 0)
-		end
-		entryFrame.text:SetTextColor(infoR, infoG, infoB, infoA)
-		entryFrame.text:SetWidth(math.max(0, rowWidth - cursorX - iconSize - 4))
-
-		-- Build display text: name + info (level, zone or richPresence)
-		local displayText = entryData.name or ""
-		local isWoW = entryData.clientProgram == (BNET_CLIENT_WOW or "WoW")
-		if isWoW then
-			local infoParts = {}
-			local level = entryData.level
-			local zone = entryData.zone
-			local hideMaxLevel = self.settingsCache.hideMaxLevel
-			local maxLevel = BFL.GetMaxLevel and BFL.GetMaxLevel() or 80
-			if level and level > 0 then
-				if not (hideMaxLevel and level == maxLevel) then
-					infoParts[#infoParts + 1] = string.format((L and L.LEVEL_FORMAT) or "Lvl %d", level)
-				end
-			end
-			if zone and zone ~= "" then
-				infoParts[#infoParts + 1] = zone
-			end
-			if entryData.ruleset and entryData.ruleset ~= "" then
-				infoParts[#infoParts + 1] = entryData.ruleset
-			end
-			if #infoParts > 0 then
-				displayText = displayText .. " - " .. table.concat(infoParts, ", ")
-			end
-		else
-			-- Non-WoW game: name IS the richPresence already (set in BuildMultiAccountRowData)
-			-- No additional info to append
-		end
-		if entryData.restrictionText then displayText = displayText .. " (" .. entryData.restrictionText .. ")" end
-
-		entryFrame.text:SetText(displayText)
-
-		local textWidth = entryFrame.text:GetStringWidth() or 0
-		cursorX = cursorX + iconSize + textWidth + 8
-
-		entryFrame:Show()
-	end
-
-	if data.remainder and data.remainder > 0 and row.remainderText then
-		if infoFontPath then
-			SafeSetFont(row.remainderText, infoFontPath, infoFontSize, infoFontOutline)
-		end
-		if infoShadow then
-			row.remainderText:SetShadowOffset(1, -1)
-		else
-			row.remainderText:SetShadowOffset(0, 0)
-		end
-		row.remainderText:SetTextColor(infoR, infoG, infoB, infoA)
-		row.remainderText:ClearAllPoints()
-		row.remainderText:SetPoint("LEFT", row, "LEFT", cursorX, 0)
-		row.remainderText:SetWidth(math.max(0, rowWidth - cursorX))
-		row.remainderText:SetText(string.format((L and L.INFO_MULTI_ACCOUNT_REMAINDER) or " (+%d)", data.remainder))
-		row.remainderText:Show()
-	end
-
-	row:Show()
+	return renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 end
 
 -- Update friend button (called by ScrollBox factory for each visible friend)
@@ -9724,36 +7493,12 @@ function FriendsList:SetFriendGameIcon(texture, friend, size, gameAccount)
 end
 
 function FriendsList:UpdateModernGameIcons(button, friend, games, badgeCounts)
-	local slots = button.additionalGameIcons
-	if not slots and games and #games > 0 then
-		slots = {}
-		button.additionalGameIcons = slots
+	local renderer = self.windowRenderer
+	if not renderer then
+		if not BFL:LoadDeferredViews() then return end
+		renderer = self.windowRenderer
 	end
-	if not slots then return nil end
-
-	local previous = button.gameIcon
-	for index, account in ipairs(games or EMPTY_TABLE) do
-		local slot = slots[index]
-		if not slot then
-			slot = { icon = button:CreateTexture(nil, "ARTWORK") }
-			slots[index] = slot
-		end
-		local icon = slot.icon
-		self:SetFriendGameIcon(icon, friend, button.gameIcon:GetWidth(), account)
-		icon:ClearAllPoints()
-		icon:SetPoint("LEFT", previous, "RIGHT", FriendsList.ModernGameIconGap, 0)
-		previous = icon
-
-		local count = badgeCounts and badgeCounts[account.clientProgram]
-		if count and count > 1 and not slot.badge then slot.badge = self:CreateGameAccountBadge(button) end
-		self:SetGameAccountBadge(slot.badge, icon, count)
-	end
-	for index = (games and #games or 0) + 1, #slots do
-		local slot = slots[index]
-		slot.icon:Hide()
-		self:SetGameAccountBadge(slot.badge)
-	end
-	if previous ~= button.gameIcon then return previous end
+	return renderer.UpdateModernGameIcons(self, button, friend, games, badgeCounts)
 end
 
 function FriendsList:GetTableNameText(friend, separateCharacter)
@@ -9844,720 +7589,13 @@ function FriendsList:BindFriendRowActions(button, friend, uid)
 	button.bflFriendAction = BFL.FriendActions.Capture(friend, button.bflGroupActionKey) or false
 end
 
-
 function FriendsList:UpdateFriendButton(button, elementData)
-	local tableView = BFL:GetModule("TableView")
-	if tableView and tableView:IsActive() and not self.settingsSample then
-		return tableView:UpdateFriendRow(self, button, elementData)
+	local renderer = self.windowRenderer
+	if not renderer then
+		if not BFL:LoadDeferredViews() then return end
+		renderer = self.windowRenderer
 	end
-	local friend = elementData.friend
-	local groupId = elementData.groupId
-	local factionColor = not button.CardBackground and self.settingsCache.showFactionBg
-		and self:GetFactionBackgroundColor(friend, self.playerFaction)
-	button.BFL_FriendFactionColor = factionColor or nil
-
-	-- Store friend data on button for tooltip and context menu
-	button.friendIndex = friend.index
-	button.friendData = friend
-	button.groupId = groupId
-	-- Sync selection state to the recycled row. Modern cards use the template's
-	-- native friends-card-selected highlight; legacy rows retain their custom
-	-- selection texture.
-	local friendUID = friend.uid or (self.GetFriendUID and self:GetFriendUID(friend))
-	if not self.settingsSample then
-		self:BindFriendRowActions(button, friend, friendUID)
-	end
-	local isSelected = self.selectedFriend == friend
-		or (self.selectedFriendUID ~= nil and friendUID ~= nil and self.selectedFriendUID == friendUID)
-	self:SetButtonSelectionVisual(button, isSelected)
-	if isSelected then
-		self.selectedButton = button
-	end
-
-	-- [Phase 5 Optimized] Static setup moved to InitFriendButton (friendInfo removed, using friendData)
-
-	-- PERFY OPTIMIZATION: Direct cache access (auto-refreshed at entry)
-	local isCompactMode = self.settingsCache.compactMode or false
-	local showGameIcon = self.settingsCache.showGameIcon
-	if showGameIcon == nil then
-		showGameIcon = true
-	end
-
-	local hasMultiAccountRow = ShouldShowMultiAccountRow(self, friend)
-
-	-- Hide arrows if they exist
-	if button.RightArrow then
-		button.RightArrow:Hide()
-	end
-	if button.DownArrow then
-		button.DownArrow:Hide()
-	end
-
-	-- Keep the overlay during a refresh of the current drag source.
-	if button.dragOverlay and (not self.activeFriendDrag or self.activeFriendDrag.button ~= button) then
-		button.dragOverlay:Hide()
-	end
-
-	-- Calculate dynamic row height for icon positioning (needed for layout updates)
-	local nameSize = self.fontCache and self.fontCache.nameSize or BASE_FONT_SIZE
-	local infoSize = self.fontCache and self.fontCache.infoSize or BASE_FONT_SIZE
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	local modern = FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive()
-	local visualMinimum = isCompactMode and COMPACT_ROW_MINIMUM or (modern and MODERN_ROW_MINIMUM or 34)
-	local rowHeight = button:GetHeight()
-		or CalculateFriendRowHeight(
-			isCompactMode,
-			nameSize,
-			infoSize,
-			self.settingsCache.infoDisabled,
-			hasMultiAccountRow
-		)
-	local iconBaseRowHeight = CalculateFriendRowHeight(
-		isCompactMode,
-		nameSize,
-		infoSize,
-		self.settingsCache.infoDisabled,
-			false,
-			0,
-			visualMinimum
-		)
-	local tagChipRowData = elementData and elementData._bflTagChipsRowData
-	local fullWidthTagRows = tagChipRowData
-		and tagChipRowData.canRender == true
-		and tagChipRowData.fullWidthTagRows == true
-
-	-- Controls belong to a stable lane at the top of the row. Wrapped names and
-	-- tag lines may grow the card downward, but must never resize or recenter the
-	-- status, game, and invite controls from one friend to the next.
-	local controlLaneHeight = math.max(1, math.min(iconBaseRowHeight, rowHeight))
-
-	-- OPTIMIZATION: Layout Caching (Phase 9.9)
-	-- Update layout if CompactMode changed OR font version changed OR row height changed
-	local infoDisabled = self.settingsCache.infoDisabled or false
-	local nameContentHeight = elementData and elementData._bflNameContentHeight or (nameSize + 2)
-	button.bflControlRowHeight = controlLaneHeight
-	button.bflNameContentHeight = nameContentHeight
-	local showFavoriteIcon = friend.type == "bnet"
-		and friend.isFavorite
-		and self.settingsCache.enableFavoriteIcon
-	local textRightPadding, additionalGames, extraGameIconWidth, gameCounts = GetFriendTextRightPadding(
-		self,
-		friend,
-		modern,
-		isCompactMode,
-		nameSize,
-		infoSize,
-		showFavoriteIcon
-	)
-	local textRightPaddingChanged = button.textRightPadding ~= textRightPadding
-	button.textRightPadding = textRightPadding
-	button.bflGameIconExtraWidth = extraGameIconWidth or 0
-	local layoutChanged = button.lastCompactMode ~= isCompactMode
-		or button.lastLayoutFontVersion ~= self.fontCacheVersion
-		or button.lastRowHeight ~= rowHeight
-		or button.lastInfoDisabled ~= infoDisabled
-		or button.lastHasMultiAccountRow ~= hasMultiAccountRow
-		or button.lastModernLayout ~= modern
-		or button.lastNameContentHeight ~= nameContentHeight
-		or button.lastFullWidthTagRows ~= fullWidthTagRows
-		or textRightPaddingChanged
-	if layoutChanged then
-		button.lastCompactMode = isCompactMode
-		button.lastLayoutFontVersion = self.fontCacheVersion
-		button.lastRowHeight = rowHeight
-		button.lastInfoDisabled = infoDisabled
-		button.lastHasMultiAccountRow = hasMultiAccountRow
-		button.lastModernLayout = modern
-		button.lastNameContentHeight = nameContentHeight
-		button.lastFullWidthTagRows = fullWidthTagRows
-
-		local textLeftInset = modern and 38 or 44
-		button.textLeftInset = textLeftInset
-		local nameLineHeight = nameSize + 2
-		local infoLineHeight = infoSize + 2
-
-		-- XML supplies safe creation anchors only. Live friends are stacked from
-		-- the card's top edge so added lines grow downward instead of recentering
-		-- the existing text in a larger fixed-height row.
-		button.Name:ClearAllPoints()
-		button.Name:SetPoint("TOPLEFT", button, "TOPLEFT", textLeftInset, -FRIEND_ROW_VERTICAL_PADDING)
-		button.Name:SetHeight(math.max(nameLineHeight, nameContentHeight))
-		button.Info:ClearAllPoints()
-		button.Info:SetPoint("TOPLEFT", button.Name, "BOTTOMLEFT", 0, -FRIEND_ROW_LINE_GAP)
-		button.Info:SetHeight(infoLineHeight)
-		FriendButton_OnSizeChanged(button, button:GetWidth(), rowHeight)
-		button.Name:SetWordWrap(true)
-		if button.Name.SetNonSpaceWrap then
-			button.Name:SetNonSpaceWrap(true)
-		end
-		if button.Name.SetMaxLines then
-			button.Name:SetMaxLines(0)
-		end
-
-		-- Show/hide friend elements based on compact mode and info disabled state
-		if isCompactMode then
-			button.Info:Hide() -- Hide second line in compact mode
-			if button.Info.SetMaxLines then
-				button.Info:SetMaxLines(1)
-			end
-		elseif infoDisabled then
-			button.Info:Hide() -- Hide second line when info is disabled
-		else
-			button.Info:Show()
-			if button.Info.SetMaxLines then
-				button.Info:SetMaxLines(1)
-			end
-		end
-
-		-- Invalidate favorite icon cache to force repositioning
-		button.lastIsFavorite = nil
-		-- CRITICAL: Also hide the icon immediately to prevent stale display on recycled buttons
-		-- Without this, setting lastIsFavorite=nil when the new friend also has showFavIcon=nil
-		-- causes nil~=nil -> false, skipping the hide logic entirely
-		if button.favoriteIcon then
-			button.favoriteIcon:Hide()
-		end
-
-		-- All controls derive from the same stable top lane. Their size therefore
-		-- remains identical across one-line, wrapped, and tag-expanded rows.
-		local statusSize, gameIconSize, actionWidth, actionHeight = GetFriendControlSizes(
-			controlLaneHeight,
-			modern
-		)
-		local statusYOffset = GetFriendControlTopOffset(
-			controlLaneHeight,
-			statusSize
-		)
-		button.status:SetSize(statusSize, statusSize)
-		button.status:ClearAllPoints()
-		button.status:SetPoint("TOPLEFT", 4, statusYOffset)
-
-		local gameIconYOffset = GetFriendControlTopOffset(
-			controlLaneHeight,
-			gameIconSize
-		)
-		button.gameIcon:SetSize(gameIconSize, gameIconSize)
-		button.gameIcon:ClearAllPoints()
-		button.gameIcon:SetPoint("TOPRIGHT", -30, gameIconYOffset)
-
-		if button.travelPassButton then
-			local tpYOffset = GetFriendControlTopOffset(
-				controlLaneHeight,
-				actionHeight
-			)
-			button.travelPassButton:SetSize(actionWidth, actionHeight)
-			button.travelPassButton:ClearAllPoints()
-			button.travelPassButton:SetPoint("TOPRIGHT", 0, tpYOffset)
-
-			-- Scale textures
-			button.travelPassButton:GetNormalTexture():SetSize(actionWidth, actionHeight)
-			button.travelPassButton:GetPushedTexture():SetSize(actionWidth, actionHeight)
-			button.travelPassButton:GetDisabledTexture():SetSize(actionWidth, actionHeight)
-			button.travelPassButton:GetHighlightTexture():SetSize(actionWidth, actionHeight)
-		end
-	end
-
-	-- OPTIMIZATION: Font Caching (Phase 9.9)
-	-- Only apply font if settings changed (version check)
-	local fontChanged = false
-	if self.fontCache and button.lastFontVersion ~= self.fontCacheVersion then
-		button.lastFontVersion = self.fontCacheVersion
-		fontChanged = true
-
-		-- Apply Friend Name Font Settings
-		if self.fontCache.namePath then
-			local outline = self.fontCache.nameOutline
-			if outline == "NONE" then
-				outline = ""
-			end
-
-			-- Use FontManager to apply font with Alphabet support
-			if BFL.FontManager and BFL.FontManager.ApplyFont then
-				BFL.FontManager:ApplyFont(
-					button.Name,
-					self.fontCache.namePath,
-					self.fontCache.nameSize,
-					outline,
-					self.fontCache.nameShadow
-				)
-			else
-				SafeSetFont(button.Name, self.fontCache.namePath, self.fontCache.nameSize, outline)
-				if self.fontCache.nameShadow then
-					button.Name:SetShadowColor(0, 0, 0, 1)
-					button.Name:SetShadowOffset(1, -1)
-				else
-					button.Name:SetShadowColor(0, 0, 0, 0)
-					button.Name:SetShadowOffset(0, 0)
-				end
-			end
-
-			button.Name:SetTextColor(
-				self.fontCache.nameR,
-				self.fontCache.nameG,
-				self.fontCache.nameB,
-				self.fontCache.nameA
-			)
-		end
-
-		-- Apply Friend Info Font Settings
-		if not isCompactMode and self.fontCache.infoPath then
-			local outline = self.fontCache.infoOutline
-			if outline == "NONE" then
-				outline = ""
-			end
-
-			-- Use FontManager to apply font with Alphabet support
-			if BFL.FontManager and BFL.FontManager.ApplyFont then
-				BFL.FontManager:ApplyFont(
-					button.Info,
-					self.fontCache.infoPath,
-					self.fontCache.infoSize,
-					outline,
-					self.fontCache.infoShadow
-				)
-			else
-				SafeSetFont(button.Info, self.fontCache.infoPath, self.fontCache.infoSize, outline)
-
-				if self.fontCache.infoShadow then
-					button.Info:SetShadowColor(0, 0, 0, 1)
-					button.Info:SetShadowOffset(1, -1)
-				else
-					button.Info:SetShadowColor(0, 0, 0, 0)
-					button.Info:SetShadowOffset(0, 0)
-				end
-			end
-
-			button.Info:SetTextColor(
-				self.fontCache.infoR,
-				self.fontCache.infoG,
-				self.fontCache.infoB,
-				self.fontCache.infoA
-			)
-		end
-	end
-
-	-- Ensure status is shown (needed if button was recycled or hidden elsewhere)
-	button.status:Show()
-
-	if friend.type == "bnet" then
-		-- Battle.net friend
-		-- Feature: Flexible Name Format (Phase 15)
-		local displayName = friend.displayName or self:GetDisplayName(friend)
-
-		-- Set background color (Optimized Phase 4: State Check)
-		local bgR, bgG, bgB, bgA
-		if friend.connected then
-			bgR, bgG, bgB, bgA =
-				FRIENDS_BNET_BACKGROUND_COLOR.r,
-				FRIENDS_BNET_BACKGROUND_COLOR.g,
-				FRIENDS_BNET_BACKGROUND_COLOR.b,
-				FRIENDS_BNET_BACKGROUND_COLOR.a
-
-			if factionColor then bgR, bgG, bgB, bgA = factionColor[1], factionColor[2], factionColor[3], 0.2 end
-		else
-			bgR, bgG, bgB, bgA =
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.r,
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.g,
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.b,
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.a
-		end
-
-		-- Explicit check for ANY change including Alpha
-		if button.lastBgR ~= bgR or button.lastBgG ~= bgG or button.lastBgB ~= bgB or button.lastBgA ~= bgA then
-			button.background:SetColorTexture(bgR, bgG, bgB, bgA)
-			button.lastBgR, button.lastBgG, button.lastBgB, button.lastBgA = bgR, bgG, bgB, bgA
-		end
-
-		-- Set status icon (BSAp shows as AFK if setting enabled)
-		-- PERFY OPTIMIZATION: Direct cache access
-		local showMobileAsAFK = self.settingsCache.showMobileAsAFK or false
-		local statusTexture
-
-		if friend.connected then
-			local isMobile = friend.gameAccountInfo
-				and (friend.gameAccountInfo.clientProgram == "BSAp" or friend.gameAccountInfo.clientProgram == "App")
-			-- Check both account status (App) and game status (WoW /afk)
-			local isAFK = friend.isAFK
-				or (friend.gameAccountInfo and (friend.gameAccountInfo.isAFK or friend.gameAccountInfo.isGameAFK))
-			local isDND = friend.isDND
-				or (friend.gameAccountInfo and (friend.gameAccountInfo.isDND or friend.gameAccountInfo.isGameBusy))
-
-			if isDND then
-				statusTexture = "Interface\\FriendsFrame\\StatusIcon-DnD"
-			elseif isAFK or (showMobileAsAFK and isMobile) then
-				statusTexture = "Interface\\FriendsFrame\\StatusIcon-Away"
-			else
-				statusTexture = "Interface\\FriendsFrame\\StatusIcon-Online"
-			end
-		else
-			statusTexture = "Interface\\FriendsFrame\\StatusIcon-Offline"
-		end
-
-
-		SetFriendStatusVisual(button, statusTexture)
-
-		-- Set game icon using Blizzard's modern API
-		if showGameIcon and friend.gameAccountInfo and friend.gameAccountInfo.clientProgram and friend.connected then
-			local clientProgram = friend.gameAccountInfo.clientProgram
-			local subIcon = BFL.Compat.GetClientSubIcon(friend.gameAccountInfo.subIcon)
-			local taleboundIcon = BFL.Compat.GetTaleboundGameIcon(friend.gameAccountInfo)
-			local previewTitleIcon = friend._isMock
-				and (friend._previewTitleIcon or friend.gameAccountInfo._previewTitleIcon)
-				or nil
-
-			local iconCacheKey = (modern and "modern-title:" or "legacy-title:")
-				.. clientProgram
-				.. ":" .. (subIcon or "")
-				.. ":"
-				.. tostring(previewTitleIcon or "") .. ":" .. (taleboundIcon or "")
-			local hasResolvedIcon = HasAssignedTexture(button.gameIcon)
-			if button.lastClientProgram ~= iconCacheKey or (modern and not hasResolvedIcon) then
-				ApplyClientIcon(
-					button.gameIcon,
-					clientProgram,
-					nil,
-					Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Medium,
-					modern,
-					previewTitleIcon,
-					subIcon,
-					taleboundIcon
-				)
-				button.lastClientProgram = iconCacheKey
-			end
-
-			-- Fade icon for WoW friends on different project versions
-			local fadeIcon = (clientProgram == BNET_CLIENT_WOW)
-				and (friend.gameAccountInfo.wowProjectID ~= WOW_PROJECT_ID)
-			local targetAlpha = fadeIcon and 0.6 or 1
-
-			if button.lastGameIconAlpha ~= targetAlpha then
-				button.gameIcon:SetAlpha(targetAlpha)
-				button.lastGameIconAlpha = targetAlpha
-			end
-
-			button.gameIcon:Show()
-		else
-			button.gameIcon:Hide()
-			button.gameIcon.BFLTitleIconRequestKey = nil
-			button.gameIcon.BFLTitleIconAppliedKey = nil
-			button.lastClientProgram = nil -- Reset state
-		end
-
-		local badgeCount
-		if self.settingsCache.showMultiAccountBadge and showGameIcon and friend.connected then
-			if modern then
-				local client = self:GetReadableInviteField(friend.gameAccountInfo, "clientProgram")
-				if button.gameIcon:IsShown() and type(client) == "string" then
-					gameCounts = gameCounts or BFL.Compat.CountOnlineGameAccountsByClient(friend.gameAccounts)
-					badgeCount = gameCounts and gameCounts[client]
-				end
-			else
-				badgeCount = friend.numGameAccounts
-			end
-		end
-		self:SetGameAccountBadge(button.gameAccountBadge, button.gameIcon, badgeCount)
-		local lastGameIcon = self:UpdateModernGameIcons(button, friend,
-			button.gameIcon:IsShown() and additionalGames, self.settingsCache.showMultiAccountBadge and gameCounts)
-
-		-- The picker is shared by the whole game icon strip.
-		if button.gameIconOverlay then
-			local showOverlay = friend.type == "bnet"
-				and friend.connected
-				and friend.gameAccounts
-				and #friend.gameAccounts > 1
-				and button.gameIcon:IsShown()
-			if showOverlay then
-				button.gameIconOverlay.friendData = friend
-				button.gameIconOverlay:ClearAllPoints()
-				button.gameIconOverlay:SetPoint("TOPLEFT", button.gameIcon)
-				button.gameIconOverlay:SetPoint("BOTTOMRIGHT", lastGameIcon or button.gameIcon)
-				button.gameIconOverlay:SetFrameLevel(button:GetFrameLevel() + 10)
-				button.gameIconOverlay:Show()
-			else
-				button.gameIconOverlay.friendData = nil
-				button.gameIconOverlay:Hide()
-			end
-		end
-
-
-		-- Handle TravelPass button for Battle.net friends
-		-- Optimized Phase 4: Use Pre-Calculated Data (O(1) complexity)
-		if button.travelPassButton then
-			if friend.connected then
-				-- Store friend index for click handler
-				button.travelPassButton.friendIndex = friend.index
-				button.travelPassButton.friendData = friend
-				button.travelPassButton.bflFriendAction = button.bflFriendAction
-
-				-- Enable/disable button based on restriction (Pre-calculated)
-				if friend.canInvite then
-					button.travelPassButton:Enable()
-				else
-					button.travelPassButton:Disable()
-				end
-
-				-- Set art based on faction when the client has the atlas, otherwise keep the file fallback.
-				local targetAtlas = friend.inviteAtlas or "default"
-				if button.lastInviteAtlas ~= targetAtlas then
-					button.lastInviteAtlas = targetAtlas
-					SetTravelPassButtonTextures(button.travelPassButton, targetAtlas)
-				end
-
-				button.travelPassButton:Show()
-			else
-				button.lastInviteAtlas = nil -- Reset state
-				button.travelPassButton:Hide()
-			end
-		end
-
-		-- Text handled by optimized shared cache (Phase 21)
-	else
-		-- WoW friend
-		-- Set background color (Optimized Phase 4: State Check)
-		local bgR, bgG, bgB, bgA
-		if friend.connected then
-			bgR, bgG, bgB, bgA =
-				BFL.FRIENDS_WOW_BACKGROUND_COLOR.r,
-				BFL.FRIENDS_WOW_BACKGROUND_COLOR.g,
-				BFL.FRIENDS_WOW_BACKGROUND_COLOR.b,
-				BFL.FRIENDS_WOW_BACKGROUND_COLOR.a
-
-			if factionColor then bgR, bgG, bgB, bgA = factionColor[1], factionColor[2], factionColor[3], 0.2 end
-		else
-			bgR, bgG, bgB, bgA =
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.r,
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.g,
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.b,
-				BFL.FRIENDS_OFFLINE_BACKGROUND_COLOR.a
-		end
-
-		if button.lastBgR ~= bgR or button.lastBgG ~= bgG or button.lastBgB ~= bgB or button.lastBgA ~= bgA then
-			button.background:SetColorTexture(bgR, bgG, bgB, bgA)
-			button.lastBgR, button.lastBgG, button.lastBgB, button.lastBgA = bgR, bgG, bgB, bgA
-		end
-
-		-- Set status icon
-		local statusTexture
-		if friend.connected then
-			if friend.dnd then
-				statusTexture = "Interface\\FriendsFrame\\StatusIcon-DnD"
-			elseif friend.afk then
-				statusTexture = "Interface\\FriendsFrame\\StatusIcon-Away"
-			else
-				statusTexture = "Interface\\FriendsFrame\\StatusIcon-Online"
-			end
-		else
-			statusTexture = "Interface\\FriendsFrame\\StatusIcon-Offline"
-		end
-
-
-		SetFriendStatusVisual(button, statusTexture)
-
-		button.gameIcon:Hide()
-		button.gameIcon.BFLTitleIconRequestKey = nil
-		button.gameIcon.BFLTitleIconAppliedKey = nil
-		button.lastClientProgram = nil -- Reset state
-
-		self:SetGameAccountBadge(button.gameAccountBadge)
-		self:UpdateModernGameIcons(button, friend)
-		if button.gameIconOverlay then
-			button.gameIconOverlay.friendData = nil
-			button.gameIconOverlay:Hide()
-		end
-
-		-- Hide TravelPass button for WoW friends (they don't have it)
-		if button.travelPassButton then
-			button.travelPassButton:Hide()
-		end
-
-		-- Text handled by optimized shared cache (Phase 21)
-	end -- end of if friend.type == "bnet"
-
-	-- OPTIMIZED: Use cached text generation (Phase 21)
-	local line1Text, line2Text = self:GetFormattedButtonText(friend)
-	local line1BaseText = friend._cache_text_line1_base or line1Text
-	local line1SuffixText = friend._cache_text_line1_suffix or ""
-
-	-- Favorites Icon (Feature: Display Favorites)
-	-- CRITICAL: GetStringWidth/Height are EXPENSIVE WoW API calls - only call when state changes!
-	-- Guard: Only BNet friends can have favorites (WoW friends never have isFavorite)
-	local isFavorite = (friend.type == "bnet") and friend.isFavorite
-	local showFavIcon = isFavorite and self.settingsCache.enableFavoriteIcon
-	local iconStyle = self.settingsCache and self.settingsCache.favoriteIconStyle or "bfl"
-
-	-- Optimized Phase 4: State Check for Text
-	local textChanged = false
-	local displayLine1 = line1Text
-	if showFavIcon and isCompactMode and line1SuffixText ~= "" then
-		local favoriteLayout = GetFavoriteIconLayout(
-			nameSize,
-			self.settingsCache and self.settingsCache.favoriteIconStyle
-		)
-		displayLine1 = line1BaseText .. favoriteLayout.compactSpacer .. line1SuffixText
-	end
-	if button.lastLine1Text ~= displayLine1 then
-		EnsureFontSet(button.Name)
-		button.Name:SetText(displayLine1)
-		button.lastLine1Text = displayLine1
-		textChanged = true
-	end
-
-	-- We check if favorite state changed OR if the text changed (which means width changed)
-	-- Also check if font changed, as that affects text width
-	if button.lastIsFavorite ~= showFavIcon
-		or (showFavIcon and (textChanged or fontChanged or layoutChanged or button.lastFavoriteIconStyle ~= iconStyle))
-	then
-		button.lastIsFavorite = showFavIcon
-
-		if showFavIcon then
-			-- Ensure icon exists (Safety fallback)
-			if not button.favoriteIcon then
-				button.favoriteIcon = button:CreateTexture(nil, "OVERLAY")
-				button.favoriteIcon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\star")
-			end
-
-			if button.lastFavoriteIconStyle ~= iconStyle then
-				local favoriteAtlas = self:GetFavoriteIconAtlas(iconStyle)
-				if favoriteAtlas then
-					local applied = false
-					if BFL.SetTextureOrAtlas then
-						applied = BFL.SetTextureOrAtlas(
-							button.favoriteIcon,
-							favoriteAtlas,
-							"Interface\\AddOns\\BetterFriendlist\\Icons\\star",
-							true
-						)
-					elseif button.favoriteIcon.SetAtlas then
-						local ok = pcall(button.favoriteIcon.SetAtlas, button.favoriteIcon, favoriteAtlas, true)
-						applied = ok == true
-					end
-					if not applied then
-						button.favoriteIcon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\star")
-					end
-				else
-					button.favoriteIcon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\star")
-				end
-				button.lastFavoriteIconStyle = iconStyle
-			end
-
-			-- Position Update Logic (Hoisted for reuse)
-			local function UpdateFavoriteIconPosition()
-				if not button or not button.Name or not button.favoriteIcon then
-					return
-				end
-
-				local _, fontSize = button.Name:GetFont()
-				fontSize = tonumber(fontSize) or BASE_FONT_SIZE
-				local activeIconStyle = self.settingsCache and self.settingsCache.favoriteIconStyle
-				local favoriteLayout = GetFavoriteIconLayout(fontSize, activeIconStyle)
-				button.favoriteIcon:SetSize(favoriteLayout.iconSize, favoriteLayout.iconSize)
-
-				-- Re-measure width (crucial for delayed updates)
-				local currentWidth = button.Name:GetStringWidth() or 0
-				local baseText = (line1BaseText ~= "" and line1BaseText) or line1Text
-				local nameWidth = button.Name:GetWidth() or 0
-				if baseText ~= "" and nameWidth > 0 then
-					if not button.favoriteMeasure then
-						button.favoriteMeasure = button:CreateFontString(nil, "ARTWORK")
-						button.favoriteMeasure:Hide()
-						button.favoriteMeasure:SetJustifyH("LEFT")
-						button.favoriteMeasure:SetWordWrap(true)
-						if button.favoriteMeasure.SetNonSpaceWrap then
-							button.favoriteMeasure:SetNonSpaceWrap(true)
-						end
-					end
-
-					if button.favoriteMeasureFontVersion ~= button.lastFontVersion then
-						local fontPath, fontSize, fontFlags = button.Name:GetFont()
-						if fontPath then
-							SafeSetFont(button.favoriteMeasure, fontPath, fontSize, fontFlags)
-							button.favoriteMeasureFontVersion = button.lastFontVersion
-						end
-					end
-
-					button.favoriteMeasure:SetWidth(nameWidth)
-					if button.favoriteMeasure.SetMaxLines then
-						button.favoriteMeasure:SetMaxLines(0)
-					end
-					EnsureFontSet(button.favoriteMeasure)
-					button.favoriteMeasure:SetText(baseText)
-					local baseWidth = button.favoriteMeasure:GetStringWidth() or 0
-					if baseWidth > 0 then
-						currentWidth = baseWidth
-					end
-				end
-
-				button.favoriteIcon:ClearAllPoints()
-				button.favoriteIcon:SetPoint(
-					"TOPLEFT",
-					button.Name,
-					"TOPLEFT",
-					currentWidth + favoriteLayout.xOffset,
-					favoriteLayout.yOffset
-				)
-				button.favoriteIcon:Show()
-			end
-
-			-- Apply immediately
-			UpdateFavoriteIconPosition()
-
-			-- CRITICAL FIX: Re-apply on next frame if font changed or on reload.
-			-- After /reload or SetFont, GetStringWidth() often returns 0 or incorrect values.
-			local targetFriend = friend
-			if not self.settingsSample and (fontChanged or textChanged or needsRenderOnShow) then
-				C_Timer.After(0, function()
-					-- Only update if the button still belongs to the same friend
-					if button.friendData == targetFriend and button:IsVisible() then
-						UpdateFavoriteIconPosition()
-					end
-				end)
-			end
-		else
-			if button.favoriteIcon then
-				button.favoriteIcon:Hide()
-			end
-		end
-	end
-
-	if not isCompactMode then
-		if button.lastLine2Text ~= line2Text then
-			EnsureFontSet(button.Info)
-			button.Info:SetText(line2Text)
-			button.lastLine2Text = line2Text
-		end
-	end
-
-	-- Row measurement and live rendering share this padding, so wrapped names
-	-- receive their required height before the ScrollBox commits the element.
-	local padding = button.textRightPadding or FRIEND_TEXT_BASE_RIGHT_PADDING
-	local nameWidth = (button.Name and button.Name:GetWidth()) or (self:GetButtonWidth() - 44 - padding)
-	if nameWidth and nameWidth > 0 then
-		self:UpdateMultiAccountRow(button, friend, nameWidth)
-	else
-		self:UpdateMultiAccountRow(button, friend)
-	end
-
-	local TagChips = self.tagChips or BFL:GetModule("TagChips")
-	if TagChips and TagChips.UpdateRowChips then
-		TagChips:UpdateRowChips(
-			button,
-			friend,
-			self,
-			elementData and elementData.groupId,
-			elementData and elementData._bflTagChipsRowData
-		)
-	end
-
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	if FriendsUI and FriendsUI.StyleFriendCard then
-		FriendsUI:StyleFriendCard(button, self.settingsSample and self.settingsCache or nil)
-	end
-
-	local friendMenu = not self.settingsSample and BFL:GetModule("NativeFriendMenu")
-	if friendMenu then friendMenu:UpdateRow(self, button, friend) end
-
-	-- Ensure button is visible
-	button:Show()
+	return renderer.UpdateFriendButton(self, button, elementData)
 end
 
 function FriendsList:ScheduleStyleRefresh()
@@ -10569,366 +7607,27 @@ function FriendsList:ScheduleStyleRefresh()
 	end)
 end
 
-function FriendsList:OnFriendsUIStyleChanged()
-	if not BFL.HasModernScrollBox then return end
-	local ignoreVisibility = self.styleRefreshIgnoreVisibility
-	self.styleRefreshIgnoreVisibility = nil
-	-- Modern card styling deliberately replaces several legacy compatibility
-	-- regions after UpdateFriendButton records their values. Clear only those
-	-- visual markers at a style boundary so the first row pass in the other
-	-- style restores its real textures/colors instead of trusting stale metadata.
-	if self.scrollBox and self.scrollBox.ForEachFrame then
-		self.scrollBox:ForEachFrame(function(button)
-			button.lastBgR = nil
-			button.lastBgG = nil
-			button.lastBgB = nil
-			button.lastBgA = nil
-			button.lastStatusVisual = nil
-			button.lastInviteAtlas = nil
-			button.lastClientProgram = nil
-			button.lastGameIconAlpha = nil
-			button.lastFontVersion = nil
-			button.favoriteMeasureFontVersion = nil
-			button.lastFavoriteIconStyle = nil
-		end)
-	end
-	self.lastBuildSignature = nil
-	self.lastBuildInputs = nil
-	self.cachedDisplayList = nil
-	self.cachedGroupedFriends = nil
-	self.inactiveDisplayBuildList = nil
-	self.activeProviderDisplayList = nil
-	-- A new provider releases old row templates and rebuilds extents in the existing view.
-	self.forceLayoutRebuild = true
-	self:InitializeScrollBox()
-	self:RenderDisplay(ignoreVisibility)
-end
-
 -- ========================================
 -- Friend Invite Functions
 -- ========================================
 
 function FriendsList:UpdateInviteHeaderButton(button, data)
-	EnsureFontSet(button.Text)
-	button.Text:SetFormattedText(L.INVITE_HEADER, data.count)
-	local collapsed = GetCVarBool("friendInvitesCollapsed")
-
-	-- Store data on button for callbacks (important for OnMouseUp refresh)
-	button.elementData = data
-
-	-- PERFY OPTIMIZATION: Direct cache access
-	-- APPLY TEXT ALIGNMENT (Feature Request)
-	local align = self.settingsCache.groupHeaderAlign or "LEFT"
-	if button.Text then
-		button.Text:ClearAllPoints()
-		if align == "CENTER" then
-			button.Text:SetPoint("CENTER", button, "CENTER", 0, 0)
-			button.Text:SetJustifyH("CENTER")
-		elseif align == "RIGHT" then
-			button.Text:SetPoint("RIGHT", button, "RIGHT", -22, 0)
-			button.Text:SetJustifyH("RIGHT")
-		else -- "LEFT" (Default)
-			button.Text:SetPoint("LEFT", button, "LEFT", 22, 0)
-			button.Text:SetJustifyH("LEFT")
-		end
+	local renderer = self.windowRenderer
+	if not renderer then
+		if not BFL:LoadDeferredViews() then return end
+		renderer = self.windowRenderer
 	end
-
-	-- PERFY OPTIMIZATION: Direct cache access
-	-- ARROW ALIGNMENT & VISIBILITY
-	local showArrow = self.settingsCache.showGroupArrow
-	if showArrow == nil then
-		showArrow = true
-	end
-	local arrowAlign = self.settingsCache.groupArrowAlign or "LEFT"
-
-	-- Reset visibility
-	if button.DownArrow then
-		button.DownArrow:Hide()
-	end
-	if button.RightArrow then
-		button.RightArrow:Hide()
-	end
-
-	if showArrow then
-		local targetArrow = collapsed and button.RightArrow or button.DownArrow
-		if targetArrow then
-			targetArrow:Show()
-			targetArrow:ClearAllPoints()
-
-			-- Restore normal textures (resetting overrides)
-			SetGroupHeaderArrowTexture(targetArrow, targetArrow == button.DownArrow and "down" or "right", false)
-
-			-- Position Calculation
-			local point, x, y
-			if arrowAlign == "RIGHT" then
-				point = "RIGHT"
-				-- Flip right arrow to point left if aligned right
-				if targetArrow == button.RightArrow then
-					SetGroupHeaderArrowTexture(targetArrow, "right", true)
-				end
-				x = (targetArrow == button.DownArrow) and -8 or -6
-				y = (targetArrow == button.DownArrow) and -2 or 0
-			elseif arrowAlign == "CENTER" then
-				point = "CENTER"
-				if align == "CENTER" then
-					local textWidth = button.Text and button.Text:GetStringWidth() or 0
-					local offset = (textWidth / 2) + 12
-					x = -offset
-				else
-					x = (targetArrow == button.DownArrow) and 0 or 2
-				end
-				y = (targetArrow == button.DownArrow) and -2 or 0
-			else -- LEFT (Default)
-				point = "LEFT"
-				x = (targetArrow == button.DownArrow) and 6 or 8
-				y = (targetArrow == button.DownArrow) and -2 or 0
-			end
-
-			targetArrow:SetPoint(point, x, y)
-
-			-- Mouse Scripts for Arrow depression
-			if not button.isArrowScriptHooked then
-				button:SetScript("OnMouseDown", function(self)
-					if self.DownArrow and self.DownArrow:IsShown() then
-						local p, relativeTo, relativePoint, x, y = self.DownArrow:GetPoint()
-						if p then
-							self.DownArrow:SetPoint(p, relativeTo, relativePoint, x + 1, y - 1)
-						end
-					end
-					if self.RightArrow and self.RightArrow:IsShown() then
-						local p, relativeTo, relativePoint, x, y = self.RightArrow:GetPoint()
-						if p then
-							self.RightArrow:SetPoint(p, relativeTo, relativePoint, x + 1, y - 1)
-						end
-					end
-				end)
-
-				button:SetScript(
-					"OnMouseUp",
-					function(self) -- Trigger update via element factory if possible, or just re-run this function
-						if FriendsList and FriendsList.UpdateInviteHeaderButton and self.elementData then
-							FriendsList:UpdateInviteHeaderButton(self, self.elementData)
-						end
-					end
-				)
-				button.isArrowScriptHooked = true
-			end
-		end
-	end
-
-	-- Apply font scaling to header text
-	local FontManager = BFL.FontManager
-	if FontManager and button.Text then
-		FontManager:ApplyFontSize(button.Text)
-	end
-
-	-- Setup OnClick handler for collapse/expand (only once)
-	if not button.handlerRegistered then
-		button:SetScript("OnClick", function(self)
-			local collapsed = GetCVarBool("friendInvitesCollapsed")
-			SetCVar("friendInvitesCollapsed", collapsed and "0" or "1")
-
-			-- Force full rebuild of display list
-			BFL:ForceRefreshFriendsList()
-		end)
-		button.handlerRegistered = true
-	end
-
-	-- Ensure button is visible
-	button:Show()
+	return renderer.UpdateInviteHeaderButton(self, button, data)
 end
 
 -- Update invite button
 function FriendsList:UpdateInviteButton(button, data)
-	local inviteID, accountName
-	button.friendLevel = nil
-
-	-- Get invite info from mock or real API
-	if BFL.MockFriendInvites.enabled then
-		local mockInvite = BFL.MockFriendInvites.invites[data.inviteIndex]
-		if mockInvite then
-			inviteID = mockInvite.inviteID
-			accountName = mockInvite.accountName
-			button.friendLevel = mockInvite.friendLevel
-		end
-	else
-		local inviteInfo = BFL.GetBNetFriendInviteInfo and BFL.GetBNetFriendInviteInfo(data.inviteIndex)
-		if inviteInfo then
-			inviteID = inviteInfo.inviteID
-			accountName = inviteInfo.accountName
-			button.friendLevel = inviteInfo.friendLevel
-		end
+	local renderer = self.windowRenderer
+	if not renderer then
+		if not BFL:LoadDeferredViews() then return end
+		renderer = self.windowRenderer
 	end
-
-	if not inviteID then
-		return
-	end
-
-	-- Get current button height to determine if compact mode
-	local height = button:GetHeight()
-	local isCompact = height < 25
-
-	-- Set name with cyan color (BNet style)
-	EnsureFontSet(button.Name)
-	button.Name:SetText((FRIENDS_BNET_NAME_COLOR_CODE or "|cff82c5ff") .. BFL:GetSafeAccountName(accountName) .. "|r")
-
-	-- Set Info text ALWAYS
-	EnsureFontSet(button.Info)
-	button.Info:SetText(L.INVITE_TAP_TEXT)
-
-	-- Adjust positioning based on compact mode
-	button.Name:ClearAllPoints()
-
-	if isCompact then
-		-- Compact mode: single line, vertically centered
-		button.Name:SetPoint("LEFT", 10, 0)
-		button.Info:Hide()
-	else
-		-- Normal mode: two-line layout (Info uses XML relative positioning)
-		button.Name:SetPoint("TOPLEFT", 10, -6)
-		button.Info:Show()
-	end
-
-	-- Apply font scaling (must be called after text is set)
-	local FontManager = BFL.FontManager
-	if FontManager then
-		FontManager:ApplyFontSize(button.Name)
-		if not isCompact then
-			FontManager:ApplyFontSize(button.Info)
-		end
-		-- Apply to button text if exists
-		if button.AcceptButton and button.AcceptButton:GetFontString() then
-			FontManager:ApplyFontSize(button.AcceptButton:GetFontString())
-		end
-		if button.DeclineButton and button.DeclineButton:GetFontString() then
-			FontManager:ApplyFontSize(button.DeclineButton:GetFontString())
-		end
-	end
-
-	-- Store invite data
-	button.inviteID = inviteID
-	button.inviteIndex = data.inviteIndex
-
-	-- Setup Accept button OnClick handler
-	if button.AcceptButton and not button.AcceptButton.handlerRegistered then
-		button.AcceptButton:SetScript("OnClick", function(self)
-			local parent = self:GetParent()
-			if parent.inviteID then
-				if BFL.MockFriendInvites.enabled then
-					-- Mock: Remove from list and refresh
-					for i, invite in ipairs(BFL.MockFriendInvites.invites) do
-						if invite.inviteID == parent.inviteID then
-							table.remove(BFL.MockFriendInvites.invites, i)
-							BFL:DebugPrint(
-								"|cff00ff00BetterFriendlist:|r "
-									.. string.format(BFL.L.MOCK_INVITE_ACCEPTED, BFL:SafeToString(invite.accountName))
-							)
-							break
-						end
-					end
-					BFL:ForceRefreshFriendsList()
-				else
-					-- Real API call
-					BNAcceptFriendInvite(parent.inviteID)
-				end
-			end
-		end)
-		button.AcceptButton.handlerRegistered = true
-	end
-
-	-- Setup Decline button OnClick handler
-	if button.DeclineButton and not button.DeclineButton.handlerRegistered then
-		button.DeclineButton:SetScript("OnClick", function(self)
-			local parent = self:GetParent()
-			if not parent.inviteID or not parent.inviteIndex then
-				return
-			end
-
-			local inviteID, accountName
-
-			-- Get invite info from mock or real API
-			if BFL.MockFriendInvites.enabled then
-				local mockInvite = BFL.MockFriendInvites.invites[parent.inviteIndex]
-				if mockInvite then
-					inviteID = mockInvite.inviteID
-					accountName = mockInvite.accountName
-				end
-			else
-				local inviteInfo = BFL.GetBNetFriendInviteInfo and BFL.GetBNetFriendInviteInfo(parent.inviteIndex)
-				if inviteInfo then
-					inviteID = inviteInfo.inviteID
-					accountName = inviteInfo.accountName
-				end
-			end
-
-			if not inviteID then
-				return
-			end
-
-			if not BFL.OpenSimpleContextMenu then
-				return
-			end
-
-			local items = {
-				{
-					text = BFL.L.DECLINE or DECLINE or "Decline",
-					func = function()
-						if BFL.MockFriendInvites.enabled then
-							-- Mock: Remove from list and refresh
-							for i, invite in ipairs(BFL.MockFriendInvites.invites) do
-								if invite.inviteID == inviteID then
-									table.remove(BFL.MockFriendInvites.invites, i)
-									BFL:DebugPrint(
-										"|cffff0000BetterFriendlist:|r "
-											.. string.format(
-												BFL.L.MOCK_INVITE_DECLINED,
-												BFL:SafeToString(invite.accountName)
-											)
-									)
-									break
-								end
-							end
-							BFL:ForceRefreshFriendsList()
-						else
-							-- Real API call
-							BNDeclineFriendInvite(inviteID)
-						end
-					end,
-				},
-			}
-
-			if not BFL.MockFriendInvites.enabled then
-				items[#items + 1] = {
-					text = REPORT_PLAYER or "Report Player",
-					func = function()
-						if C_ReportSystem and C_ReportSystem.OpenReportPlayerDialog then
-							C_ReportSystem.OpenReportPlayerDialog(
-								C_ReportSystem.ReportType.InappropriateBattleNetName,
-								accountName
-							)
-						end
-					end,
-				}
-				if inviteID == parent.inviteID and BFL.CanBlockBNetFriendInviteByIndex(parent.inviteIndex, inviteID) then
-					items[#items + 1] = {
-						text = BLOCK_INVITES or "Block Invites",
-						destructive = true,
-						func = function()
-							if BFL.CanBlockBNetFriendInviteByIndex(parent.inviteIndex, inviteID) and BFL.SetBNetBlocked then
-								BFL.SetBNetBlocked(inviteID, true)
-							end
-						end,
-					}
-				end
-			end
-
-			BFL.OpenSimpleContextMenu(self, "BFL_BNetInviteDeclineDropdown", items)
-		end)
-		button.DeclineButton.handlerRegistered = true
-	end
-
-	-- Ensure button is visible
-	button:Show()
+	return renderer.UpdateInviteButton(self, button, data)
 end
 
 -- Flash invite header when new invite arrives while collapsed
@@ -10966,90 +7665,6 @@ end
 -- ========================================
 
 -- Update SearchBox width dynamically based on available space
-function FriendsList:UpdateSearchBoxWidth()
-	local frame = BetterFriendsFrame
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	if FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() then
-		return
-	end
-	-- Fix: Simple Mode and Classic checks
-	local DB = GetDB()
-	local simpleMode = DB and DB:Get("simpleMode", false)
-
-	if simpleMode then
-		return
-	end
-	if BFL.IsClassic then
-		return
-	end
-
-	if not frame then
-		-- BFL:DebugPrint("|cffff0000UpdateSearchBoxWidth: No frame|r")
-		return
-	end
-
-	if not frame.FriendsTabHeader then
-		-- BFL:DebugPrint("|cffff0000UpdateSearchBoxWidth: No FriendsTabHeader|r")
-		return
-	end
-
-	local header = frame.FriendsTabHeader
-	if not header.SearchBox then
-		-- BFL:DebugPrint("|cffff0000UpdateSearchBoxWidth: No SearchBox|r")
-		return
-	end
-
-	local frameWidth = frame:GetWidth()
-	if not frameWidth or frameWidth <= 0 then
-		return
-	end
-
-	-- Classic Mode: Fixed width to fit dropdowns
-	if BFL.IsClassic then
-		-- Let XML anchors handle width (Full Width)
-		return
-	end
-
-	-- Fixed elements on the right side of the header:
-	-- - QuickFilter dropdown (~125px)
-	-- - Sort dropdown (~80px)
-	-- Total reserved space: ~205px (with padding)
-	local isFlatThemeActive = BFL.UsesFlatTheme and BFL:UsesFlatTheme()
-	local dropdownWidth = 51
-	local dropdownSpacing = 5
-	local rowLeftOffset = (header.SearchBox and header.SearchBox.BFL_NormalModeRowLeftOffset)
-		or (isFlatThemeActive and 4 or 9.5)
-	local rowRightPadding = isFlatThemeActive and 4 or 27
-	local fixedElementsWidth = (dropdownWidth * 3) + (dropdownSpacing * 3) + rowLeftOffset + rowRightPadding
-	local availableWidth = frameWidth - fixedElementsWidth
-	if frame.Inset and frame.Inset.GetWidth then
-		local insetWidth = frame.Inset:GetWidth()
-		if insetWidth and insetWidth > 0 then
-			availableWidth = insetWidth - rowLeftOffset - rowRightPadding - (dropdownWidth * 3) - (dropdownSpacing * 3)
-		end
-	end
-
-	-- Clamp SearchBox to functional minimum (175px)
-	-- NO MAXIMUM: Scale up to max frame width (800px - 205px = 595px)
-	-- This allows SearchBox to grow with frame width for better UX
-	local minSearchBoxWidth = 175
-
-	if availableWidth < minSearchBoxWidth then
-		availableWidth = minSearchBoxWidth
-	end
-
-	local lastWidth = header.SearchBox.BFL_LastWidth
-	if lastWidth and math.abs(lastWidth - availableWidth) < 0.5 then
-		return
-	end
-
-	-- Apply new width
-	header.SearchBox:SetWidth(availableWidth)
-	header.SearchBox.BFL_LastWidth = availableWidth
-
-	-- BFL:DebugPrint(string.format("|cff00ffffFriendsList:|r SearchBox width updated: %.1fpx (frame width: %.1fpx)",
-	-- 	availableWidth, frameWidth))
-end
 
 function FriendsList:CalculateFriendRowHeightForLayout(
 	isModern,
@@ -11121,5 +7736,37 @@ FriendsList.OnDragUpdate = Button_OnDragUpdate
 
 -- Export module to BFL namespace (required for BFL.FriendsList access)
 BFL.FriendsList = FriendsList
+
+BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
+BFL.DeferredViewsSources.FriendsList = function()
+	return AddGroupCollapseMenuItems, ApplyClientIcon, ApplyGroupHeaderText, ApplyModernGroupCollapseButton, BASE_FONT_SIZE,
+		BuildGroupHeaderMenuItems, BuildMultiAccountRowData, COMPACT_ROW_MINIMUM, CalculateFriendRowHeight, EMPTY_TABLE,
+		EnsureFontSet, EnsureGroupHeaderFont, FRIEND_ROW_LINE_GAP, FRIEND_ROW_VERTICAL_PADDING, FRIEND_TEXT_BASE_RIGHT_PADDING,
+		FriendButton_OnSizeChanged, GetDB, GetFavoriteIconLayout, GetFontManager, GetFriendControlSizes,
+		GetFriendControlTopOffset, GetFriendTextRightPadding, GetGroupHeaderFontString, GetGroups, GetMultiAccountLineHeight,
+		HasAssignedTexture, IsFontReady, L, MODERN_ROW_MINIMUM, SafeSetFont,
+		SetFriendStatusVisual, SetGroupHeaderArrowTexture, SetTravelPassButtonTextures, ShouldShowMultiAccountRow
+end
+
+BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
+BFL.DeferredViewsSources.FriendsListWindow = function()
+	return BUTTON_TYPE_GROUP_HEADER, Button_OnDragStart, Button_OnDragStop, CLASSIC_BUTTON_HEIGHT,
+		CLASSIC_COMPACT_BUTTON_HEIGHT, CLASSIC_MAX_BUTTONS,
+		GROUP_HEADER_TEXT_GAP, GetDB, GetGroupHeaderFontString, IsModernDropdown
+end
+
+BFL.DeferredViewsSources.FriendsListPresentation = function()
+	return BASE_FONT_SIZE, BUTTON_TYPE_DIVIDER, BUTTON_TYPE_FRIEND, BUTTON_TYPE_GROUP_HEADER,
+		BUTTON_TYPE_INVITE, BUTTON_TYPE_INVITE_HEADER, BUTTON_TYPE_SEARCH, Button_OnDragStart,
+		Button_OnDragStop, CLASSIC_BUTTON_HEIGHT, CLASSIC_COMPACT_BUTTON_HEIGHT, CollectAdditionalGameAccounts,
+		CompareElementData, FormatColorCode, FriendButton_OnSizeChanged, GetClassFileForFriend,
+		GetColoredLevelText, GetDB, GetFilterSortRegistry, GetFriendUID, GetItemHeight, HasTokenCaseInsensitive,
+		L, MAX_MULTI_ACCOUNT_ROW_ENTRIES, ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow
+end
+
+function FriendsList:CreateSettingsSampleContext(parent)
+	if not self.BuildSettingsSampleContext and not BFL:LoadDeferredViews() then return end
+	if self.BuildSettingsSampleContext then return self:BuildSettingsSampleContext(parent) end
+end
 
 return FriendsList

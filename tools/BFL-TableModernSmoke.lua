@@ -58,7 +58,7 @@ env.CopyTable = function(value)
 	local result = {}; for key, child in pairs(value) do result[key] = type(child) == "table" and env.CopyTable(child) or child end; return result
 end
 assert(load(read("Data/TableColumns.lua"), "@Table fields", "t", env))("BetterFriendlist", BFL)
-assert(load(read("Modules/TableView.lua"), "@Table view", "t", env))("BetterFriendlist", BFL)
+assert(load(read("BetterFriendlist_TableView/TableView.lua"), "@Table view", "t", env))("BetterFriendlist", BFL)
 local tableView = BFL.modules.TableView
 do
 	local function noop() end
@@ -106,7 +106,7 @@ equal(layout.columns[1].id, "realm", "Retail profile import restores the Realm c
 check(tableView:Context("friends", friend).realm == "", "Retail does not expose an internal Forever realm identifier as a realm label")
 friend.gameAccountInfo.wowProjectID, friend.gameAccountInfo.realmDisplayName = 1, "Home Realm"
 equal(tableView:Context("friends", friend).realm, "Home Realm", "Realm uses the established native display-location resolver")
-local review = read("BetterFriendlist_Options/Modules/LegacySettingsReview.lua")
+local review = read("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua")
 local start = assert(review:find("local function IsRouteVisible", 1, true))
 local finish = assert(review:find("local function Text", start, true))
 local visible = assert(load("local BFL = ...;\n" .. review:sub(start, finish - 1) .. "\nreturn IsRouteVisible", "@settings availability", "t", env))(BFL)

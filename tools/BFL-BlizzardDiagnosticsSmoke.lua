@@ -40,7 +40,7 @@ local function fixture(flavor)
 	local shown
 	env.StaticPopup_Show = function(key) shown = key; return {} end
 	env.StaticPopup_Hide = function(key) if shown == key then shown = nil end end
-	for _, path in ipairs({ "Utils/Encoding.lua", "Utils/ProfileCodec.lua", "Modules/Database.lua", "Modules/Groups.lua", "Modules/Settings.lua" }) do
+	for _, path in ipairs({ "BetterFriendlist_Settings/Utils/Encoding.lua", "BetterFriendlist_Settings/Utils/ProfileCodec.lua", "Modules/Database.lua", "Modules/Groups.lua", "Modules/Settings.lua", "BetterFriendlist_Settings/Modules/ProfileTransfer.lua" }) do
 		assert(loadfile(root .. "/" .. path, "t", env))("BetterFriendlist", BFL)
 	end
 	local DB, settings = BFL.modules.DB, BFL.modules.Settings
@@ -96,18 +96,28 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 		showBlizzardOption = true, blizzardDiagnosticsMigrationVersion = 1, customGroups = {}, friendGroups = {} }))
 	equal(newImport.showBlizzardOption, true, flavor .. " a migrated backup retains the later user choice")
 	-- Run the actual contacts-menu generator in each supported presentation.
-	local menuSource = between(read("BetterFriendlist.lua"), "function BetterFriendsFrame_ShowContactsMenu(button)", "-- Show Ignore List")
+	local source = read("BetterFriendlist.lua")
+	local lifecycle = between(source, "function BFL:CloseFallbackContactsMenu()", "local function DisableContactsMenuDecorationInput")
+	local menuSource = lifecycle .. between(source, "function BetterFriendsFrame_ShowContactsMenu(button)", "-- Show Ignore List")
 	assert(load("local BFL, L, GetDB, AddContactsMenuDecoration = ...\n" .. menuSource,
 		"@production contacts menu", "t", env))(BFL, BFL.L, function() return DB end, function() end)
 	env.BNFeaturesEnabled = function() return false end
 	local menuEntries, nativeOpens = {}, 0
+	local closeCalls = 0
 	BFL.ShowBlizzardFriendsFrame = function() nativeOpens = nativeOpens + 1 end
 	BFL.CreateContextMenu = function(button, generator)
 		menuEntries = {}
+		local released
 		generator(button, { SetTag = function() end, CreateButton = function(_, title, callback)
 			local entry = { callback = callback, SetEnabled = function() end }
 			menuEntries[title] = entry; return entry
-		end })
+		end, AddMenuReleasedCallback = function(_, callback) released = callback end })
+		local menu = { IsShown = function() return true end }
+		function menu:Close()
+			closeCalls = closeCalls + 1
+			released(self)
+		end
+		return menu
 	end
 	for _, style in ipairs(BFL.IsMainline and { "modern", "legacy" } or { "legacy" }) do
 		BFL.FriendsUI = { IsModernActive = function() return style == "modern" end }
@@ -123,6 +133,16 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 		equal(nativeOpens > 0, true, flavor .. " " .. style .. " accepted menu reaches native access")
 		settings:OnShowBlizzardOptionChanged(false)
 	end
+	-- Opening and closing menus outside combat must not retain old proxies.
+	for _ = 1, 50 do env.BetterFriendsFrame_ShowContactsMenu({}) end
+	local active = assert(BFL.fallbackContactsMenu)
+	active:Close()
+	equal(BFL.fallbackContactsMenu, nil, flavor .. " removes the reference on ordinary release")
+	local closed = closeCalls
+	env.BetterFriendsFrame_ShowContactsMenu({})
+	BFL:CloseFallbackContactsMenu()
+	equal(closeCalls, closed + 1, flavor .. " combat close still closes the live fallback menu")
+	equal(BFL.fallbackContactsMenu, nil, flavor .. " combat clears the reference")
 	-- These legacy slash entrypoints must use the same warning, not direct DB writes.
 	local slash = between(read("Core.lua"), '\telseif msg == "show" or msg == "hide" or msg == "toggle" then', '\n\t-- Settings')
 	local invoke = assert(load("local BFL, msg = ...\nif false then\n" .. slash .. "\nend", "@production diagnostics slash", "t", env))
@@ -147,7 +167,7 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 	equal(replacement.showBlizzardOption, false, flavor .. " a pre-import popup cannot enable the imported profile")
 end
 local catalogBFL = {}
-assert(loadfile(root .. "/BetterFriendlist_Options/Data/LegacySettingsCatalog.lua"))("BetterFriendlist", catalogBFL)
+assert(loadfile(root .. "/BetterFriendlist_Settings/Data/LegacySettingsCatalog.lua"))("BetterFriendlist", catalogBFL)
 local catalog = catalogBFL.LegacySettingsCatalog
 local found = false
 for _, key in ipairs(catalog.search.advanced.SETTINGS_LEGACY_DIAGNOSTICS) do if key == "SETTINGS_SHOW_BLIZZARD" then found = true end end

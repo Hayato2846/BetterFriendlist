@@ -118,7 +118,8 @@ assert(another.native == flat and #another.textures == 0)
 -- vertex-color setter, as used by the sliced backdrop on Mainline.
 assert(loadfile(arg[1] .. "/Utils/SlicedBackdrop.lua"))("BetterFriendlist", BFL)
 assert(loadfile(arg[1] .. "/Modules/ThemePalette.lua"))("BetterFriendlist", BFL)
-assert(loadfile(arg[1] .. "/Modules/SkinEngine.lua"))("BetterFriendlist", BFL)
+assert(loadfile(arg[1] .. "/Data/SkinColors.lua"))("BetterFriendlist", BFL)
+assert(loadfile(arg[1] .. "/BetterFriendlist_BuiltinSkin/Modules/SkinEngine.lua"))("BetterFriendlist_BuiltinSkin", { BFL = BFL })
 local engine = modules.SkinEngine
 local palette = { control = { 0, 0.1, 0.2, 0.9 }, hover = { 0.85, 0.85, 0.85, 0.15 }, brand = { 0.4, 0.5, 1 } }
 modules.AtrocitySkin = { GetPalette = function() return palette, {} end }

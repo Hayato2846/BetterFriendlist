@@ -28,6 +28,7 @@ end
 execute(read("Utils/ClassicCompat.lua"), "ClassicCompat")
 execute(read("Utils/FriendNotes.lua"), "FriendNotes")
 execute(read("Modules/FilterSortRegistry.lua"), "FilterSortRegistry")
+execute(read("BetterFriendlist_Settings/Modules/FilterSortEditor.lua"), "FilterSortEditor")
 local registry = BFL.modules.FilterSortRegistry
 local suite = execute(read("BetterFriendlist_DevTools/Modules/TestSuite.lua"), "TestSuite")
 local tests = {}
@@ -100,7 +101,11 @@ BFL.GetNumWoWFriends = function() return 2 end
 BFL.GetWoWFriendInfoByIndex = function(index) return { connected = index == 1 } end
 env.BNConnected = function() return true end
 env.BNGetNumFriends = function() return #allAccounts end
-local brokerSource = read("Modules/Broker.lua")
+local brokerSource = read("BetterFriendlist_Brokers/Modules/Broker.lua")
+local brokerUtilsSource = read("Utils/BrokerUtils.lua")
+local bindCleanup = between(brokerUtilsSource, "function BU.BindBrokerTooltipCleanup(", "function BU.ScheduleBrokerTooltipRelease(")
+assert(load("local BU = ...\n" .. bindCleanup, "@production tooltip cleanup", "t", env))(BFL.BrokerUtils)
+local tooltipSource = read("BetterFriendlist_Interactions/Modules/BrokerTooltip.lua"):gsub("\n\t", "\n")
 env.CreateFrame = function()
 	return { SetSize = function() end, EnableMouse = function() end, SetFrameStrata = function() end, Hide = function() end }
 end
@@ -119,10 +124,11 @@ V:Assert(env.FriendsList:PassesFilters(multi), "FriendsList agrees with the brok
 V:Assert(not env.FriendsList:PassesFilters({ type = "bnet", connected = true, gameAccountInfo = allAccounts[3][1] }), "FriendsList rejects App-only presence")
 
 -- The grouped tooltip must use the same evaluator for the new built-in.
-local tooltipFilter = execute(between(brokerSource, "local function IsForeverFilter(", "local function GetFriendsList(")
-	.. "local function GetBrokerTagFilter() end\nlocal previewData\n"
+local tooltipFilter = execute(between(brokerSource, "local function IsForeverFilter(", "local function GetQuickFilters(")
+	.. between(tooltipSource, "local function IsWoWRosterFilter(", "local function GetFriendsList(")
+	.. "local function GetBrokerTagFilter() end\nlocal viewState = {}\n"
 	.. "return function(groupedFriends, sample)\nlocal settings = sample and sample.settings or BetterFriendlistDB\n"
-	.. between(brokerSource, "\t\t-- Apply the roster filter and the shared tag selections.", "\t\t-- Apply current sort mode")
+	.. between(tooltipSource, "\t\t-- Apply the roster filter and the shared tag selections.", "\t\t-- Apply current sort mode")
 	.. "\nreturn groupedFriends\nend", "Broker grouped tooltip filter")
 local grouped = tooltipFilter({ nogroup = { multi, { type = "bnet", connected = true, gameAccountInfo = focused } } })
 V:AssertEqual(#grouped.nogroup, 1, "Broker tooltip rejects Retail-only and retains secondary Forever")
@@ -140,7 +146,7 @@ local bucketFriends = execute(
 		local groupedFriends = { nogroup = {} }
 		local groupCounts = { nogroup = { total = 0, online = 0 } }
 	]]
-	.. between(brokerSource, "\t\tlocal groupIds, assignedGroups = {}, {}", "\n\t\tif sample then")
+	.. between(tooltipSource, "\t\tlocal groupIds, assignedGroups = {}, {}", "\n\t\tif sample then")
 	.. "\nfor _, friend in ipairs(friends) do ProcessFriend(friend) end\nreturn groupedFriends\nend",
 	"Broker grouped tooltip presence gate")
 local offlineCharacter = { type = "wow", connected = false }
@@ -170,7 +176,10 @@ end
 -- The native GameTooltip fallback also preserves the two WoW filter contracts.
 local fallback = execute(
 	between(brokerSource, "-- Modules/Broker.lua", "-- Tooltip Functions (GameTooltip fallback)")
-		.. between(brokerSource, "local function CreateAdvancedTooltip", "-- LibQTip-2.0 Tooltip")
+		.. between(tooltipSource, "local function IsWoWRosterFilter(", "local function GetFriendsList(")
+		.. between(tooltipSource, "local function GetFriendsList(", "local function GetRosterComparator(")
+		.. between(tooltipSource, "local function GetRosterComparator(", "-- Get class color")
+		.. between(tooltipSource, "local function CreateAdvancedTooltip", "-- Replace token case-insensitively")
 		.. "\nreturn CreateAdvancedTooltip", "Broker GameTooltip fallback")
 local savedConnected, savedFriendInfo = env.BNConnected, BFL.GetWoWFriendInfoByIndex
 local savedNormalize = BFL.NormalizeWoWFriendName
@@ -307,14 +316,16 @@ env.fixtureQTip = { AcquireTooltip = function(_, key, columns)
 end }
 BFL.BrokerUtils.DismissActiveBrokerTooltip = function() end
 BFL.BrokerUtils.SetActiveBrokerTooltip = function(active) activated = active end
+BFL.BrokerUtils.AnchorBrokerTooltip = function(tooltip, anchor) tooltip.anchorFrame = anchor; anchored = anchor end
 local route = execute(
 	between(brokerSource, "-- Modules/Broker.lua", "-- Broker Text Update")
-	.. "\nLQT = fixtureQTip\nlocal SetupTooltipAutoHide = function() end\nlocal ApplyElvUISkin = function() end\n"
-	.. between(brokerSource, "local function CreateBasicTooltip(gameTooltip, sample)", "-- Advanced Tooltip")
-	.. between(brokerSource, "local RenderBasicQTipTooltip", "local function CreateLibQTipTooltip")
-	.. between(brokerSource, "local function CreateLibQTipTooltip", "\n\tlocal settings = sample and sample.settings or BetterFriendlistDB")
+	.. between(brokerSource, "local function CreateBasicTooltip(gameTooltip, sample)", "function Broker:SetPreviewData")
+	.. "\nlocal LQT = fixtureQTip\nlocal SetupTooltipAutoHide = function() end\nlocal ApplyElvUISkin = function() end\n"
+	.. between(tooltipSource, "local RenderBasicQTipTooltip", "local tagCellProvider")
+	.. between(tooltipSource, "local function AnchorLiveTooltip(", "local function SetBrokerTagCell(")
+	.. between(tooltipSource, "local function CreateLibQTipTooltip", "\n\tlocal settings = sample and sample.settings or BetterFriendlistDB")
 	.. "\nreturn 'advanced'\nend\n"
-	.. between(brokerSource, "function RenderBasicQTipTooltip(parent, sample)", "function Broker:RenderSettingsSample")
+	.. between(tooltipSource, "function RenderBasicQTipTooltip(parent, sample)", "function Broker:RenderTooltipSample")
 	.. "\nreturn CreateLibQTipTooltip", "Broker live Basic routing")
 env.BetterFriendlistDB.brokerTooltipMode = "basic"
 local anchor = {}
@@ -323,6 +334,23 @@ V:AssertEqual(acquired[2], 2, "Basic QTip has only the summary columns")
 V:AssertEqual(anchored, anchor, "the live Basic tooltip stays anchored to the Broker")
 V:AssertEqual(activated, tt, "the live Basic tooltip joins the same active lifecycle")
 V:Assert(#rows >= 5, "the Basic tooltip renders the summary, counts and filter")
+do
+	local repeated = {}
+	function repeated:SetScript(_, handler) self.handler = handler end
+	function repeated:GetScript() return self.handler end
+	local cleanups, originalCalls = 0, 0
+	local original = function() originalCalls = originalCalls + 1 end
+	repeated.handler = original
+	local cleanup = function() cleanups = cleanups + 1 end
+	BFL.BrokerUtils.BindBrokerTooltipCleanup(repeated, cleanup)
+	local bound = repeated.handler
+	for _ = 1, 100 do BFL.BrokerUtils.BindBrokerTooltipCleanup(repeated, cleanup) end
+	V:AssertEqual(repeated.handler, bound, "refreshing an acquired tooltip does not stack OnHide handlers")
+	repeated.handler(repeated)
+	V:AssertEqual(cleanups, 1, "hiding the tooltip cleans up once")
+	V:AssertEqual(originalCalls, 1, "the original OnHide callback still runs once")
+	V:AssertEqual(repeated.handler, original, "the pool no longer retains the cleanup wrapper")
+end
 env.BetterFriendlistDB.brokerTooltipMode = "advanced"
 V:AssertEqual(route(anchor), "advanced", "Advanced retains the existing grouped-tooltip path")
 

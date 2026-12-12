@@ -128,7 +128,7 @@ env.BFL_GetBNetAccountInfo = function() return currentAccount end
 env.BFL_GetContextDisplayName = function() return "Friend" end
 env.StaticPopupDialogs = {}
 env.StaticPopup_Show = function() popups = popups + 1 end
-local addBlock = execute(between(read("BetterFriendlist.lua"), "local function BFL_AddIgnoreOrBlockButton(", "local function BFL_AddDeleteCommunityMessageButton(") .. "\nreturn BFL_AddIgnoreOrBlockButton", "context block button")
+local addBlock = execute(between(read("BetterFriendlist_Interactions/Modules/NativeMenuActions.lua"), "local function BFL_AddIgnoreOrBlockButton(", "local function BFL_AddDeleteCommunityMessageButton(") .. "\nreturn BFL_AddIgnoreOrBlockButton", "context block button")
 local function menu()
 	local root = { buttons = {} }
 	function root:CreateButton(text, callback) self.buttons[#self.buttons + 1] = { text = text, callback = callback } end
@@ -200,7 +200,7 @@ V:AssertEqual(#requestItems, 2, "Disappeared requests cannot expose a block acti
 
 -- The modern native-style dropdown also keeps the row's original sender ID.
 env.GetInviteInfo = function() return currentInvite end
-execute(between(read("Modules/FriendsUI.lua"), "local function InitializeScaledRequestMenuElement(", "function FriendsUI:InitializeRequestCard("), "native-style request dropdown")
+execute(between(read("Modules/FriendsUI.lua"), "local function InitializeScaledRequestMenuElement(", "function FriendsUI:GetContactChrome("), "native-style request dropdown")
 local generateMenu
 local dropdown = { inviteID = 42, inviteIndex = 1, friendLevel = 2 }
 function dropdown:SetupMenu(generator) generateMenu = generator end

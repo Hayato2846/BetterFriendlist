@@ -118,49 +118,44 @@ function FrameSettings:Initialize()
 	end
 	self:MigrateSharedPosition()
 
-	-- Hook MainFrame movement to save position
-	-- Fix: Ensure BFL.MainFrame is set
-	if not BFL.MainFrame and _G.BetterFriendsFrame then
-		BFL.MainFrame = _G.BetterFriendsFrame
-	end
+	if not BFL.MainFrame then BFL.MainFrame = _G.BetterFriendsFrame end
+	if BFL.MainFrame then self:InitializeFriendsWindow(BFL.MainFrame) end
+end
 
-	if BFL.MainFrame then
-		local frame = BFL.MainFrame
+function FrameSettings:InitializeFriendsWindow(frame)
+	self:InitializeMainWindowControls(frame)
+	self:ApplySettings()
 
-		self:InitializeMainWindowControls(frame)
-		self:ApplySettings()
+	-- Hook for saving position after drag
+	frame:HookScript("OnDragStop", function()
+		self:ApplyClamping()
+		self:SavePosition()
+	end)
 
-		-- Hook for saving position after drag
-		frame:HookScript("OnDragStop", function()
-			self:ApplyClamping()
+	-- Also hook OnMouseUp as a backup if OnDragStop isn't reliably firing for custom frames
+	frame:HookScript("OnMouseUp", function()
+		if frame.isMoving then
 			self:SavePosition()
-		end)
+		end
+	end)
 
-		-- Also hook OnMouseUp as a backup if OnDragStop isn't reliably firing for custom frames
-		frame:HookScript("OnMouseUp", function()
-			if frame.isMoving then
-				self:SavePosition()
-			end
-		end)
+	-- Save position when frame is hidden (crash protection: ensures position is
+	-- persisted in SavedVariables before logout/reload writes them to disk)
+	frame:HookScript("OnHide", function()
+		self:StopMainWindowResize(frame)
+		self:SavePosition()
+	end)
 
-		-- Save position when frame is hidden (crash protection: ensures position is
-		-- persisted in SavedVariables before logout/reload writes them to disk)
-		frame:HookScript("OnHide", function()
-			self:StopMainWindowResize(frame)
-			self:SavePosition()
-		end)
-
-		-- Re-apply saved position when frame is shown (protection against external
-		-- addons like ElvUI/MoveAnything overriding SetPoint outside of our control)
-		frame:HookScript("OnShow", function()
-			if not (self.db.useUIPanelSystem and not InCombatLockdown()) then
-				self:ApplyPosition()
-			end
-			self:RefreshMainWindowControls(frame)
-			self:ApplyClamping()
-			BFL.FontManager:RefreshWindowFonts()
-		end)
-	end
+	-- Re-apply saved position when frame is shown (protection against external
+	-- addons like ElvUI/MoveAnything overriding SetPoint outside of our control)
+	frame:HookScript("OnShow", function()
+		if not (self.db.useUIPanelSystem and not InCombatLockdown()) then
+			self:ApplyPosition()
+		end
+		self:RefreshMainWindowControls(frame)
+		self:ApplyClamping()
+		BFL.FontManager:RefreshWindowFonts()
+	end)
 end
 
 function FrameSettings:OnPlayerLogin()
@@ -514,8 +509,6 @@ function FrameSettings:ApplyScale(scale)
 	end
 	self.scaleRefreshAfterCombat = nil
 
-	local settings = BFL:GetModule("SettingsDesigner")
-	self:ApplyAuxiliaryScale(settings and settings.GetFrame and settings:GetFrame())
 	local tagEditor = BFL:GetModule("FriendTagEditor")
 	if tagEditor and tagEditor.frame then
 		tagEditor:FitWindow()
