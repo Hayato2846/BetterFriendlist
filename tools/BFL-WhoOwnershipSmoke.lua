@@ -114,6 +114,8 @@ local function fixture(flavor, lateNative, eventRegistry)
 		end
 	end
 	local nativeSend, nativeMixin = env.C_FriendList.SendWho, env.WhoFrameEditBoxMixin
+	env.GetLocale = function() return "enUS" end
+	assert(load(read("Utils/FontManager.lua"), "@Utils/FontManager.lua", "t", env))("BetterFriendlist", BFL)
 	local who = assert(load(module, "@Modules/WhoFrame.lua", "t", env))("BetterFriendlist", BFL)
 	state.who = who
 	equal(env.C_FriendList.SendWho, nativeSend, "module loading never replaces native SendWho")

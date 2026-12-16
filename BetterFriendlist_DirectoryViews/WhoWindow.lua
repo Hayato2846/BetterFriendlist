@@ -1,28 +1,41 @@
 local _, namespace = ...
 local BFL = namespace.BFL
 local WhoFrame = BFL:GetModule("WhoFrame")
-local ApplyBetterFriendlistHeaderButtonFonts, ApplyBetterFriendlistSmallButtonFonts,
-	ApplyDefaultSlugToFontString, ApplyZebraStripe, BUTTON_HEIGHT, FontManager,
-	GetClassicColumnDropdownVisualWidth, GetWhoResult, GetWhoSearchInstructions, IsModernDropdown,
-	LEGACY_SEARCH_BOTTOM_OFFSET, NAME_OFFSET_WITHOUT_ICON, NAME_OFFSET_WITH_ICON,
-	WHO_CLASSIC_DROPDOWN_X_OFFSET, WHO_HEADER_INSET_X, WHO_HEADER_OVERLAP, WHO_SCROLLBAR_RESERVE,
-	ZEBRA_EVEN_COLOR, viewState = BFL.DeferredViewsSources.WhoWindow()
+local FontManager = BFL.FontManager
+local bindings = BFL.DeferredViewsSources.WhoWindow()
 BFL.DeferredViewsSources.WhoWindow = nil
+
+local ApplyZebraStripe = bindings.ApplyZebraStripe
+local GetClassicColumnDropdownVisualWidth = bindings.GetClassicColumnDropdownVisualWidth
+local GetWhoResult = bindings.GetWhoResult
+local GetWhoSearchInstructions = bindings.GetWhoSearchInstructions
+local IsModernDropdown = bindings.IsModernDropdown
+local ZEBRA_EVEN_COLOR = bindings.ZebraEvenColor
+local viewState = bindings.viewState
+
+local BUTTON_HEIGHT = 22
+local NAME_OFFSET_WITH_ICON = 22 -- 4 (icon offset) + 14 (icon) + 4 (gap)
+local NAME_OFFSET_WITHOUT_ICON = 6
+local WHO_HEADER_INSET_X = 4
+local WHO_HEADER_OVERLAP = -1
+local WHO_CLASSIC_DROPDOWN_X_OFFSET = -12
+local WHO_SCROLLBAR_RESERVE = 18
+local LEGACY_SEARCH_BOTTOM_OFFSET = 15
 
 local function ApplyStaticWhoFrameFonts(frame)
 	if not frame then
 		return
 	end
 
-	ApplyBetterFriendlistHeaderButtonFonts(frame.NameHeader)
-	ApplyBetterFriendlistHeaderButtonFonts(frame.LevelHeader)
-	ApplyBetterFriendlistHeaderButtonFonts(frame.ClassHeader)
-	ApplyBetterFriendlistSmallButtonFonts(frame.WhoButton)
-	ApplyBetterFriendlistSmallButtonFonts(frame.AddFriendButton)
-	ApplyBetterFriendlistSmallButtonFonts(frame.GroupInviteButton)
+	FontManager:ApplySmallButtonFonts(frame.NameHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.LevelHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.ClassHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.WhoButton)
+	FontManager:ApplySmallButtonFonts(frame.AddFriendButton)
+	FontManager:ApplySmallButtonFonts(frame.GroupInviteButton)
 
 	if frame.EditBox then
-		ApplyDefaultSlugToFontString(frame.EditBox)
+		FontManager:ApplyDefaultSlugToFontString(frame.EditBox)
 	end
 end
 
@@ -1383,7 +1396,7 @@ end
 function WhoFrame:CreateEmptyState(frame)
 	local parent = frame.ScrollBox or frame
 	local emptyText = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableLarge")
-	ApplyDefaultSlugToFontString(emptyText)
+	FontManager:ApplyDefaultSlugToFontString(emptyText)
 	emptyText:SetPoint("CENTER", parent, "CENTER", 0, 20)
 	emptyText:SetText(BFL.L and BFL.L.WHO_NO_RESULTS or "No players found")
 	emptyText:SetTextColor(0.5, 0.5, 0.5)

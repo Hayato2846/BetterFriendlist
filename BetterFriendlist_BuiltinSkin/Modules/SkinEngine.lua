@@ -955,6 +955,7 @@ function SkinEngine:ReleaseRendererOwner(owner, restoreFrames)
 	if not targets then
 		return 0
 	end
+	-- Rebuilding renderer membership mutates the owner's live frame set.
 	local frames = {}
 	for frame in pairs(targets) do
 		frames[#frames + 1] = frame
@@ -963,12 +964,13 @@ function SkinEngine:ReleaseRendererOwner(owner, restoreFrames)
 	for _, frame in ipairs(frames) do
 		local state = frame.BFL_DarkSkin
 		if state and state.renderers then
-			for index = #(state.rendererOrder or {}), 1, -1 do
-				local key = state.rendererOrder[index]
+			local order = state.rendererOrder
+			for index = order and #order or 0, 1, -1 do
+				local key = order[index]
 				local renderer = state.renderers[key]
 				if renderer and renderer.owner == owner then
 					state.renderers[key] = nil
-					table.remove(state.rendererOrder, index)
+					table.remove(order, index)
 					released = released + 1
 				end
 			end
@@ -4590,22 +4592,7 @@ function SkinEngine:SkinTree(root, maxDepth, currentDepth, visibleOnly)
 	end
 end
 
-function SkinEngine:RestoreFrame(frame)
-	local state = frame and frame.BFL_DarkSkin
-	if not state then
-		return
-	end
-	state.textureAlpha = state.textureAlpha or {}
-	state.textureDesaturated = state.textureDesaturated or {}
-	state.textureVertexColors = state.textureVertexColors or {}
-	state.textureBlendModes = state.textureBlendModes or {}
-	state.fontColors = state.fontColors or {}
-	state.fontJustify = state.fontJustify or {}
-	state.regionPoints = state.regionPoints or {}
-	state.regionSizes = state.regionSizes or {}
-	state.shown = state.shown or {}
-	state.overlays = state.overlays or {}
-
+local function RestoreOriginalClickHandlers(frame)
 	if frame.BFL_DarkOriginalOnMouseDownIntrinsicSet then
 		frame.OnMouseDown_Intrinsic = frame.BFL_DarkOriginalOnMouseDownIntrinsic
 		frame.BFL_DarkOriginalOnMouseDownIntrinsic = nil
@@ -4624,6 +4611,25 @@ function SkinEngine:RestoreFrame(frame)
 		frame.BFL_DarkOriginalButtonOnClick = nil
 		frame.BFL_DarkOriginalButtonOnClickSet = nil
 	end
+end
+
+function SkinEngine:RestoreFrame(frame)
+	local state = frame and frame.BFL_DarkSkin
+	if not state then
+		return
+	end
+	state.textureAlpha = state.textureAlpha or {}
+	state.textureDesaturated = state.textureDesaturated or {}
+	state.textureVertexColors = state.textureVertexColors or {}
+	state.textureBlendModes = state.textureBlendModes or {}
+	state.fontColors = state.fontColors or {}
+	state.fontJustify = state.fontJustify or {}
+	state.regionPoints = state.regionPoints or {}
+	state.regionSizes = state.regionSizes or {}
+	state.shown = state.shown or {}
+	state.overlays = state.overlays or {}
+
+	RestoreOriginalClickHandlers(frame)
 
 	if frame.BFL_DarkBackdrop then
 		frame.BFL_DarkBackdrop:Hide()

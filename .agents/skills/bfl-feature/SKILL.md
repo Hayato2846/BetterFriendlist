@@ -27,6 +27,8 @@ For approved user-visible implementations, update `CHANGELOG.md` under `[DRAFT]`
 
 ## Validation and handoff
 
+For behavior-preserving refactors, read the current owner and its callers. Prefer clear names and fewer places to maintain the same contract. Check outputs, callback order, and load boundaries. For changed hot paths or initialization, compare the affected scenario before and after under the same conditions. Use the existing tests and benchmarks for the final state.
+
 Apply the `AGENTS.md` validation matrix to the final change. Reuse a successful check already run for that same relevant state, including checks inside QA wrappers. Additional skills add surface-specific checks, not duplicate runs. Inspect failures and fix causes; expand validation when risk, new edits, or failures justify it.
 
 For user-requested runtime implementations/fixes, prepare a fresh `CleanCopy` for testing before handoff using the deployment reference, unless the user opts out or deployment is blocked. No deployment for documentation or read-only review alone.

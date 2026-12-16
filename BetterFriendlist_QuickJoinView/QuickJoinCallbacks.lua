@@ -26,9 +26,8 @@ end
 -- ========================================
 
 function BetterQuickJoinFrame_OnLoad(self)
-	-- Classic Guard: QuickJoin/Social Queue is Retail-only
+	-- Keep the view hidden on clients without Social Queue.
 	if BFL.IsClassic or not BFL.HasQuickJoin then
-		-- BFL:DebugPrint("|cffffcc00QuickJoinCallbacks:|r Not available in Classic - frame hidden")
 		self:Hide()
 		return
 	end
@@ -46,22 +45,11 @@ function BetterQuickJoinFrame_OnLoad(self)
 	end
 
 	local QuickJoin = GetQuickJoinModule()
-
-	-- Classic mode: Skip ScrollBox initialization (handled by QuickJoin module)
-	if not BFL.HasModernScrollBox then
-		-- BFL:DebugPrint("|cff00ffffQuickJoinCallbacks:|r Classic mode - skipping ScrollBox init")
-		self.QuickJoin = QuickJoin
-		self.selectedGUID = nil
-		return
-	end
-
-	-- Retail: let the QuickJoin module own the view so the card template
-	-- cannot be displaced by the Blizzard-style fallback row template.
-	if QuickJoin and QuickJoin.InitializeRetailScrollBox then
+	-- The retail renderer owns the ScrollBox template; the fallback layout
+	-- initializes its own rows through the QuickJoin module.
+	if BFL.HasModernScrollBox and QuickJoin and QuickJoin.InitializeRetailScrollBox then
 		QuickJoin:InitializeRetailScrollBox(self)
 	end
-
-	-- Store reference to QuickJoin module
 	self.QuickJoin = QuickJoin
 	self.selectedGUID = nil
 end

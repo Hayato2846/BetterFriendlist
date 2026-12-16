@@ -1,7 +1,24 @@
 local _, BFL = ...
+local FontManager = BFL.FontManager
 local GuildFrame = BFL:GetModule("GuildFrame")
-local ApplyDefaultSlugToFontString, CLASS_ICON_OFFSET, CLASS_ICON_SIZE, GetAccentColor, GetGuildActions, GetGuildRosterData, GetMemberProfession, GetRosterNickname, STATUS_ICON_SIZE, STATUS_TEX_AFK, STATUS_TEX_DND, STATUS_TEX_MOBILE, ShouldShowClassIcons, ShouldUseGuildNicknames, ZEBRA_EVEN_COLOR, ZEBRA_ODD_COLOR = BFL.DeferredViewsSources.GuildFrame()
+local bindings = BFL.DeferredViewsSources.GuildFrame()
 BFL.DeferredViewsSources.GuildFrame = nil
+
+local CLASS_ICON_OFFSET = bindings.classIconOffset
+local CLASS_ICON_SIZE = bindings.classIconSize
+local GetAccentColor = bindings.GetAccentColor
+local GetGuildActions = bindings.GetGuildActions
+local GetGuildRosterData = bindings.GetGuildRosterData
+local GetMemberProfession = bindings.GetMemberProfession
+local GetRosterNickname = bindings.GetRosterNickname
+local STATUS_ICON_SIZE = bindings.statusIconSize
+local STATUS_TEX_AFK = bindings.statusTexAfk
+local STATUS_TEX_DND = bindings.statusTexDnd
+local STATUS_TEX_MOBILE = bindings.statusTexMobile
+local ShouldShowClassIcons = bindings.ShouldShowClassIcons
+local ShouldUseGuildNicknames = bindings.ShouldUseGuildNicknames
+local ZEBRA_EVEN_COLOR = bindings.zebraEvenColor
+local ZEBRA_ODD_COLOR = bindings.zebraOddColor
 
 function GuildFrame:SetupMemberButton(button, settingsSample)
 	-- Background (zebra striping)
@@ -20,7 +37,7 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 
 	-- Primary name line
 	button.nameText = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	ApplyDefaultSlugToFontString(button.nameText)
+	FontManager:ApplyDefaultSlugToFontString(button.nameText)
 	button.nameText:SetPoint("TOPLEFT", button.classIcon, "TOPRIGHT", 4, 1)
 	button.nameText:SetJustifyH("LEFT")
 	button.nameText:SetMaxLines(1)
@@ -74,7 +91,7 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 
 	-- Secondary info line (rank, level, class, zone/last online)
 	button.rankText = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(button.rankText)
+	FontManager:ApplyDefaultSlugToFontString(button.rankText)
 	button.rankText:SetJustifyH("LEFT")
 	button.rankText:SetTextColor(0.6, 0.6, 0.6)
 	button.rankText:SetMaxLines(1)
@@ -85,13 +102,13 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 
 	-- Level text
 	button.levelText = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(button.levelText)
+	FontManager:ApplyDefaultSlugToFontString(button.levelText)
 	button.levelText:SetJustifyH("CENTER")
 	button.levelText:Hide()
 
 	-- Zone text
 	button.zoneText = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(button.zoneText)
+	FontManager:ApplyDefaultSlugToFontString(button.zoneText)
 	button.zoneText:SetJustifyH("LEFT")
 	button.zoneText:SetMaxLines(1)
 	button.zoneText:SetWordWrap(false)
@@ -99,7 +116,7 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 
 	-- Item Level text
 	button.ilvlText = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(button.ilvlText)
+	FontManager:ApplyDefaultSlugToFontString(button.ilvlText)
 	button.ilvlText:SetJustifyH("RIGHT")
 	button.ilvlText:SetTextColor(GetAccentColor(1, 0.82, 0, 1))
 	button.ilvlText:Hide()

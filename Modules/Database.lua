@@ -656,41 +656,22 @@ function DB:ShouldPushNicknameToCustomNames(lib, libKey)
 	return true
 end
 
-function DB:Initialize()
-	-- Initialize Settings Version Counter (Optimization)
-	if not BFL.SettingsVersion then
-		BFL.SettingsVersion = 1
-	end
-
-	-- Initialize Nickname Cache Version (Phase 6 Optimization)
-	if not BFL.NicknameCacheVersion then
-		BFL.NicknameCacheVersion = 1
-	end
-
-	-- Initialize SavedVariables
-	if not BetterFriendlistDB then
-		BetterFriendlistDB = {}
-	end
-
-	-- Imports and reinitialization can pass a live profile back here. Let the
-	-- pre-default migrations see which values actually exist on disk.
-	local wasSparse = getmetatable(BetterFriendlistDB) == profileDefaults
-	setmetatable(BetterFriendlistDB, nil)
-	BetterFriendlistDB.taintFreeWhisper = nil
-	self:ApplyExternalMenuBridgeDefaultMigration(BetterFriendlistDB)
-	self:ApplyBlizzardDiagnosticsMigration(BetterFriendlistDB)
-	self:ApplyGroupHeaderBackgroundMigration(BetterFriendlistDB)
-	self:ApplyFriendTimeMigration(BetterFriendlistDB)
+local function MigrateStoredProfile(self, profile)
+	profile.taintFreeWhisper = nil
+	self:ApplyExternalMenuBridgeDefaultMigration(profile)
+	self:ApplyBlizzardDiagnosticsMigration(profile)
+	self:ApplyGroupHeaderBackgroundMigration(profile)
+	self:ApplyFriendTimeMigration(profile)
 	-- The Battle.net status dropdown replaces the Appear Offline broker action.
-	if BetterFriendlistDB.brokerClickAction == "appear_offline" then
-		BetterFriendlistDB.brokerClickAction = "toggle"
+	if profile.brokerClickAction == "appear_offline" then
+		profile.brokerClickAction = "toggle"
 	end
 
 	self:NormalizeThemeSetting()
 
 	-- MIGRATION: Move the temporary global Slug toggle into per-font flag settings.
 	-- Also enables Slug by default for existing profiles while preserving any outline flags.
-	if not BetterFriendlistDB.fontFlagsMigratedToPerFont then
+	if not profile.fontFlagsMigratedToPerFont then
 		local fontFlagKeys = {
 			"fontOutlineFriendName",
 			"fontOutlineFriendInfo",
@@ -699,13 +680,13 @@ function DB:Initialize()
 			"fontOutlineGroupHeader",
 			"brokerFontFlags",
 		}
-		local useSlug = BetterFriendlistDB.fontUseSlugRendering
+		local useSlug = profile.fontUseSlugRendering
 		if useSlug == nil then
 			useSlug = true
 		end
 
 		for _, key in ipairs(fontFlagKeys) do
-			local flags = BetterFriendlistDB[key]
+			local flags = profile[key]
 			if useSlug then
 				flags = BFL.FontManager and BFL.FontManager.AddFontFlag and BFL.FontManager:AddFontFlag(flags, "SLUG")
 					or "SLUG"
@@ -713,19 +694,17 @@ function DB:Initialize()
 				flags = BFL.FontManager:RemoveFontFlag(flags, "SLUG")
 			end
 			if flags ~= nil then
-				BetterFriendlistDB[key] = flags
+				profile[key] = flags
 			end
 		end
 
-		BetterFriendlistDB.fontUseSlugRendering = nil
-		BetterFriendlistDB.fontFlagsMigratedToPerFont = true
+		profile.fontUseSlugRendering = nil
+		profile.fontFlagsMigratedToPerFont = true
 	end
 
-	-- MIGRATION (BEFORE defaults): Migrate nameDisplayFormat to preset system
-	-- Runs whenever nameFormatPreset is missing but old nameDisplayFormat exists.
-	-- NOT a one-time flag - if the user somehow loses nameFormatPreset, it re-derives from the old value.
-	if not BetterFriendlistDB.nameFormatPreset and BetterFriendlistDB.nameDisplayFormat then
-		local oldFormat = BetterFriendlistDB.nameDisplayFormat
+	-- Derive a missing preset from legacy nameDisplayFormat before defaults supply one.
+	if not profile.nameFormatPreset and profile.nameDisplayFormat then
+		local oldFormat = profile.nameDisplayFormat
 		local oldLower = oldFormat:lower()
 
 		-- Map known format strings to presets (case-insensitive)
@@ -739,78 +718,71 @@ function DB:Initialize()
 
 		local matchedPreset = presetMap[oldLower]
 		if matchedPreset then
-			BetterFriendlistDB.nameFormatPreset = matchedPreset
-			BetterFriendlistDB.nameFormatCustom = oldFormat
+			profile.nameFormatPreset = matchedPreset
+			profile.nameFormatCustom = oldFormat
 		else
 			-- Non-standard format -> Custom preset preserving user's input
 			-- Append " (%character%)" because pre-2.3.6 the character name was always appended automatically
-			BetterFriendlistDB.nameFormatPreset = "custom"
-			BetterFriendlistDB.nameFormatCustom = oldFormat .. " (%character%)"
+			profile.nameFormatPreset = "custom"
+			profile.nameFormatCustom = oldFormat .. " (%character%)"
 		end
 	end
 
 	-- MIGRATION: Fix removed preset keys from earlier versions -> map to "custom" or "default"
-	local currentPreset = BetterFriendlistDB.nameFormatPreset
+	local currentPreset = profile.nameFormatPreset
 	if currentPreset == "name_nickname" then
-		BetterFriendlistDB.nameFormatPreset = "custom"
-		BetterFriendlistDB.nameFormatCustom = "%name% (%nickname%)"
+		profile.nameFormatPreset = "custom"
+		profile.nameFormatCustom = "%name% (%nickname%)"
 	elseif currentPreset == "name_note" then
-		BetterFriendlistDB.nameFormatPreset = "custom"
-		BetterFriendlistDB.nameFormatCustom = "%name% (%note%)"
+		profile.nameFormatPreset = "custom"
+		profile.nameFormatCustom = "%name% (%note%)"
 	elseif currentPreset == "name_battletag" then
-		BetterFriendlistDB.nameFormatPreset = "custom"
-		BetterFriendlistDB.nameFormatCustom = "%name% (%battletag%)"
+		profile.nameFormatPreset = "custom"
+		profile.nameFormatCustom = "%name% (%battletag%)"
 	elseif currentPreset == "name_character" then
-		BetterFriendlistDB.nameFormatPreset = "default"
+		profile.nameFormatPreset = "default"
 	end
 
 	-- MIGRATION: Custom theme controls are independent, but inspired by Dark.
 	-- If a pre-release build copied Dark accent 1:1, replace only that copied accent.
-	local themeDefaultMigrationVersion = BetterFriendlistDB.themeSettingsIndependentDefaultsVersion or 0
-	local darkSettings = type(BetterFriendlistDB.darkThemeSettings) == "table" and BetterFriendlistDB.darkThemeSettings or nil
+	local themeDefaultMigrationVersion = profile.themeSettingsIndependentDefaultsVersion or 0
+	local darkSettings = type(profile.darkThemeSettings) == "table" and profile.darkThemeSettings or nil
 	local Palette = BFL:GetModule("ThemePalette") or ThemePalette
 	local inspiredCustom = Palette
 		and Palette.GetCustomSettingsInspiredByDark
 		and Palette:GetCustomSettingsInspiredByDark(darkSettings)
 
 	if darkSettings and inspiredCustom then
-		if BetterFriendlistDB.customThemeSettings == nil then
-			BetterFriendlistDB.customThemeSettings = self:InternalDeepCopy(inspiredCustom)
+		if profile.customThemeSettings == nil then
+			profile.customThemeSettings = self:InternalDeepCopy(inspiredCustom)
 		elseif
 			themeDefaultMigrationVersion < THEME_SETTINGS_INDEPENDENT_DEFAULTS_VERSION
-			and ColorsEqual(BetterFriendlistDB.customThemeSettings.accentColor, darkSettings.accentColor)
+			and ColorsEqual(profile.customThemeSettings.accentColor, darkSettings.accentColor)
 		then
-			BetterFriendlistDB.customThemeSettings.accentColor = self:InternalDeepCopy(inspiredCustom.accentColor)
+			profile.customThemeSettings.accentColor = self:InternalDeepCopy(inspiredCustom.accentColor)
 		end
 	end
-	BetterFriendlistDB.blizzardThemeSettings = nil
+	profile.blizzardThemeSettings = nil
 	if themeDefaultMigrationVersion < THEME_SETTINGS_INDEPENDENT_DEFAULTS_VERSION then
-		BetterFriendlistDB.themeSettingsIndependentDefaultsVersion = THEME_SETTINGS_INDEPENDENT_DEFAULTS_VERSION
+		profile.themeSettingsIndependentDefaultsVersion = THEME_SETTINGS_INDEPENDENT_DEFAULTS_VERSION
 	end
+end
 
+local function PopulateProfileDefaults(self, profile)
 	-- Mutable subtrees belong to the profile. Scalar defaults are shared.
 	for key, value in pairs(defaults) do
-		if BetterFriendlistDB[key] == nil and ProfileScalarDefault(key) == nil then
-			BetterFriendlistDB[key] = type(value) == "table" and self:InternalDeepCopy(value) or value
+		if profile[key] == nil and ProfileScalarDefault(key) == nil then
+			profile[key] = type(value) == "table" and self:InternalDeepCopy(value) or value
 		end
 	end
-	self:MergeRecentFriendHistory(BetterFriendlistDB)
-	if wasSparse then
-		for key, value in pairs(BetterFriendlistDB) do
-			if type(key) == "string" and value == ProfileScalarDefault(key) then BetterFriendlistDB[key] = nil end
-		end
-		setmetatable(BetterFriendlistDB, profileDefaults)
-	else
-		BetterFriendlistDB = self:StoreProfileOverrides({}, BetterFriendlistDB)
-	end
-	self:NormalizeThemeSettings()
-	self:NormalizeThemeSetting()
+end
 
+local function RepairInitializedProfile(self, profile)
 	-- MIGRATION: Merge defaults for raidShortcuts (Fix for missing keys in existing DB)
-	if BetterFriendlistDB.raidShortcuts then
+	if profile.raidShortcuts then
 		for key, val in pairs(defaults.raidShortcuts) do
-			if not BetterFriendlistDB.raidShortcuts[key] then
-				BetterFriendlistDB.raidShortcuts[key] = self:InternalDeepCopy(val)
+			if not profile.raidShortcuts[key] then
+				profile.raidShortcuts[key] = self:InternalDeepCopy(val)
 			end
 		end
 	end
@@ -819,12 +791,11 @@ function DB:Initialize()
 	-- Check if color settings are empty tables and reset to defaults
 	local colorKeys = { "fontColorFriendName", "fontColorFriendInfo" }
 	for _, key in ipairs(colorKeys) do
-		local dbVal = BetterFriendlistDB[key]
+		local dbVal = profile[key]
 		if type(dbVal) == "table" and (dbVal.r == nil or dbVal.g == nil or dbVal.b == nil) then
 			-- Reset to default if any color component is missing
 			if defaults[key] then
-				BetterFriendlistDB[key] = self:InternalDeepCopy(defaults[key])
-				-- BFL:DebugPrint("Database: Fixed corrupted color table for " .. key)
+				profile[key] = self:InternalDeepCopy(defaults[key])
 			end
 		end
 	end
@@ -832,23 +803,23 @@ function DB:Initialize()
 	-- MIGRATION: Fix Aliased Color Tables (Phase 21)
 	-- Ensure color tables are not the same table reference (fixes inheritance bug)
 	if
-		BetterFriendlistDB.groupCountColors
-		and BetterFriendlistDB.groupArrowColors
-		and BetterFriendlistDB.groupCountColors == BetterFriendlistDB.groupArrowColors
+		profile.groupCountColors
+		and profile.groupArrowColors
+		and profile.groupCountColors == profile.groupArrowColors
 	then
-		BetterFriendlistDB.groupArrowColors = self:InternalDeepCopy(BetterFriendlistDB.groupCountColors)
+		profile.groupArrowColors = self:InternalDeepCopy(profile.groupCountColors)
 	end
 
 	-- MIGRATION: Name Display Format (Phase 15 -> Phase 22 Preset System)
 	-- Step 1: Convert ancient boolean flags to nameDisplayFormat string (legacy path)
 	if
-		BetterFriendlistDB.showNotesAsName ~= nil
-		or BetterFriendlistDB.showNicknameAsName ~= nil
-		or BetterFriendlistDB.showNicknameInName ~= nil
+		profile.showNotesAsName ~= nil
+		or profile.showNicknameAsName ~= nil
+		or profile.showNicknameInName ~= nil
 	then
-		local showNotes = BetterFriendlistDB.showNotesAsName
-		local showNick = BetterFriendlistDB.showNicknameAsName
-		local showNickInName = BetterFriendlistDB.showNicknameInName
+		local showNotes = profile.showNotesAsName
+		local showNick = profile.showNicknameAsName
+		local showNickInName = profile.showNicknameInName
 
 		local format = "%name%"
 
@@ -864,47 +835,137 @@ function DB:Initialize()
 			end
 		end
 
-		BetterFriendlistDB.nameDisplayFormat = format
+		profile.nameDisplayFormat = format
 
 		-- Remove old keys
-		BetterFriendlistDB.showNotesAsName = nil
-		BetterFriendlistDB.showNicknameAsName = nil
-		BetterFriendlistDB.showNicknameInName = nil
+		profile.showNotesAsName = nil
+		profile.showNicknameAsName = nil
+		profile.showNicknameInName = nil
 	end
 
-	-- Step 2: nameDisplayFormat migration moved to pre-defaults block above
-
 	-- Migration: Ensure defaultFrameWidth meets new minimum (380px)
-	if BetterFriendlistDB.defaultFrameWidth and BetterFriendlistDB.defaultFrameWidth < 380 then
-		BetterFriendlistDB.defaultFrameWidth = 380
+	if profile.defaultFrameWidth and profile.defaultFrameWidth < 380 then
+		profile.defaultFrameWidth = 380
 	end
 
 	-- Migration: Remove deprecated "activity" sort mode (ActivityTracker removed)
-	if BetterFriendlistDB.primarySort == "activity" then
-		BetterFriendlistDB.primarySort = "status"
+	if profile.primarySort == "activity" then
+		profile.primarySort = "status"
 	end
-	if BetterFriendlistDB.secondarySort == "activity" then
-		BetterFriendlistDB.secondarySort = "name"
+	if profile.secondarySort == "activity" then
+		profile.secondarySort = "name"
 	end
 	-- Clean up orphaned friendActivity data
-	BetterFriendlistDB.friendActivity = nil
+	profile.friendActivity = nil
 
 	-- Migration: raidToolsSortMode "meter" -> raidToolsBalanceDps
-	if BetterFriendlistDB.raidToolsSortMode == "meter" then
-		BetterFriendlistDB.raidToolsSortMode = "tmrh"
-		BetterFriendlistDB.raidToolsBalanceDps = true
+	if profile.raidToolsSortMode == "meter" then
+		profile.raidToolsSortMode = "tmrh"
+		profile.raidToolsBalanceDps = true
 	end
 
 	-- Migration: raidToolsGroupOffset (number) -> raidToolsPreserveGroups (table)
-	if BetterFriendlistDB.raidToolsGroupOffset ~= nil then
-		local offset = BetterFriendlistDB.raidToolsGroupOffset
+	if profile.raidToolsGroupOffset ~= nil then
+		local offset = profile.raidToolsGroupOffset
 		local preserved = {}
 		for i = 1, offset do
 			preserved[i] = true
 		end
-		BetterFriendlistDB.raidToolsPreserveGroups = preserved
-		BetterFriendlistDB.raidToolsGroupOffset = nil
+		profile.raidToolsPreserveGroups = preserved
+		profile.raidToolsGroupOffset = nil
 	end
+end
+
+local function InitializeCustomNames(self, profile)
+	CustomNamesLib = LibStub and LibStub("CustomNames", true)
+	local lib = CustomNamesLib
+
+	if not lib then return end
+
+	-- Push existing BFL nicknames to Library (One-way sync on load)
+	if profile.nicknames then
+		for uid, nickname in pairs(profile.nicknames) do
+			local libKey = self:GetLibKey(uid)
+			-- Only push if we have a valid lib key (not a raw bnet_ID that failed to resolve)
+			if libKey and nickname and not libKey:match("^bnet_") then
+				-- Only push if Lib doesn't have a custom name yet (returns original name)
+				if self:ShouldPushNicknameToCustomNames(lib, libKey) then
+					lib.Set(libKey, nickname)
+				end
+			end
+		end
+	end
+
+	-- Push existing guild nicknames to Library (One-way sync on load)
+	if profile.guildNicknames then
+		for fullName, nickname in pairs(profile.guildNicknames) do
+			if fullName and nickname then
+				local libName = lib.Get(fullName)
+				if libName == fullName then
+					lib.Set(fullName, nickname)
+				end
+			end
+		end
+	end
+
+	-- Register callbacks to keep internal DB in sync
+	lib.RegisterCallback(self, "Name_Added", function(_, name, customName)
+		self:SetNicknameInternal(name, customName)
+	end)
+	lib.RegisterCallback(self, "Name_Update", function(_, name, customName)
+		self:SetNicknameInternal(name, customName)
+	end)
+	lib.RegisterCallback(self, "Name_Removed", function(_, name)
+		self:SetNicknameInternal(name, nil)
+	end)
+
+	-- BattleTag writes can succeed without an Add/Update callback when no characters are linked.
+	if type(hooksecurefunc) == "function" and self.customNamesHooked ~= lib then
+		hooksecurefunc(lib, "Set", function(name, nickname)
+			if CustomNamesLib ~= lib or (BFL.IsSecret and (BFL:IsSecret(name) or BFL:IsSecret(nickname))) then
+				return
+			end
+			-- BattleTag removals already emit Name_Removed, even without linked characters.
+			if type(name) ~= "string" or not name:match("^[^#%s]+#%d+$") or type(nickname) ~= "string" or nickname == "" then
+				return
+			end
+			local ok, stored = pcall(lib.Get, name)
+			if ok and not (BFL.IsSecret and BFL:IsSecret(stored)) and stored == nickname and stored ~= name then
+				self:SetNicknameInternal(name, stored)
+			end
+		end)
+		self.customNamesHooked = lib
+	end
+end
+
+function DB:Initialize()
+	BFL.SettingsVersion = BFL.SettingsVersion or 1
+	BFL.NicknameCacheVersion = BFL.NicknameCacheVersion or 1
+
+	if not BetterFriendlistDB then
+		BetterFriendlistDB = {}
+	end
+
+	-- Migrations that depend on a missing saved value run before defaults are applied.
+	-- Imports and reinitialization can pass a live profile back here. Let the
+	-- pre-default migrations see which values actually exist on disk.
+	local wasSparse = getmetatable(BetterFriendlistDB) == profileDefaults
+	setmetatable(BetterFriendlistDB, nil)
+	MigrateStoredProfile(self, BetterFriendlistDB)
+	PopulateProfileDefaults(self, BetterFriendlistDB)
+	self:MergeRecentFriendHistory(BetterFriendlistDB)
+	if wasSparse then
+		for key, value in pairs(BetterFriendlistDB) do
+			if type(key) == "string" and value == ProfileScalarDefault(key) then BetterFriendlistDB[key] = nil end
+		end
+		setmetatable(BetterFriendlistDB, profileDefaults)
+	else
+		BetterFriendlistDB = self:StoreProfileOverrides({}, BetterFriendlistDB)
+	end
+	self:NormalizeThemeSettings()
+	self:NormalizeThemeSetting()
+
+	RepairInitializedProfile(self, BetterFriendlistDB)
 
 	-- Version migration if needed
 	if BetterFriendlistDB.version ~= BFL.VERSION then
@@ -912,71 +973,7 @@ function DB:Initialize()
 		BetterFriendlistDB.version = BFL.VERSION
 	end
 
-	-- Initialize CustomNames Sync if available
-	CustomNamesLib = LibStub and LibStub("CustomNames", true)
-	local lib = CustomNamesLib
-
-	if lib then
-		-- BFL:DebugPrint("Database: CustomNames Library DETECTED and Sync enabled.")
-
-		-- Push existing BFL nicknames to Library (One-way sync on load)
-		if BetterFriendlistDB.nicknames then
-			for uid, nickname in pairs(BetterFriendlistDB.nicknames) do
-				local libKey = self:GetLibKey(uid)
-				-- Only push if we have a valid lib key (not a raw bnet_ID that failed to resolve)
-				if libKey and nickname and not libKey:match("^bnet_") then
-					-- Only push if Lib doesn't have a custom name yet (returns original name)
-					if self:ShouldPushNicknameToCustomNames(lib, libKey) then
-						lib.Set(libKey, nickname)
-						-- BFL:DebugPrint("Database: Synced " .. libKey .. " to CustomNames Lib")
-					end
-				end
-			end
-		end
-
-		-- Push existing guild nicknames to Library (One-way sync on load)
-		if BetterFriendlistDB.guildNicknames then
-			for fullName, nickname in pairs(BetterFriendlistDB.guildNicknames) do
-				if fullName and nickname then
-					local libName = lib.Get(fullName)
-					if libName == fullName then
-						lib.Set(fullName, nickname)
-					end
-				end
-			end
-		end
-
-		-- Register callbacks to keep internal DB in sync
-		lib.RegisterCallback(self, "Name_Added", function(_, name, customName)
-			self:SetNicknameInternal(name, customName)
-		end)
-		lib.RegisterCallback(self, "Name_Update", function(_, name, customName)
-			self:SetNicknameInternal(name, customName)
-		end)
-		lib.RegisterCallback(self, "Name_Removed", function(_, name)
-			self:SetNicknameInternal(name, nil)
-		end)
-
-		-- BattleTag writes can succeed without an Add/Update callback when no characters are linked.
-		if type(hooksecurefunc) == "function" and self.customNamesHooked ~= lib then
-			hooksecurefunc(lib, "Set", function(name, nickname)
-				if CustomNamesLib ~= lib or (BFL.IsSecret and (BFL:IsSecret(name) or BFL:IsSecret(nickname))) then
-					return
-				end
-				-- BattleTag removals already emit Name_Removed, even without linked characters.
-				if type(name) ~= "string" or not name:match("^[^#%s]+#%d+$") or type(nickname) ~= "string" or nickname == "" then
-					return
-				end
-				local ok, stored = pcall(lib.Get, name)
-				if ok and not (BFL.IsSecret and BFL:IsSecret(stored)) and stored == nickname and stored ~= name then
-					self:SetNicknameInternal(name, stored)
-				end
-			end)
-			self.customNamesHooked = lib
-		end
-	else
-		-- BFL:DebugPrint("Database: CustomNames Library NOT detected.")
-	end
+	InitializeCustomNames(self, BetterFriendlistDB)
 end
 
 function DB:GetLibKey(friendUID)

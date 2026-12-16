@@ -84,7 +84,7 @@ local function UpdateRows(frame)
 	end
 end
 
-local function ReadSearch(frame, revealID)
+local function ReadSearch(frame, revealID, previewWillRenderRows)
 	local state = frame.state
 	if not state or state.view ~= "city" then return end
 	state.zones = state.zones or state.clock:GetTimeZones()
@@ -94,6 +94,7 @@ local function ReadSearch(frame, revealID)
 	state.cursor = nil
 	local count = #state.results
 	local height = count * ROW_HEIGHT
+	frame.updatingCityResults = true
 	frame.scroll.BFL_SettingsContentHeight = height
 	frame.content:SetHeight(math.max(LIST_HEIGHT, height))
 	if frame.scroll.UpdateScrollChildRect then frame.scroll:UpdateScrollChildRect() end
@@ -113,7 +114,8 @@ local function ReadSearch(frame, revealID)
 	frame.timeHeading:SetShown(count > 0)
 	frame.empty:SetShown(count == 0)
 	frame.empty:SetText(state.zones and L.FRIEND_TIME_NO_RESULTS or L.FRIEND_TIME_DATA_MISSING)
-	UpdateRows(frame)
+	frame.updatingCityResults = nil
+	if not previewWillRenderRows then UpdateRows(frame) end
 end
 
 local function UpdatePreview(frame)
@@ -238,7 +240,7 @@ local function SetView(frame, view, returnView)
 	frame.manualInput:ClearFocus()
 	frame.timestampInput:ClearFocus()
 	if view == "city" then
-		ReadSearch(frame, state.cityEntry and state.cityEntry.id)
+		ReadSearch(frame, state.cityEntry and state.cityEntry.id, true)
 		UpdatePreview(frame)
 	elseif view == "manual" then
 		SetManualMode(frame, state.mode)
@@ -381,7 +383,9 @@ local function CreateCityView(frame)
 	frame.content:SetSize(1, LIST_HEIGHT)
 	scroll:SetScrollChild(frame.content)
 	scroll:HookScript("OnSizeChanged", function(owner, width) frame.content:SetWidth(math.max(1, width)) end)
-	scroll:HookScript("OnVerticalScroll", function() UpdateRows(frame) end)
+	scroll:HookScript("OnVerticalScroll", function()
+		if not frame.updatingCityResults then UpdateRows(frame) end
+	end)
 	local background = view:CreateTexture(nil, "BACKGROUND")
 	background:SetPoint("TOPLEFT", scroll, "TOPLEFT", -2, 1)
 	background:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 1, -1)

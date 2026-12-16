@@ -2730,9 +2730,8 @@ function Compat.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
 	return true
 end
 
--- A pooled Blizzard menu ScrollBox keeps its OnScroll callback after the data
--- provider is removed. Observe the actual registration so we can remove just
--- this menu's callback, using the same owner the registry received.
+-- A pooled ScrollBox keeps the registration hook. A table here holds the active
+-- menu's callback owner, false marks a released box, and nil marks an unhooked box.
 local scrollableMenuStates = setmetatable({}, { __mode = "k" })
 
 local function ObserveMenuScrollRegistration(scrollBox, event, _, owner)
@@ -2766,10 +2765,12 @@ local function ReleaseScrollableMenu(menu)
 	local scrollBox = menu and menu.ScrollBox
 	local state = scrollBox and scrollableMenuStates[scrollBox]
 	if not state or state.menu ~= menu then return end
-	scrollableMenuStates[scrollBox] = false -- Keep the single hook on the pooled frame.
-	if state.owner then
-		pcall(scrollBox.UnregisterCallback, scrollBox, state.event, state.owner)
-	end
+
+	-- Detach only the registration supplied by this native menu. Other users
+	-- of the pooled ScrollBox keep their callbacks.
+	local owner, event = state.owner, state.event
+	scrollableMenuStates[scrollBox] = false
+	if owner then pcall(scrollBox.UnregisterCallback, scrollBox, event, owner) end
 end
 
 function Compat.SetScrollableMenu(rootDescription, menuDescription, height)

@@ -217,6 +217,115 @@ local function ValidateProfileGeometry(profile)
 	return true
 end
 
+local function ApplyLegacyGroupBackup(staged, importData, codec)
+	if type(staged.groupCountColors) ~= "table" or type(staged.groupArrowColors) ~= "table" then return false end
+	if importData.version == 2 then
+		for _, key in ipairs(LEGACY_V2_PROFILE_KEYS) do
+			if importData[key] ~= nil and not codec.FLAVOR_KEYS[key] then staged[key] = codec:Copy(importData[key]) end
+		end
+		-- Presets did not exist in V2; derive the imported legacy format again.
+		if importData.nameDisplayFormat ~= nil then staged.nameFormatPreset = nil; staged.nameFormatCustom = nil end
+		if importData.theme == nil and importData.enableElvUISkin ~= nil then
+			staged.theme = importData.enableElvUISkin == true and "elvui" or "blizzard"
+		end
+	end
+	for _, key in ipairs({ "customGroups", "friendGroups", "groupOrder", "groupStates", "groupColors" }) do
+		staged[key] = codec:Copy(importData[key] ~= nil and importData[key] or {})
+		if importData[key] ~= nil and type(importData[key]) ~= "table" then return false end
+	end
+	if type(staged.groupColors) ~= "table" then return false end
+	for id, info in pairs(staged.customGroups) do
+		if type(info) ~= "table" then return false end
+		if info.order == nil then info.order = 2 end
+		if info.collapsed == nil then info.collapsed = false end
+		if staged.groupColors[id] == nil and info.color ~= nil then staged.groupColors[id] = codec:Copy(info.color) end
+		-- Old backups had a single color per group, also used for count/arrows.
+		if staged.groupColors[id] then
+			staged.groupCountColors[id] = codec:Copy(staged.groupColors[id])
+			staged.groupArrowColors[id] = codec:Copy(staged.groupColors[id])
+		end
+	end
+	return true
+end
+
+local function MigrateDetachedProfile(self, staged, restoreFlavorState, codec)
+	-- Run supported pre-default migrations on the detached profile only.
+	self:ApplyExternalMenuBridgeDefaultMigration(staged)
+	self:ApplyBlizzardDiagnosticsMigration(staged)
+	if staged.theme == nil and staged.enableElvUISkin ~= nil then staged.theme = staged.enableElvUISkin == true and "elvui" or "blizzard" end
+	if staged.showNotesAsName ~= nil or staged.showNicknameAsName ~= nil or staged.showNicknameInName ~= nil then
+		for _, key in ipairs({ "showNotesAsName", "showNicknameAsName", "showNicknameInName" }) do
+			if staged[key] ~= nil and type(staged[key]) ~= "boolean" then return false end
+		end
+		local format = staged.showNicknameAsName and "%nickname%" or (staged.showNotesAsName and "%note%" or "%name%")
+		if staged.showNicknameInName and format ~= "%nickname%" then format = format .. " (%nickname%)" end
+		staged.nameDisplayFormat, staged.nameFormatPreset = format, nil
+		staged.showNotesAsName, staged.showNicknameAsName, staged.showNicknameInName = nil, nil, nil
+	end
+	if staged.nameFormatPreset == nil and type(staged.nameDisplayFormat) == "string" then
+		local old = staged.nameDisplayFormat
+		local presets = { ["%name%"] = "default", ["%name% (%character%)"] = "default", ["%battletag%"] = "battletag", ["%nickname%"] = "nickname", ["%character%"] = "character" }
+		staged.nameFormatPreset = presets[old:lower()] or "custom"
+		staged.nameFormatCustom = presets[old:lower()] and old or (old .. " (%character%)")
+	end
+	local removedPresets = { name_nickname = "%name% (%nickname%)", name_note = "%name% (%note%)", name_battletag = "%name% (%battletag%)" }
+	if removedPresets[staged.nameFormatPreset] then staged.nameFormatCustom = removedPresets[staged.nameFormatPreset]; staged.nameFormatPreset = "custom" end
+	if staged.nameFormatPreset == "name_character" then staged.nameFormatPreset = "default" end
+	if not staged.fontFlagsMigratedToPerFont then
+		if staged.fontUseSlugRendering ~= nil and type(staged.fontUseSlugRendering) ~= "boolean" then return false end
+		for _, key in ipairs({ "fontOutlineFriendName", "fontOutlineFriendInfo", "fontOutlineTabText", "fontOutlineRaidName", "fontOutlineGroupHeader", "brokerFontFlags" }) do
+			local flags = staged[key] or ""
+			if type(flags) ~= "string" then return false end
+			if staged.fontUseSlugRendering ~= false then
+				if BFL.FontManager and BFL.FontManager.AddFontFlag then flags = BFL.FontManager:AddFontFlag(flags, "SLUG")
+				elseif not flags:find("SLUG", 1, true) then flags = flags ~= "" and (flags .. ",SLUG") or "SLUG" end
+			elseif BFL.FontManager and BFL.FontManager.RemoveFontFlag then flags = BFL.FontManager:RemoveFontFlag(flags, "SLUG")
+			else flags = flags:gsub("SLUG,?", ""):gsub(",$", "") end
+			staged[key] = flags
+		end
+		staged.fontUseSlugRendering, staged.fontFlagsMigratedToPerFont = nil, true
+	end
+	if staged.primarySort == "activity" then staged.primarySort = "status" end
+	if staged.secondarySort == "activity" then staged.secondarySort = "name" end
+	staged.friendActivity = nil
+	if staged.brokerClickAction == "appear_offline" then staged.brokerClickAction = "toggle" end
+	if staged.raidToolsSortMode == "meter" then staged.raidToolsSortMode = "tmrh"; staged.raidToolsBalanceDps = true end
+	if staged.raidToolsGroupOffset ~= nil then
+		local offset = staged.raidToolsGroupOffset
+		if type(offset) ~= "number" or offset < 0 or offset > 8 or offset % 1 ~= 0 then return false end
+		staged.raidToolsPreserveGroups = {}
+		for index = 1, offset do staged.raidToolsPreserveGroups[index] = true end
+		staged.raidToolsGroupOffset = nil
+	end
+	if restoreFlavorState and staged.GlobalFriends == nil then
+		staged.GlobalFriends = { Alliance = {}, Horde = {} }
+		staged.globalFriendsMigrated = true
+	elseif restoreFlavorState and type(staged.GlobalFriends) == "table" and not staged.globalFriendsMigrated then
+		-- Older full backups used [faction][realm - character][friend]. Flatten
+		-- those records before live sync can mistake a storage key for a friend.
+		local flattened = {}
+		for faction, records in pairs(staged.GlobalFriends) do
+			if type(faction) ~= "string" or type(records) ~= "table" then return false end
+			flattened[faction] = {}
+			for key, record in pairs(records) do
+				if type(key) ~= "string" or type(record) ~= "table" then return false end
+				local nested = false
+				for _, child in pairs(record) do if type(child) == "table" then nested = true; break end end
+				if nested then
+					local realm = key:match("^(.+) %- .+$") or key
+					for name, data in pairs(record) do
+						if type(name) ~= "string" or type(data) ~= "table" then return false end
+						local uid = name:find("-", 1, true) and name or (name .. "-" .. realm)
+						flattened[faction][uid] = codec:Copy(data)
+					end
+				else flattened[faction][key] = record end
+			end
+		end
+		staged.GlobalFriends, staged.globalFriendsMigrated = flattened, true
+	end
+	return true
+end
+
 function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROUPS)
 	local codec = BFL.ProfileCodec
 	if not codec or type(importData) ~= "table" or not codec:ValidateData(importData) then return nil, "ERROR_EXPORT_STRUCTURE" end
@@ -253,109 +362,8 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	for key, expected in pairs(defaults) do
 		if staged[key] ~= nil and type(staged[key]) ~= type(expected) then return nil, "ERROR_EXPORT_STRUCTURE" end
 	end
-	if not full then
-		if type(staged.groupCountColors) ~= "table" or type(staged.groupArrowColors) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-		if importData.version == 2 then
-			for _, key in ipairs(LEGACY_V2_PROFILE_KEYS) do
-				if importData[key] ~= nil and not codec.FLAVOR_KEYS[key] then staged[key] = codec:Copy(importData[key]) end
-			end
-			-- Presets did not exist in V2; derive the imported legacy format again.
-			if importData.nameDisplayFormat ~= nil then staged.nameFormatPreset = nil; staged.nameFormatCustom = nil end
-			if importData.theme == nil and importData.enableElvUISkin ~= nil then
-				staged.theme = importData.enableElvUISkin == true and "elvui" or "blizzard"
-			end
-		end
-		for _, key in ipairs({ "customGroups", "friendGroups", "groupOrder", "groupStates", "groupColors" }) do
-			staged[key] = codec:Copy(importData[key] ~= nil and importData[key] or {})
-			if importData[key] ~= nil and type(importData[key]) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-		end
-		if type(staged.groupColors) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-		for id, info in pairs(staged.customGroups) do
-			if type(info) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-			if info.order == nil then info.order = 2 end
-			if info.collapsed == nil then info.collapsed = false end
-			if staged.groupColors[id] == nil and info.color ~= nil then staged.groupColors[id] = codec:Copy(info.color) end
-			-- Old backups had a single color per group, also used for count/arrows.
-			if staged.groupColors[id] then
-				staged.groupCountColors[id] = codec:Copy(staged.groupColors[id])
-				staged.groupArrowColors[id] = codec:Copy(staged.groupColors[id])
-			end
-		end
-	end
-	-- Run supported pre-default migrations on the detached profile only.
-	self:ApplyExternalMenuBridgeDefaultMigration(staged)
-	self:ApplyBlizzardDiagnosticsMigration(staged)
-	if staged.theme == nil and staged.enableElvUISkin ~= nil then staged.theme = staged.enableElvUISkin == true and "elvui" or "blizzard" end
-	if staged.showNotesAsName ~= nil or staged.showNicknameAsName ~= nil or staged.showNicknameInName ~= nil then
-		for _, key in ipairs({ "showNotesAsName", "showNicknameAsName", "showNicknameInName" }) do
-			if staged[key] ~= nil and type(staged[key]) ~= "boolean" then return nil, "ERROR_EXPORT_STRUCTURE" end
-		end
-		local format = staged.showNicknameAsName and "%nickname%" or (staged.showNotesAsName and "%note%" or "%name%")
-		if staged.showNicknameInName and format ~= "%nickname%" then format = format .. " (%nickname%)" end
-		staged.nameDisplayFormat, staged.nameFormatPreset = format, nil
-		staged.showNotesAsName, staged.showNicknameAsName, staged.showNicknameInName = nil, nil, nil
-	end
-	if staged.nameFormatPreset == nil and type(staged.nameDisplayFormat) == "string" then
-		local old = staged.nameDisplayFormat
-		local presets = { ["%name%"] = "default", ["%name% (%character%)"] = "default", ["%battletag%"] = "battletag", ["%nickname%"] = "nickname", ["%character%"] = "character" }
-		staged.nameFormatPreset = presets[old:lower()] or "custom"
-		staged.nameFormatCustom = presets[old:lower()] and old or (old .. " (%character%)")
-	end
-	local removedPresets = { name_nickname = "%name% (%nickname%)", name_note = "%name% (%note%)", name_battletag = "%name% (%battletag%)" }
-	if removedPresets[staged.nameFormatPreset] then staged.nameFormatCustom = removedPresets[staged.nameFormatPreset]; staged.nameFormatPreset = "custom" end
-	if staged.nameFormatPreset == "name_character" then staged.nameFormatPreset = "default" end
-	if not staged.fontFlagsMigratedToPerFont then
-		if staged.fontUseSlugRendering ~= nil and type(staged.fontUseSlugRendering) ~= "boolean" then return nil, "ERROR_EXPORT_STRUCTURE" end
-		for _, key in ipairs({ "fontOutlineFriendName", "fontOutlineFriendInfo", "fontOutlineTabText", "fontOutlineRaidName", "fontOutlineGroupHeader", "brokerFontFlags" }) do
-			local flags = staged[key] or ""
-			if type(flags) ~= "string" then return nil, "ERROR_EXPORT_STRUCTURE" end
-			if staged.fontUseSlugRendering ~= false then
-				if BFL.FontManager and BFL.FontManager.AddFontFlag then flags = BFL.FontManager:AddFontFlag(flags, "SLUG")
-				elseif not flags:find("SLUG", 1, true) then flags = flags ~= "" and (flags .. ",SLUG") or "SLUG" end
-			elseif BFL.FontManager and BFL.FontManager.RemoveFontFlag then flags = BFL.FontManager:RemoveFontFlag(flags, "SLUG")
-			else flags = flags:gsub("SLUG,?", ""):gsub(",$", "") end
-			staged[key] = flags
-		end
-		staged.fontUseSlugRendering, staged.fontFlagsMigratedToPerFont = nil, true
-	end
-	if staged.primarySort == "activity" then staged.primarySort = "status" end
-	if staged.secondarySort == "activity" then staged.secondarySort = "name" end
-	staged.friendActivity = nil
-	if staged.brokerClickAction == "appear_offline" then staged.brokerClickAction = "toggle" end
-	if staged.raidToolsSortMode == "meter" then staged.raidToolsSortMode = "tmrh"; staged.raidToolsBalanceDps = true end
-	if staged.raidToolsGroupOffset ~= nil then
-		local offset = staged.raidToolsGroupOffset
-		if type(offset) ~= "number" or offset < 0 or offset > 8 or offset % 1 ~= 0 then return nil, "ERROR_EXPORT_STRUCTURE" end
-		staged.raidToolsPreserveGroups = {}
-		for index = 1, offset do staged.raidToolsPreserveGroups[index] = true end
-		staged.raidToolsGroupOffset = nil
-	end
-	if restoreFlavorState and staged.GlobalFriends == nil then
-		staged.GlobalFriends = { Alliance = {}, Horde = {} }
-		staged.globalFriendsMigrated = true
-	elseif restoreFlavorState and type(staged.GlobalFriends) == "table" and not staged.globalFriendsMigrated then
-		-- Older full backups used [faction][realm - character][friend]. Flatten
-		-- those records before live sync can mistake a storage key for a friend.
-		local flattened = {}
-		for faction, records in pairs(staged.GlobalFriends) do
-			if type(faction) ~= "string" or type(records) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-			flattened[faction] = {}
-			for key, record in pairs(records) do
-				if type(key) ~= "string" or type(record) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-				local nested = false
-				for _, child in pairs(record) do if type(child) == "table" then nested = true; break end end
-				if nested then
-					local realm = key:match("^(.+) %- .+$") or key
-					for name, data in pairs(record) do
-						if type(name) ~= "string" or type(data) ~= "table" then return nil, "ERROR_EXPORT_STRUCTURE" end
-						local uid = name:find("-", 1, true) and name or (name .. "-" .. realm)
-						flattened[faction][uid] = codec:Copy(data)
-					end
-				else flattened[faction][key] = record end
-			end
-		end
-		staged.GlobalFriends, staged.globalFriendsMigrated = flattened, true
-	end
+	if not full and not ApplyLegacyGroupBackup(staged, importData, codec) then return nil, "ERROR_EXPORT_STRUCTURE" end
+	if not MigrateDetachedProfile(self, staged, restoreFlavorState, codec) then return nil, "ERROR_EXPORT_STRUCTURE" end
 	if not FillProfileDefaults(staged, defaults, codec) then return nil, "ERROR_EXPORT_STRUCTURE" end
 	self:ApplyGroupHeaderBackgroundMigration(staged)
 	if not ValidateProfileGroups(staged, NON_PERSISTED_FRIEND_GROUPS) or not ValidateProfileCollections(staged) or not ValidateProfileGeometry(staged) then
@@ -401,10 +409,6 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	self:MergeRecentFriendHistory(staged)
 	return staged
 end
-
--- ========================================
--- Name/Info Format Preset System (Phase 22)
--- ========================================
 
 local function GetDB()
 	return BFL:GetModule("DB")
@@ -487,6 +491,17 @@ local function RefreshImportedProfile(reason)
 	if PreviewMode and PreviewMode.OnSettingChanged then PreviewMode:OnSettingChanged("settingsImport") end
 end
 
+local function SnapshotTableReferences(source)
+	local snapshot = {}
+	for key, value in pairs(source) do snapshot[key] = value end
+	return snapshot
+end
+
+local function ReplaceTableContents(target, values)
+	wipe(target)
+	for key, value in pairs(values) do target[key] = value end
+end
+
 function transfer.ImportSettings(self, importString)
 	if type(importString) ~= "string" or importString == "" then return false, L.ERROR_IMPORT_EMPTY end
 	local codec, DB, Groups = BFL.ProfileCodec, GetDB(), GetGroups()
@@ -504,32 +519,25 @@ function transfer.ImportSettings(self, importString)
 
 	-- Save original references, not another deep copy: modules retain references
 	-- to the DB and some nested settings tables. Failed imports restore both.
-	local live, previous, oldGroups = BetterFriendlistDB, {}, {}
+	local live = BetterFriendlistDB
 	local previousDefaults = getmetatable(live)
-	for key, value in pairs(live) do previous[key] = value end
-	for key, value in pairs(Groups.groups or {}) do oldGroups[key] = value end
+	local previous = SnapshotTableReferences(live)
+	local oldGroups = SnapshotTableReferences(Groups.groups or {})
 	local NoteSync = BFL:GetModule("NoteSync")
 	local wasImporting = NoteSync and NoteSync.isImporting
 	if NoteSync then NoteSync.isImporting = true end
 	local previousVersion = BFL.SettingsVersion
-	local function replace(values)
-		wipe(live)
-		for key, value in pairs(values) do live[key] = value end
-	end
 	wipe(live)
 	DB:StoreProfileOverrides(live, staged)
 	BFL.SettingsVersion = (previousVersion or 0) + 1
 	local applied = pcall(RefreshImportedProfile, "settings-import")
 	if not applied then
-		replace(previous)
+		ReplaceTableContents(live, previous)
 		setmetatable(live, previousDefaults)
 		-- Keep the version monotonic so every consumer discards imported caches.
 		BFL.SettingsVersion = BFL.SettingsVersion + 1
 		pcall(RefreshImportedProfile, "settings-import-rollback")
-		if Groups.groups then
-			wipe(Groups.groups)
-			for key, value in pairs(oldGroups) do Groups.groups[key] = value end
-		end
+		if Groups.groups then ReplaceTableContents(Groups.groups, oldGroups) end
 		if NoteSync then NoteSync.isImporting = wasImporting end
 		return false, L.ERROR_IMPORT_APPLY
 	end

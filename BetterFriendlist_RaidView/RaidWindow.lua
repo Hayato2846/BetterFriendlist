@@ -354,9 +354,8 @@ end
 
 function RaidFrame:UpdateMemberButtonSlot(groupIndex, slotIndex)
 	local members = self._membersByGroup and self._membersByGroup[groupIndex]
-	local button = self.memberButtons
-		and self.memberButtons[groupIndex]
-		and self.memberButtons[groupIndex][slotIndex]
+	local groupButtons = self.memberButtons and self.memberButtons[groupIndex]
+	local button = groupButtons and groupButtons[slotIndex]
 	if not members or not button then
 		return false
 	end

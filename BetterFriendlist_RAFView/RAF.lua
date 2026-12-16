@@ -140,17 +140,13 @@ local function GetNativeRecruitAFriendFrame()
 	-- Retail 12.1 can keep both RAF views alive. Match Blizzard's active-frame
 	-- selection instead of assuming that the presence of SocialUIFrame wins.
 	local socialFrame = SocialUIFrame and SocialUIFrame.RecruitAFriendFrame
-	if socialFrame then
-		if C_SocialUI and C_SocialUI.IsSystemEnabled then
-			local ok, enabled = pcall(CallBlizzardFunction, C_SocialUI.IsSystemEnabled)
-			if ok and enabled == true then
-				return socialFrame
-			end
-		else
-			-- Older Retail builds expose only one effective RAF frame.
-			return socialFrame
-		end
-	end
+	if not socialFrame then return RecruitAFriendFrame end
+
+	-- Older clients can provide the frame without the availability API.
+	local isSystemEnabled = C_SocialUI and C_SocialUI.IsSystemEnabled
+	if not isSystemEnabled then return socialFrame end
+	local ok, enabled = pcall(CallBlizzardFunction, isSystemEnabled)
+	if ok and enabled == true then return socialFrame end
 	return RecruitAFriendFrame
 end
 

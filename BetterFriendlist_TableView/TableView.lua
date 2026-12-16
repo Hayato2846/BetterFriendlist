@@ -831,8 +831,12 @@ function TableView:GetRowHeight(view, record, available, geometry, context, grou
 end
 
 function TableView:ReleaseWindowMeasurements()
-	self.heightCache, self.heightGeometryCache = nil, nil
-	if self.measureText then self.measureText:SetText("") end
+	-- Geometry and measured heights belong to the visible window. The measuring
+	-- FontString can be reused after clearing the previous row's text.
+	self.heightCache = nil
+	self.heightGeometryCache = nil
+	local measureText = self.measureText
+	if measureText then measureText:SetText("") end
 end
 
 function TableView:EntryHeight(view, record, groupId)

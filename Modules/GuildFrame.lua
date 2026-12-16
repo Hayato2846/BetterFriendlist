@@ -15,20 +15,14 @@ local GuildFrame = BFL:RegisterModule("GuildFrame", {})
 local L -- Set during Initialize (BFL.L)
 
 -- Constants
-local BUTTON_HEIGHT = 38
 local CLASS_ICON_SIZE = 22
 local CLASS_ICON_OFFSET = 5
-local NAME_OFFSET_WITH_ICON = 34
 local STATUS_ICON_SIZE = 14
 local STATUS_TEX_AFK = _G.FRIENDS_TEXTURE_AFK or "Interface\\FriendsFrame\\StatusIcon-Away"
 local STATUS_TEX_DND = _G.FRIENDS_TEXTURE_DND or "Interface\\FriendsFrame\\StatusIcon-DnD"
 local STATUS_TEX_MOBILE = "Interface\\ChatFrame\\UI-ChatIcon-ArmoryChat"
 local ROSTER_REFRESH_THROTTLE = 10 -- seconds (WoW server enforces this)
-local GUILD_HEADER_CONTENT_HEIGHT = 82
-local GUILD_HEADER_CONTENT_TOP = -28
 local GUILD_NEWS_MAX_ENTRIES = 50
-local GUILD_NEWS_ROW_HEIGHT = 15
-local GUILD_NEWS_FILTER_IDS = { 1, 2, 3, 4, 5, 6, 9 }
 local NEWS_GUILD_ACHIEVEMENT_TYPE = _G.NEWS_GUILD_ACHIEVEMENT or 0
 local NEWS_PLAYER_ACHIEVEMENT_TYPE = _G.NEWS_PLAYER_ACHIEVEMENT or 1
 local NEWS_DUNGEON_ENCOUNTER_TYPE = _G.NEWS_DUNGEON_ENCOUNTER or 2
@@ -141,7 +135,6 @@ end
 -- Zebra stripe colors (same as WhoFrame)
 local ZEBRA_EVEN_COLOR = { r = 0.1, g = 0.1, b = 0.1, a = 0.3 }
 local ZEBRA_ODD_COLOR = { r = 0, g = 0, b = 0, a = 0 }
-local GUILD_SCROLLBAR_RESERVE = 22
 
 -- ========================================
 -- Module Dependencies
@@ -239,46 +232,6 @@ local function CanViewOfficerNote()
 	end
 	local ok, result = pcall(C_GuildInfo.CanViewOfficerNote)
 	return ok and result == true
-end
-
-local function ApplyDefaultSlugToFontString(fontString)
-	if BFL.FontManager and BFL.FontManager.ApplyDefaultSlugToFontString then
-		BFL.FontManager:ApplyDefaultSlugToFontString(fontString)
-	end
-end
-
-local function ApplyDefaultSlugToButton(button)
-	if button and button.GetFontString then
-		ApplyDefaultSlugToFontString(button:GetFontString())
-	end
-end
-
-local function ApplyBetterFriendlistSmallButtonFonts(button)
-	if not button then
-		return
-	end
-	if button.SetNormalFontObject then
-		button:SetNormalFontObject("BetterFriendlistFontNormalSmall")
-		button:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
-		button:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
-	end
-	ApplyDefaultSlugToButton(button)
-end
-
-local function ApplyBetterFriendlistHeaderButtonFonts(button)
-	if not button then
-		return
-	end
-	if button.SetNormalFontObject then
-		button:SetNormalFontObject("BetterFriendlistFontHighlightSmall")
-		button:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
-		button:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
-	end
-	ApplyDefaultSlugToButton(button)
-end
-
-local function ShouldSuppressGuildModuleForSecretValues()
-	return false
 end
 
 -- ========================================
@@ -1255,11 +1208,11 @@ function BFL_GuildFrame_OnShow(frame)
 		-- Set locale text for buttons (L is not available during OnLoad, only after Initialize)
 		if frame.ActionsButton and BFL.L then
 			frame.ActionsButton:SetText(BFL.L.GUILD_ACTIONS_MENU or "Guild Actions")
-			ApplyDefaultSlugToButton(frame.ActionsButton)
+			FontManager:ApplyDefaultSlugToButton(frame.ActionsButton)
 		end
 		if frame.FilterOffline and BFL.L then
 			frame.FilterOffline:SetText(BFL.L.GUILD_FILTER_OFFLINE or FRIENDS_LIST_OFFLINE or "Offline")
-			ApplyDefaultSlugToButton(frame.FilterOffline)
+			FontManager:ApplyDefaultSlugToButton(frame.FilterOffline)
 		end
 		if frame.SearchBox and frame.SearchBox.Instructions and BFL.L then
 			frame.SearchBox.Instructions:SetText(BFL.L.GUILD_SEARCH_PLACEHOLDER or SEARCH or "Search")
@@ -1369,18 +1322,50 @@ end
 
 BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.GuildFrame = function()
-	return ApplyDefaultSlugToFontString, CLASS_ICON_OFFSET, CLASS_ICON_SIZE, GetAccentColor, GetGuildActions, GetGuildRosterData, GetMemberProfession, GetRosterNickname, STATUS_ICON_SIZE, STATUS_TEX_AFK, STATUS_TEX_DND, STATUS_TEX_MOBILE, ShouldShowClassIcons, ShouldUseGuildNicknames, ZEBRA_EVEN_COLOR, ZEBRA_ODD_COLOR
+	return {
+		classIconOffset = CLASS_ICON_OFFSET,
+		classIconSize = CLASS_ICON_SIZE,
+		GetAccentColor = GetAccentColor,
+		GetGuildActions = GetGuildActions,
+		GetGuildRosterData = GetGuildRosterData,
+		GetMemberProfession = GetMemberProfession,
+		GetRosterNickname = GetRosterNickname,
+		statusIconSize = STATUS_ICON_SIZE,
+		statusTexAfk = STATUS_TEX_AFK,
+		statusTexDnd = STATUS_TEX_DND,
+		statusTexMobile = STATUS_TEX_MOBILE,
+		ShouldShowClassIcons = ShouldShowClassIcons,
+		ShouldUseGuildNicknames = ShouldUseGuildNicknames,
+		zebraEvenColor = ZEBRA_EVEN_COLOR,
+		zebraOddColor = ZEBRA_ODD_COLOR,
+	}
 end
 
-BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.GuildWindow = function()
-	return ApplyBetterFriendlistHeaderButtonFonts, ApplyBetterFriendlistSmallButtonFonts,
-		ApplyDefaultSlugToButton, ApplyDefaultSlugToFontString, BUTTON_HEIGHT, BuildDropdownOptionsFromItems,
-		CLASS_ICON_OFFSET, CLASS_ICON_SIZE, CanViewOfficerNote, GUILD_HEADER_CONTENT_HEIGHT,
-		GUILD_HEADER_CONTENT_TOP, GUILD_NEWS_FILTER_IDS, GUILD_NEWS_ROW_HEIGHT, GUILD_SCROLLBAR_RESERVE,
-		GetAccentColor, GetDB, GetGuildActions, GetGuildRosterData, GetSortOptions, HideGuildColumnHeaders,
-		IsModernDropdown, MarkRetailRowsDirty, NAME_OFFSET_WITH_ICON, NEWS_DUNGEON_ENCOUNTER_TYPE,
-		NEWS_GUILD_ACHIEVEMENT_TYPE, NEWS_ITEM_CRAFTED_TYPE, NEWS_ITEM_LOOTED_TYPE, NEWS_ITEM_PURCHASED_TYPE,
-		NEWS_LEGENDARY_LOOTED_TYPE, NEWS_PLAYER_ACHIEVEMENT_TYPE, ResetGuildRenderCache, STATUS_ICON_SIZE,
-		ShouldShowClassIcons, ShouldUseGuildNicknames, viewState
+	return {
+		BuildDropdownOptionsFromItems = BuildDropdownOptionsFromItems,
+		classIconOffset = CLASS_ICON_OFFSET,
+		classIconSize = CLASS_ICON_SIZE,
+		CanViewOfficerNote = CanViewOfficerNote,
+		GetAccentColor = GetAccentColor,
+		GetDB = GetDB,
+		GetGuildActions = GetGuildActions,
+		GetGuildRosterData = GetGuildRosterData,
+		GetSortOptions = GetSortOptions,
+		HideGuildColumnHeaders = HideGuildColumnHeaders,
+		IsModernDropdown = IsModernDropdown,
+		MarkRetailRowsDirty = MarkRetailRowsDirty,
+		newsDungeonEncounterType = NEWS_DUNGEON_ENCOUNTER_TYPE,
+		newsGuildAchievementType = NEWS_GUILD_ACHIEVEMENT_TYPE,
+		newsItemCraftedType = NEWS_ITEM_CRAFTED_TYPE,
+		newsItemLootedType = NEWS_ITEM_LOOTED_TYPE,
+		newsItemPurchasedType = NEWS_ITEM_PURCHASED_TYPE,
+		newsLegendaryLootedType = NEWS_LEGENDARY_LOOTED_TYPE,
+		newsPlayerAchievementType = NEWS_PLAYER_ACHIEVEMENT_TYPE,
+		ResetGuildRenderCache = ResetGuildRenderCache,
+		statusIconSize = STATUS_ICON_SIZE,
+		ShouldShowClassIcons = ShouldShowClassIcons,
+		ShouldUseGuildNicknames = ShouldUseGuildNicknames,
+		viewState = viewState,
+	}
 end

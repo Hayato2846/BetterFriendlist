@@ -167,7 +167,7 @@ do
  end
  method("Modules/Settings.lua","Settings","ShowLegacyReview",pageEnv)
  method("BetterFriendlist_Settings/Modules/SettingsPanel.lua","Settings","GetLegacyFrame",pageEnv)
- for _,n in ipairs({"RefreshTablePage","RefreshGeneralTab"}) do method("BetterFriendlist_Settings/Modules/SettingsTabs.lua","Settings",n,pageEnv) end
+ for _,n in ipairs({"RefreshTablePage","RefreshGeneralTab"}) do method("BetterFriendlist_Settings/Modules/GeneralSettingsTab.lua","Settings",n,pageEnv) end
  pageSettings:ShowLegacyReview("table")
  check(pageSettings.anchor=="table","the direct Table route skips the Settings home page")
  check(pageSettings:RefreshGeneralTab() and previous.hidden and loads==1,"the Table route loads its model before building controls")
@@ -382,7 +382,7 @@ check(BFL:GetWelcomeMessage():find("|cff00ff00",1,true)==1,"Blizzard welcome tex
 check(read("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua"):find('lines[2] = BFL:GetWelcomeMessage()',1,true),"welcome comparison bypasses the chat formatter")
 
 -- The basic filter and sort choices are available without Beta Features.
-local settingsSource = read("BetterFriendlist_Settings/Modules/SettingsTabs.lua")
+local settingsSource = read("BetterFriendlist_Settings/Modules/GeneralSettingsTab.lua")
 local favorites = assert(settingsSource:find('RegisterLegacySection(self, "showFavoritesGroup"', 1, true))
 local first = assert(settingsSource:find('\n\tif IsLegacyReviewActive()', favorites, true))
 local last = assert(settingsSource:find('\n\t-- Recently Added Group checkbox', first, true))
@@ -533,7 +533,9 @@ do
 	end
 	assert(load(read("BetterFriendlist_Settings/Modules/ControlReuse.lua"), "Control reuse", "t", overviewEnv))(
 		"BetterFriendlist_Settings", { BFL = bfl })
-	assert(load(settingsSource, "Filter sorter overview", "t", overviewEnv))("BetterFriendlist_Settings", bfl)
+	for _, file in ipairs({ "SettingsTabs.lua", "FilterSortSettingsTab.lua" }) do
+		assert(load(read("BetterFriendlist_Settings/Modules/" .. file), file, "t", overviewEnv))("BetterFriendlist_Settings", bfl)
+	end
 	function owner:EnsureFilterSortEditorPanel() end
 	owner:RefreshFilterSortTab()
 	local rows = parent.BFL_FilterSortEntryRows.default

@@ -1138,9 +1138,6 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 		-- Get user-defined column order from DB
 		local columnOrder = settings and settings.brokerColumnOrder
-		local activeColumns = {}
-		local orderedColumns = {}
-
 		local function IsColumnVisible(col)
 			if col.key == "Tags" and not showTags then return false end
 			if comparison and not comparison.columns[col.key] then return false end
@@ -1152,37 +1149,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			return visible ~= false
 		end
 
-		if columnOrder and #columnOrder > 0 then
-			for _, colKey in ipairs(columnOrder) do
-				for _, c in ipairs(columns) do
-					if c.key == colKey then
-						table.insert(orderedColumns, c)
-						break
-					end
-				end
-			end
-
-			for _, col in ipairs(columns) do
-				local found = false
-				for _, ordered in ipairs(orderedColumns) do
-					if ordered.key == col.key then
-						found = true
-						break
-					end
-				end
-				if not found then
-					table.insert(orderedColumns, col)
-				end
-			end
-		else
-			orderedColumns = columns
-		end
-
-		for _, col in ipairs(orderedColumns) do
-			if IsColumnVisible(col) then
-				table.insert(activeColumns, col)
-			end
-		end
+		local activeColumns = BFL.BrokerUtils.CollectVisibleColumns(columns, columnOrder, IsColumnVisible)
 
 		if #activeColumns == 0 then
 			table.insert(activeColumns, columns[2]) -- Fallback: Name column
@@ -1220,25 +1187,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			-- ElvUI Skin: Apply ElvUI template (hides NineSlice, applies ElvUI backdrop)
 			ApplyElvUISkin(tt)
 
-			-- Setup Fixed Footer Frame
-			if not tt.footerFrame then
-				tt.footerFrame = CreateFrame("Frame", nil, tt)
-				tt.footerFrame:SetPoint("BOTTOMLEFT", tt, "BOTTOMLEFT", 0, 0)
-				tt.footerFrame:SetPoint("BOTTOMRIGHT", tt, "BOTTOMRIGHT", 0, 0)
-			end
 			local footerHeight = comparison and 0 or GetFooterHeight(settings)
-			tt.footerFrame:SetHeight(math.max(1, footerHeight))
-			tt.footerFrame:SetShown(footerHeight > 0)
-
-			-- Adjust ScrollFrame to respect footer (PascalCase in v2)
-			if tt.ScrollFrame then
-				tt.ScrollFrame:ClearAllPoints()
-				tt.ScrollFrame:SetPoint("TOP", tt, "TOP", 0, -10)
-				tt.ScrollFrame:SetPoint("LEFT", tt, "LEFT", 10, 0)
-				tt.ScrollFrame:SetPoint("RIGHT", tt, "RIGHT", -10, 0)
-				tt.ScrollFrame:SetPoint("BOTTOM", footerHeight > 0 and tt.footerFrame or tt,
-					footerHeight > 0 and "TOP" or "BOTTOM", 0, 0)
-			end
+			BFL.BrokerUtils.AnchorFixedFooter(tt, footerHeight)
 
 			-- Render Footer Content
 			local footerWidth = footerHeight > 0 and RenderFixedFooter(tt.footerFrame, sample and sample.friends, settings) or 0
@@ -1976,17 +1926,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		end, geterrorhandler())
 
 		if not status then
-			tt:Clear()
-			local errRow = tt:AddRow()
-			local errCell = errRow:GetCell(1)
-			errCell:SetText(L("ERROR_TOOLTIP_DISPLAY"))
-			local errRow2 = tt:AddRow()
-			local errCell2 = errRow2:GetCell(1)
-			errCell2:SetText(tostring(err))
-			tt:Show()
-			if not sample then
-				SetupTooltipAutoHide(tt, anchorFrame)
-			end
+			BFL.BrokerUtils.ShowTooltipBuildError(tt, L("ERROR_TOOLTIP_DISPLAY"), err)
+			if not sample then SetupTooltipAutoHide(tt, anchorFrame) end
 		end
 
 		if not sample then ActivateLiveTooltip(tt) end

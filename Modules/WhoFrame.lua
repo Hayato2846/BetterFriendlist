@@ -3,7 +3,6 @@
 -- Manages WHO search, display, sorting, and selection
 
 local ADDON_NAME, BFL = ...
-local FontManager = BFL.FontManager
 
 -- Register Module
 local WhoFrame = BFL:RegisterModule("WhoFrame", {})
@@ -13,42 +12,6 @@ local WhoFrame = BFL:RegisterModule("WhoFrame", {})
 -- ========================================
 
 -- No direct dependencies, but uses global WoW API
-local function ApplyDefaultSlugToFontString(fontString)
-	if BFL.FontManager and BFL.FontManager.ApplyDefaultSlugToFontString then
-		BFL.FontManager:ApplyDefaultSlugToFontString(fontString)
-	end
-end
-
-local function ApplyDefaultSlugToButton(button)
-	if button and button.GetFontString then
-		ApplyDefaultSlugToFontString(button:GetFontString())
-	end
-end
-
-local function ApplyBetterFriendlistSmallButtonFonts(button)
-	if not button then
-		return
-	end
-	if button.SetNormalFontObject then
-		button:SetNormalFontObject("BetterFriendlistFontNormalSmall")
-		button:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
-		button:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
-	end
-	ApplyDefaultSlugToButton(button)
-end
-
-local function ApplyBetterFriendlistHeaderButtonFonts(button)
-	if not button then
-		return
-	end
-	if button.SetNormalFontObject then
-		button:SetNormalFontObject("BetterFriendlistFontHighlightSmall")
-		button:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
-		button:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
-	end
-	ApplyDefaultSlugToButton(button)
-end
-
 local IsModernDropdown = BFL.IsModernDropdown
 
 local function GetAccentColor(fallbackR, fallbackG, fallbackB, fallbackA)
@@ -64,18 +27,10 @@ end
 
 -- WHO constants
 local MAX_WHOS_FROM_SERVER = 50
-local BUTTON_HEIGHT = 22 -- Increased from 16 for class icons + readability
 local CLASS_ICON_SIZE = 14
 local CLASS_ICON_OFFSET = 4
-local NAME_OFFSET_WITH_ICON = 22 -- 4 (icon offset) + 14 (icon) + 4 (gap)
-local NAME_OFFSET_WITHOUT_ICON = 6
-local WHO_HEADER_INSET_X = 4
-local WHO_HEADER_OVERLAP = -1
-local WHO_CLASSIC_DROPDOWN_X_OFFSET = -12
 local WHO_CLASSIC_DROPDOWN_VISUAL_WIDTH = 76
 local WHO_CLASSIC_ELVUI_DROPDOWN_VISUAL_WIDTH = 106
-local WHO_SCROLLBAR_RESERVE = 18
-local LEGACY_SEARCH_BOTTOM_OFFSET = 15
 
 local function GetWhoSearchInstructions()
 	local locale = BFL.L or {}
@@ -1857,17 +1812,27 @@ BFL.WhoFrame = WhoFrame
 
 BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.WhoFrame = function()
-	return ApplyDefaultSlugToButton, ApplyDefaultSlugToFontString, CountSelectedWhoFilters, DecodeWhoQueryValue, GetAccentColor, GetWhoQueryFieldMap, IsModernDropdown, SetModernBFLIconColor, TokenizeWhoQuery
+	return {
+		CountSelectedWhoFilters = CountSelectedWhoFilters,
+		DecodeWhoQueryValue = DecodeWhoQueryValue,
+		GetAccentColor = GetAccentColor,
+		GetWhoQueryFieldMap = GetWhoQueryFieldMap,
+		IsModernDropdown = IsModernDropdown,
+		SetModernBFLIconColor = SetModernBFLIconColor,
+		TokenizeWhoQuery = TokenizeWhoQuery,
+	}
 end
 
-BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.WhoWindow = function()
-	return ApplyBetterFriendlistHeaderButtonFonts, ApplyBetterFriendlistSmallButtonFonts,
-		ApplyDefaultSlugToFontString, ApplyZebraStripe, BUTTON_HEIGHT, FontManager,
-		GetClassicColumnDropdownVisualWidth, GetWhoResult, GetWhoSearchInstructions, IsModernDropdown,
-		LEGACY_SEARCH_BOTTOM_OFFSET, NAME_OFFSET_WITHOUT_ICON, NAME_OFFSET_WITH_ICON,
-		WHO_CLASSIC_DROPDOWN_X_OFFSET, WHO_HEADER_INSET_X, WHO_HEADER_OVERLAP, WHO_SCROLLBAR_RESERVE,
-		ZEBRA_EVEN_COLOR, viewState
+	return {
+		ApplyZebraStripe = ApplyZebraStripe,
+		GetClassicColumnDropdownVisualWidth = GetClassicColumnDropdownVisualWidth,
+		GetWhoResult = GetWhoResult,
+		GetWhoSearchInstructions = GetWhoSearchInstructions,
+		IsModernDropdown = IsModernDropdown,
+		ZebraEvenColor = ZEBRA_EVEN_COLOR,
+		viewState = viewState,
+	}
 end
 
 return WhoFrame

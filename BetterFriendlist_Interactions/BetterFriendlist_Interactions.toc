@@ -34,6 +34,8 @@ Modules\FriendTooltip.lua
 Modules\RecentAlliesView.lua [AllowLoadGameType mainline]
 Modules\FriendRequests.lua [AllowLoadGameType mainline]
 FriendRequests.xml [AllowLoadGameType mainline]
+Modules\BrokerColumns.lua
+Modules\BrokerTooltipLayout.lua
 Modules\BrokerTooltip.lua
 Modules\GuildBrokerTooltip.lua
 Ready.lua

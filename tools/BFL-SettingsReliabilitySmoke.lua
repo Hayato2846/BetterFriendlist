@@ -64,6 +64,7 @@ execute("Modules/FilterSortRegistry.lua")
 execute("Modules/Settings.lua")
 execute("BetterFriendlist_Settings/Modules/ProfileTransfer.lua")
 execute("Modules/FriendTags.lua")
+execute("Modules/ContactIdentity.lua")
 execute("Modules/ContactMemory.lua")
 execute("Modules/KnownCharacters.lua")
 execute("Modules/AutoRaidAssist.lua")
@@ -269,6 +270,8 @@ guild:Initialize()
 -- Execute the real legacy UI wiring, capturing native-independent callbacks.
 local settingsFile = assert(io.open(root .. "/BetterFriendlist_Settings/Modules/SettingsTabs.lua", "rb"))
 local settingsSource = settingsFile:read("*a"):gsub("\r\n", "\n"); settingsFile:close()
+local brokerSettingsFile = assert(io.open(root .. "/BetterFriendlist_Settings/Modules/BrokerSettingsTab.lua", "rb"))
+local brokerSettingsSource = brokerSettingsFile:read("*a"):gsub("\r\n", "\n"); brokerSettingsFile:close()
 local function between(source, first, last)
 	local start = assert(source:find(first, 1, true), first)
 	return source:sub(start, assert(source:find(last, start + #first, true), last) - 1)
@@ -282,10 +285,11 @@ end
 env.BFL, env.DB, env.self, env.L, env.tab, env.allFrames = BFL, db, BFL.modules.Settings, BFL.L, {}, {}
 env.Components = { CreateCheckbox = capture, CreateInput = capture,
 	CreateDropdown = function(_, _, label, _, _, callback) return capture(nil, nil, label, nil, callback) end }
-local function legacyCallback(section, first, last)
+local function legacyCallback(section, first, last, source)
 	captured = {}
-	local start = assert(settingsSource:find(section, 1, true))
-	local source = settingsSource:sub(start)
+	source = source or settingsSource
+	local start = assert(source:find(section, 1, true))
+	source = source:sub(start)
 	assert(load(between(source, first, last), "@production legacy settings wiring", "t", env))()
 	assert(#captured == 1, "expected exactly one real legacy control")
 	return captured[1].callback
@@ -314,7 +318,7 @@ for _, pair in ipairs({ { "all", "level" }, { "offline", "name" }, { "online", "
 end
 
 equal(before, "0/0", "broker fixture starts with totals")
-local legacyTotals = legacyCallback("function Settings:RefreshBrokerTab()", "local showTotal =", "\n\t\tshowTotal:SetTooltip")
+local legacyTotals = legacyCallback("local function AppendFriendsBrokerControls(", "local showTotal =", "\n\t\tshowTotal:SetTooltip", brokerSettingsSource)
 for _, value in ipairs({ true, false, true, false }) do
 	legacyTotals(value)
 	equal(brokerObject.text, value and "0/0" or "0", "legacy broker totals apply within the same 100ms window")
@@ -330,7 +334,7 @@ env.IsInGuild = function() return true end
 BFL.modules.GuildBroker.GetGuildCounts = function() return 3, 6 end
 BFL.modules.GuildBroker.RequestApplicantCountUpdate = function() end
 db:Set("guildBrokerShowLabel", false); db:Set("guildBrokerShowApplicants", false); db:Set("guildBrokerExcludeSelf", false)
-local legacyGuildTotals = legacyCallback("function Settings:RefreshBrokerTab()", "local guildShowTotal =", "\n\t\ttable.insert(allFrames, guildShowTotal)")
+local legacyGuildTotals = legacyCallback("local function AppendGuildBrokerControls(", "local guildShowTotal =", "\n\t\ttable.insert(allFrames, guildShowTotal)", brokerSettingsSource)
 for _, value in ipairs({ true, false, true, false }) do
 	legacyGuildTotals(value)
 	equal(guildObject.text, value and "3/6" or "3", "legacy Guild Broker totals apply immediately")

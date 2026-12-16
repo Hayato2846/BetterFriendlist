@@ -886,6 +886,7 @@ assert(not hints:Show(informational) and not hints.shown[informational.id], "hid
 -- Both the popup and the note editor share guidance after a saved change.
 do
 	BetterFriendlistDB = {}
+	loadFile("Modules/ContactIdentity.lua")
 	loadFile("Modules/ContactMemory.lua")
 	local notes = BFL:GetModule("ContactMemory")
 	notes:Initialize()

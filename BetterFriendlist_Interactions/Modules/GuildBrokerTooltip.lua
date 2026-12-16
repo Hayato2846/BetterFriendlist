@@ -424,9 +424,6 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 
 		-- Build active columns based on settings and column order
 		local columnOrder = settings and settings.guildBrokerColumnOrder
-		local activeColumns = {}
-		local orderedColumns = {}
-
 		local function IsColumnVisible(col)
 			if comparison and not comparison.columns[col.key] then return false end
 			local visible = settings and settings[col.setting]
@@ -436,37 +433,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			return visible ~= false
 		end
 
-		if columnOrder and #columnOrder > 0 then
-			for _, colKey in ipairs(columnOrder) do
-				for _, c in ipairs(columns) do
-					if c.key == colKey then
-						table.insert(orderedColumns, c)
-						break
-					end
-				end
-			end
-
-			for _, col in ipairs(columns) do
-				local found = false
-				for _, ordered in ipairs(orderedColumns) do
-					if ordered.key == col.key then
-						found = true
-						break
-					end
-				end
-				if not found then
-					table.insert(orderedColumns, col)
-				end
-			end
-		else
-			orderedColumns = columns
-		end
-
-		for _, col in ipairs(orderedColumns) do
-			if IsColumnVisible(col) then
-				table.insert(activeColumns, col)
-			end
-		end
+		local activeColumns = BFL.BrokerUtils.CollectVisibleColumns(columns, columnOrder, IsColumnVisible)
 
 		-- Officer Note visibility gated by permission
 		local canViewOfficer = sample ~= nil
@@ -595,24 +562,8 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 				return
 			end
 
-			-- Fixed Footer Frame (only when in a guild)
-			if not tt.footerFrame then
-				tt.footerFrame = CreateFrame("Frame", nil, tt)
-				tt.footerFrame:SetPoint("BOTTOMLEFT", tt, "BOTTOMLEFT", 0, 0)
-				tt.footerFrame:SetPoint("BOTTOMRIGHT", tt, "BOTTOMRIGHT", 0, 0)
-			end
 			local footerHeight = comparison and 0 or GetFooterHeight(settings)
-			tt.footerFrame:SetHeight(math.max(1, footerHeight))
-			tt.footerFrame:SetShown(footerHeight > 0)
-
-			if tt.ScrollFrame then
-				tt.ScrollFrame:ClearAllPoints()
-				tt.ScrollFrame:SetPoint("TOP", tt, "TOP", 0, -10)
-				tt.ScrollFrame:SetPoint("LEFT", tt, "LEFT", 10, 0)
-				tt.ScrollFrame:SetPoint("RIGHT", tt, "RIGHT", -10, 0)
-				tt.ScrollFrame:SetPoint("BOTTOM", footerHeight > 0 and tt.footerFrame or tt,
-					footerHeight > 0 and "TOP" or "BOTTOM", 0, 0)
-			end
+			BFL.BrokerUtils.AnchorFixedFooter(tt, footerHeight)
 
 			if footerHeight > 0 then RenderFixedFooter(tt.footerFrame, sample, settings) end
 			tt:SetMaxHeight(MAX_TOOLTIP_HEIGHT)
@@ -973,17 +924,8 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 		end, geterrorhandler())
 
 		if not status then
-			tt:Clear()
-			local errRow = tt:AddRow()
-			local errCell = errRow:GetCell(1)
-			errCell:SetText("Error rendering guild tooltip")
-			local errRow2 = tt:AddRow()
-			local errCell2 = errRow2:GetCell(1)
-			errCell2:SetText(tostring(err))
-			tt:Show()
-			if not sample then
-				SetupTooltipAutoHide(tt, anchorFrame)
-			end
+			BFL.BrokerUtils.ShowTooltipBuildError(tt, "Error rendering guild tooltip", err)
+			if not sample then SetupTooltipAutoHide(tt, anchorFrame) end
 		end
 
 		if not sample then

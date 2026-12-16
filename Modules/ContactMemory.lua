@@ -4,10 +4,9 @@
 local ADDON_NAME, BFL = ...
 
 local ContactMemory = BFL:RegisterModule("ContactMemory", {})
+local ContactIdentity = BFL:GetModule("ContactIdentity")
 
 local CONTACT_MEMORY_VERSION = 1
-local PLAYER_PREFIX = "player:"
-local BNET_PREFIX = "bnet:"
 local SETTINGS_DESIGNER_PAGE_ID = "privacy.notes"
 
 local DEFAULT_SETTINGS = {
@@ -23,43 +22,6 @@ local TAG_COLORS = {
 	{ r = 0.92, g = 0.45, b = 0.58 },
 	{ r = 0.72, g = 0.58, b = 1.00 },
 }
-
-local function IsSecret(value)
-	return BFL and BFL.IsSecret and BFL:IsSecret(value)
-end
-
-local function Trim(value)
-	if type(value) ~= "string" then
-		return nil
-	end
-	if strtrim then
-		value = strtrim(value)
-	else
-		value = value:gsub("^%s+", ""):gsub("%s+$", "")
-	end
-	if value == "" then
-		return nil
-	end
-	return value
-end
-
-local function CleanString(value)
-	if IsSecret(value) or type(value) ~= "string" then
-		return nil
-	end
-	value = value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-	return Trim(value)
-end
-
-local function FirstCleanString(...)
-	for i = 1, select("#", ...) do
-		local cleanValue = CleanString(select(i, ...))
-		if cleanValue then
-			return cleanValue
-		end
-	end
-	return nil
-end
 
 local function ShallowCopyColor(color)
 	if type(color) ~= "table" then
@@ -295,164 +257,27 @@ function ContactMemory:IsPrivateNoteVisible(hideInStreamerMode, streamerActive)
 end
 
 function ContactMemory:GetContactKeyFromBattleTag(battleTag)
-	local ContactIdentity = BFL:GetModule("ContactIdentity")
-	if ContactIdentity and ContactIdentity.GetContactKeyFromBattleTag then
-		return ContactIdentity:GetContactKeyFromBattleTag(battleTag)
-	end
-	if IsSecret(battleTag) then
-		return nil
-	end
-	if type(battleTag) == "number" then
-		return BNET_PREFIX .. tostring(battleTag)
-	end
-	battleTag = CleanString(battleTag)
-	if not battleTag then
-		return nil
-	end
-	return BNET_PREFIX .. battleTag
+	return ContactIdentity:GetContactKeyFromBattleTag(battleTag)
 end
 
 function ContactMemory:NormalizePlayerName(name, realm)
-	local ContactIdentity = BFL:GetModule("ContactIdentity")
-	if ContactIdentity and ContactIdentity.NormalizePlayerName then
-		return ContactIdentity:NormalizePlayerName(name, realm)
-	end
-	if BFL.NormalizePlayerIdentityName then
-		return BFL.NormalizePlayerIdentityName(name, realm)
-	end
-	name = CleanString(name)
-	realm = CleanString(realm)
-	if not name then
-		return nil
-	end
-
-	if realm and not name:find("-", 1, true) then
-		name = name .. "-" .. realm:gsub("%s+", "")
-	elseif name:find("-", 1, true) then
-		local characterName, realmName = strsplit("-", name, 2)
-		if realmName and realmName ~= "" then
-			name = characterName .. "-" .. realmName:gsub("%s+", "")
-		end
-	end
-
-	if BFL.NormalizeWoWFriendName then
-		name = BFL:NormalizeWoWFriendName(name)
-	end
-	return name
+	return ContactIdentity:NormalizePlayerName(name, realm)
 end
 
 function ContactMemory:GetContactKeyFromPlayerName(name, realm)
-	local ContactIdentity = BFL:GetModule("ContactIdentity")
-	if ContactIdentity and ContactIdentity.GetContactKeyFromPlayerName then
-		return ContactIdentity:GetContactKeyFromPlayerName(name, realm)
-	end
-	local normalizedName = self:NormalizePlayerName(name, realm)
-	if not normalizedName then
-		return nil
-	end
-	return PLAYER_PREFIX .. normalizedName
+	return ContactIdentity:GetContactKeyFromPlayerName(name, realm)
 end
 
 function ContactMemory:ResolveContactKeyFromFriend(friend)
-	local ContactIdentity = BFL:GetModule("ContactIdentity")
-	if ContactIdentity and ContactIdentity.ResolveContactKeyFromFriend then
-		return ContactIdentity:ResolveContactKeyFromFriend(friend)
-	end
-	if IsSecret(friend) then
-		return nil
-	end
-
-	if type(friend) == "string" then
-		if friend:match("^bnet_") then
-			return self:GetContactKeyFromBattleTag(friend:gsub("^bnet_", "", 1))
-		end
-		if friend:match("^wow_") then
-			return self:GetContactKeyFromPlayerName(friend:gsub("^wow_", "", 1))
-		end
-		if friend:find("#", 1, true) then
-			return self:GetContactKeyFromBattleTag(friend)
-		end
-		return self:GetContactKeyFromPlayerName(friend)
-	end
-
-	if type(friend) ~= "table" then
-		return nil
-	end
-
-	local friendType
-	if not IsSecret(friend.type) then
-		friendType = friend.type
-	end
-	if friendType == "bnet" then
-		local key = self:GetContactKeyFromBattleTag(friend.battleTag)
-		if key then
-			return key
-		end
-		local accountID = friend.bnetAccountID
-		if not IsSecret(accountID) and accountID ~= nil then
-			return self:GetContactKeyFromBattleTag(accountID)
-		end
-	end
-
-	local gameAccountInfo = friend.gameAccountInfo
-	if IsSecret(gameAccountInfo) or type(gameAccountInfo) ~= "table" then
-		gameAccountInfo = nil
-	end
-	local name = FirstCleanString(friend.name, friend.characterName, gameAccountInfo and gameAccountInfo.characterName)
-	local realm = FirstCleanString(friend.realmName, gameAccountInfo and gameAccountInfo.realmName)
-
-	return self:GetContactKeyFromPlayerName(name, realm)
+	return ContactIdentity:ResolveContactKeyFromFriend(friend)
 end
 
 function ContactMemory:ResolveContactKeyFromContext(contextData)
-	local ContactIdentity = BFL:GetModule("ContactIdentity")
-	if ContactIdentity and ContactIdentity.ResolveContactKeyFromContext then
-		return ContactIdentity:ResolveContactKeyFromContext(contextData)
-	end
-	if IsSecret(contextData) or type(contextData) ~= "table" then
-		return nil
-	end
-
-	local key = self:GetContactKeyFromBattleTag(contextData.battleTag)
-	if key then
-		return key
-	end
-
-	local accountID = contextData.bnetIDAccount
-	if not IsSecret(accountID) and accountID ~= nil then
-		return self:GetContactKeyFromBattleTag(accountID)
-	end
-
-	return self:GetContactKeyFromPlayerName(
-		FirstCleanString(contextData.name),
-		FirstCleanString(contextData.server, contextData.realmName)
-	)
+	return ContactIdentity:ResolveContactKeyFromContext(contextData)
 end
 
 function ContactMemory:ResolveContactKeyFromIgnore(squelchType, index)
-	local ContactIdentity = BFL:GetModule("ContactIdentity")
-	if ContactIdentity and ContactIdentity.ResolveContactKeyFromIgnore then
-		return ContactIdentity:ResolveContactKeyFromIgnore(squelchType, index)
-	end
-	if not index then
-		return nil
-	end
-
-	if squelchType == SQUELCH_TYPE_IGNORE and C_FriendList and C_FriendList.GetIgnoreName then
-		local name = C_FriendList.GetIgnoreName(index)
-		return self:GetContactKeyFromPlayerName(name), CleanString(name)
-	end
-
-	if squelchType == SQUELCH_TYPE_BLOCK_INVITE and BNGetBlockedInfo then
-		local blockID, blockName = BNGetBlockedInfo(index)
-		local key = self:GetContactKeyFromBattleTag(blockName)
-		if not key and blockID then
-			key = self:GetContactKeyFromBattleTag(blockID)
-		end
-		return key, CleanString(blockName)
-	end
-
-	return nil
+	return ContactIdentity:ResolveContactKeyFromIgnore(squelchType, index)
 end
 
 function ContactMemory:GetContact(contactKey, create)
@@ -512,9 +337,9 @@ function ContactMemory:UpsertContact(source, contactInfo)
 
 	contact.lastSeen = SafeTime()
 	contact.lastSeenSource = source or contact.lastSeenSource or "manual"
-	contact.displayName = FirstCleanString(contactInfo.displayName) or contact.displayName
-	contact.normalizedName = FirstCleanString(contactInfo.normalizedName) or contact.normalizedName
-	contact.battleTag = FirstCleanString(contactInfo.battleTag) or contact.battleTag
+	contact.displayName = ContactIdentity:CleanString(contactInfo.displayName) or contact.displayName
+	contact.normalizedName = ContactIdentity:CleanString(contactInfo.normalizedName) or contact.normalizedName
+	contact.battleTag = ContactIdentity:CleanString(contactInfo.battleTag) or contact.battleTag
 
 	return key, contact
 end
@@ -536,7 +361,7 @@ function ContactMemory:SetPrivateNote(contactKey, note)
 		return false
 	end
 
-	note = CleanString(note)
+	note = ContactIdentity:CleanString(note)
 	local hasNewText = note ~= nil and note ~= contact.privateNote
 	contact.privateNote = note
 	contact.lastSeen = SafeTime()
@@ -575,7 +400,7 @@ end
 
 function ContactMemory:CreateTag(name)
 	local db = self:NormalizeDB()
-	name = CleanString(name)
+	name = ContactIdentity:CleanString(name)
 	if not db or not name then
 		return nil
 	end
@@ -681,13 +506,13 @@ function ContactMemory:GetRelatedContactKeysFromFriend(friend, primaryKey)
 		AddUniqueKey(keys, seen, self:GetContactKeyFromBattleTag(friend.battleTag))
 		AddUniqueKey(keys, seen, self:GetContactKeyFromBattleTag(friend.bnetAccountID))
 		AddUniqueKey(keys, seen, self:GetContactKeyFromPlayerName(
-			FirstCleanString(friend.characterName, gameAccountInfo and gameAccountInfo.characterName),
-			FirstCleanString(friend.realmName, gameAccountInfo and gameAccountInfo.realmName)
+			ContactIdentity:FirstCleanString(friend.characterName, gameAccountInfo and gameAccountInfo.characterName),
+			ContactIdentity:FirstCleanString(friend.realmName, gameAccountInfo and gameAccountInfo.realmName)
 		))
 	else
 		AddUniqueKey(keys, seen, self:GetContactKeyFromPlayerName(
-			FirstCleanString(friend.name, friend.characterName),
-			FirstCleanString(friend.realmName)
+			ContactIdentity:FirstCleanString(friend.name, friend.characterName),
+			ContactIdentity:FirstCleanString(friend.realmName)
 		))
 	end
 
@@ -779,8 +604,8 @@ function ContactMemory:GetTooltipSummaryForFriend(friendData, includeFriendTags)
 	local displayName
 	local battleTag
 	if type(friendData) == "table" then
-		displayName = FirstCleanString(friendData.name, friendData.accountName, friendData.battleTag)
-		battleTag = FirstCleanString(friendData.battleTag)
+		displayName = ContactIdentity:FirstCleanString(friendData.name, friendData.accountName, friendData.battleTag)
+		battleTag = ContactIdentity:CleanString(friendData.battleTag)
 	elseif type(friendData) == "string" then
 		displayName = friendData:gsub("^bnet_", ""):gsub("^wow_", "")
 	end

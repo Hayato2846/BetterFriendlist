@@ -1,7 +1,16 @@
 local _, BFL = ...
+local FontManager = BFL.FontManager
 local WhoFrame = BFL:GetModule("WhoFrame")
-local ApplyDefaultSlugToButton, ApplyDefaultSlugToFontString, CountSelectedWhoFilters, DecodeWhoQueryValue, GetAccentColor, GetWhoQueryFieldMap, IsModernDropdown, SetModernBFLIconColor, TokenizeWhoQuery = BFL.DeferredViewsSources.WhoFrame()
+local bindings = BFL.DeferredViewsSources.WhoFrame()
 BFL.DeferredViewsSources.WhoFrame = nil
+
+local CountSelectedWhoFilters = bindings.CountSelectedWhoFilters
+local DecodeWhoQueryValue = bindings.DecodeWhoQueryValue
+local GetAccentColor = bindings.GetAccentColor
+local GetWhoQueryFieldMap = bindings.GetWhoQueryFieldMap
+local IsModernDropdown = bindings.IsModernDropdown
+local SetModernBFLIconColor = bindings.SetModernBFLIconColor
+local TokenizeWhoQuery = bindings.TokenizeWhoQuery
 
 local WHO_RACES_ALLIANCE = {
 	"Human",
@@ -782,7 +791,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 
 	-- Title bar
 	local title = flyout:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	ApplyDefaultSlugToFontString(title)
+	FontManager:ApplyDefaultSlugToFontString(title)
 	title:SetPoint("TOPLEFT", flyout, "TOPLEFT", 10, -8)
 	title:SetText(L.WHO_BUILDER_TITLE or "Search Builder")
 
@@ -880,7 +889,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 	-- Helper: Create a labeled row with an EditBox
 	local function CreateInputRow(parent, labelText, placeholderText, yPos)
 		local label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		ApplyDefaultSlugToFontString(label)
+		FontManager:ApplyDefaultSlugToFontString(label)
 		label:SetPoint("TOPLEFT", parent, "TOPLEFT", padding, yPos)
 		label:SetWidth(labelWidth)
 		label:SetJustifyH("LEFT")
@@ -894,7 +903,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 		input:SetHeight(20)
 		input:SetAutoFocus(false)
 		input:SetFontObject("GameFontHighlight")
-		ApplyDefaultSlugToFontString(input)
+		FontManager:ApplyDefaultSlugToFontString(input)
 		if input.Instructions then
 			input.Instructions:SetText(placeholderText)
 			input.Instructions:SetFontObject("BetterFriendlistFontDisableSmall")
@@ -955,7 +964,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 
 	-- Row 4: Class dropdown
 	local classLabel = flyout:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	ApplyDefaultSlugToFontString(classLabel)
+	FontManager:ApplyDefaultSlugToFontString(classLabel)
 	classLabel:SetPoint("TOPLEFT", flyout, "TOPLEFT", padding, yOffset)
 	classLabel:SetWidth(labelWidth)
 	classLabel:SetJustifyH("LEFT")
@@ -1056,7 +1065,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 
 	-- Row 5: Race dropdown
 	local raceLabel = flyout:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	ApplyDefaultSlugToFontString(raceLabel)
+	FontManager:ApplyDefaultSlugToFontString(raceLabel)
 	raceLabel:SetPoint("TOPLEFT", flyout, "TOPLEFT", padding, yOffset)
 	raceLabel:SetWidth(labelWidth)
 	raceLabel:SetJustifyH("LEFT")
@@ -1162,7 +1171,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 
 	-- Row 6: Level range
 	local levelLabel = flyout:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	ApplyDefaultSlugToFontString(levelLabel)
+	FontManager:ApplyDefaultSlugToFontString(levelLabel)
 	levelLabel:SetPoint("TOPLEFT", flyout, "TOPLEFT", padding, yOffset)
 	levelLabel:SetWidth(labelWidth)
 	levelLabel:SetJustifyH("LEFT")
@@ -1173,7 +1182,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 	levelMin:SetSize(40, 18)
 	levelMin:SetAutoFocus(false)
 	levelMin:SetFontObject("GameFontHighlight")
-	ApplyDefaultSlugToFontString(levelMin)
+	FontManager:ApplyDefaultSlugToFontString(levelMin)
 	levelMin:SetNumeric(true)
 	levelMin:SetMaxLetters(3)
 	levelMin:SetScript("OnTextChanged", function(self)
@@ -1208,7 +1217,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 	levelMax:SetPoint("LEFT", levelMin, "RIGHT", 50, 0)
 
 	local toLabel = flyout:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	ApplyDefaultSlugToFontString(toLabel)
+	FontManager:ApplyDefaultSlugToFontString(toLabel)
 	toLabel:SetPoint("LEFT", levelMin, "RIGHT", 0, 0)
 	toLabel:SetPoint("RIGHT", levelMax, "LEFT", 0, 0)
 	toLabel:SetJustifyH("CENTER")
@@ -1216,7 +1225,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 	levelMax:SetSize(40, 18)
 	levelMax:SetAutoFocus(false)
 	levelMax:SetFontObject("GameFontHighlight")
-	ApplyDefaultSlugToFontString(levelMax)
+	FontManager:ApplyDefaultSlugToFontString(levelMax)
 	levelMax:SetNumeric(true)
 	levelMax:SetMaxLetters(3)
 	levelMax:SetScript("OnTextChanged", function(self)
@@ -1270,7 +1279,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 	searchBtn:SetNormalFontObject("BetterFriendlistFontNormalSmall")
 	searchBtn:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
 	searchBtn:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
-	ApplyDefaultSlugToButton(searchBtn)
+	FontManager:ApplyDefaultSlugToButton(searchBtn)
 	searchBtn:SetScript("OnClick", function()
 		WhoFrame:ExecuteBuilderSearch()
 	end)
@@ -1283,7 +1292,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 	resetBtn:SetNormalFontObject("BetterFriendlistFontNormalSmall")
 	resetBtn:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
 	resetBtn:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
-	ApplyDefaultSlugToButton(resetBtn)
+	FontManager:ApplyDefaultSlugToButton(resetBtn)
 	resetBtn:SetScript("OnClick", function()
 		WhoFrame:ResetBuilder()
 	end)
@@ -1291,14 +1300,14 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 
 	-- Preview row (between separator and buttons, using TOPLEFT for proper multi-line alignment)
 	local previewLabel = flyout:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	ApplyDefaultSlugToFontString(previewLabel)
+	FontManager:ApplyDefaultSlugToFontString(previewLabel)
 	previewLabel:SetPoint("TOPLEFT", sep, "BOTTOMLEFT", 0, -4)
 	previewLabel:SetText(L.WHO_BUILDER_PREVIEW or "Preview:")
 	previewLabel:SetTextColor(0.6, 0.6, 0.6)
 	previewLabel:SetJustifyV("TOP")
 
 	local previewText = flyout:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	ApplyDefaultSlugToFontString(previewText)
+	FontManager:ApplyDefaultSlugToFontString(previewText)
 	previewText:SetPoint("TOPLEFT", previewLabel, "TOPRIGHT", 4, 0)
 	previewText:SetPoint("RIGHT", flyout, "RIGHT", -6, 0)
 	previewText:SetJustifyH("LEFT")

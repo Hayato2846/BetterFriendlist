@@ -531,6 +531,23 @@ function FontManager:ApplyDefaultSlugToFontString(fontString)
 	return self:SafeSetFont(fontString, fontPath, fontSize, slugFlags)
 end
 
+function FontManager:ApplyDefaultSlugToButton(button)
+	if button and button.GetFontString then
+		self:ApplyDefaultSlugToFontString(button:GetFontString())
+	end
+end
+
+function FontManager:ApplySmallButtonFonts(button, role)
+	if not button then return end
+	if button.SetNormalFontObject then
+		local normal = role == "header" and "BetterFriendlistFontHighlightSmall" or "BetterFriendlistFontNormalSmall"
+		button:SetNormalFontObject(normal)
+		button:SetHighlightFontObject("BetterFriendlistFontHighlightSmall")
+		button:SetDisabledFontObject("BetterFriendlistFontDisableSmall")
+	end
+	self:ApplyDefaultSlugToButton(button)
+end
+
 -- Generate and Cache FontFamily
 function FontManager:GetOrCreateFontFamily(fontPath, size, flags, shadow, useFontForNonLatinAlphabets)
 	-- Normalize inputs

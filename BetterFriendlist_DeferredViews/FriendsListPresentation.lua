@@ -1,14 +1,34 @@
 local _, namespace = ...
 local BFL = namespace.BFL
 local FriendsList = BFL:GetModule("FriendsList")
-local BASE_FONT_SIZE, BUTTON_TYPE_DIVIDER, BUTTON_TYPE_FRIEND, BUTTON_TYPE_GROUP_HEADER,
-	BUTTON_TYPE_INVITE, BUTTON_TYPE_INVITE_HEADER, BUTTON_TYPE_SEARCH, Button_OnDragStart, Button_OnDragStop,
-	CLASSIC_BUTTON_HEIGHT, CLASSIC_COMPACT_BUTTON_HEIGHT, CollectAdditionalGameAccounts, CompareElementData,
-	FormatColorCode, FriendButton_OnSizeChanged, GetClassFileForFriend, GetColoredLevelText, GetDB,
-	GetFilterSortRegistry, GetFriendUID, GetItemHeight, HasTokenCaseInsensitive, L,
-	ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow =
-	BFL.DeferredViewsSources.FriendsListPresentation()
+local bindings = BFL.DeferredViewsSources.FriendsListPresentation()
 BFL.DeferredViewsSources.FriendsListPresentation = nil
+
+local BASE_FONT_SIZE = bindings.baseFontSize
+local BUTTON_TYPE_DIVIDER = bindings.buttonTypeDivider
+local BUTTON_TYPE_FRIEND = bindings.buttonTypeFriend
+local BUTTON_TYPE_GROUP_HEADER = bindings.buttonTypeGroupHeader
+local BUTTON_TYPE_INVITE = bindings.buttonTypeInvite
+local BUTTON_TYPE_INVITE_HEADER = bindings.buttonTypeInviteHeader
+local BUTTON_TYPE_SEARCH = bindings.buttonTypeSearch
+local Button_OnDragStart = bindings.Button_OnDragStart
+local Button_OnDragStop = bindings.Button_OnDragStop
+local CLASSIC_BUTTON_HEIGHT = bindings.classicButtonHeight
+local CLASSIC_COMPACT_BUTTON_HEIGHT = bindings.classicCompactButtonHeight
+local CollectAdditionalGameAccounts = bindings.CollectAdditionalGameAccounts
+local CompareElementData = bindings.CompareElementData
+local FormatColorCode = bindings.FormatColorCode
+local FriendButton_OnSizeChanged = bindings.FriendButton_OnSizeChanged
+local GetClassFileForFriend = bindings.GetClassFileForFriend
+local GetColoredLevelText = bindings.GetColoredLevelText
+local GetDB = bindings.GetDB
+local GetFilterSortRegistry = bindings.GetFilterSortRegistry
+local GetFriendUID = bindings.GetFriendUID
+local GetItemHeight = bindings.GetItemHeight
+local HasTokenCaseInsensitive = bindings.HasTokenCaseInsensitive
+local L = bindings.L
+local ReplaceTokenCaseInsensitive = bindings.ReplaceTokenCaseInsensitive
+local ShouldShowMultiAccountRow = bindings.ShouldShowMultiAccountRow
 
 -- Build DataProvider for ScrollBox system (replaces BuildDisplayList logic)
 -- Returns a DataProvider object with elementData for each button

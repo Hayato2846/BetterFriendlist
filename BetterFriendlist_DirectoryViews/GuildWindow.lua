@@ -2,16 +2,42 @@ local _, namespace = ...
 local BFL = namespace.BFL
 local GuildFrame = BFL:GetModule("GuildFrame")
 local L = BFL.L
-local ApplyBetterFriendlistHeaderButtonFonts, ApplyBetterFriendlistSmallButtonFonts,
-	ApplyDefaultSlugToButton, ApplyDefaultSlugToFontString, BUTTON_HEIGHT, BuildDropdownOptionsFromItems,
-	CLASS_ICON_OFFSET, CLASS_ICON_SIZE, CanViewOfficerNote, GUILD_HEADER_CONTENT_HEIGHT,
-	GUILD_HEADER_CONTENT_TOP, GUILD_NEWS_FILTER_IDS, GUILD_NEWS_ROW_HEIGHT, GUILD_SCROLLBAR_RESERVE,
-	GetAccentColor, GetDB, GetGuildActions, GetGuildRosterData, GetSortOptions, HideGuildColumnHeaders,
-	IsModernDropdown, MarkRetailRowsDirty, NAME_OFFSET_WITH_ICON, NEWS_DUNGEON_ENCOUNTER_TYPE,
-	NEWS_GUILD_ACHIEVEMENT_TYPE, NEWS_ITEM_CRAFTED_TYPE, NEWS_ITEM_LOOTED_TYPE, NEWS_ITEM_PURCHASED_TYPE,
-	NEWS_LEGENDARY_LOOTED_TYPE, NEWS_PLAYER_ACHIEVEMENT_TYPE, ResetGuildRenderCache, STATUS_ICON_SIZE,
-	ShouldShowClassIcons, ShouldUseGuildNicknames, viewState = BFL.DeferredViewsSources.GuildWindow()
+local FontManager = BFL.FontManager
+local bindings = BFL.DeferredViewsSources.GuildWindow()
 BFL.DeferredViewsSources.GuildWindow = nil
+
+local BuildDropdownOptionsFromItems = bindings.BuildDropdownOptionsFromItems
+local CLASS_ICON_OFFSET = bindings.classIconOffset
+local CLASS_ICON_SIZE = bindings.classIconSize
+local CanViewOfficerNote = bindings.CanViewOfficerNote
+local GetAccentColor = bindings.GetAccentColor
+local GetDB = bindings.GetDB
+local GetGuildActions = bindings.GetGuildActions
+local GetGuildRosterData = bindings.GetGuildRosterData
+local GetSortOptions = bindings.GetSortOptions
+local HideGuildColumnHeaders = bindings.HideGuildColumnHeaders
+local IsModernDropdown = bindings.IsModernDropdown
+local MarkRetailRowsDirty = bindings.MarkRetailRowsDirty
+local NEWS_DUNGEON_ENCOUNTER_TYPE = bindings.newsDungeonEncounterType
+local NEWS_GUILD_ACHIEVEMENT_TYPE = bindings.newsGuildAchievementType
+local NEWS_ITEM_CRAFTED_TYPE = bindings.newsItemCraftedType
+local NEWS_ITEM_LOOTED_TYPE = bindings.newsItemLootedType
+local NEWS_ITEM_PURCHASED_TYPE = bindings.newsItemPurchasedType
+local NEWS_LEGENDARY_LOOTED_TYPE = bindings.newsLegendaryLootedType
+local NEWS_PLAYER_ACHIEVEMENT_TYPE = bindings.newsPlayerAchievementType
+local ResetGuildRenderCache = bindings.ResetGuildRenderCache
+local STATUS_ICON_SIZE = bindings.statusIconSize
+local ShouldShowClassIcons = bindings.ShouldShowClassIcons
+local ShouldUseGuildNicknames = bindings.ShouldUseGuildNicknames
+local viewState = bindings.viewState
+
+local BUTTON_HEIGHT = 38
+local GUILD_HEADER_CONTENT_HEIGHT = 82
+local GUILD_HEADER_CONTENT_TOP = -28
+local GUILD_NEWS_FILTER_IDS = { 1, 2, 3, 4, 5, 6, 9 }
+local GUILD_NEWS_ROW_HEIGHT = 15
+local GUILD_SCROLLBAR_RESERVE = 22
+local NAME_OFFSET_WITH_ICON = 34
 
 local function ResetMemberButton(button)
 	if not button.memberData then return end
@@ -86,20 +112,20 @@ local function ApplyStaticGuildFrameFonts(frame)
 		return
 	end
 
-	ApplyBetterFriendlistHeaderButtonFonts(frame.NameHeader)
-	ApplyBetterFriendlistHeaderButtonFonts(frame.RankHeader)
-	ApplyBetterFriendlistHeaderButtonFonts(frame.LevelHeader)
-	ApplyBetterFriendlistHeaderButtonFonts(frame.ZoneHeader)
-	ApplyBetterFriendlistHeaderButtonFonts(frame.ILvlHeader)
+	FontManager:ApplySmallButtonFonts(frame.NameHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.RankHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.LevelHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.ZoneHeader, "header")
+	FontManager:ApplySmallButtonFonts(frame.ILvlHeader, "header")
 
-	ApplyBetterFriendlistSmallButtonFonts(frame.FilterAll)
-	ApplyBetterFriendlistSmallButtonFonts(frame.FilterOnline)
-	ApplyBetterFriendlistSmallButtonFonts(frame.FilterOffline)
-	ApplyDefaultSlugToButton(frame.ActionsButton)
-	ApplyBetterFriendlistSmallButtonFonts(frame.InvitePlayerButton)
+	FontManager:ApplySmallButtonFonts(frame.FilterAll)
+	FontManager:ApplySmallButtonFonts(frame.FilterOnline)
+	FontManager:ApplySmallButtonFonts(frame.FilterOffline)
+	FontManager:ApplyDefaultSlugToButton(frame.ActionsButton)
+	FontManager:ApplySmallButtonFonts(frame.InvitePlayerButton)
 
 	if frame.SearchBox then
-		ApplyDefaultSlugToFontString(frame.SearchBox)
+		FontManager:ApplyDefaultSlugToFontString(frame.SearchBox)
 	end
 end
 
@@ -555,7 +581,7 @@ function GuildFrame:CreateGuildFeatureBar(frame)
 	)
 
 	bar.detailText = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(bar.detailText)
+	FontManager:ApplyDefaultSlugToFontString(bar.detailText)
 	bar.detailText:SetPoint("TOPLEFT", bar, "TOPLEFT", 7, -29)
 	bar.detailText:SetPoint("RIGHT", bar, "RIGHT", -7, 0)
 	bar.detailText:SetJustifyH("LEFT")
@@ -913,7 +939,7 @@ function GuildFrame:GetGuildNewsRow(bar, index)
 	highlight:SetColorTexture(GetAccentColor(1, 0.82, 0, 0.1))
 	row.highlight = highlight
 	row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	ApplyDefaultSlugToFontString(row.text)
+	FontManager:ApplyDefaultSlugToFontString(row.text)
 	row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
 	row.text:SetPoint("RIGHT", row, "RIGHT", -2, 0)
 	row.text:SetJustifyH("LEFT")
@@ -1508,7 +1534,7 @@ function GuildFrame:CreateEmptyState(frame)
 	if frame.EmptyText then return end
 
 	local emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	ApplyDefaultSlugToFontString(emptyText)
+	FontManager:ApplyDefaultSlugToFontString(emptyText)
 	emptyText:SetPoint("CENTER", frame, "CENTER", 0, 0)
 	emptyText:SetTextColor(0.5, 0.5, 0.5)
 	frame.EmptyText = emptyText
@@ -1826,7 +1852,7 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 
 	-- Title text
 	panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	ApplyDefaultSlugToFontString(panel.title)
+	FontManager:ApplyDefaultSlugToFontString(panel.title)
 	panel.title:SetPoint("LEFT", titleBg, "LEFT", 6, 0)
 	panel.title:SetText((L and L.GUILD_INFO_PANEL_TITLE) or "Member Info")
 	panel.title:SetTextColor(GetAccentColor(1, 0.82, 0, 1))
@@ -1849,7 +1875,7 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 
 	-- Name (class colored)
 	panel.nameText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-	ApplyDefaultSlugToFontString(panel.nameText)
+	FontManager:ApplyDefaultSlugToFontString(panel.nameText)
 	panel.nameText:SetPoint("TOPLEFT", panel.classIcon, "TOPRIGHT", 10, -2)
 	panel.nameText:SetPoint("RIGHT", panel, "RIGHT", -18, 0)
 	panel.nameText:SetJustifyH("LEFT")
@@ -1857,7 +1883,7 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 
 	-- Subtitle (level + class)
 	panel.subText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.subText)
+	FontManager:ApplyDefaultSlugToFontString(panel.subText)
 	panel.subText:SetPoint("TOPLEFT", panel.nameText, "BOTTOMLEFT", 0, -4)
 	panel.subText:SetPoint("RIGHT", panel.nameText, "RIGHT", 0, 0)
 	panel.subText:SetJustifyH("LEFT")
@@ -1865,7 +1891,7 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 
 	-- Zone / last online
 	panel.zoneText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.zoneText)
+	FontManager:ApplyDefaultSlugToFontString(panel.zoneText)
 	panel.zoneText:SetPoint("TOPLEFT", panel.subText, "BOTTOMLEFT", 0, -3)
 	panel.zoneText:SetPoint("RIGHT", panel.subText, "RIGHT", 0, 0)
 	panel.zoneText:SetJustifyH("LEFT")
@@ -1876,20 +1902,20 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 
 	-- Item Level line
 	panel.ilvlText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.ilvlText)
+	FontManager:ApplyDefaultSlugToFontString(panel.ilvlText)
 	panel.ilvlText:SetPoint("TOPLEFT", panel.divider1, "BOTTOMLEFT", 6, -6)
 	panel.ilvlText:SetJustifyH("LEFT")
 	panel.ilvlText:SetTextColor(GetAccentColor(1, 0.82, 0, 1))
 
 	-- Rank label
 	panel.rankLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.rankLabel)
+	FontManager:ApplyDefaultSlugToFontString(panel.rankLabel)
 	panel.rankLabel:SetPoint("TOPLEFT", panel.ilvlText, "BOTTOMLEFT", 0, -10)
 	panel.rankLabel:SetText((L and L.GUILD_INFO_RANK) or "Rank")
 	panel.rankLabel:SetTextColor(0.7, 0.7, 0.7)
 
 	panel.rankText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.rankText)
+	FontManager:ApplyDefaultSlugToFontString(panel.rankText)
 	panel.rankText:SetPoint("TOPLEFT", panel.rankLabel, "BOTTOMLEFT", 0, -4)
 	panel.rankText:SetPoint("RIGHT", panel, "RIGHT", -18, 0)
 	panel.rankText:SetJustifyH("LEFT")
@@ -1900,7 +1926,7 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 
 	-- Public Note
 	panel.pubLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.pubLabel)
+	FontManager:ApplyDefaultSlugToFontString(panel.pubLabel)
 	panel.pubLabel:SetPoint("TOPLEFT", panel.divider2, "BOTTOMLEFT", 6, -8)
 	panel.pubLabel:SetText((L and L.GUILD_INFO_PUBLIC_NOTE) or "Public Note")
 	panel.pubLabel:SetTextColor(0.7, 0.7, 0.7)
@@ -1910,13 +1936,13 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 	panel.pubNote:SetPoint("TOPLEFT", panel.pubLabel, "BOTTOMLEFT", 5, -4)
 	panel.pubNote:SetAutoFocus(false)
 	panel.pubNote:SetMaxLetters(31)
-	ApplyDefaultSlugToFontString(panel.pubNote)
+	FontManager:ApplyDefaultSlugToFontString(panel.pubNote)
 	panel.pubNote:SetScript("OnEscapePressed", function(e) e:ClearFocus() end)
 	panel.pubNote:SetScript("OnEnterPressed", function(e) e:ClearFocus() end)
 
 	-- Officer Note
 	panel.offLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.offLabel)
+	FontManager:ApplyDefaultSlugToFontString(panel.offLabel)
 	panel.offLabel:SetPoint("TOPLEFT", panel.pubNote, "BOTTOMLEFT", -5, -8)
 	panel.offLabel:SetText((L and L.GUILD_INFO_OFFICER_NOTE) or "Officer Note")
 	panel.offLabel:SetTextColor(0.5, 1, 0.5)
@@ -1926,13 +1952,13 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 	panel.offNote:SetPoint("TOPLEFT", panel.offLabel, "BOTTOMLEFT", 5, -4)
 	panel.offNote:SetAutoFocus(false)
 	panel.offNote:SetMaxLetters(31)
-	ApplyDefaultSlugToFontString(panel.offNote)
+	FontManager:ApplyDefaultSlugToFontString(panel.offNote)
 	panel.offNote:SetScript("OnEscapePressed", function(e) e:ClearFocus() end)
 	panel.offNote:SetScript("OnEnterPressed", function(e) e:ClearFocus() end)
 
 	-- Nickname
 	panel.nickLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	ApplyDefaultSlugToFontString(panel.nickLabel)
+	FontManager:ApplyDefaultSlugToFontString(panel.nickLabel)
 	panel.nickLabel:SetPoint("TOPLEFT", panel.offNote, "BOTTOMLEFT", -5, -8)
 	panel.nickLabel:SetText((L and L.GUILD_INFO_NICKNAME) or "Nickname")
 	panel.nickLabel:SetTextColor(0.7, 0.7, 0.7)
@@ -1942,7 +1968,7 @@ function GuildFrame:CreateMemberInfoPanel_Legacy()
 	panel.nickBox:SetPoint("TOPLEFT", panel.nickLabel, "BOTTOMLEFT", 5, -4)
 	panel.nickBox:SetAutoFocus(false)
 	panel.nickBox:SetMaxLetters(32)
-	ApplyDefaultSlugToFontString(panel.nickBox)
+	FontManager:ApplyDefaultSlugToFontString(panel.nickBox)
 	panel.nickBox:SetScript("OnEscapePressed", function(e) e:ClearFocus() end)
 	panel.nickBox:SetScript("OnEnterPressed", function(e) e:ClearFocus() end)
 

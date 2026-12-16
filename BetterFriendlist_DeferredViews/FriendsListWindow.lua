@@ -1,10 +1,19 @@
 local _, namespace = ...
 local BFL = namespace.BFL
 local FriendsList = BFL:GetModule("FriendsList")
-local BUTTON_TYPE_GROUP_HEADER, Button_OnDragStart, Button_OnDragStop, CLASSIC_BUTTON_HEIGHT,
-	CLASSIC_COMPACT_BUTTON_HEIGHT, CLASSIC_MAX_BUTTONS,
-	GROUP_HEADER_TEXT_GAP, GetDB, GetGroupHeaderFontString, IsModernDropdown = BFL.DeferredViewsSources.FriendsListWindow()
+local bindings = BFL.DeferredViewsSources.FriendsListWindow()
 BFL.DeferredViewsSources.FriendsListWindow = nil
+
+local BUTTON_TYPE_GROUP_HEADER = bindings.buttonTypeGroupHeader
+local Button_OnDragStart = bindings.Button_OnDragStart
+local Button_OnDragStop = bindings.Button_OnDragStop
+local CLASSIC_BUTTON_HEIGHT = bindings.classicButtonHeight
+local CLASSIC_COMPACT_BUTTON_HEIGHT = bindings.classicCompactButtonHeight
+local CLASSIC_MAX_BUTTONS = bindings.classicMaxButtons
+local GROUP_HEADER_TEXT_GAP = bindings.groupHeaderTextGap
+local GetDB = bindings.GetDB
+local GetGroupHeaderFontString = bindings.GetGroupHeaderFontString
+local IsModernDropdown = bindings.IsModernDropdown
 
 local function Timer_UpdateSearchBoxWidth()
 	if BFL.FriendsList and BFL.FriendsList.UpdateSearchBoxWidth then

@@ -50,6 +50,19 @@ function BFL:LoadTableView()
 	return self:GetModule("TableView")
 end
 
+local function AttachFriendsWindowIntegrations(self, frame)
+	local onboarding = self:GetModule("AppearanceOnboarding")
+	if onboarding then onboarding:HookMainFrame() end
+	for _, name in ipairs({ "Compat_GlobalIgnoreList", "Compat_EnhanceQoL" }) do
+		local integration = self:GetModule(name)
+		if integration and integration.setupDone then integration:InitializeFriendsWindow(frame) end
+	end
+	local elvUI = self:GetModule("ElvUISkin")
+	if elvUI and elvUI:IsSkinEnabled() then elvUI:RegisterSkin() end
+	local ellesmereUI = self:GetModule("EllesmereUISkin")
+	if ellesmereUI and ellesmereUI.InitializeFriendsWindow then ellesmereUI:InitializeFriendsWindow(frame) end
+end
+
 local function CreateFriendsWindow(self)
 	if not self:LoadDeferredViews() then return end
 	local friendsUI = self:GetModule("FriendsUI")
@@ -68,16 +81,7 @@ local function CreateFriendsWindow(self)
 	self:InstallBetterFriendsFrameEscapeHandler()
 	frame:HookScript("OnShow", function() self:UpdatePortraitVisibility("OnShow") end)
 
-	local onboarding = self:GetModule("AppearanceOnboarding")
-	if onboarding then onboarding:HookMainFrame() end
-	for _, name in ipairs({ "Compat_GlobalIgnoreList", "Compat_EnhanceQoL" }) do
-		local integration = self:GetModule(name)
-		if integration and integration.setupDone then integration:InitializeFriendsWindow(frame) end
-	end
-	local elvUI = self:GetModule("ElvUISkin")
-	if elvUI and elvUI:IsSkinEnabled() then elvUI:RegisterSkin() end
-	local ellesmereUI = self:GetModule("EllesmereUISkin")
-	if ellesmereUI and ellesmereUI.InitializeFriendsWindow then ellesmereUI:InitializeFriendsWindow(frame) end
+	AttachFriendsWindowIntegrations(self, frame)
 	return frame
 end
 
@@ -116,6 +120,15 @@ function BFL:EnsureBroadcastFrame()
 	return broadcast
 end
 
+local function LoadViewCompanion(self, key)
+	if socialViewAddons[key] then
+		return self:LoadSocialView(key)
+	elseif key == "GuildFrame" then
+		return self:LoadDirectoryViews()
+	end
+	return self:LoadDeferredViews()
+end
+
 function BFL:EnsureDeferredView(owner, key)
 	if owner[key] then
 		return owner[key]
@@ -127,13 +140,7 @@ function BFL:EnsureDeferredView(owner, key)
 		owner.BFL_RetryRaidViewAfterCombat = true
 		return
 	end
-	if socialViewAddons[key] then
-		if not self:LoadSocialView(key) then return end
-	elseif key == "GuildFrame" then
-		if not self:LoadDirectoryViews() then return end
-	elseif not self:LoadDeferredViews() then
-		return
-	end
+	if not LoadViewCompanion(self, key) then return end
 	local view = CreateFrame("Frame", nil, owner, "BFLDeferred" .. key .. "Template")
 	if key == "RaidFrame" then
 		local raid = self:GetModule("RaidFrame")

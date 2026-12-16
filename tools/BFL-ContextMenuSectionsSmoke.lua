@@ -170,7 +170,7 @@ for _, backend in ipairs({ forever, classic, false }) do
 	env.AddGroupsToFriendMenu = context.execute(
 		between(read(repo, "BetterFriendlist.lua"), "local function BFL_IsOwnMenuContext(", "BFL.NativeMenuSources =")
 		.. between(source, "local function BFL_SafeFieldValue(", "local function BFL_BuildCopyNameHandler(")
-		.. between(source, "local function AddGroupsToFriendMenu(", "local function AddRecentAllyOptions(")
+		.. between(source, "local function AppendContactNoteActions(", "local function AddRecentAllyOptions(")
 		.. "\nreturn AddGroupsToFriendMenu", "Production nickname menu")
 	local function Open(menu, data, verified)
 		popup = nil

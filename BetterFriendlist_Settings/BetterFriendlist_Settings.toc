@@ -33,6 +33,9 @@ Modules\ProfileDialogs.lua
 Modules\TableSettings.lua [AllowLoadGameType mainline]
 Modules\SettingsPanel.lua
 Modules\SettingsTabs.lua
+Modules\GeneralSettingsTab.lua
+Modules\BrokerSettingsTab.lua
+Modules\FilterSortSettingsTab.lua
 Data\LegacySettingsCatalog.lua
 Modules\LegacySettingsSocialSamples.lua
 Modules\SettingsNewFlags.lua

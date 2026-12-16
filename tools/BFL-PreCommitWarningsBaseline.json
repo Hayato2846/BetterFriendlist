@@ -228,8 +228,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "Database.lua",
-      "Line": 1028,
-      "Signature": "DEBUG-PRINT|Database.lua|1028"
+      "Line": 1024,
+      "Signature": "DEBUG-PRINT|Database.lua|1024"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -654,14 +654,14 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "FriendsListRenderer.lua",
-      "Line": 1534,
-      "Signature": "DEBUG-PRINT|FriendsListRenderer.lua|1534"
+      "Line": 1559,
+      "Signature": "DEBUG-PRINT|FriendsListRenderer.lua|1559"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "FriendsListRenderer.lua",
-      "Line": 1593,
-      "Signature": "DEBUG-PRINT|FriendsListRenderer.lua|1593"
+      "Line": 1618,
+      "Signature": "DEBUG-PRINT|FriendsListRenderer.lua|1618"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -1086,8 +1086,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "ProfileTransfer.lua",
-      "Line": 518,
-      "Signature": "DEBUG-PRINT|ProfileTransfer.lua|518"
+      "Line": 526,
+      "Signature": "DEBUG-PRINT|ProfileTransfer.lua|526"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -2052,50 +2052,50 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 4136,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|4136"
+      "Line": 2845,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|2845"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 4137,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|4137"
+      "Line": 2846,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|2846"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 4139,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|4139"
+      "Line": 2848,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|2848"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 4140,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|4140"
+      "Line": 2849,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|2849"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 7495,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|7495"
+      "Line": 3011,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|3011"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 7502,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|7502"
+      "Line": 3018,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|3018"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 7523,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|7523"
+      "Line": 3039,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|3039"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsTabs.lua",
-      "Line": 7525,
-      "Signature": "DEBUG-PRINT|SettingsTabs.lua|7525"
+      "Line": 3041,
+      "Signature": "DEBUG-PRINT|SettingsTabs.lua|3041"
     },
     {
       "Type": "DEBUG-PRINT",

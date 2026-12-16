@@ -1,13 +1,42 @@
 local _, BFL = ...
 local FriendsList = BFL:GetModule("FriendsList")
-local AddGroupCollapseMenuItems, ApplyClientIcon, ApplyGroupHeaderText, ApplyModernGroupCollapseButton, BASE_FONT_SIZE,
-	BuildGroupHeaderMenuItems, BuildMultiAccountRowData, COMPACT_ROW_MINIMUM, CalculateFriendRowHeight, EMPTY_TABLE,
-	EnsureFontSet, EnsureGroupHeaderFont, FRIEND_ROW_LINE_GAP, FRIEND_ROW_VERTICAL_PADDING, FRIEND_TEXT_BASE_RIGHT_PADDING,
-	FriendButton_OnSizeChanged, GetDB, GetFavoriteIconLayout, GetFontManager, GetFriendControlSizes,
-	GetFriendControlTopOffset, GetFriendTextRightPadding, GetGroupHeaderFontString, GetGroups, GetMultiAccountLineHeight,
-	HasAssignedTexture, IsFontReady, L, MODERN_ROW_MINIMUM, SafeSetFont,
-	SetFriendStatusVisual, SetGroupHeaderArrowTexture, SetTravelPassButtonTextures, ShouldShowMultiAccountRow = BFL.DeferredViewsSources.FriendsList()
+local bindings = BFL.DeferredViewsSources.FriendsList()
 BFL.DeferredViewsSources.FriendsList = nil
+
+local AddGroupCollapseMenuItems = bindings.AddGroupCollapseMenuItems
+local ApplyClientIcon = bindings.ApplyClientIcon
+local ApplyGroupHeaderText = bindings.ApplyGroupHeaderText
+local ApplyModernGroupCollapseButton = bindings.ApplyModernGroupCollapseButton
+local BASE_FONT_SIZE = bindings.baseFontSize
+local BuildGroupHeaderMenuItems = bindings.BuildGroupHeaderMenuItems
+local BuildMultiAccountRowData = bindings.BuildMultiAccountRowData
+local COMPACT_ROW_MINIMUM = bindings.compactRowMinimum
+local CalculateFriendRowHeight = bindings.CalculateFriendRowHeight
+local EMPTY_TABLE = bindings.emptyTable
+local EnsureFontSet = bindings.EnsureFontSet
+local EnsureGroupHeaderFont = bindings.EnsureGroupHeaderFont
+local FRIEND_ROW_LINE_GAP = bindings.friendRowLineGap
+local FRIEND_ROW_VERTICAL_PADDING = bindings.friendRowVerticalPadding
+local FRIEND_TEXT_BASE_RIGHT_PADDING = bindings.friendTextBaseRightPadding
+local FriendButton_OnSizeChanged = bindings.FriendButton_OnSizeChanged
+local GetDB = bindings.GetDB
+local GetFavoriteIconLayout = bindings.GetFavoriteIconLayout
+local GetFontManager = bindings.GetFontManager
+local GetFriendControlSizes = bindings.GetFriendControlSizes
+local GetFriendControlTopOffset = bindings.GetFriendControlTopOffset
+local GetFriendTextRightPadding = bindings.GetFriendTextRightPadding
+local GetGroupHeaderFontString = bindings.GetGroupHeaderFontString
+local GetGroups = bindings.GetGroups
+local GetMultiAccountLineHeight = bindings.GetMultiAccountLineHeight
+local HasAssignedTexture = bindings.HasAssignedTexture
+local IsFontReady = bindings.IsFontReady
+local L = bindings.L
+local MODERN_ROW_MINIMUM = bindings.modernRowMinimum
+local SafeSetFont = bindings.SafeSetFont
+local SetFriendStatusVisual = bindings.SetFriendStatusVisual
+local SetGroupHeaderArrowTexture = bindings.SetGroupHeaderArrowTexture
+local SetTravelPassButtonTextures = bindings.SetTravelPassButtonTextures
+local ShouldShowMultiAccountRow = bindings.ShouldShowMultiAccountRow
 
 local renderer = {}
 
@@ -756,9 +785,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 		self.selectedButton = button
 	end
 
-	-- [Phase 5 Optimized] Static setup moved to InitFriendButton (friendInfo removed, using friendData)
-
-	-- PERFY OPTIMIZATION: Direct cache access (auto-refreshed at entry)
+	-- Settings were refreshed at entry. The row can use this snapshot until the next render.
 	local isCompactMode = self.settingsCache.compactMode or false
 	local showGameIcon = self.settingsCache.showGameIcon
 	if showGameIcon == nil then
@@ -811,8 +838,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 	-- status, game, and invite controls from one friend to the next.
 	local controlLaneHeight = math.max(1, math.min(iconBaseRowHeight, rowHeight))
 
-	-- OPTIMIZATION: Layout Caching (Phase 9.9)
-	-- Update layout if CompactMode changed OR font version changed OR row height changed
+	-- Compact mode, font changes and measured row height can each invalidate the anchors.
 	local infoDisabled = self.settingsCache.infoDisabled or false
 	local nameContentHeight = elementData and elementData._bflNameContentHeight or (nameSize + 2)
 	button.bflControlRowHeight = controlLaneHeight
@@ -1023,7 +1049,6 @@ function renderer.UpdateFriendButton(self, button, elementData)
 
 	if friend.type == "bnet" then
 		-- Battle.net friend
-		-- Feature: Flexible Name Format (Phase 15)
 		local displayName = friend.displayName or self:GetDisplayName(friend)
 
 		-- Set background color (Optimized Phase 4: State Check)
@@ -1122,7 +1147,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 			button.gameIcon:Hide()
 			button.gameIcon.BFLTitleIconRequestKey = nil
 			button.gameIcon.BFLTitleIconAppliedKey = nil
-			button.lastClientProgram = nil -- Reset state
+			button.lastClientProgram = nil -- The pooled row no longer displays this client.
 		end
 
 		local badgeCount
@@ -1188,7 +1213,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 
 				button.travelPassButton:Show()
 			else
-				button.lastInviteAtlas = nil -- Reset state
+				button.lastInviteAtlas = nil -- The next friend needs a fresh invite icon.
 				button.travelPassButton:Hide()
 			end
 		end
@@ -1256,7 +1281,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 		-- Text handled by optimized shared cache (Phase 21)
 	end -- end of if friend.type == "bnet"
 
-	-- OPTIMIZED: Use cached text generation (Phase 21)
+	-- Formatting belongs to the current friend; pooled rows only apply the result.
 	local line1Text, line2Text, line1BaseText, line1SuffixText = self:GetFormattedButtonText(friend)
 	line1BaseText = line1BaseText or line1Text
 	line1SuffixText = line1SuffixText or ""

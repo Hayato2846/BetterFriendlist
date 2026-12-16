@@ -4618,7 +4618,134 @@ function FriendsList:FinishRosterRefresh(ignoreVisibility)
 	end
 end
 
-function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Visibility Optimization:
+local function PrepareRosterSortKeys(self, friendsList, tableSnapshot, isChunkedUpdate, updateBudget)
+	local primarySort = self.sortMode or "status"
+	local secondarySort = self.secondarySort or "name"
+
+	local needGame = (primarySort == "game" or secondarySort == "game")
+	local needFaction = (primarySort == "faction" or secondarySort == "faction")
+	local needGuild = (primarySort == "guild" or secondarySort == "guild")
+	local needClass = (primarySort == "class" or secondarySort == "class")
+	local needRealm = (primarySort == "realm" or secondarySort == "realm")
+	local needZone = (primarySort == "zone" or secondarySort == "zone")
+
+	-- Select numeric key extractors once per roster, before comparing any rows.
+	local primaryKeyFn = sortNumericKey[primarySort] or sortNumericKey.status
+	local secondaryKeyFn = sortNumericKey[secondarySort] or sortNumericKey.name
+	local bnetFriendsByIndex = (not self.backgroundRoster and self.bnetFriendsByIndex) or {}
+	if isChunkedUpdate then
+		bnetFriendsByIndex = self.chunkedBNetIndexBuffer or {}
+		self.chunkedBNetIndexBuffer = bnetFriendsByIndex
+	end
+	wipe(bnetFriendsByIndex)
+
+	for index, friend in ipairs(friendsList) do
+		if tableSnapshot then tableSnapshot.records[index] = friend end
+		if friend.type == "bnet" and friend.index then
+			bnetFriendsByIndex[friend.index] = friend
+		end
+
+		friend._sort_status = CalculateStatusPriority(friend)
+
+		-- Share the displayed name with the renderer; Battle.net sorting uses the short BattleTag.
+		local displayName = self:GetDisplayName(friend, false) or "Unknown"
+		friend.displayName = displayName
+
+		local nameForSort = (friend.type == "bnet" and friend.battleTag) and friend.battleTag:match("([^#]+)")
+			or displayName
+		friend._sort_name = GetLocaleSortKey(nameForSort)
+		friend._sort_displayName = GetLocaleSortKey(displayName)
+		friend._sort_level = friend.level or 0
+		friend._sort_accountCount = friend.numGameAccounts or 0
+
+		if needGame then
+			friend._sort_game = CalculateGamePriority(friend)
+		else
+			friend._sort_game = nil
+		end
+
+		if needFaction then
+			friend._sort_faction = CalculateFactionPriority(friend)
+		else
+			friend._sort_faction = nil
+		end
+
+		if needGuild then
+			local gp, gName = CalculateGuildPriority(friend)
+			friend._sort_guildPriority = gp
+			friend._sort_guildName = GetLocaleSortKey(gName)
+		else
+			friend._sort_guildPriority = nil
+			friend._sort_guildName = nil
+		end
+
+		if needClass then
+			local cp, cName = CalculateClassPriority(friend)
+			friend._sort_classPriority = cp
+			friend._sort_className = GetLocaleSortKey(cName)
+		else
+			friend._sort_classPriority = nil
+			friend._sort_className = nil
+		end
+
+		if needRealm then
+			local rp, rName = CalculateRealmPriority(friend)
+			friend._sort_realmPriority = rp
+			friend._sort_realmName = GetLocaleSortKey(rName)
+		else
+			friend._sort_realmPriority = nil
+			friend._sort_realmName = nil
+		end
+
+		local isOnline = ((friend.type == "bnet" and friend.connected) or (friend.type == "wow" and friend.connected))
+		friend._sort_isOnline = isOnline
+
+		if needZone then
+			local zoneName = (friend.areaName or friend.area or "")
+			local hasZone = isOnline and zoneName ~= ""
+			friend._sort_hasZone = hasZone
+			friend._sort_zoneName = GetLocaleSortKey(zoneName)
+		else
+			friend._sort_hasZone = nil
+			friend._sort_zoneName = nil
+		end
+
+		friend._sort_activity = friend.lastOnlineTime or 0
+
+		friend._sort_primaryNumeric = primaryKeyFn(friend)
+		friend._sort_secondaryNumeric = secondaryKeyFn(friend)
+		YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
+	end
+	return bnetFriendsByIndex
+end
+
+local function PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tableSnapshot, numWoWFriends, ignoreVisibility, isChunkedUpdate, updateBudget, rebuildingProjection)
+	-- Keep the previous roster and index together until the next snapshot can
+	-- be published. A hidden frame can discard any earlier slice safely.
+	YieldChunkedFriendsListUpdatePhase(isChunkedUpdate, updateBudget, false)
+	if isChunkedUpdate then
+		self.chunkedFriendsListBuffer, self.friendsList = self.friendsList, friendsList
+		self.chunkedBNetIndexBuffer = not self.backgroundRoster and self.bnetFriendsByIndex or nil
+	end
+	self.backgroundRoster = nil
+	self.bnetFriendsByIndex = bnetFriendsByIndex
+	self:ApplyFilters()
+	self:ApplySort()
+	if isChunkedUpdate and (not rebuildingProjection or not GetFriendsListProfileTime
+		or GetFriendsListProfileTime() - updateBudget.batchStartedAt >= FRIENDS_LIST_UPDATE_TIME_BUDGET_MS) then
+		coroutine.yield(true)
+	end
+
+	-- A published roster and its indexes share one version. Renderers keep the previous version until this point.
+	BFL.FriendsListVersion = (BFL.FriendsListVersion or 0) + 1
+	if tableSnapshot then tableSnapshot.version = BFL.FriendsListVersion end
+	self.chunkedTableSnapshot = tableSnapshot or nil
+	self.wowFriendCount = numWoWFriends
+	self:RenderDisplay(ignoreVisibility)
+	self:FinishRosterRefresh(ignoreVisibility)
+end
+
+function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 	if not ignoreVisibility and not isChunkedUpdate and self:DeferRosterRefreshForOtherView() then return end
 	-- If the frame is hidden, we don't need to fetch data or rebuild the list.
 	-- Just mark it as dirty so it updates when shown.
@@ -4655,8 +4782,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	-- Update settings cache before processing
 	self:UpdateSettingsCache()
 
-	-- PHASE 9.6: Object Pooling Optimization. Chunked updates build into the previous
-	-- list buffer so the last complete display remains intact until the rebuild finishes.
+	-- A chunked collection writes into a separate roster until publication. Its worker may yield without exposing partial data.
 	local friendsList = self.friendsList
 	if isChunkedUpdate then
 		friendsList = self.chunkedFriendsListBuffer or {}
@@ -4674,7 +4800,6 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	local listIndex = 0
 	local tagChips = self.tagChips or BFL:GetModule("TagChips")
 
-	-- Helper to get next recycled object
 	local function GetNextFriendObject()
 		listIndex = listIndex + 1
 		local f = friendsList[listIndex]
@@ -4694,7 +4819,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	-- Sync groups first
 	self:SyncGroups()
 
-	-- Get Battle.net friends (Classic: May not be available)
+	-- Collect Battle.net friends first. Classic may have no Battle.net provider.
 	local bnetFriends = C_BattleNet
 		and C_BattleNet.GetFriendNumGameAccounts
 		and C_BattleNet.GetFriendAccountInfo
@@ -5101,7 +5226,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		self.bnetDataReady = true
 	end
 
-	-- Get WoW friends
+	-- Append character friends to the same candidate roster.
 	local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
 	if BFL:IsSecret(numWoWFriends) or type(numWoWFriends) ~= "number" or numWoWFriends < 0
 		or numWoWFriends >= math.huge or numWoWFriends % 1 ~= 0 then
@@ -5180,145 +5305,8 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		return
 	end
 
-	-- PERFY OPTIMIZATION: Pre-calculate sort keys for ALL friends
-	-- This prevents recalculation during the N*log(N) sort process (1000s of calls)
-	-- We always calculate ALL keys because primary/secondary sort can switch instantly
-
-	-- OPTIMIZATION (Phase 9.8): Selective Sort Key Calculation
-	-- Only calculate expensive keys if they are actually used for sorting
-	local primarySort = self.sortMode or "status"
-	local secondarySort = self.secondarySort or "name"
-
-	local needGame = (primarySort == "game" or secondarySort == "game")
-	local needFaction = (primarySort == "faction" or secondarySort == "faction")
-	local needGuild = (primarySort == "guild" or secondarySort == "guild")
-	local needClass = (primarySort == "class" or secondarySort == "class")
-	local needRealm = (primarySort == "realm" or secondarySort == "realm")
-	local needZone = (primarySort == "zone" or secondarySort == "zone")
-
-	-- PERFY OPTIMIZATION: Pre-resolve numeric key extractors for inline SortComparator
-	local primaryKeyFn = sortNumericKey[primarySort] or sortNumericKey.status
-	local secondaryKeyFn = sortNumericKey[secondarySort] or sortNumericKey.name
-	local bnetFriendsByIndex = (not self.backgroundRoster and self.bnetFriendsByIndex) or {}
-	if isChunkedUpdate then
-		bnetFriendsByIndex = self.chunkedBNetIndexBuffer or {}
-		self.chunkedBNetIndexBuffer = bnetFriendsByIndex
-	end
-	wipe(bnetFriendsByIndex)
-
-	for index, friend in ipairs(friendsList) do
-		if tableSnapshot then tableSnapshot.records[index] = friend end
-		if friend.type == "bnet" and friend.index then
-			bnetFriendsByIndex[friend.index] = friend
-		end
-
-		-- Status Priority (Always used)
-		friend._sort_status = CalculateStatusPriority(friend)
-
-		-- PERFY FIX: Calculate display name once to avoid duplicate GetDisplayName calls
-		local displayName = self:GetDisplayName(friend, false) or "Unknown"
-		friend.displayName = displayName
-
-		-- Reuse for sorting (forSorting=true uses BattleTag short form for BNet)
-		local nameForSort = (friend.type == "bnet" and friend.battleTag) and friend.battleTag:match("([^#]+)")
-			or displayName
-		friend._sort_name = GetLocaleSortKey(nameForSort)
-		friend._sort_displayName = GetLocaleSortKey(displayName)
-		friend._sort_level = friend.level or 0
-		friend._sort_accountCount = friend.numGameAccounts or 0
-
-		-- Game Priority (For game sort)
-		if needGame then
-			friend._sort_game = CalculateGamePriority(friend)
-		else
-			friend._sort_game = nil
-		end
-
-		-- Faction Priority (For faction sort)
-		if needFaction then
-			friend._sort_faction = CalculateFactionPriority(friend)
-		else
-			friend._sort_faction = nil
-		end
-
-		-- Guild Priority (For guild sort)
-		if needGuild then
-			local gp, gName = CalculateGuildPriority(friend)
-			friend._sort_guildPriority = gp
-			friend._sort_guildName = GetLocaleSortKey(gName)
-		else
-			friend._sort_guildPriority = nil
-			friend._sort_guildName = nil
-		end
-
-		-- Class Priority
-		if needClass then
-			local cp, cName = CalculateClassPriority(friend)
-			friend._sort_classPriority = cp
-			friend._sort_className = GetLocaleSortKey(cName)
-		else
-			friend._sort_classPriority = nil
-			friend._sort_className = nil
-		end
-
-		-- Realm Priority
-		if needRealm then
-			local rp, rName = CalculateRealmPriority(friend)
-			friend._sort_realmPriority = rp
-			friend._sort_realmName = GetLocaleSortKey(rName)
-		else
-			friend._sort_realmPriority = nil
-			friend._sort_realmName = nil
-		end
-
-		-- Zone Priority (Complex: Online+Zone > Online > Offline)
-		local isOnline = ((friend.type == "bnet" and friend.connected) or (friend.type == "wow" and friend.connected))
-		-- Needed for status checks anyway
-		friend._sort_isOnline = isOnline
-
-		if needZone then
-			local zoneName = (friend.areaName or friend.area or "")
-			local hasZone = isOnline and zoneName ~= ""
-			friend._sort_hasZone = hasZone
-			friend._sort_zoneName = GetLocaleSortKey(zoneName)
-		else
-			friend._sort_hasZone = nil
-			friend._sort_zoneName = nil
-		end
-
-		-- Activity sort key (uses last online time from API)
-		friend._sort_activity = friend.lastOnlineTime or 0
-
-		-- PERFY OPTIMIZATION: Pre-compute numeric sort keys for inline SortComparator
-		-- Eliminates 2 function calls per comparison during N*log(N) sort
-		friend._sort_primaryNumeric = primaryKeyFn(friend)
-		friend._sort_secondaryNumeric = secondaryKeyFn(friend)
-		YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
-	end
-
-	-- Keep the previous roster and index together until the next snapshot can
-	-- be published. A hidden frame can discard any earlier slice safely.
-	YieldChunkedFriendsListUpdatePhase(isChunkedUpdate, updateBudget, false)
-	if isChunkedUpdate then
-		self.chunkedFriendsListBuffer, self.friendsList = self.friendsList, friendsList
-		self.chunkedBNetIndexBuffer = not self.backgroundRoster and self.bnetFriendsByIndex or nil
-	end
-	self.backgroundRoster = nil
-	self.bnetFriendsByIndex = bnetFriendsByIndex
-	self:ApplyFilters()
-	self:ApplySort()
-	if isChunkedUpdate and (not rebuildingProjection or not GetFriendsListProfileTime
-		or GetFriendsListProfileTime() - updateBudget.batchStartedAt >= FRIENDS_LIST_UPDATE_TIME_BUDGET_MS) then
-		coroutine.yield(true)
-	end
-
-	-- Invalidate the display cache only after the completed roster is published.
-	BFL.FriendsListVersion = (BFL.FriendsListVersion or 0) + 1
-	if tableSnapshot then tableSnapshot.version = BFL.FriendsListVersion end
-	self.chunkedTableSnapshot = tableSnapshot or nil
-	self.wowFriendCount = numWoWFriends
-	self:RenderDisplay(ignoreVisibility)
-	self:FinishRosterRefresh(ignoreVisibility)
+	local bnetFriendsByIndex = PrepareRosterSortKeys(self, friendsList, tableSnapshot, isChunkedUpdate, updateBudget)
+	PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tableSnapshot, numWoWFriends, ignoreVisibility, isChunkedUpdate, updateBudget, rebuildingProjection)
 end
 
 -- Clear pending update flag (used by ForceRefreshFriendsList to prevent race conditions)
@@ -7870,29 +7858,87 @@ BFL.FriendsList = FriendsList
 
 BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.FriendsList = function()
-	return AddGroupCollapseMenuItems, ApplyClientIcon, ApplyGroupHeaderText, ApplyModernGroupCollapseButton, BASE_FONT_SIZE,
-		BuildGroupHeaderMenuItems, BuildMultiAccountRowData, COMPACT_ROW_MINIMUM, CalculateFriendRowHeight, EMPTY_TABLE,
-		EnsureFontSet, EnsureGroupHeaderFont, FRIEND_ROW_LINE_GAP, FRIEND_ROW_VERTICAL_PADDING, FRIEND_TEXT_BASE_RIGHT_PADDING,
-		FriendButton_OnSizeChanged, GetDB, GetFavoriteIconLayout, GetFontManager, GetFriendControlSizes,
-		GetFriendControlTopOffset, GetFriendTextRightPadding, GetGroupHeaderFontString, GetGroups, GetMultiAccountLineHeight,
-		HasAssignedTexture, IsFontReady, L, MODERN_ROW_MINIMUM, SafeSetFont,
-		SetFriendStatusVisual, SetGroupHeaderArrowTexture, SetTravelPassButtonTextures, ShouldShowMultiAccountRow
+	return {
+		AddGroupCollapseMenuItems = AddGroupCollapseMenuItems,
+		ApplyClientIcon = ApplyClientIcon,
+		ApplyGroupHeaderText = ApplyGroupHeaderText,
+		ApplyModernGroupCollapseButton = ApplyModernGroupCollapseButton,
+		baseFontSize = BASE_FONT_SIZE,
+		BuildGroupHeaderMenuItems = BuildGroupHeaderMenuItems,
+		BuildMultiAccountRowData = BuildMultiAccountRowData,
+		compactRowMinimum = COMPACT_ROW_MINIMUM,
+		CalculateFriendRowHeight = CalculateFriendRowHeight,
+		emptyTable = EMPTY_TABLE,
+		EnsureFontSet = EnsureFontSet,
+		EnsureGroupHeaderFont = EnsureGroupHeaderFont,
+		friendRowLineGap = FRIEND_ROW_LINE_GAP,
+		friendRowVerticalPadding = FRIEND_ROW_VERTICAL_PADDING,
+		friendTextBaseRightPadding = FRIEND_TEXT_BASE_RIGHT_PADDING,
+		FriendButton_OnSizeChanged = FriendButton_OnSizeChanged,
+		GetDB = GetDB,
+		GetFavoriteIconLayout = GetFavoriteIconLayout,
+		GetFontManager = GetFontManager,
+		GetFriendControlSizes = GetFriendControlSizes,
+		GetFriendControlTopOffset = GetFriendControlTopOffset,
+		GetFriendTextRightPadding = GetFriendTextRightPadding,
+		GetGroupHeaderFontString = GetGroupHeaderFontString,
+		GetGroups = GetGroups,
+		GetMultiAccountLineHeight = GetMultiAccountLineHeight,
+		HasAssignedTexture = HasAssignedTexture,
+		IsFontReady = IsFontReady,
+		L = L,
+		modernRowMinimum = MODERN_ROW_MINIMUM,
+		SafeSetFont = SafeSetFont,
+		SetFriendStatusVisual = SetFriendStatusVisual,
+		SetGroupHeaderArrowTexture = SetGroupHeaderArrowTexture,
+		SetTravelPassButtonTextures = SetTravelPassButtonTextures,
+		ShouldShowMultiAccountRow = ShouldShowMultiAccountRow,
+	}
 end
 
-BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.FriendsListWindow = function()
-	return BUTTON_TYPE_GROUP_HEADER, Button_OnDragStart, Button_OnDragStop, CLASSIC_BUTTON_HEIGHT,
-		CLASSIC_COMPACT_BUTTON_HEIGHT, CLASSIC_MAX_BUTTONS,
-		GROUP_HEADER_TEXT_GAP, GetDB, GetGroupHeaderFontString, IsModernDropdown
+	return {
+		buttonTypeGroupHeader = BUTTON_TYPE_GROUP_HEADER,
+		Button_OnDragStart = Button_OnDragStart,
+		Button_OnDragStop = Button_OnDragStop,
+		classicButtonHeight = CLASSIC_BUTTON_HEIGHT,
+		classicCompactButtonHeight = CLASSIC_COMPACT_BUTTON_HEIGHT,
+		classicMaxButtons = CLASSIC_MAX_BUTTONS,
+		groupHeaderTextGap = GROUP_HEADER_TEXT_GAP,
+		GetDB = GetDB,
+		GetGroupHeaderFontString = GetGroupHeaderFontString,
+		IsModernDropdown = IsModernDropdown,
+	}
 end
 
 BFL.DeferredViewsSources.FriendsListPresentation = function()
-	return BASE_FONT_SIZE, BUTTON_TYPE_DIVIDER, BUTTON_TYPE_FRIEND, BUTTON_TYPE_GROUP_HEADER,
-		BUTTON_TYPE_INVITE, BUTTON_TYPE_INVITE_HEADER, BUTTON_TYPE_SEARCH, Button_OnDragStart,
-		Button_OnDragStop, CLASSIC_BUTTON_HEIGHT, CLASSIC_COMPACT_BUTTON_HEIGHT, CollectAdditionalGameAccounts,
-		CompareElementData, FormatColorCode, FriendButton_OnSizeChanged, GetClassFileForFriend,
-		GetColoredLevelText, GetDB, GetFilterSortRegistry, GetFriendUID, GetItemHeight, HasTokenCaseInsensitive,
-		L, ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow
+	return {
+		baseFontSize = BASE_FONT_SIZE,
+		buttonTypeDivider = BUTTON_TYPE_DIVIDER,
+		buttonTypeFriend = BUTTON_TYPE_FRIEND,
+		buttonTypeGroupHeader = BUTTON_TYPE_GROUP_HEADER,
+		buttonTypeInvite = BUTTON_TYPE_INVITE,
+		buttonTypeInviteHeader = BUTTON_TYPE_INVITE_HEADER,
+		buttonTypeSearch = BUTTON_TYPE_SEARCH,
+		Button_OnDragStart = Button_OnDragStart,
+		Button_OnDragStop = Button_OnDragStop,
+		classicButtonHeight = CLASSIC_BUTTON_HEIGHT,
+		classicCompactButtonHeight = CLASSIC_COMPACT_BUTTON_HEIGHT,
+		CollectAdditionalGameAccounts = CollectAdditionalGameAccounts,
+		CompareElementData = CompareElementData,
+		FormatColorCode = FormatColorCode,
+		FriendButton_OnSizeChanged = FriendButton_OnSizeChanged,
+		GetClassFileForFriend = GetClassFileForFriend,
+		GetColoredLevelText = GetColoredLevelText,
+		GetDB = GetDB,
+		GetFilterSortRegistry = GetFilterSortRegistry,
+		GetFriendUID = GetFriendUID,
+		GetItemHeight = GetItemHeight,
+		HasTokenCaseInsensitive = HasTokenCaseInsensitive,
+		L = L,
+		ReplaceTokenCaseInsensitive = ReplaceTokenCaseInsensitive,
+		ShouldShowMultiAccountRow = ShouldShowMultiAccountRow,
+	}
 end
 
 function FriendsList:CreateSettingsSampleContext(parent)

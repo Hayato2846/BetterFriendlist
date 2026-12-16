@@ -1930,14 +1930,14 @@ function BFL:LoadOnDemandAddOn(name)
 	if not loaded then
 		return false, reason
 	end
+	-- Take this addon's registrations before calling their lifecycle hooks.
+	-- A hook can load a different companion and register more modules.
 	local modules = self.lateModules
 	self.lateModules = nil
-	for _, module in ipairs(modules or {}) do
-		if module.Initialize then
-			module:Initialize()
-		end
-		if self.playerLoggedIn and module.OnPlayerLogin then
-			module:OnPlayerLogin()
+	if modules then
+		for _, module in ipairs(modules) do
+			if module.Initialize then module:Initialize() end
+			if self.playerLoggedIn and module.OnPlayerLogin then module:OnPlayerLogin() end
 		end
 	end
 	for _, callback in ipairs(self.onDemandLoadCallbacks) do

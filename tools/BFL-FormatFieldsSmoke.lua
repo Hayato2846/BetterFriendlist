@@ -12,6 +12,7 @@ local function Load(file) return assert(loadfile(root .. "/" .. file, "t", env))
 Load("Locales/enUS.lua")
 Load("Modules/Settings.lua")
 Load("BetterFriendlist_Settings/Modules/SettingsTabs.lua")
+Load("BetterFriendlist_Settings/Modules/GeneralSettingsTab.lua")
 local settings = BFL.modules.Settings
 local function check(value, message) checks = checks + 1; assert(value, message) end
 for _, locale in ipairs({ "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR", "ruRU", "koKR", "zhCN", "zhTW" }) do

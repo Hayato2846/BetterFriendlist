@@ -734,6 +734,31 @@ local function BFL_AddGroupMembershipButtons(groupsButton, friendUID, usePrivate
 	end
 end
 
+local function AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID, displayName, contextName, battleTag)
+	if ContactMemory and ContactMemory.IsEnabled and ContactMemory:IsEnabled() then
+		local contactKey = friendData and ContactMemory:ResolveContactKeyFromFriend(friendData)
+			or ContactMemory:ResolveContactKeyFromContext(contextData)
+			or ContactMemory:ResolveContactKeyFromFriend(friendUID)
+		if contactKey then
+			ContactMemory:UpsertContact("friend-menu", {
+				key = contactKey,
+				displayName = displayName,
+				battleTag = battleTag,
+				normalizedName = friendData and friendData.name or contextName,
+			})
+			ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, function()
+				BFL:ForceRefreshFriendsList()
+			end)
+		end
+	end
+end
+
+local function FindCachedBNetContact(friends, accountID)
+	for _, friend in ipairs(friends) do
+		if friend.type == "bnet" and friend.bnetAccountID == accountID then return friend end
+	end
+end
+
 local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifiedFriend, isBNetMenu)
 	if not contextData or not rootDescription or not rootDescription.CreateButton then
 		return
@@ -963,13 +988,9 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	local FriendTags = BFL:GetModule("FriendTags")
 	local tagFriendData
 	if hasBFLFriend and FriendTags then
-		if not friendData and bnetIDAccount and FriendsList and FriendsList:GetFriendsForBackground() then
-			for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
-				if f.type == "bnet" and f.bnetAccountID == bnetIDAccount then
-					friendData = f
-					break
-				end
-			end
+		if not friendData and bnetIDAccount and FriendsList then
+			local roster = FriendsList:GetFriendsForBackground()
+			if roster then friendData = FindCachedBNetContact(roster, bnetIDAccount) end
 		end
 
 		tagFriendData = friendData or {
@@ -992,21 +1013,9 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 		})
 	end
 	local ContactMemory = BFL:GetModule("ContactMemory")
-	if hasBFLFriend and ContactMemory and ContactMemory.IsEnabled and ContactMemory:IsEnabled() then
-		local contactKey = friendData and ContactMemory:ResolveContactKeyFromFriend(friendData)
-			or ContactMemory:ResolveContactKeyFromContext(contextData)
-			or ContactMemory:ResolveContactKeyFromFriend(friendUID)
-		if contactKey then
-			ContactMemory:UpsertContact("friend-menu", {
-				key = contactKey,
-				displayName = menuDisplayName or contextName or battleTag,
-				battleTag = battleTag,
-				normalizedName = friendData and friendData.name or contextName,
-			})
-			ContactMemory:PopulateMenu(rootDescription, contactKey, menuDisplayName or contextName or battleTag, function()
-				BFL:ForceRefreshFriendsList()
-			end)
-		end
+	if hasBFLFriend then
+		AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID,
+			menuDisplayName or contextName or battleTag, contextName, battleTag)
 	end
 
 	if hasBFLFriend and FriendTags and tagFriendData then
@@ -1022,13 +1031,9 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	end
 
 	if bnetIDAccount and hasBFLFriend then
-		if not friendData and FriendsList and FriendsList:GetFriendsForBackground() then
-			for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
-				if f.type == "bnet" and f.bnetAccountID == bnetIDAccount then
-					friendData = f
-					break
-				end
-			end
+		if not friendData and FriendsList then
+			local roster = FriendsList:GetFriendsForBackground()
+			if roster then friendData = FindCachedBNetContact(roster, bnetIDAccount) end
 		end
 
 		if friendData and friendData.gameAccounts and #friendData.gameAccounts > 1 then
