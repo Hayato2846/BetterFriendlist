@@ -349,22 +349,16 @@ function Gamepad:GetRaidActionSelection()
 	then return end
 	local raid = BFL:GetModule("RaidFrame")
 	local unit, index, name = raid:GetRaidMenuUnit(selected.button)
-	if unit and name == selected.raidMember then return selected, unit, index end
+	if unit and name == selected.raidMember then return selected, unit, index, name end
 end
 
 function Gamepad:CreateRaidMenuButton()
-	if not RaidGroupButton_OpenMenu and C_AddOns and C_AddOns.LoadAddOn then
-		pcall(C_AddOns.LoadAddOn, "Blizzard_RaidUI")
-	end
-	if type(RaidGroupButton_OpenMenu) ~= "function" or not RegisterStateDriver then return end
+	if not RegisterStateDriver then return end
 	local button = CreateFrame("Button", "BetterFriendlistGamepadRaidMenuButton", UIParent,
 		"SecureActionButtonTemplate,SecureHandlerStateTemplate")
 	button:EnableMouse(false)
 	button:RegisterForClicks("RightButtonUp")
 	button:SetAttribute("useOnKeyDown", false)
-	-- A secure hardware click calls Blizzard's own RAID menu function. This
-	-- button stays visible as its owner even if the native raid panel is closed.
-	button:SetAttribute("menu-function", RaidGroupButton_OpenMenu)
 	button:SetAttribute("_onstate-combat", [[
 		if newstate == "combat" then
 			self:ClearBindings()
@@ -373,15 +367,26 @@ function Gamepad:CreateRaidMenuButton()
 	]])
 	RegisterStateDriver(button, "combat", "[combat] combat; nocombat")
 	button:SetScript("PreClick", function(owner)
-		local selected, unit = self:GetRaidActionSelection()
-		if self.raidBinding and selected == self.raidBinding and unit == owner.unit then
-			self.raidMenuOpening = selected
-		else
-			-- The native function requires a name. Cancel before using a stale raid token.
-			owner.name = nil
-			self.raidMenuOpening = nil
+		if InCombatLockdown() then return end
+		local selected, unit, index, name = self:GetRaidActionSelection()
+		local target
+		if selected and selected == self.raidBinding and unit == owner:GetAttribute("unit") then
+			target = BFL:GetModule("RaidFrame"):GetNativeRaidMenuTarget(unit, index, name, true)
 		end
+		owner:SetAttribute("clickbutton2", target)
+		owner:SetAttribute("type2", target and "click" or nil)
+		self.raidMenuOpening = target and selected or nil
 		self:QueueActionUpdate()
+	end)
+	button:SetScript("PostClick", function()
+		local bookmark = self.raidMenuOpening
+		self.raidMenuOpening = nil
+		if not bookmark then return end
+		-- PreClick checked that no other menu was open before the controller action.
+		local menu = GetOpenNativeMenu()
+		if not BFL:IsSecret(menu) and menu then
+			self.watchedMenu, self.menuBookmark, self.raidMenu = menu, bookmark, menu
+		end
 	end)
 	button:Hide()
 	self.raidMenuButton = button
@@ -390,15 +395,13 @@ end
 
 function Gamepad:UpdateRaidMenuBinding()
 	if InCombatLockdown() then return end
-	local selected, unit, index = self:GetRaidActionSelection()
+	local selected, unit = self:GetRaidActionSelection()
 	local button = self.raidMenuButton
 	if selected then button = button or self:CreateRaidMenuButton() end
 	if not button then return end
 	if selected and BFL:GetModule("RaidFrame"):PositionSecureProxyForButton(button, selected.button) then
-		if self.raidBinding ~= selected or button.unit ~= unit or button.name ~= selected.raidMember then
-			button.id, button.name, button.unit = index, selected.raidMember, unit
+		if self.raidBinding ~= selected or button:GetAttribute("unit") ~= unit then
 			button:SetAttribute("unit", unit)
-			button:SetAttribute("type2", "menu")
 			button:Show()
 			SetOverrideBindingClick(button, true, GAMEPAD_FACE_BOTTOM, button:GetName(), "RightButton")
 			self.raidBinding = selected
@@ -407,9 +410,9 @@ function Gamepad:UpdateRaidMenuBinding()
 		ClearOverrideBindings(button)
 		self.raidBinding = nil
 		button:SetAttribute("type2", nil)
+		button:SetAttribute("clickbutton2", nil)
 		if not self.raidMenu then
 			button:Hide()
-			button.id, button.name, button.unit = nil, nil, nil
 			button:SetAttribute("unit", nil)
 		end
 	end
@@ -1133,12 +1136,7 @@ function Gamepad:ApplyEnabled(enabled)
 		EventRegistry:RegisterCallback("ChatFrame.OnEditBoxFocusLost", function() self:QueueActionUpdate() end, self)
 		EventRegistry:RegisterCallback(MENU_SHOWN, function(_, menu)
 			self:QueueActionUpdate()
-			if not self:IsActive() or BFL:IsSecret(menu) or not menu or not menu.GetOwnerRegion then return end
-			local owner = menu:GetOwnerRegion()
-			if self.raidMenuOpening and not BFL:IsSecret(owner) and owner == self.raidMenuButton then
-				self.watchedMenu, self.menuBookmark, self.raidMenu = menu, self.raidMenuOpening, menu
-				self.raidMenuOpening = nil
-			elseif self:OwnsMenu(menu) and not self.raidMenu then
+			if self:IsActive() and not self.raidMenuOpening and not self.raidMenu and self:OwnsMenu(menu) then
 				self.watchedMenu, self.menuBookmark = menu, self.rootSelection
 			end
 		end, self)

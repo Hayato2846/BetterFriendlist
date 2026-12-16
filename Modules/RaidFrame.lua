@@ -304,6 +304,7 @@ local function EnsureRaidAssignmentTooltip(button, texture, storageKey)
 	hitBox:EnableMouse(true); if hitBox.SetPassThroughButtons then hitBox:SetPassThroughButtons("LeftButton", "RightButton", "Button3", "Button4", "Button5") end
 	hitBox:SetFrameLevel(button:GetFrameLevel() + 3)
 	hitBox:SetScript("OnEnter", function(frame)
+		RaidFrame:ShowSecureProxyForButton(button)
 		if not frame.tooltipText then
 			return
 		end
@@ -311,8 +312,9 @@ local function EnsureRaidAssignmentTooltip(button, texture, storageKey)
 		GameTooltip_AddNormalLine(GameTooltip, frame.tooltipText)
 		GameTooltip:Show()
 	end)
-	hitBox:SetScript("OnLeave", function()
-		GameTooltip:Hide()
+	hitBox:SetScript("OnLeave", function(frame)
+		if GameTooltip:GetOwner() == frame then GameTooltip:Hide() end
+		RaidFrame:QueueHoveredSecureProxyRefresh()
 	end)
 	hitBox:Hide()
 	button[storageKey] = hitBox
@@ -434,6 +436,7 @@ local RAID_SHORTCUT_BUTTON_IDS = {
 	LeftButton = 1,
 	RightButton = 2,
 	Button3 = 3,
+	MiddleButton = 3,
 	Button4 = 4,
 	Button5 = 5,
 }
@@ -740,22 +743,19 @@ function BetterRaidFrame_ConvertToRaidButton_OnClick(self)
 end
 
 function RaidFrame:RegisterEvents()
-	-- Raid roster events
-	BFL:RegisterEventCallback("RAID_ROSTER_UPDATE", function(...)
-		RaidFrame:OnRaidRosterUpdate(...)
-	end, 50)
-
-	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", function(...)
+	local function OnRosterIdentityChanged()
+		RaidFrame.secureProxyRosterDirty = true
 		RaidFrame:HideSecureProxy()
-		RaidFrame:OnRaidRosterUpdate(...)
-	end, 50)
+		RaidFrame:OnRaidRosterUpdate()
+	end
+	BFL:RegisterEventCallback("RAID_ROSTER_UPDATE", OnRosterIdentityChanged, 50)
+	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", OnRosterIdentityChanged, 50)
 
 	-- Unit identity can arrive without another roster update.
 	BFL:RegisterEventCallback("UNIT_NAME_UPDATE", function(unit)
 		if BFL:IsSecret(unit) or type(unit) ~= "string" or RaidFrame.mockEnabled or not IsInGroup() then return end
 		if unit == "player" or unit:match("^raid%d+$") or unit:match("^party%d+$") then
-			RaidFrame:HideSecureProxy()
-			RaidFrame:OnRaidRosterUpdate()
+			OnRosterIdentityChanged()
 		end
 	end, 50)
 
@@ -836,6 +836,20 @@ function RaidFrame:RegisterEvents()
 	end, 50)
 	BFL:RegisterEventCallback("PLAYER_REGEN_ENABLED", function()
 		RaidFrame:UpdateConvertButton()
+		if RaidFrame.PrepareNativeRaidMenuView then
+			if IsRaidFrameVisible() then
+				RaidFrame:PrepareNativeRaidMenuView()
+			else
+				RaidFrame:HideNativeRaidMenuView()
+			end
+			RaidFrame:RefreshHoveredSecureProxy()
+		end
+	end, 50)
+
+	BFL:RegisterEventCallback("MODIFIER_STATE_CHANGED", function()
+		if RaidFrame.SecureProxy and RaidFrame.SecureProxy.visualButton and not InCombatLockdown() then
+			RaidFrame:UpdateSecureProxyMouseButtons(RaidFrame.SecureProxy)
+		end
 	end, 50)
 end
 
@@ -1321,6 +1335,7 @@ end
 function RaidFrame:OnGroupLeft(...)
 	-- Clear member list
 	self:HideSecureProxy()
+	if self.HideNativeRaidMenuView then self:HideNativeRaidMenuView() end
 	wipe(self.raidMembers)
 	wipe(self.displayList)
 	self.selectedMember = nil
@@ -1510,29 +1525,33 @@ SlashCmdList.BFLRAIDFRAME = RunMockCommand
 function RaidFrame:RefreshRosterView()
 	self.displayMainTankAndAssist = self:ShouldDisplayMainTankAndAssist()
 	self:UpdateRaidMembers()
+	self:PrepareNativeRaidMenuView()
 	self:BuildDisplayList()
 	self:UpdateControlPanel()
 	self:UpdateGroupLayout()
 	self:UpdateConvertButton()
+	self.secureProxyRosterDirty = nil
 	needsRenderOnShow = false
 	return true
 end
 
 function RaidFrame:HideSecureProxy()
+	if self.secureProxyRefreshTimer then
+		self.secureProxyRefreshTimer:Cancel()
+		self.secureProxyRefreshTimer = nil
+	end
 	local proxy = self.SecureProxy
-	local visualButton = proxy and proxy.visualButton
-	if not visualButton then return end
+	if not proxy or not proxy.visualButton then return end
 	proxy.visualButton = nil
 	proxy.unit = nil
-	proxy.name = nil
-	proxy.id = nil
+	proxy.rosterName = nil
 	proxy.groupIndex = nil
 	proxy.slotIndex = nil
-	if visualButton.Highlight then visualButton.Highlight:Hide() end
-	if GameTooltip and GameTooltip:GetOwner() == proxy then GameTooltip:Hide() end
 	if not InCombatLockdown() then
 		proxy:Hide()
 		proxy:ClearAllPoints()
+		proxy:SetAttribute("unit", nil)
+		proxy:SetAttribute("type2", nil)
 		proxy:SetAttribute("clickbutton2", nil)
 	end
 end

@@ -1092,8 +1092,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidFrame.lua",
-      "Line": 580,
-      "Signature": "DEBUG-PRINT|RaidFrame.lua|580"
+      "Line": 583,
+      "Signature": "DEBUG-PRINT|RaidFrame.lua|583"
     },
     {
       "Type": "DEBUG-PRINT",

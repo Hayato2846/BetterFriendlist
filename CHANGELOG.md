@@ -93,6 +93,13 @@ See Raider.IO and Warcraft Logs details again when you hover a friend in Modern 
 #### Fixed
 - **Friend Tooltip** - Restored Raider.IO and Archon Tooltip support in Modern and Table. With the corresponding addons installed, the tooltip shows Mythic+ scores, best runs and timed runs, plus raid progress, kill totals and available parses by specialization.
 
+## [3.2.2]        - 2026-12-07
+
+### All WoW Versions
+
+#### Fixed
+- **Raid Menu and Shortcuts** - Fixed broken raid right-clicks and shortcuts, including Set Main Tank and Set Main Assist. Blizzard's raid menu opens again over names, role icons, and rank icons.
+
 ## [3.2.1]        - 2026-12-03
 
 See which Forever rulesets your friends are playing on, including when their Battle.net status is in Chinese or Korean.
@@ -264,22 +271,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Battle.net Party Invites** - The invite button works when WoW provides realm information without a numeric realm ID.
-
----
-
-## [3.1.5]        - 2026-11-21
-
-### All WoW Versions
-
-#### Fixed
-- **Remove Friend** - Character friends can be removed from the right-click menu using Blizzard's confirmation dialog.
-- **Friend Notes** - Editing a character friend's note no longer shows an erroneous player-not-found message.
-- **Friends List** - Newly added character friends and accepted friend requests appear sooner once the game delivers their details.
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Modern Raid Tab** - Online raid and party members have class-colored row backgrounds again.
 
 ---
 
