@@ -53,7 +53,7 @@ env.BNRequestInviteFriend = function(id) calls[#calls + 1] = { kind = "request",
 env.HelpTip = { Acknowledge = function() end }
 env.FriendsFrame = {}
 env.C_PartyInfo.IsPartyFull = function() return false end
-local nativeFriends = read(native, "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
+local nativeFriends = read(AddOns(native), "Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
 local nativeWrapper = run(between(nativeFriends, "function FriendsFrame_InviteOrRequestToJoin(", "function FriendsFrame_BattlenetInviteByIndex(")
 	.. "\nreturn FriendsFrame_InviteOrRequestToJoin", "native invite versus Request Join dispatch")
 env.FriendsFrame_InviteOrRequestToJoin = nativeWrapper

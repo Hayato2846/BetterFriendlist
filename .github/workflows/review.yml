@@ -37,13 +37,15 @@ jobs:
           sudo apt-get install -y lua5.4
 
       - name: Test smoke runner failure handling
-        run: python -m unittest discover -s tools/tests -p 'test_smoke_runner.py' -v
+        run: |
+          python -m unittest discover -s tools/tests -p 'test_smoke_runner.py' -v
+          python -m unittest discover -s tools/tests -p 'test_bigwigs_sources.py' -v
 
       - name: Cache pinned Blizzard UI sources
         uses: actions/cache@v4
         with:
           path: ${{ env.BFL_REFERENCES_ROOT }}
-          key: bfl-smoke-ui-${{ runner.os }}-${{ hashFiles('tools/BFL-SmokeTests.json') }}
+          key: bfl-smoke-bigwigs-${{ runner.os }}-${{ hashFiles('tools/BFL-SmokeTests.json', 'tools/bfl_smoke.py', 'tools/bfl_wow_source.py') }}
 
       - name: Prepare pinned Blizzard UI sources
         run: python tools/bfl_smoke.py prepare-references --reference-root "$BFL_REFERENCES_ROOT"

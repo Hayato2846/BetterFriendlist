@@ -2,8 +2,9 @@
 -- Run Core's event and redirect handlers with Blizzard's Classic Guild shortcut.
 -- The client owns protected panel operations and CVar persistence in live play.
 local repo, source = assert(arg[1]), assert(arg[2])
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local function native(path, pattern)
-	local f = assert(io.open(source .. "/Interface/AddOns/" .. path, "r"))
+	local f = assert(io.open(AddOns(source) .. "/" .. path, "r"))
 	local text = f:read("*a")
 	f:close()
 	return assert(text:match(pattern), path)

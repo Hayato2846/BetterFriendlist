@@ -8,7 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+
+from bfl_wow_source import BUILD, SHA, UPSTREAM, addons_tree, checkout_path, commit_build, reference_root
 
 
 class SmokeError(Exception):
@@ -25,7 +28,7 @@ def load_manifest(repo):
     if not required_sources <= set(sources) or set(sources) - supported_sources:
         raise SmokeError("Manifest must pin live, forever and classic sources; only supported Classic flavors may be added")
     for name, source in sources.items():
-        if not re.fullmatch(r"[0-9a-f]{40}", source["revision"]):
+        if not SHA.fullmatch(source["revision"]):
             raise SmokeError(f"{name}: expected a full source commit SHA")
     files = []
     allowed = {"{repo}", "{references}"} | {"{" + name + "}" for name in sources}
@@ -57,11 +60,7 @@ def source_names(test, sources):
 def default_references(repo):
     if os.environ.get("BFL_REFERENCES_ROOT"):
         return Path(os.environ["BFL_REFERENCES_ROOT"]).resolve()
-    for parent in repo.parents:
-        candidate = parent / "references"
-        if candidate.is_dir():
-            return candidate
-    raise SmokeError("WoW references not found. Set -ReferenceRoot or BFL_REFERENCES_ROOT.")
+    return reference_root(repo)
 
 
 def git(root, *args):
@@ -78,37 +77,50 @@ def prepare_references(manifest, root):
     """Provision a dedicated CI directory; never reset an existing local checkout."""
     root.mkdir(parents=True, exist_ok=True)
     for flavor, source in manifest["sources"].items():
-        target = root / f"wow-ui-source-{flavor}"
-        if target.exists():
-            if git(target, "rev-parse", "HEAD") != source["revision"]:
-                raise SmokeError(f"{target} is not at the pinned revision; use a fresh reference directory")
-            if git(target, "status", "--porcelain", "--untracked-files=all"):
-                raise SmokeError(f"{target} has local changes; refusing to replace them")
+        target = checkout_path(root, flavor)
+        if not target.exists():
+            with tempfile.TemporaryDirectory(prefix=f".{flavor}-", dir=root) as temporary:
+                staged = Path(temporary) / "checkout"
+                staged.mkdir()
+                git(staged, "init")
+                git(staged, "remote", "add", "origin", UPSTREAM)
+                git(staged, "config", "core.autocrlf", "false")
+                git(staged, "config", "core.longpaths", "true")
+                git(staged, "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", source["revision"])
+                addons = addons_tree(git, staged, "FETCH_HEAD")
+                git(staged, "sparse-checkout", "set", "--cone", addons)
+                git(staged, "checkout", "--detach", "FETCH_HEAD")
+                verify_pin(staged, source)
+                staged.rename(target)
         else:
-            target.mkdir()
-            git(target, "init")
-            git(target, "remote", "add", "origin", source["repository"])
-            git(target, "config", "core.autocrlf", "false")
-            git(target, "sparse-checkout", "init", "--cone")
-            git(target, "sparse-checkout", "set", "Interface/AddOns")
-            git(target, "fetch", "--depth=1", "--filter=blob:none", "origin", source["revision"])
-            git(target, "checkout", "--detach", "FETCH_HEAD")
-        version = (target / "version.txt").read_text(encoding="utf-8-sig").strip()
-        if version != source["version"]:
-            raise SmokeError(f"{flavor}: pinned build mismatch: {version} != {source['version']}")
-        print(f"[OK] {flavor}: {source['revision']} ({version})", flush=True)
+            verify_pin(target, source)
+        print(f"[OK] {flavor}: {source['revision']} ({source['version']})", flush=True)
+
+
+def verify_pin(target, source):
+    if not (target / ".git").exists() or git(target, "remote", "get-url", "origin") != UPSTREAM:
+        raise SmokeError(f"{target} is not a BigWigsMods checkout; use a fresh reference directory")
+    if git(target, "rev-parse", "HEAD") != source["revision"]:
+        raise SmokeError(f"{target} is not at the pinned revision; use a fresh reference directory")
+    if git(target, "status", "--porcelain", "--untracked-files=all"):
+        raise SmokeError(f"{target} has local changes; refusing to replace them")
+    version = commit_build(git, target, "HEAD")
+    if version != source["version"]:
+        raise SmokeError(f"{target}: pinned build mismatch: {version} != {source['version']}")
+    if not (target / addons_tree(git, target, "HEAD")).is_dir():
+        raise SmokeError(f"{target}: pinned AddOns tree is missing from the checkout")
 
 
 def text_output(value):
     return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else (value or "")
 
 
-def run_process(command, repo, timeout):
+def run_process(command, repo, timeout, environment):
     start = time.monotonic()
     try:
         process = subprocess.run(
             command, cwd=repo, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=timeout, check=False,
+            errors="replace", timeout=timeout, check=False, env=environment,
         )
         status = "PASS" if process.returncode == 0 else "FAIL"
         output = process.stdout + process.stderr
@@ -152,21 +164,31 @@ def run_tests(options, manifest):
     needed = set().union(*(source_names(test, manifest["sources"]) for test in tests))
     tokens = {"{repo}": str(options.repo)}
     references = {}
+    environment = os.environ.copy()
     if needed:
         root = options.reference_root or default_references(options.repo)
         tokens["{references}"] = str(root)
         for name in sorted(needed):
-            path = root / f"wow-ui-source-{name}"
-            if not (path / "Interface/AddOns").is_dir() or not (path / "version.txt").is_file():
+            path = checkout_path(root, name)
+            if not (path / ".git").exists():
                 raise SmokeError(f"Missing {name} WoW source at {path}. Set -ReferenceRoot or prepare CI references.")
+            revision = git(path, "rev-parse", "HEAD")
+            addons = addons_tree(git, path, revision)
+            if not (path / addons).is_dir():
+                raise SmokeError(f"Missing {name} WoW AddOns tree at {path / addons}.")
+            version_file = path / "version.txt"
+            version = (version_file.read_text(encoding="utf-8-sig").strip() if version_file.is_file()
+                       else commit_build(git, path, revision))
+            if not BUILD.fullmatch(version):
+                raise SmokeError(f"Invalid {name} WoW build at {path}: {version!r}")
             tokens["{" + name + "}"] = str(path)
-            references[name] = {"path": str(path), "revision": git(path, "rev-parse", "HEAD"),
-                                "version": (path / "version.txt").read_text(encoding="utf-8-sig").strip()}
+            environment[f"BFL_WOW_BUILD_{name.upper()}"] = version
+            references[name] = {"path": str(path), "revision": revision, "version": version, "addonsPath": addons}
             print(f"[BFL] {name}: {references[name]['revision']} ({references[name]['version']})", flush=True)
     results = []
     for test in tests:
         result = run_process([lua, str(options.repo / "tools" / test["file"]),
-                              *(tokens[arg] for arg in test["arguments"])], options.repo, options.timeout)
+                              *(tokens[arg] for arg in test["arguments"])], options.repo, options.timeout, environment)
         result["file"] = test["file"]
         results.append(result)
         print(f"[{result['status']}] {test['file']} ({result['seconds']:.3f}s)", flush=True)

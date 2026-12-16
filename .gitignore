@@ -65,6 +65,9 @@ docs/
 !Utils/pre-commit-check.py
 !tools/BFL-BuildForeverFeatureConcept.py
 !tools/bfl_smoke.py
+!tools/bfl_wow_source.py
+!tools/bfl_wow_ui.py
 !tools/tests/test_smoke_runner.py
+!tools/tests/test_bigwigs_sources.py
 __pycache__/
 *.pyc

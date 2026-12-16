@@ -1,5 +1,6 @@
 -- Cold-start and lifecycle regressions. Widgets are mocked; no live taint claims.
 local repo = assert(arg[1], "repository root required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local function Read(path)
 	local file = assert(io.open(path, "rb")); local value = file:read("*a"); file:close(); return value
 end
@@ -35,7 +36,7 @@ end
 -- Check actual Mainline startup providers in both source trees, including the
 -- Settings controls and native hyperlink layer reached indirectly by Table.
 for index = 2, #arg do
-	local source = arg[index] .. "/Interface/AddOns/"
+	local source = AddOns(arg[index]) .. "/"
 	local providers = {
 		{ "Blizzard_SharedXML", "Blizzard_SharedXML.toc", "Backdrop.xml", "BackdropTemplate" },
 		{ "Blizzard_SharedXML", "Blizzard_SharedXML.toc", "Shared/Scroll/MinimalScrollBar.xml", "MinimalScrollBar" },
@@ -256,7 +257,7 @@ function components:CreateLabel(parent) return New(parent) end
 BFL.SettingsComponents = components
 local roots = {}; for index = 2, #arg do roots[#roots + 1] = arg[index] end
 assert(#roots == 2, "Table API validation requires Retail and Forever source roots")
-local contracts = assert(loadfile(repo .. "/tools/BFL-TableWidgetContracts.lua"))()(roots)
+local contracts = assert(loadfile(repo .. "/tools/BFL-TableWidgetContracts.lua"))()(roots, AddOns)
 local contractErrors = {}
 for name, method in pairs(Node) do
 	if type(method) == "function" then Node[name] = function(widget, ...)

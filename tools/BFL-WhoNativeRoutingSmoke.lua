@@ -1,7 +1,9 @@
 -- lua tools/BFL-WhoNativeRoutingSmoke.lua <repo> <Forever UI source>
 -- Executes real Core/Who code with native Slash, ItemRef, WhoList and LFG
 -- callbacks. This does not emulate the engine's secure execution or networking.
-local repo, native = assert(arg[1]), assert(arg[2])
+local repo = assert(arg[1])
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local native = AddOns(assert(arg[2]))
 local function readFile(path)
 	local file = assert(io.open(path, "rb")); local text = file:read("*a"); file:close(); return text
 end
@@ -49,7 +51,7 @@ for _, frame in ipairs({ env.LFGListingFrame, env.LFGBrowseFrame }) do
 	function frame:SetShown(value) self.shown = value end
 	function frame:IsShown() return self.shown == true end
 end
-loadNative("Interface/AddOns/Blizzard_GroupFinder_VanillaStyle/Mainline/WhoList.lua")
+loadNative("Blizzard_GroupFinder_VanillaStyle/Mainline/WhoList.lua")
 env.LFGWhoListFrame = s.listener()
 local whoFrame = env.LFGWhoListFrame
 whoFrame.SetupScrollView, whoFrame.InitFilterMenu = function() end, function() end
@@ -82,19 +84,19 @@ end
 function whoFrame:IsShown() return self.shown == true end
 env.LFGWhoListMixin.OnLoad(whoFrame)
 env.LFGWhoListFilterUtil.ResetFilters()
-local parent = readFile(native .. "/Interface/AddOns/Blizzard_GroupFinder_VanillaStyle/Blizzard_LFGVanilla_ParentFrame.lua")
+local parent = readFile(native .. "/Blizzard_GroupFinder_VanillaStyle/Blizzard_LFGVanilla_ParentFrame.lua")
 loadNative("LFG parent callbacks", between(parent, "local LISTING_TAB_INDEX", "function LFGParentFrameMixin:OnLoad()")
 	.. between(parent, "function LFGVanilla_ShowFrame(", "function LFGParentFrame_SearchActiveEntry()"))
-local game = readFile(native .. "/Interface/AddOns/Blizzard_Game/Shared/Game.lua")
+local game = readFile(native .. "/Blizzard_Game/Shared/Game.lua")
 loadNative("Group Finder entry", between(game, "function ToggleGroupFinderFrame(", '\nEventRegistry:RegisterCallback'))
-local friends = readFile(native .. "/Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
+local friends = readFile(native .. "/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
 loadNative("ShowWhoPanel", between(friends, "function ShowWhoPanel()", "function ToggleFriendsSubPanel("))
-local slash = readFile(native .. "/Interface/AddOns/Blizzard_ChatFrameBase/Shared/SlashCommands.lua")
+local slash = readFile(native .. "/Blizzard_ChatFrameBase/Shared/SlashCommands.lua")
 env.SLASH_COMMAND_CATEGORY = { SOCIAL = 1 }
 env.SlashCommandUtil = { CheckAddSlashCommand = function(key, _, callback) env.SlashCmdList[key] = callback end }
 loadNative("native /who", between(slash, "SlashCommandUtil.CheckAddSlashCommand(SLASH_COMMAND.WHO,", "SlashCommandUtil.CheckAddSlashCommand(SLASH_COMMAND.CHANNEL,"))
-local item = readFile(native .. "/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ItemRefHandlers.lua")
-loadNative("Interface/AddOns/Blizzard_SharedXML/LinkUtil.lua")
+local item = readFile(native .. "/Blizzard_UIPanels_Game/Mainline/ItemRefHandlers.lua")
+loadNative("Blizzard_SharedXML/LinkUtil.lua")
 local processLink = env.LinkUtil.ProcessLink
 env.LinkUtil.ProcessLink = function(...)
 	local result = processLink(...)
@@ -111,7 +113,7 @@ env.C_Glue = { IsOnGlueScreen = function() return false end }
 env.SetItemRef = function(link, text, button, frame)
 	return env.LinkUtil.ProcessLink(link, text, { button = button, frame = not omitLinkFrame and frame or nil })
 end
-local chat = readFile(native .. "/Interface/AddOns/Blizzard_ChatFrameBase/Shared/ChatFrame.lua")
+local chat = readFile(native .. "/Blizzard_ChatFrameBase/Shared/ChatFrame.lua")
 loadNative("native chat hyperlink click", between(chat, "function ChatFrameMixin:OnHyperlinkClick(", "function ChatFrameMixin:OnHyperlinkEnter("))
 env.IsModifiedClick = function(key) return key == "CHATLINK" and chatlinkModified end
 env.IsShiftKeyDown = function() return true end

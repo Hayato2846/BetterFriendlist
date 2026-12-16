@@ -1,5 +1,6 @@
 local root = arg[1] or "."
-local references = (arg[2] or "C:/Users/hofer/Documents/BFL/references"):gsub("[/\\]+$", "") .. "/"
+local AddOns = dofile(root .. "/tools/BFL-SmokeAddOns.lua")
+local references = (arg[2] or "C:/Users/hofer/Documents/BFL/references/bigwigs"):gsub("[/\\]+$", "") .. "/"
 local checks, modules, theme = 0, {}, "custom"
 local colors = { custom = { .1, .8, .65 }, dark = { .9, .7, .2 }, ellesmereui = { .2, .6, .9 } }
 local BFL = {}
@@ -74,7 +75,7 @@ local function matches(t, c)
 		and math.abs(t.color[3] - c[3]) < .0001
 end
 for _, flavor in ipairs({ "live", "forever", "classic", "classic_ptr", "classic_era", "classic_anniversary" }) do
-	local path = references .. "wow-ui-source-" .. flavor .. "/Interface/AddOns/"
+	local path = AddOns(references .. "wow-ui-source-" .. flavor) .. "/"
 	assert(loadfile(path .. "Blizzard_SharedXMLBase/ButtonStateBehavior.lua"))()
 	assert(loadfile(path .. "Blizzard_SharedXML/Shared/Scroll/MinimalScrollBar.lua"))()
 	assert(loadfile(path .. "Blizzard_SharedXML/Shared/Scroll/TrimScrollBar.lua"))()
