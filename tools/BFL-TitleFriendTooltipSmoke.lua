@@ -2,7 +2,8 @@
 -- Runs the full production friend tooltip and Blizzard's real line measurements.
 -- FontStrings/C APIs are mocked; final rendering still needs in-game QA.
 local repo = assert(arg[1], "repository root is required")
-local sourceRoot = assert(arg[2], "WoW UI source root is required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local sourceRoot = AddOns(assert(arg[2], "WoW UI source root is required"))
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local text = file:read("*a")
@@ -107,9 +108,9 @@ execute(read(repo, "Data/ClassColors.lua"), "Data/ClassColors.lua")
 execute(read(repo, "BetterFriendlist_Interactions/Data/FriendTooltipProfiles.lua"), "BetterFriendlist_Interactions/Data/FriendTooltipProfiles.lua")
 execute(read(repo, "Utils/ClassUtils.lua"), "Utils/ClassUtils.lua")
 local nativePath, nativeSource
-for _, path in ipairs({ "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua",
-	"Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsFrame.lua",
-	"Interface/AddOns/Blizzard_UIPanels_Game/Classic/FriendsFrame.lua" }) do
+for _, path in ipairs({ "Blizzard_FriendsFrame/Camelot/FriendsFrame.lua",
+	"Blizzard_FriendsFrame/Mainline/FriendsFrame.lua",
+	"Blizzard_UIPanels_Game/Classic/FriendsFrame.lua" }) do
 	local file = io.open(sourceRoot .. "/" .. path, "rb")
 	if file then nativeSource = file:read("*a"); file:close(); nativePath = path; break end
 end
@@ -401,7 +402,7 @@ friend.accountName, friend.name = "Shared tag", nil
 BFL.StreamerMode = nil
 
 do
-	local file = io.open(sourceRoot .. "/Interface/AddOns/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")
+	local file = io.open(sourceRoot .. "/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")
 	local source = file and file:read("*a")
 	if file then file:close() end
 	if source and source:find("function GameTooltip_InsertFrame(", 1, true) then

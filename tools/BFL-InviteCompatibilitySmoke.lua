@@ -2,6 +2,7 @@
 -- Executes the actual changed source blocks with deterministic Battle.net data.
 -- This is not a replacement for secure/taint and server-side checks in WoW.
 local repoRoot = assert(arg[1], "repository root argument is required")
+local AddOns = dofile(repoRoot .. "/tools/BFL-SmokeAddOns.lua")
 local separator = package.config:sub(1, 1)
 local function read(root, path)
 	local file = assert(io.open(root .. separator .. path:gsub("/", separator), "rb"))
@@ -130,14 +131,14 @@ end
 -- Optionally compare the data-layer decision with Blizzard's real Camelot implementation.
 local nativeRestriction, nativeClassicRestriction
 if arg[2] then
-	local nativeSource = read(arg[2], "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
+	local nativeSource = read(AddOns(arg[2]), "Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
 	local nativeConstants = between(nativeSource, "local INVITE_RESTRICTION_NO_GAME_ACCOUNTS =", "local FriendListEntries =")
 	env.playerFactionGroup, env.playerRealmID = "Alliance", 100
 	env.CanInviteByGameMode = execute(between(nativeSource, "local CLASS_ID_TO_GAME_MODE =", "local function ShouldGameModeShowRichPresence(") .. "\nreturn CanInviteByGameMode", "native game mode guard")
 	nativeRestriction = execute(nativeConstants .. between(nativeSource, "function FriendsFrame_GetInviteRestriction(", "function FriendsFrame_GetInviteRestrictionText(") .. "\nlocal getRestriction = FriendsFrame_GetInviteRestriction\nreturn function(index) return getRestriction(index) == INVITE_RESTRICTION_NONE end", "Blizzard Camelot invite restriction")
 end
 if arg[3] then
-	local nativeSource = read(arg[3], "Interface/AddOns/Blizzard_UIPanels_Game/Classic/FriendsFrame.lua")
+	local nativeSource = read(AddOns(arg[3]), "Blizzard_UIPanels_Game/Classic/FriendsFrame.lua")
 	local nativeConstants = between(nativeSource, "local INVITE_RESTRICTION_NO_GAME_ACCOUNTS =", "local FriendListEntries =")
 	env.playerFactionGroup, env.playerNativeRealmID = "Alliance", 100
 	nativeClassicRestriction = execute(nativeConstants .. between(nativeSource, "function FriendsFrame_GetInviteRestriction(", "function FriendsFrame_GetInviteRestrictionText(") .. "\nlocal getRestriction = FriendsFrame_GetInviteRestriction\nreturn function(index) return getRestriction(index) == INVITE_RESTRICTION_NONE end", "Blizzard Classic invite restriction")

@@ -442,10 +442,15 @@ exceeds its time limit (60 seconds per test by default; override with `-TimeoutS
 Missing Lua, missing source folders, and unknown test selections are errors, not successful skips.
 Portable mode explicitly reports the source-dependent tests it excludes.
 
-Full mode finds the BetterFriendlist hub's existing `references` directory in parent directories of the
-checkout/worktree. Override it with `-ReferenceRoot <directory>` or `BFL_REFERENCES_ROOT`.
-This directory must contain `wow-ui-source-live`, `wow-ui-source-forever`, and
-`wow-ui-source-classic`. Local checks report their actual commits/builds and never update them.
+Full mode uses the BetterFriendlist hub's `references/bigwigs` directory. Override it with
+`-ReferenceRoot <directory>` or `BFL_REFERENCES_ROOT`. Checkouts use `wow-ui-source-<flavor>` for
+`live`, `forever`, `classic`, `classic_ptr`, `classic_era`, and `classic_anniversary`.
+Local checks report the actual revisions and builds and use the native `AddOns` or `Interface/AddOns` tree.
+
+`tools/BFL-WowUI.ps1 -Action Status` inspects all nine BigWigsMods source branches, including
+`forever-ptr`. The local `classic`, `classic_ptr`, `classic_era`, and `classic_anniversary` checkouts
+track `mists`, `mists-ptr`, `vanilla`, and `tbc`, respectively. The other checkouts match their upstream names.
+To refresh the local sources, run `tools/Update-WowUiSources.ps1 -ForceRefresh -Json` in PowerShell 7.
 
 `BFL-ReviewCheck.ps1` defaults to Portable; `-SmokeMode Full` opts into all tests.
 `BFL-ReadyForQA.ps1` always requests Full through the review check, so it runs the suite once.
@@ -463,10 +468,10 @@ For a dedicated CI source directory, preparation is also available directly:
 python tools/bfl_smoke.py prepare-references --reference-root C:\Temp\bfl-smoke-references
 ```
 
-Preparation fetches the pinned commits from Gethe's public UI-source repository. It refuses
-to overwrite an existing checkout at another revision or with local changes. To update the
-pins, validate Full against the intended sources, update the three manifest revisions/builds,
-and validate preparation in a fresh directory; the changed manifest produces a new CI cache key.
+Preparation fetches the six pinned commits from BigWigsMods/WoWUI and verifies their build numbers
+from commit subjects. It rejects cached checkouts with a different origin, revision, or local changes.
+To update the pins, validate Full against the intended sources, update the affected manifest entries,
+and validate preparation in a fresh directory. The changed manifest produces a new CI cache key.
 
 Use the risk buckets as a review guide, not as a substitute for in-game QA. Anything touching
 TOC/XML, compatibility helpers, secure buttons, context menus, tooltips, SavedVariables, or

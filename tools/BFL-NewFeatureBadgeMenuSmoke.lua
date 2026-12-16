@@ -1,5 +1,6 @@
 -- Measure the production badge with Blizzard's actual menu compositor on six clients.
 local root, references = assert(arg[1]), assert(arg[2])
+local AddOns = dofile(root .. "/tools/BFL-SmokeAddOns.lua")
 local checks = 0
 local function check(value, message) checks = checks + 1; assert(value, message) end
 local function read(path)
@@ -23,7 +24,7 @@ assert(loadfile(root .. "/Modules/NewFeatureBadge.lua", "t", env))("BetterFriend
 local onLoad = assert(read(root .. "/UI/NewFeatureBadge.xml"):match('<OnLoad inherit="append">(.-)</OnLoad>'))
 local initializeLabel = assert(load(onLoad, "BFL menu label OnLoad", "t", env))
 for _, flavor in ipairs({ "live", "forever", "classic", "classic_ptr", "classic_era", "classic_anniversary" }) do
-	local source = read(references .. "/wow-ui-source-" .. flavor .. "/Interface/AddOns/Blizzard_Menu/Menu.lua")
+	local source = read(AddOns(references .. "/wow-ui-source-" .. flavor) .. "/Blizzard_Menu/Menu.lua")
 	local implementation = assert(source:match("(local function MeasureExtents%(regions%).-\nend)"), flavor .. ": native menu measurement missing")
 	local measure = assert(load(implementation .. "\nreturn MeasureExtents", flavor, "t", { math = math, ipairs = ipairs }))()
 	for _, menuScale in ipairs({ .5, .8, 1, 1.5 }) do

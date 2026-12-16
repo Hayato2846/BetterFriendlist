@@ -2,8 +2,10 @@
 -- Runs production changelog/name/tooltip code and actual native invite helpers.
 -- Widgets and C APIs are mocked; live rendering and server grouping need in-game QA.
 local repo = assert(arg[1], "repository root is required")
-local forever = assert(arg[2], "Forever UI source root is required")
-local statelessSource = arg[3] or forever
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local foreverRoot = assert(arg[2], "Forever UI source root is required")
+local forever = AddOns(foreverRoot)
+local statelessSource = AddOns(arg[3] or foreverRoot)
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local content = file:read("*a")
@@ -312,12 +314,12 @@ end
 local accounts = { account() }
 env.C_BattleNet = { GetFriendNumGameAccounts = function() return #accounts end,
 	GetFriendGameAccountInfo = function(_, index) return accounts[index] end }
-execute(read(statelessSource, "Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsListConstants.lua"), "Blizzard invite constants")
-execute(read(statelessSource, "Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsListUtil.lua"), "Blizzard stateless invite helpers")
+execute(read(statelessSource, "Blizzard_FriendsFrame/Mainline/FriendsListConstants.lua"), "Blizzard invite constants")
+execute(read(statelessSource, "Blizzard_FriendsFrame/Mainline/FriendsListUtil.lua"), "Blizzard stateless invite helpers")
 local nativeUtil = env.FriendsListUtil
 
 -- Compare the native hidden-frame helpers with BFL's stateless replacement.
-local nativeFrame = read(forever, "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
+local nativeFrame = read(forever, "Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
 execute(between(nativeFrame, "local INVITE_RESTRICTION_NO_GAME_ACCOUNTS =", "local FriendListEntries =")
 	.. "\nlocal playerFactionGroup, playerRealmID\n"
 	.. "local function CanInviteByGameMode() return true end\n"
@@ -361,7 +363,7 @@ end
 env.GameTooltip_AddHighlightLine = function(target, text) target:AddLine(text, 1, 1, 1) end
 env.GameTooltip_AddErrorLine = function(target, text) target:AddLine(text, 1, 0, 0) end
 env.FriendsListSocialCardPartyButtonMixin = {}
-local nativeCards = read(statelessSource, "Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsListTemplates.lua")
+local nativeCards = read(statelessSource, "Blizzard_FriendsFrame/Mainline/FriendsListTemplates.lua")
 execute(between(nativeCards, "local function AddOfflineErrorToTooltip(", "function FriendsListSocialCardPartyButtonMixin:OnClick("),
 	"Blizzard party-button tooltip builder")
 tooltip.lines = {}
@@ -445,7 +447,7 @@ env.SOCIAL_QUEUE_QUEUED_FOR_STANDALONE, env.SOCIAL_QUEUE_ALSO_IN_GROUP, env.SOCI
 env.INLINE_TANK_ICON, env.INLINE_HEALER_ICON, env.INLINE_DAMAGER_ICON = "Tank", "Heal", "DPS"
 env.QUICK_JOIN_TOOLTIP_AVAILABLE_ROLES_FORMAT, env.QUICK_JOIN_TOOLTIP_AVAILABLE_ROLES = "%s: %s", "Roles"
 env.QUICK_JOIN_TOOLTIP_NO_AVAILABLE_ROLES, env.QUICK_JOIN_IS_AUTO_ACCEPT_TOOLTIP = "No roles", "Auto accept"
-local socialSource = read(statelessSource, "Interface/AddOns/Blizzard_UIPanels_Game/Shared/SocialQueue.lua")
+local socialSource = read(statelessSource, "Blizzard_UIPanels_Game/Shared/SocialQueue.lua")
 execute(between(socialSource, "function SocialQueueUtil_SetTooltip(", "function SocialQueueUtil_GetRelationshipInfo("),
 	"Blizzard SocialQueue tooltip builder")
 env.GetDisplayedInviteType = function() return "REQUEST_INVITE" end

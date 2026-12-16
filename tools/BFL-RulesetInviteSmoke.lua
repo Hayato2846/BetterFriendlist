@@ -2,6 +2,7 @@
 -- Real compatibility/locale modules and Blizzard invite-selection helpers.
 -- Mocks cover data/ownership guards, not protected execution or server policy.
 local repo, native = assert(arg[1]), assert(arg[2])
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local function read(root, path)
 	local f = assert(io.open(root .. "/" .. path, "rb")); local s = f:read("*a"); f:close(); return s
 end
@@ -51,8 +52,8 @@ local function execute(root, path)
 end
 execute(repo, "Locales/enUS.lua")
 execute(repo, "Utils/ClassicCompat.lua")
-execute(native, "Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsListConstants.lua")
-execute(native, "Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsListUtil.lua")
+execute(AddOns(native), "Blizzard_FriendsFrame/Mainline/FriendsListConstants.lua")
+execute(AddOns(native), "Blizzard_FriendsFrame/Mainline/FriendsListUtil.lua")
 local function game(id, rule, guid)
 	return { gameAccountID = id, playerGuid = guid or "Player-18-A", clientProgram = "WoW", wowProjectID = 18,
 		realmName = "CAMWOW EU5 Realm 9 " .. rule, factionName = "Alliance", realmID = 100,

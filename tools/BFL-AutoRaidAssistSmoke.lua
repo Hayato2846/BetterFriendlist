@@ -2,7 +2,8 @@
 -- Loads production identity/compatibility/assist modules and Blizzard's Camelot
 -- NameUtil. API/frame mocks do not prove live promotion permissions or delivery.
 local repo = arg[1] or "."
-local native = assert(arg[2], "Forever UI source root is required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local native = AddOns(assert(arg[2], "Forever UI source root is required"))
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local source = file:read("*a"); file:close(); return source
@@ -89,8 +90,8 @@ local function fixture(regional, separator)
 	assert(load(pendingName, "@Core.lua:IsPendingRaidRosterName", "t", env))()
 	execute(repo, "Utils/ClassicCompat.lua")
 	execute(repo, "Locales/enUS.lua")
-	execute(native, regional and "Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"
-		or "Interface/AddOns/Blizzard_FrameXMLUtil/NameUtil.lua")
+	execute(native, regional and "Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"
+		or "Blizzard_FrameXMLUtil/NameUtil.lua")
 	local identity = execute(repo, "Modules/ContactIdentity.lua")
 	local assist = execute(repo, "Modules/AutoRaidAssist.lua")
 	assert(not assist.BuildCandidateList and assist.Evaluate, "Auto Assist runtime is available before its editor")
