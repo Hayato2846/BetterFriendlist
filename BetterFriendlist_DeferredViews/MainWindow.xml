@@ -593,7 +593,330 @@
 		</Scripts>
 	</Frame>
 
-	<Frame name="BFLFriendsWindowTemplate" virtual="true" inherits="ButtonFrameTemplate"
+	<Button name="BFLLegacyTopTabTemplate" inherits="PanelTopTabButtonTemplate" virtual="true" hidden="true">
+		<Scripts>
+			<OnClick>
+				PanelTemplates_Tab_OnClick(self, self:GetParent())
+				BetterFriendsFrame_ShowTab(self:GetID())
+			</OnClick>
+		</Scripts>
+	</Button>
+
+	<Button name="BFLLegacyBottomTabTemplate" inherits="PanelTabButtonTemplate" virtual="true" hidden="true">
+		<NormalFont style="BetterFriendlistFontNormalSmall" />
+		<HighlightFont style="BetterFriendlistFontHighlightSmall" />
+		<DisabledFont style="BetterFriendlistFontDisableSmall" />
+		<Scripts>
+			<OnClick>
+				if not self:IsEnabled() then return end
+				local id = self:GetID()
+				PanelTemplates_Tab_OnClick(self, self:GetParent())
+				BetterFriendsFrame_ShowBottomTab(id)
+				if id == 1 then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end
+			</OnClick>
+		</Scripts>
+	</Button>
+
+	<Frame name="BFLDeferredBroadcastFrameTemplate" virtual="true" frameStrata="HIGH" enableMouse="true"
+		hidden="true">
+		<Size x="338" y="140" />
+		<Anchors>
+			<Anchor point="TOPLEFT" x="-110" y="-24" />
+		</Anchors>
+		<Layers>
+			<Layer level="ARTWORK">
+				<FontString text="BATTLENET_BROADCAST"
+					inherits="BetterFriendlistFontNormalMed3">
+					<Anchors>
+						<Anchor point="TOP" y="-20" />
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+		<Frames>
+			<Frame parentKey="Border" inherits="DialogBorderOpaqueTemplate" />
+			<!-- Edit Box for broadcast message -->
+			<EditBox parentKey="EditBox" multiLine="false" letters="127"
+				countInvisibleLetters="true" autoFocus="false">
+				<Size x="256" y="30" />
+				<Anchors>
+					<Anchor point="TOP" y="-45" />
+				</Anchors>
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="TopLeftBorder"
+							file="Interface\Common\Common-Input-Border-TL">
+							<Size x="8" y="8" />
+							<Anchors>
+								<Anchor point="TOPLEFT" x="-4" y="4" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="TopRightBorder"
+							file="Interface\Common\Common-Input-Border-TR">
+							<Size x="8" y="8" />
+							<Anchors>
+								<Anchor point="TOPRIGHT" x="4" y="4" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="TopBorder"
+							file="Interface\Common\Common-Input-Border-T">
+							<Anchors>
+								<Anchor point="TOPLEFT"
+									relativeKey="$parent.TopLeftBorder"
+									relativePoint="TOPRIGHT" />
+								<Anchor point="BOTTOMRIGHT"
+									relativeKey="$parent.TopRightBorder"
+									relativePoint="BOTTOMLEFT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="BottomLeftBorder"
+							file="Interface\Common\Common-Input-Border-BL">
+							<Size x="8" y="8" />
+							<Anchors>
+								<Anchor point="BOTTOMLEFT" x="-4" y="-3" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="BottomRightBorder"
+							file="Interface\Common\Common-Input-Border-BR">
+							<Size x="8" y="8" />
+							<Anchors>
+								<Anchor point="BOTTOMRIGHT" x="4" y="-3" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="BottomBorder"
+							file="Interface\Common\Common-Input-Border-B">
+							<Anchors>
+								<Anchor point="TOPLEFT"
+									relativeKey="$parent.BottomLeftBorder"
+									relativePoint="TOPRIGHT" />
+								<Anchor point="BOTTOMRIGHT"
+									relativeKey="$parent.BottomRightBorder"
+									relativePoint="BOTTOMLEFT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="LeftBorder"
+							file="Interface\Common\Common-Input-Border-L">
+							<Anchors>
+								<Anchor point="TOPLEFT"
+									relativeKey="$parent.TopLeftBorder"
+									relativePoint="BOTTOMLEFT" />
+								<Anchor point="BOTTOMRIGHT"
+									relativeKey="$parent.BottomLeftBorder"
+									relativePoint="TOPRIGHT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="RightBorder"
+							file="Interface\Common\Common-Input-Border-R">
+							<Anchors>
+								<Anchor point="TOPLEFT"
+									relativeKey="$parent.TopRightBorder"
+									relativePoint="BOTTOMLEFT" />
+								<Anchor point="BOTTOMRIGHT"
+									relativeKey="$parent.BottomRightBorder"
+									relativePoint="TOPRIGHT" />
+							</Anchors>
+						</Texture>
+						<Texture parentKey="MiddleBorder"
+							file="Interface\Common\Common-Input-Border-M">
+							<Anchors>
+								<Anchor point="TOPLEFT"
+									relativeKey="$parent.LeftBorder"
+									relativePoint="TOPRIGHT" />
+								<Anchor point="BOTTOMRIGHT"
+									relativeKey="$parent.RightBorder"
+									relativePoint="BOTTOMLEFT" />
+							</Anchors>
+						</Texture>
+					</Layer>
+					<Layer level="BORDER">
+						<FontString parentKey="PromptText"
+							inherits="BetterFriendlistFriendsFontSmall"
+							justifyH="LEFT" justifyV="MIDDLE"
+							text="FRIENDS_LIST_ENTER_TEXT">
+							<Anchors>
+								<Anchor point="LEFT" />
+							</Anchors>
+							<Color r="0.35" g="0.35" b="0.35" />
+						</FontString>
+					</Layer>
+				</Layers>
+				<Scripts>
+					<OnTextChanged>
+						if self:GetText() ~= "" then
+						self.PromptText:Hide();
+						else
+						self.PromptText:Show();
+						end
+					</OnTextChanged>
+					<OnCursorChanged
+						function="ScrollingEdit_OnCursorChanged" />
+					<OnEscapePressed>
+						self:ClearFocus();
+					</OnEscapePressed>
+					<OnEnterPressed>
+						self:GetParent():SetBroadcast();
+					</OnEnterPressed>
+				</Scripts>
+				<FontString inherits="BetterFriendlistFriendsFontSmall"
+					spacing="2" />
+			</EditBox>
+			<!-- Update Button -->
+			<Button parentKey="UpdateButton"
+				inherits="UIPanelButtonTemplate" text="UPDATE">
+				<Size x="96" y="22" />
+				<Anchors>
+					<Anchor point="BOTTOMLEFT" x="20" y="20" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						self:GetParent():SetBroadcast();
+					</OnClick>
+				</Scripts>
+			</Button>
+			<!-- Cancel Button -->
+			<Button parentKey="CancelButton"
+				inherits="UIPanelButtonTemplate" text="CANCEL">
+				<Size x="96" y="22" />
+				<Anchors>
+					<Anchor point="BOTTOMRIGHT" x="-20" y="20" />
+				</Anchors>
+				<Scripts>
+					<OnClick>
+						self:GetParent():HideFrame();
+					</OnClick>
+				</Scripts>
+			</Button>
+		</Frames>
+		<Scripts>
+			<OnLoad>
+				-- Store reference to contacts menu button
+				self.ContactsMenuButton =
+				self:GetParent().ContactsMenuButton;
+			</OnLoad>
+		</Scripts>
+	</Frame>
+
+	<DropdownButton name="BFLLegacyContactsMenuButtonTemplate" virtual="true"
+		inherits="SquareIconButtonTemplate">
+		<Size x="32" y="32" />
+		<KeyValues>
+			<KeyValue key="iconSize" value="12" type="number" />
+			<KeyValue key="tooltipTitle" value="CONTACTS_MENU_NAME"
+				type="global" />
+		</KeyValues>
+		<Layers>
+			<Layer level="OVERLAY">
+				<Texture parentKey="Icon"
+					file="Interface\Buttons\SquareButtonTextures">
+					<Anchors>
+						<Anchor point="CENTER" />
+					</Anchors>
+					<TexCoords left="0.45312500" right="0.64062500"
+						bottom="0.01562500" top="0.20312500" />
+				</Texture>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnEnter>
+				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+				GameTooltip_SetTitle(BFL_Tooltip, CONTACTS_MENU_NAME or
+				"Menu");
+				BFL_Tooltip:Show();
+			</OnEnter>
+			<OnLeave>
+				BFL_Tooltip:Hide();
+			</OnLeave>
+			<OnClick>
+				BetterFriendsFrame_ShowContactsMenu(self);
+			</OnClick>
+		</Scripts>
+	</DropdownButton>
+
+	<DropdownButton name="BFLLegacySettingsButtonTemplate" virtual="true"
+		inherits="SquareIconButtonTemplate">
+		<Size x="32" y="32" />
+		<KeyValues>
+			<KeyValue key="iconSize" value="14" type="number" />
+			<KeyValue key="tooltipTitle" value="Config" type="string" />
+		</KeyValues>
+		<Layers>
+			<Layer level="OVERLAY">
+				<Texture parentKey="Icon"
+					file="Interface\AddOns\BetterFriendlist\Icons\settings.blp">
+					<Size x="14" y="14" />
+					<Anchors>
+						<Anchor point="CENTER" />
+					</Anchors>
+				</Texture>
+			</Layer>
+		</Layers>
+		<Scripts>
+			<OnEnter>
+				BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
+				BFL_Tooltip:SetText(BFL and BFL.L and BFL.L.SETTINGS_TITLE
+				or "Settings");
+				BFL_Tooltip:Show();
+			</OnEnter>
+			<OnLeave>
+				BFL_Tooltip:Hide();
+			</OnLeave>
+			<OnClick>
+				if BFL then BFL:OpenConfig() end
+			</OnClick>
+		</Scripts>
+	</DropdownButton>
+
+	<Button name="BFLLegacyAddFriendButtonTemplate" virtual="true" inherits="UIPanelButtonTemplate" text="ADD_FRIEND">
+		<NormalFont style="BetterFriendlistFontNormal" />
+		<HighlightFont style="BetterFriendlistFontHighlight" />
+		<DisabledFont style="BetterFriendlistFontDisable" />
+		<Size x="134" y="21" />
+		<Anchors>
+			<Anchor point="BOTTOMLEFT" x="12" y="4" />
+		</Anchors>
+		<Scripts>
+			<OnClick>
+				BFL.ShowAddFriendDialog()
+			</OnClick>
+		</Scripts>
+	</Button>
+
+	<Button name="BFLLegacySendMessageButtonTemplate" virtual="true" inherits="UIPanelButtonTemplate"
+		text="SEND_MESSAGE">
+		<NormalFont style="BetterFriendlistFontNormal" />
+		<HighlightFont style="BetterFriendlistFontHighlight" />
+		<DisabledFont style="BetterFriendlistFontDisable" />
+		<Size x="134" y="21" />
+		<Anchors>
+			<Anchor point="BOTTOMRIGHT" x="-6" y="4" />
+		</Anchors>
+		<Scripts>
+			<OnClick>
+				local friendMenu = BFL:GetModule("NativeFriendMenu")
+				if friendMenu then friendMenu:ShowWhisperUnavailable() end
+			</OnClick>
+		</Scripts>
+	</Button>
+
+	<Button name="BFLLegacyRecruitmentButtonTemplate" virtual="true" inherits="UIPanelButtonTemplate"
+		text="RAF_RECRUITMENT" hidden="true">
+		<NormalFont style="BetterFriendlistFontNormal" />
+		<HighlightFont style="BetterFriendlistFontHighlight" />
+		<DisabledFont style="BetterFriendlistFontDisable" />
+		<Size x="134" y="21" />
+		<Anchors>
+			<Anchor point="BOTTOMLEFT" x="12" y="4"/>
+		</Anchors>
+		<Scripts>
+			<OnClick>
+				BetterRAF_RecruitmentButton_OnClick(self)
+			</OnClick>
+		</Scripts>
+	</Button>
+
+	<Frame name="BFLLegacyInsetArtTemplate" inherits="InsetFrameTemplate" virtual="true" setAllPoints="true" />
+
+	<Frame name="BFLFriendsWindowTemplate" virtual="true" mixin="TitledPanelMixin"
 		toplevel="true"
 		movable="true" enableMouse="true" hidden="true">
 		<!-- Size removed - will be set dynamically by MainFrameEditMode (Phase 2) -->
@@ -601,30 +924,40 @@
 		<Anchors>
 			<Anchor point="TOPLEFT" x="16" y="-116" />
 		</Anchors>
+		<KeyValues>
+			<KeyValue key="layoutType" value="PortraitFrameTemplate" type="string" />
+		</KeyValues>
 		<Layers>
-			<Layer level="OVERLAY" textureSubLevel="-1">
-				<Texture parentKey="PortraitIcon"
-					file="Interface\AddOns\BetterFriendlist\Textures\PortraitIcon">
-					<Size x="60" y="60" />
-					<Anchors>
-						<Anchor point="TOPLEFT" x="-5" y="7" />
-					</Anchors>
-					<TexCoords left="0.08" right="0.92" top="0.08" bottom="0.92" />
+			<Layer level="BACKGROUND" textureSubLevel="-6">
+				<Texture name="$parentBg" parentKey="Bg" file="Interface\FrameGeneral\UI-Background-Rock" horizTile="true" vertTile="true">
+					<Anchors><Anchor point="TOPLEFT" x="2" y="-21" /><Anchor point="BOTTOMRIGHT" x="-2" y="2" /></Anchors>
 				</Texture>
-				<MaskTexture parentKey="PortraitMask"
-					file="Interface\CharacterFrame\TempPortraitAlphaMask"
-					hWrapMode="CLAMPTOBLACKADDITIVE" vWrapMode="CLAMPTOBLACKADDITIVE">
-					<Size x="60" y="60" />
-					<Anchors>
-						<Anchor point="TOPLEFT" x="-5" y="7" />
-					</Anchors>
-					<MaskedTextures>
-						<MaskedTexture childKey="PortraitIcon" />
-					</MaskedTextures>
-				</MaskTexture>
+			</Layer>
+			<Layer level="BORDER">
+				<Texture parentKey="TopTileStreaks" inherits="_UI-Frame-TopTileStreaks">
+					<Anchors><Anchor point="TOPLEFT" x="6" y="-21" /><Anchor point="TOPRIGHT" x="-2" y="-21" /></Anchors>
+				</Texture>
 			</Layer>
 		</Layers>
 		<Frames>
+			<Frame parentKey="NineSlice" inherits="NineSlicePanelTemplate" />
+			<Frame parentKey="TitleContainer" frameLevel="510">
+				<Size y="20" />
+				<Anchors><Anchor point="TOPLEFT" x="58" y="-1" /><Anchor point="TOPRIGHT" x="-24" y="-1" /></Anchors>
+				<Layers>
+					<Layer level="OVERLAY">
+						<FontString name="$parentTitleText" parentKey="TitleText" inherits="BetterFriendlistFontNormal" wordwrap="false">
+							<Anchors><Anchor point="TOP" y="-5" /><Anchor point="LEFT" /><Anchor point="RIGHT" /></Anchors>
+						</FontString>
+					</Layer>
+				</Layers>
+			</Frame>
+			<Button name="$parentCloseButton" parentKey="CloseButton" inherits="UIPanelCloseButtonDefaultAnchors" />
+			<Frame name="$parentInset" parentKey="Inset" useParentLevel="true">
+				<Anchors><Anchor point="TOPLEFT" x="4" y="-60" /><Anchor point="BOTTOMRIGHT" x="-6" y="26" /></Anchors>
+			</Frame>
+			<Frame parentKey="WindowPortrait" inherits="BFLModernPortraitVisualTemplate" enableMouse="false" hidden="true" />
+
 			<Frame name="BetterFriendsTabHeader" parentKey="FriendsTabHeader" setAllPoints="true">
 				<KeyValues>
 					<KeyValue key="maxTabWidth" value="110" type="number" />
@@ -636,266 +969,6 @@
 							<Anchor point="TOP" relativeKey="$parent.$parent.TitleContainer" x="10"
 								y="-26" />
 						</Anchors>
-						<Frames>
-							<!-- Contacts Menu Button (11.2.5 - replaces old broadcast button,
-							includes ignore list) -->
-							<DropdownButton parentKey="ContactsMenuButton"
-								inherits="SquareIconButtonTemplate">
-								<Size x="32" y="32" />
-								<KeyValues>
-									<KeyValue key="iconSize" value="12" type="number" />
-									<KeyValue key="tooltipTitle" value="CONTACTS_MENU_NAME"
-										type="global" />
-								</KeyValues>
-								<Layers>
-									<Layer level="OVERLAY">
-										<Texture parentKey="Icon"
-											file="Interface\Buttons\SquareButtonTextures">
-											<Anchors>
-												<Anchor point="CENTER" />
-											</Anchors>
-											<TexCoords left="0.45312500" right="0.64062500"
-												bottom="0.01562500" top="0.20312500" />
-										</Texture>
-									</Layer>
-								</Layers>
-								<Anchors>
-									<Anchor point="LEFT" relativePoint="RIGHT" x="2" y="0" />
-								</Anchors>
-								<Scripts>
-									<OnEnter>
-										BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
-										GameTooltip_SetTitle(BFL_Tooltip, CONTACTS_MENU_NAME or
-										"Menu");
-										BFL_Tooltip:Show();
-									</OnEnter>
-									<OnLeave>
-										BFL_Tooltip:Hide();
-									</OnLeave>
-									<OnClick>
-										BetterFriendsFrame_ShowContactsMenu(self);
-									</OnClick>
-								</Scripts>
-							</DropdownButton>
-
-							<!-- Settings Button -->
-							<DropdownButton parentKey="SettingsButton"
-								inherits="SquareIconButtonTemplate">
-								<Size x="32" y="32" />
-								<KeyValues>
-									<KeyValue key="iconSize" value="14" type="number" />
-									<KeyValue key="tooltipTitle" value="Config" type="string" />
-								</KeyValues>
-								<Layers>
-									<Layer level="OVERLAY">
-										<Texture parentKey="Icon"
-											file="Interface\AddOns\BetterFriendlist\Icons\settings.blp">
-											<Size x="14" y="14" />
-											<Anchors>
-												<Anchor point="CENTER" />
-											</Anchors>
-										</Texture>
-									</Layer>
-								</Layers>
-								<Anchors>
-									<Anchor point="LEFT" relativeKey="$parent.ContactsMenuButton"
-										relativePoint="RIGHT" x="2" y="0" />
-								</Anchors>
-								<Scripts>
-									<OnEnter>
-										BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
-										BFL_Tooltip:SetText(BFL and BFL.L and BFL.L.SETTINGS_TITLE
-										or "Settings");
-										BFL_Tooltip:Show();
-									</OnEnter>
-									<OnLeave>
-										BFL_Tooltip:Hide();
-									</OnLeave>
-									<OnClick>
-										if BFL then BFL:OpenConfig() end
-									</OnClick>
-								</Scripts>
-							</DropdownButton>
-							<!-- Broadcast Edit Frame (popup) - now accessed through Contacts Menu -->
-							<Frame parentKey="BroadcastFrame" frameStrata="HIGH" enableMouse="true"
-								hidden="true">
-								<Size x="338" y="140" />
-								<Anchors>
-									<Anchor point="TOPLEFT" x="-110" y="-24" />
-								</Anchors>
-								<Layers>
-									<Layer level="ARTWORK">
-										<FontString text="BATTLENET_BROADCAST"
-											inherits="BetterFriendlistFontNormalMed3">
-											<Anchors>
-												<Anchor point="TOP" y="-20" />
-											</Anchors>
-										</FontString>
-									</Layer>
-								</Layers>
-								<Frames>
-									<Frame parentKey="Border" inherits="DialogBorderOpaqueTemplate" />
-									<!-- Edit Box for broadcast message -->
-									<EditBox parentKey="EditBox" multiLine="false" letters="127"
-										countInvisibleLetters="true" autoFocus="false">
-										<Size x="256" y="30" />
-										<Anchors>
-											<Anchor point="TOP" y="-45" />
-										</Anchors>
-										<Layers>
-											<Layer level="BACKGROUND">
-												<Texture parentKey="TopLeftBorder"
-													file="Interface\Common\Common-Input-Border-TL">
-													<Size x="8" y="8" />
-													<Anchors>
-														<Anchor point="TOPLEFT" x="-4" y="4" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="TopRightBorder"
-													file="Interface\Common\Common-Input-Border-TR">
-													<Size x="8" y="8" />
-													<Anchors>
-														<Anchor point="TOPRIGHT" x="4" y="4" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="TopBorder"
-													file="Interface\Common\Common-Input-Border-T">
-													<Anchors>
-														<Anchor point="TOPLEFT"
-															relativeKey="$parent.TopLeftBorder"
-															relativePoint="TOPRIGHT" />
-														<Anchor point="BOTTOMRIGHT"
-															relativeKey="$parent.TopRightBorder"
-															relativePoint="BOTTOMLEFT" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="BottomLeftBorder"
-													file="Interface\Common\Common-Input-Border-BL">
-													<Size x="8" y="8" />
-													<Anchors>
-														<Anchor point="BOTTOMLEFT" x="-4" y="-3" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="BottomRightBorder"
-													file="Interface\Common\Common-Input-Border-BR">
-													<Size x="8" y="8" />
-													<Anchors>
-														<Anchor point="BOTTOMRIGHT" x="4" y="-3" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="BottomBorder"
-													file="Interface\Common\Common-Input-Border-B">
-													<Anchors>
-														<Anchor point="TOPLEFT"
-															relativeKey="$parent.BottomLeftBorder"
-															relativePoint="TOPRIGHT" />
-														<Anchor point="BOTTOMRIGHT"
-															relativeKey="$parent.BottomRightBorder"
-															relativePoint="BOTTOMLEFT" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="LeftBorder"
-													file="Interface\Common\Common-Input-Border-L">
-													<Anchors>
-														<Anchor point="TOPLEFT"
-															relativeKey="$parent.TopLeftBorder"
-															relativePoint="BOTTOMLEFT" />
-														<Anchor point="BOTTOMRIGHT"
-															relativeKey="$parent.BottomLeftBorder"
-															relativePoint="TOPRIGHT" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="RightBorder"
-													file="Interface\Common\Common-Input-Border-R">
-													<Anchors>
-														<Anchor point="TOPLEFT"
-															relativeKey="$parent.TopRightBorder"
-															relativePoint="BOTTOMLEFT" />
-														<Anchor point="BOTTOMRIGHT"
-															relativeKey="$parent.BottomRightBorder"
-															relativePoint="TOPRIGHT" />
-													</Anchors>
-												</Texture>
-												<Texture parentKey="MiddleBorder"
-													file="Interface\Common\Common-Input-Border-M">
-													<Anchors>
-														<Anchor point="TOPLEFT"
-															relativeKey="$parent.LeftBorder"
-															relativePoint="TOPRIGHT" />
-														<Anchor point="BOTTOMRIGHT"
-															relativeKey="$parent.RightBorder"
-															relativePoint="BOTTOMLEFT" />
-													</Anchors>
-												</Texture>
-											</Layer>
-											<Layer level="BORDER">
-												<FontString parentKey="PromptText"
-													inherits="BetterFriendlistFriendsFontSmall"
-													justifyH="LEFT" justifyV="MIDDLE"
-													text="FRIENDS_LIST_ENTER_TEXT">
-													<Anchors>
-														<Anchor point="LEFT" />
-													</Anchors>
-													<Color r="0.35" g="0.35" b="0.35" />
-												</FontString>
-											</Layer>
-										</Layers>
-										<Scripts>
-											<OnTextChanged>
-												if self:GetText() ~= "" then
-												self.PromptText:Hide();
-												else
-												self.PromptText:Show();
-												end
-											</OnTextChanged>
-											<OnCursorChanged
-												function="ScrollingEdit_OnCursorChanged" />
-											<OnEscapePressed>
-												self:ClearFocus();
-											</OnEscapePressed>
-											<OnEnterPressed>
-												self:GetParent():SetBroadcast();
-											</OnEnterPressed>
-										</Scripts>
-										<FontString inherits="BetterFriendlistFriendsFontSmall"
-											spacing="2" />
-									</EditBox>
-									<!-- Update Button -->
-									<Button parentKey="UpdateButton"
-										inherits="UIPanelButtonTemplate" text="UPDATE">
-										<Size x="96" y="22" />
-										<Anchors>
-											<Anchor point="BOTTOMLEFT" x="20" y="20" />
-										</Anchors>
-										<Scripts>
-											<OnClick>
-												self:GetParent():SetBroadcast();
-											</OnClick>
-										</Scripts>
-									</Button>
-									<!-- Cancel Button -->
-									<Button parentKey="CancelButton"
-										inherits="UIPanelButtonTemplate" text="CANCEL">
-										<Size x="96" y="22" />
-										<Anchors>
-											<Anchor point="BOTTOMRIGHT" x="-20" y="20" />
-										</Anchors>
-										<Scripts>
-											<OnClick>
-												self:GetParent():HideFrame();
-											</OnClick>
-										</Scripts>
-									</Button>
-								</Frames>
-								<Scripts>
-									<OnLoad>
-										-- Store reference to contacts menu button
-										self.ContactsMenuButton =
-										self:GetParent().ContactsMenuButton;
-									</OnLoad>
-								</Scripts>
-							</Frame>
-						</Frames>
 					</Frame>
 					<!-- Status Dropdown (positioned to the left of BattlenetFrame) -->
 					<DropdownButton parentKey="StatusDropdown" inherits="WowStyle1DropdownTemplate">
@@ -943,72 +1016,8 @@
 						</Scripts>
 					</EditBox>
 
-					<!-- Tab Buttons (11.2.5: Friends, Recent Allies, Recruit A Friend, Sort) -->
-					<!-- Note: PanelTopTabButtonTemplate is safe now (SecureUnitButtonTemplate was
-					the culprit) -->
-					<Button name="BetterFriendsFrameTab1" parentKey="Tab1"
-						inherits="PanelTopTabButtonTemplate" text="FRIENDS" id="1">
-						<Anchors>
-							<Anchor point="TOPLEFT" x="18" y="-95" />
-						</Anchors>
-						<Scripts>
-							<OnClick>
-								PanelTemplates_Tab_OnClick(self, self:GetParent())
-								BetterFriendsFrame_ShowTab(1)
-							</OnClick>
-						</Scripts>
-					</Button>
-					<Button name="BetterFriendsFrameTab2" parentKey="Tab2"
-						inherits="PanelTopTabButtonTemplate" text="CONTACTS_RECENT_ALLIES_TAB_NAME"
-						id="2">
-						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="BetterFriendsFrameTab1"
-								relativePoint="TOPRIGHT" x="3" y="0" />
-						</Anchors>
-						<Scripts>
-							<OnClick>
-								PanelTemplates_Tab_OnClick(self, self:GetParent())
-								BetterFriendsFrame_ShowTab(2)
-							</OnClick>
-						</Scripts>
-					</Button>
-					<Button name="BetterFriendsFrameTab3" parentKey="Tab3"
-						inherits="PanelTopTabButtonTemplate" text="RECRUIT_A_FRIEND" id="3">
-						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="BetterFriendsFrameTab2"
-								relativePoint="TOPRIGHT" x="3" y="0" />
-						</Anchors>
-						<Scripts>
-							<OnClick>
-								PanelTemplates_Tab_OnClick(self, self:GetParent())
-								BetterFriendsFrame_ShowTab(3)
-							</OnClick>
-						</Scripts>
-					</Button>
-					<Button name="BetterFriendsFrameTab4" parentKey="Tab4"
-						inherits="PanelTopTabButtonTemplate" text="GUILD" id="4" hidden="true">
-						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="BetterFriendsFrameTab3"
-								relativePoint="TOPRIGHT" x="3" y="0" />
-						</Anchors>
-						<Scripts>
-							<OnClick>
-								PanelTemplates_Tab_OnClick(self, self:GetParent())
-								BetterFriendsFrame_ShowTab(4)
-							</OnClick>
-						</Scripts>
-					</Button>
 				</Frames>
 			</Frame>
-
-			<!-- Decorative BFL portrait surface -->
-			<Button parentKey="PortraitButton" enableMouse="false" frameStrata="HIGH"
-				frameLevel="1000">
-				<Size x="60" y="60" />
-				<Anchors>
-					<Anchor point="TOPLEFT" x="-5" y="7" />
-				</Anchors>
-			</Button>
 
 			<Button parentKey="WindowLockButton" frameStrata="HIGH" frameLevel="10">
 				<Size x="24" y="24" />
@@ -1135,149 +1144,17 @@
 					</OnLoad>
 				</Scripts>
 			</EventFrame>
-			<!-- Bottom Buttons -->
-			<Button parentKey="AddFriendButton" inherits="UIPanelButtonTemplate" text="ADD_FRIEND">
-				<NormalFont style="BetterFriendlistFontNormal" />
-				<HighlightFont style="BetterFriendlistFontHighlight" />
-				<DisabledFont style="BetterFriendlistFontDisable" />
-				<Size x="134" y="21" />
-				<Anchors>
-					<Anchor point="BOTTOMLEFT" x="12" y="4" />
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						BFL.ShowAddFriendDialog()
-					</OnClick>
-				</Scripts>
-			</Button>
-			<Button parentKey="SendMessageButton" inherits="UIPanelButtonTemplate"
-				text="SEND_MESSAGE">
-				<NormalFont style="BetterFriendlistFontNormal" />
-				<HighlightFont style="BetterFriendlistFontHighlight" />
-				<DisabledFont style="BetterFriendlistFontDisable" />
-				<Size x="134" y="21" />
-				<Anchors>
-					<Anchor point="BOTTOMRIGHT" x="-6" y="4" />
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						local friendMenu = BFL:GetModule("NativeFriendMenu")
-						if friendMenu then friendMenu:ShowWhisperUnavailable() end
-					</OnClick>
-				</Scripts>
-			</Button>
-			<!-- RAF Recruitment Button (shown when RAF tab is active) -->
-			<Button parentKey="RecruitmentButton" inherits="UIPanelButtonTemplate"
-				text="RAF_RECRUITMENT" hidden="true">
-				<NormalFont style="BetterFriendlistFontNormal" />
-				<HighlightFont style="BetterFriendlistFontHighlight" />
-				<DisabledFont style="BetterFriendlistFontDisable" />
-				<Size x="134" y="21" />
-				<Anchors>
-					<Anchor point="BOTTOMLEFT" x="12" y="4"/>
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						BetterRAF_RecruitmentButton_OnClick(self)
-					</OnClick>
-				</Scripts>
-			</Button>
-			<!-- Raid Frame -->
-
-			<!-- Quick Join Frame (Tab 5) -->
-
-			<!-- Bottom Tabs (Contacts, Who, Raid, Quick Join, Guild) - Matching Blizzard's FriendsFrame
-			bottom tabs -->
-			<Button name="BetterFriendsFrameBottomTab1" parentKey="BottomTab1"
-				inherits="PanelTabButtonTemplate" id="1" text="CONTACTS_TAB_TITLE">
-				<NormalFont style="BetterFriendlistFontNormalSmall" />
-				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
-				<DisabledFont style="BetterFriendlistFontDisableSmall" />
-				<Anchors>
-					<Anchor point="BOTTOMLEFT" x="5" y="-30" />
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						PanelTemplates_Tab_OnClick(self, BetterFriendsFrame)
-						BetterFriendsFrame_ShowBottomTab(1)
-						PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-					</OnClick>
-				</Scripts>
-			</Button>
-			<Button name="BetterFriendsFrameBottomTab2" parentKey="BottomTab2"
-				inherits="PanelTabButtonTemplate" id="2" text="WHO">
-				<NormalFont style="BetterFriendlistFontNormalSmall" />
-				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
-				<DisabledFont style="BetterFriendlistFontDisableSmall" />
-				<Anchors>
-					<Anchor point="LEFT" relativeKey="$parent.BottomTab1" relativePoint="RIGHT"
-						x="-15" y="0" />
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						PanelTemplates_Tab_OnClick(self, BetterFriendsFrame)
-						BetterFriendsFrame_ShowBottomTab(2)
-					</OnClick>
-				</Scripts>
-			</Button>
-			<Button name="BetterFriendsFrameBottomTab3" parentKey="BottomTab3"
-				inherits="PanelTabButtonTemplate" id="3" text="RAID">
-				<NormalFont style="BetterFriendlistFontNormalSmall" />
-				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
-				<DisabledFont style="BetterFriendlistFontDisableSmall" />
-				<Anchors>
-					<Anchor point="LEFT" relativeKey="$parent.BottomTab2" relativePoint="RIGHT"
-						x="-15" y="0" />
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						-- Fix #43: Check if tab is enabled (may be disabled in Story Mode)
-						if not self:IsEnabled() then return end
-						PanelTemplates_Tab_OnClick(self, BetterFriendsFrame)
-						BetterFriendsFrame_ShowBottomTab(3)
-					</OnClick>
-				</Scripts>
-			</Button>
-			<Button name="BetterFriendsFrameBottomTab4" parentKey="BottomTab4"
-				inherits="PanelTabButtonTemplate" id="4" text="QUICK_JOIN">
-				<NormalFont style="BetterFriendlistFontNormalSmall" />
-				<HighlightFont style="BetterFriendlistFontHighlightSmall" />
-				<DisabledFont style="BetterFriendlistFontDisableSmall" />
-				<Anchors>
-					<Anchor point="LEFT" relativeKey="$parent.BottomTab3" relativePoint="RIGHT"
-						x="-15" y="0" />
-				</Anchors>
-				<Scripts>
-					<OnClick>
-						PanelTemplates_Tab_OnClick(self, BetterFriendsFrame)
-						BetterFriendsFrame_ShowBottomTab(4)
-					</OnClick>
-				</Scripts>
-			</Button>
 		</Frames>
 		<Scripts>
 			<OnLoad>
 				self:RegisterForDrag("LeftButton")
 				self.TitleContainer.TitleText:SetText("BetterFriendlist")
-				self.TitleContainer.TitleText:SetFontObject("BetterFriendlistFontNormal")
 
-				-- Reposition Inset to start below the tabs (matching Blizzard's layout)
-				if self.Inset and self.FriendsTabHeader and self.FriendsTabHeader.Tab1 then
-				self.Inset:ClearAllPoints()
-				-- Position Inset so its top edge aligns with bottom of tabs
-				self.Inset:SetPoint("TOPLEFT", self.FriendsTabHeader.Tab1, "BOTTOMLEFT", -4, 1)
-				self.Inset:SetPoint("BOTTOMRIGHT", -6, 26)
-				-- Set explicit size for ScrollFrame container
-				if self.ScrollFrame then
-				self.ScrollFrame:ClearAllPoints()
-				self.ScrollFrame:SetPoint("TOPLEFT", self.Inset, "TOPLEFT", 4, -4)
-				self.ScrollFrame:SetPoint("BOTTOMRIGHT", self.Inset, "BOTTOMRIGHT", -22, 2)
-				end
-				end
-
-				-- Initialize TOP tabs (Friends, Recent Allies, RAF, Sort)
-				PanelTemplates_SetNumTabs(self, 4)
+				-- Modern routes tabs through section IDs. Legacy registers its buttons when used.
+				PanelTemplates_SetNumTabs(self, 0)
 				PanelTemplates_SetTab(self, 1)
+				PanelTemplates_SetNumTabs(self.FriendsTabHeader, 0)
+				PanelTemplates_SetTab(self.FriendsTabHeader, 1)
 			</OnLoad>
 			<OnShow>
 				local tableView = BFL:GetModule("TableView")

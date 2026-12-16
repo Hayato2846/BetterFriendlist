@@ -335,7 +335,7 @@ if ($menuBridgeLuaText -notmatch 'BetterFriendlist_MenuBridgeCaptures') {
     throw 'Companion Lua must publish BetterFriendlist_MenuBridgeCaptures for BetterFriendlist import.'
 }
 
-$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_Help', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
 foreach ($companion in $onDemandCompanions) {
     $companionTocPath = Join-Path (Join-Path (Get-Location) $companion) "$companion.toc"
     if (-not (Test-Path -LiteralPath $companionTocPath -PathType Leaf)) {

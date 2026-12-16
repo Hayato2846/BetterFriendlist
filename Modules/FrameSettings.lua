@@ -540,8 +540,14 @@ end
 local SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT = 640, 520
 
 local function GetSettingsWindowSize(saved, maxWidth, maxHeight)
-	return math.min(maxWidth, math.max(SETTINGS_MIN_WIDTH, tonumber(saved.width) or 1170)),
-		math.min(maxHeight, math.max(SETTINGS_MIN_HEIGHT, tonumber(saved.height) or 800))
+	local width, height = 1170, 800
+	if BFL.IsClassic then
+		-- Leave room for the friends list and action bars at Classic's larger UI scales.
+		width = math.min(width, math.floor(maxWidth * 0.70))
+		height = math.min(height, math.floor(maxHeight * 0.80))
+	end
+	return math.min(maxWidth, math.max(SETTINGS_MIN_WIDTH, tonumber(saved.width) or width)),
+		math.min(maxHeight, math.max(SETTINGS_MIN_HEIGHT, tonumber(saved.height) or height))
 end
 
 function FrameSettings:FitSettingsWindow(frame)
@@ -619,6 +625,30 @@ function FrameSettings:DockSettingsWindow(frame, owner, rightGap, topOffset, lef
 	frame:ClearAllPoints()
 	frame:SetPoint("TOPLEFT", owner, "TOPLEFT", (x - left) / ratio, (top - ownerTop) / ratio)
 	return true, side
+end
+
+-- Classic does not load FriendsUI, which normally tracks the owner's position.
+function FrameSettings:AnchorClassicSettings(frame, owner)
+	if not frame.BFL_ClassicDockHooked then
+		frame.BFL_ClassicDockHooked = true
+		frame:HookScript("OnUpdate", function()
+			if frame.BFL_DockDisabled or frame.BFL_Resizing then return end
+			local left, bottom, width, height = owner:GetRect()
+			local last = frame.BFL_DockGeometry
+			if not last or last[1] ~= left or last[2] ~= bottom or last[3] ~= width or last[4] ~= height then
+				self:AnchorClassicSettings(frame, owner)
+			end
+		end)
+	end
+	if frame.BFL_DockDisabled or frame.BFL_Resizing then return end
+	if InCombatLockdown() and frame:IsProtected() then
+		frame.BFL_DockGeometry = nil
+		return
+	end
+	local gap = 5 * BFL.WindowGeometry:GetRatio(owner)
+	local anchored, side = self:DockSettingsWindow(frame, owner, gap, 0, gap)
+	frame.BFL_DockSide = side
+	frame.BFL_DockGeometry = anchored and { owner:GetRect() } or nil
 end
 
 function FrameSettings:IsSettingsWindowDetached()

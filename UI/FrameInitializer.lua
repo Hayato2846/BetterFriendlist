@@ -887,11 +887,10 @@ function FrameInitializer:InitializeTabs(frame)
 		if FriendsUI and FriendsUI.RestoreLegacyTabs and not FriendsUI:IsModernActive() then
 			FriendsUI:RestoreLegacyTabs(true)
 		else
-			-- Modern owns its side tabs, but the underlying Legacy registry still
-			-- needs a valid selection for section routing during initialization.
-			PanelTemplates_SetNumTabs(frame.FriendsTabHeader, 4)
-			PanelTemplates_SetTab(frame.FriendsTabHeader, 1)
-			PanelTemplates_UpdateTabs(frame.FriendsTabHeader)
+			local header = frame.FriendsTabHeader
+			-- The selected ID also routes content when Legacy widgets are absent.
+			PanelTemplates_SetNumTabs(header, header.Tab1 and 4 or 0)
+			PanelTemplates_SetTab(header, 1)
 		end
 	end
 end

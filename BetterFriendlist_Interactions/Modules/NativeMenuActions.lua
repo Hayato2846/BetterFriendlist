@@ -139,8 +139,8 @@ local function BFL_ReplaceCopyNameButton(owner, rootDescription, contextData, me
 	local multiAccountEntries
 	if contextData and contextData.bnetIDAccount then
 		local FriendsListModule = GetFriendsList()
-		if FriendsListModule and FriendsListModule.friendsList then
-			for _, f in ipairs(FriendsListModule.friendsList) do
+		if FriendsListModule and FriendsListModule:GetFriendsForBackground() then
+			for _, f in ipairs(FriendsListModule:GetFriendsForBackground()) do
 				if f.type == "bnet" and f.bnetAccountID == contextData.bnetIDAccount then
 					if f.gameAccounts and #f.gameAccounts > 1 then
 						local wowAccounts = {}
@@ -491,12 +491,12 @@ local function BFL_ReplaceInviteButton(owner, rootDescription, contextData)
 
 	-- Find friend data from FriendsList module
 	local FriendsList = GetFriendsList()
-	if not FriendsList or not FriendsList.friendsList then
+	if not FriendsList or not FriendsList:GetFriendsForBackground() then
 		return
 	end
 
 	local friendData
-	for _, f in ipairs(FriendsList.friendsList) do
+	for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 		if f.type == "bnet" and f.bnetAccountID == contextData.bnetIDAccount then
 			friendData = f
 			break
@@ -789,14 +789,14 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	local FriendsList = GetFriendsList()
 	if FriendsList and verifiedFriend then
 		friendUID = FriendsList:GetFriendUID(verifiedFriend)
-	elseif FriendsList and FriendsList.friendsList then
+	elseif FriendsList and FriendsList:GetFriendsForBackground() then
 		if contextUID and not isBNetMenu and FriendsList.ResolveFriendByUID then
 			friendData = FriendsList:ResolveFriendByUID(contextUID)
 			if friendData then friendUID = contextUID end
 		end
 
 		if not friendUID and isBNetMenu then
-			for _, friend in ipairs(FriendsList.friendsList) do
+			for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 				if friend.type == "bnet" then
 					local cachedID = BFL_NumberOrNil(BFL_SafeFieldValue(friend, "bnetAccountID"))
 					local cachedTag = BFL_SafeFieldValue(friend, "battleTag")
@@ -812,7 +812,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 				end
 			end
 		elseif not friendUID and contextGUID then
-			for _, friend in ipairs(FriendsList.friendsList) do
+			for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 				local friendGUID = friend.gameAccountInfo and friend.gameAccountInfo.playerGuid
 				local guidMatch = contextGUID
 					and friend.type == "bnet"
@@ -831,7 +831,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 			local normalizedContextName = type(contextName) == "string" and contextName ~= ""
 					and BFL:NormalizeWoWFriendName(contextName)
 				or nil
-			for _, friend in ipairs(FriendsList.friendsList) do
+			for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 				if friend.type == "wow" then
 					local normalizedFriendName = friend.name and BFL:NormalizeWoWFriendName(friend.name)
 						or nil
@@ -963,8 +963,8 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	local FriendTags = BFL:GetModule("FriendTags")
 	local tagFriendData
 	if hasBFLFriend and FriendTags then
-		if not friendData and bnetIDAccount and FriendsList and FriendsList.friendsList then
-			for _, f in ipairs(FriendsList.friendsList) do
+		if not friendData and bnetIDAccount and FriendsList and FriendsList:GetFriendsForBackground() then
+			for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 				if f.type == "bnet" and f.bnetAccountID == bnetIDAccount then
 					friendData = f
 					break
@@ -1022,8 +1022,8 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	end
 
 	if bnetIDAccount and hasBFLFriend then
-		if not friendData and FriendsList and FriendsList.friendsList then
-			for _, f in ipairs(FriendsList.friendsList) do
+		if not friendData and FriendsList and FriendsList:GetFriendsForBackground() then
+			for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 				if f.type == "bnet" and f.bnetAccountID == bnetIDAccount then
 					friendData = f
 					break
@@ -1159,10 +1159,10 @@ local function BFL_FindBNetFriendData(contextData)
 		return nil, nil
 	end
 	local FriendsList = GetFriendsList()
-	if not FriendsList or not FriendsList.friendsList then
+	if not FriendsList or not FriendsList:GetFriendsForBackground() then
 		return nil, FriendsList
 	end
-	for _, friend in ipairs(FriendsList.friendsList) do
+	for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 		if friend.type == "bnet" and friend.bnetAccountID == contextData.bnetIDAccount then
 			return friend, FriendsList
 		end

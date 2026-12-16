@@ -6,7 +6,7 @@ local BASE_FONT_SIZE, BUTTON_TYPE_DIVIDER, BUTTON_TYPE_FRIEND, BUTTON_TYPE_GROUP
 	CLASSIC_BUTTON_HEIGHT, CLASSIC_COMPACT_BUTTON_HEIGHT, CollectAdditionalGameAccounts, CompareElementData,
 	FormatColorCode, FriendButton_OnSizeChanged, GetClassFileForFriend, GetColoredLevelText, GetDB,
 	GetFilterSortRegistry, GetFriendUID, GetItemHeight, HasTokenCaseInsensitive, L,
-	MAX_MULTI_ACCOUNT_ROW_ENTRIES, ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow =
+	ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow =
 	BFL.DeferredViewsSources.FriendsListPresentation()
 BFL.DeferredViewsSources.FriendsListPresentation = nil
 
@@ -314,16 +314,6 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 		end
 		-- One-time setup for recycled buttons (Phase 5 Optimization)
 		if not button.initialized then
-			-- Create drag overlay
-			if not button.dragOverlay then
-				local dragOverlay = button:CreateTexture(nil, "OVERLAY")
-				dragOverlay:SetAllPoints()
-				dragOverlay:SetColorTexture(1.0, 0.843, 0.0, 0.5) -- Gold with 50% alpha
-				dragOverlay:SetBlendMode("ADD")
-				dragOverlay:Hide()
-				button.dragOverlay = dragOverlay
-			end
-
 			-- Modern SocialUI cards own Blizzard's native
 			-- friends-card-selected highlight. Keep the old QuestLog texture
 			-- strictly for templates that do not provide one.
@@ -337,77 +327,8 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 				button.selectionHighlight = selectionHighlight
 			end
 
-			-- Create favorite icon (Phase 5 Optimization: Static Init)
-			if not button.favoriteIcon then
-				button.favoriteIcon = button:CreateTexture(nil, "OVERLAY")
-				button.favoriteIcon:SetTexture("Interface\\AddOns\\BetterFriendlist\\Icons\\star")
-				button.favoriteIcon:Hide()
-			end
-
-			if not button.gameAccountBadge then
-				local badge = self:CreateGameAccountBadge(button)
-				button.gameAccountBadge = badge
-				button.gameAccountBadgeBg = badge.gameAccountBadgeBg
-				button.gameAccountBadgeText = badge.gameAccountBadgeText
-			end
-
-			-- Dedicated multi-account row (icons + names)
-			if not button.multiAccountRow then
-				local row = CreateFrame("Frame", nil, button)
-				row:SetHeight(14)
-				row:Hide()
-				row.entries = {}
-
-				for i = 1, MAX_MULTI_ACCOUNT_ROW_ENTRIES do
-					local entry = CreateFrame("Frame", nil, row)
-					entry:SetHeight(14)
-					entry.icon = entry:CreateTexture(nil, "ARTWORK")
-					entry.icon:SetSize(12, 12)
-					entry.icon:SetPoint("LEFT", entry, "LEFT", 0, 0)
-					entry.text = entry:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontSmall")
-					entry.text:SetJustifyH("LEFT")
-					entry.text:SetWordWrap(false)
-					entry.text:SetPoint("LEFT", entry.icon, "RIGHT", 4, 0)
-					row.entries[i] = entry
-				end
-
-				row.remainderText = row:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontSmall")
-				row.remainderText:SetJustifyH("LEFT")
-
-				button.multiAccountRow = row
-			end
-
-			local TagChips = BFL:GetModule("TagChips")
-			if TagChips and TagChips.EnsureRow then
-				TagChips:EnsureRow(button)
-			end
-
-			-- Clickable overlay on game icon for switching preferred game account
-			if not self.settingsSample and not button.gameIconOverlay then
-				local overlay = CreateFrame("Button", nil, button)
-				overlay.BFL_DarkInvisibleOverlayButton = true
-				overlay:SetSize(28, 28)
-				overlay:Hide()
-				overlay:SetScript("OnClick", function(self)
-					local FL = BFL:GetModule("FriendsList")
-					if FL and self.friendData then
-						FL:ShowGameAccountPicker(self, self.friendData)
-					end
-				end)
-				overlay:SetScript("OnEnter", function(self)
-					if self.friendData and self.friendData.gameAccounts and #self.friendData.gameAccounts > 1 then
-						BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
-						BFL_Tooltip:SetText((L and L.MENU_SWITCH_GAME_ACCOUNT) or "Switch Game Account", 1, 1, 1)
-						BFL_Tooltip:Show()
-					end
-				end)
-				overlay:SetScript("OnLeave", function()
-					BFL_Tooltip:Hide()
-				end)
-				button.gameIconOverlay = overlay
-			end
 			if not self.settingsSample then
-				button.gameIconOverlay.BFL_DarkInvisibleOverlayButton = true
+				button.bflSharedFriendRow = BFL.IsRetail and BFL.HasModernScrollBox
 				button:RegisterForDrag("LeftButton")
 				button:SetScript("OnDragStart", Button_OnDragStart)
 				button:SetScript("OnDragStop", Button_OnDragStop)
@@ -446,7 +367,8 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 		-- 	factory("BetterFriendsSearchBoxTemplate", InitSearchBox)
 		else -- BUTTON_TYPE_FRIEND
 			local tableView = BFL:GetModule("TableView")
-			local template = modern and "BFLModernFriendCardTemplate" or "BetterFriendsListButtonTemplate"
+			local useCard = modern or (not self.settingsSample and BFL.IsRetail and BFL.HasModernScrollBox)
+			local template = useCard and "BFLModernFriendCardTemplate" or "BetterFriendsListButtonTemplate"
 			if self.sampleTableHost then
 				template = "BFLModernSocialCardSurfaceTemplate"
 			elseif not self.settingsSample and tableView and tableView:IsActive() then
@@ -1310,14 +1232,6 @@ function FriendsList.ReleaseRowData(row)
 	row.lastLine1Text, row.lastLine2Text = nil, nil
 	if row.Name then row.Name:SetText("") end
 	if row.Info then row.Info:SetText("") end
-	if row.favoriteMeasure then row.favoriteMeasure:SetText("") end
-	local accounts = row.multiAccountRow
-	if accounts then
-		for _, entry in ipairs(accounts.entries) do
-			entry.text:SetText("")
-		end
-		if accounts.remainderText then accounts.remainderText:SetText("") end
-	end
 	if row.tableCells then
 		for _, cell in ipairs(row.tableCells) do
 			if cell.text then cell.text:SetText("") end
@@ -1327,6 +1241,7 @@ function FriendsList.ReleaseRowData(row)
 		local tags = BFL:GetModule("TagChips")
 		if tags then tags:ReleaseRenderedRow(row.friendTagRow) end
 	end
+	FriendsList.windowRenderer.ReleaseMultiAccountRow(row)
 end
 
 function FriendsList:ReleaseWindowPresentation()
@@ -1343,7 +1258,13 @@ function FriendsList:ReleaseWindowPresentation()
 
 	if self.scrollView and self.scrollView:GetDataProvider() then
 		self.windowScrollOffset = self.scrollBox:GetDerivedScrollOffset()
-		self.scrollView:RemoveDataProvider()
+		-- Flush also releases active rows and their native element accessors
+		-- when the hidden ScrollBox cannot process its normal layout pass.
+		if self.scrollBox.Flush then
+			self.scrollBox:Flush()
+		else
+			self.scrollView:RemoveDataProvider()
+		end
 	end
 	for _, pool in pairs({self.classicButtonPool, self.classicHeaderPool,
 		self.classicInviteHeaderPool, self.classicInviteButtonPool}) do

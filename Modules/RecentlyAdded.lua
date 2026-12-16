@@ -37,6 +37,12 @@ function RecentlyAdded:IsWithinDuration(age, duration)
 	return age < duration
 end
 
+function RecentlyAdded:GetTimestamp(friendUID)
+	local known = BetterFriendlistDB and BetterFriendlistDB.knownFriendUIDs
+	local stamp = known and known[friendUID]
+	if type(stamp) == "number" then return stamp end
+end
+
 function RecentlyAdded:IsFriendRecentlyAdded(friendUID)
 	if not friendUID then
 		return false
@@ -48,14 +54,7 @@ function RecentlyAdded:IsFriendRecentlyAdded(friendUID)
 			return self:IsWithinDuration(time() - timestamp, self:GetDurationSeconds())
 		end
 	end
-	if not BetterFriendlistDB then
-		return false
-	end
-	local timestamps = BetterFriendlistDB.recentlyAddedTimestamps
-	if not timestamps then
-		return false
-	end
-	local ts = timestamps[friendUID]
+	local ts = self:GetTimestamp(friendUID)
 	if not ts then
 		return false
 	end
@@ -79,14 +78,14 @@ function RecentlyAdded:GetAllRecentFriendUIDs()
 	if not BetterFriendlistDB then
 		return result
 	end
-	local timestamps = BetterFriendlistDB.recentlyAddedTimestamps
-	if not timestamps then
+	local known = BetterFriendlistDB.knownFriendUIDs
+	if not known then
 		return result
 	end
 	local duration = self:GetDurationSeconds()
 	local now = time()
-	for uid, ts in pairs(timestamps) do
-		if (now - ts) < duration then
+	for uid, ts in pairs(known) do
+		if type(ts) == "number" and (now - ts) < duration then
 			table.insert(result, uid)
 		end
 	end
@@ -101,9 +100,7 @@ function RecentlyAdded:RemoveFriend(friendUID)
 	if not friendUID or not BetterFriendlistDB then
 		return
 	end
-	if BetterFriendlistDB.recentlyAddedTimestamps then
-		BetterFriendlistDB.recentlyAddedTimestamps[friendUID] = nil
-	end
+	if self:GetTimestamp(friendUID) then BetterFriendlistDB.knownFriendUIDs[friendUID] = true end
 	BFL.SettingsVersion = (BFL.SettingsVersion or 0) + 1
 end
 
@@ -111,7 +108,9 @@ function RecentlyAdded:ClearAll()
 	if not BetterFriendlistDB then
 		return
 	end
-	wipe(BetterFriendlistDB.recentlyAddedTimestamps)
+	for uid, value in pairs(BetterFriendlistDB.knownFriendUIDs or {}) do
+		if type(value) == "number" then BetterFriendlistDB.knownFriendUIDs[uid] = true end
+	end
 	BFL.SettingsVersion = (BFL.SettingsVersion or 0) + 1
 end
 
@@ -183,12 +182,7 @@ function RecentlyAdded:PerformSnapshotDiff(source, settleBaseline)
 	if not BetterFriendlistDB.knownFriendUIDs then
 		BetterFriendlistDB.knownFriendUIDs = {}
 	end
-	if not BetterFriendlistDB.recentlyAddedTimestamps then
-		BetterFriendlistDB.recentlyAddedTimestamps = {}
-	end
-
 	local knownUIDs = BetterFriendlistDB.knownFriendUIDs
-	local timestamps = BetterFriendlistDB.recentlyAddedTimestamps
 	local now = time()
 	local changed = false
 
@@ -199,10 +193,11 @@ function RecentlyAdded:PerformSnapshotDiff(source, settleBaseline)
 			if snapshot then
 				for uid in pairs(snapshot) do
 					if not knownUIDs[uid] then
-						knownUIDs[uid] = true
 						if self.ready[kind] then
-							timestamps[uid] = now
+							knownUIDs[uid] = now
 							changed = true
+						else
+							knownUIDs[uid] = true
 						end
 					end
 				end
@@ -219,9 +214,9 @@ function RecentlyAdded:PerformSnapshotDiff(source, settleBaseline)
 	-- Keep known identities so partial lists cannot turn them into new friends.
 	-- Prune expired timestamps
 	local duration = self:GetDurationSeconds()
-	for uid, ts in pairs(timestamps) do
-		if (now - ts) >= duration then
-			timestamps[uid] = nil
+	for uid, ts in pairs(knownUIDs) do
+		if type(ts) == "number" and (now - ts) >= duration then
+			knownUIDs[uid] = true
 			changed = true
 		end
 	end

@@ -668,7 +668,6 @@ function FriendsList:OnFriendsUIStyleChanged()
 			button.lastClientProgram = nil
 			button.lastGameIconAlpha = nil
 			button.lastFontVersion = nil
-			button.favoriteMeasureFontVersion = nil
 			button.lastFavoriteIconStyle = nil
 		end)
 	end
@@ -680,7 +679,6 @@ function FriendsList:OnFriendsUIStyleChanged()
 	self.activeProviderDisplayList = nil
 	-- A new provider releases old row templates and rebuilds extents in the existing view.
 	self.forceLayoutRebuild = true
-	self:InitializeScrollBox()
 	self:RenderDisplay(ignoreVisibility)
 end
 

@@ -128,9 +128,9 @@ end
 
 -- Core loader: the window's companion loads on first open, catches up on lifecycle hooks, then notifies.
 local order = {}
-local addons = { BetterFriendlist_RaidTools = "demand" }
+local addons = { BetterFriendlist_RaidView = "demand" }
 local BFL, loads = NewCore(addons, {
-	BetterFriendlist_RaidTools = function(B)
+	BetterFriendlist_RaidView = function(B)
 		B:RegisterModule("RaidTools", {
 			Initialize = function() order[#order + 1] = "init" end,
 			OnPlayerLogin = function() order[#order + 1] = "login" end,
@@ -147,7 +147,7 @@ check(BFL:IsWindowAvailable("RaidTools") and #loads == 0, "availability is check
 check(BFL:GetModule("RaidTools") == nil, "window module is absent until opened")
 local raidTools = BFL:GetWindow("RaidTools")
 check(raidTools and raidTools == BFL:GetModule("RaidTools"), "GetWindow returns the companion's module")
-check(table.concat(order, ",") == "init,login,loaded:BetterFriendlist_RaidTools",
+check(table.concat(order, ",") == "init,login,loaded:BetterFriendlist_RaidView",
 	"late window gets Initialize and OnPlayerLogin before skins are notified")
 check(BFL:GetWindow("RaidTools") == raidTools and #loads == 1 and #order == 3, "an open window does not load or notify again")
 
@@ -155,9 +155,50 @@ BFL.WINDOW_ADDONS.LegacyWindow = "BetterFriendlist_Legacy"
 addons.BetterFriendlist_Legacy = "demand"
 check(BFL:GetWindow("LegacyWindow").legacy, "windows stored on BFL instead of the module registry are found")
 
-addons = { BetterFriendlist_RaidTools = "DISABLED" }
+addons = { BetterFriendlist_RaidView = "DISABLED" }
 BFL, loads = NewCore(addons)
 check(not BFL:IsWindowAvailable("RaidTools") and BFL:GetWindow("RaidTools") == nil, "a disabled window companion is unavailable")
+
+-- Help and Note Cleanup are available from either entry without opening the other window.
+for _, first in ipairs({ "HelpFrame", "NoteCleanupWizard" }) do
+	local env
+	local shared, requests, coreEnv = NewCore({ BetterFriendlist_Help = "demand" }, {
+		BetterFriendlist_Help = function(B)
+			env.BetterFriendlist = B
+			local namespace = {}
+			for _, file in ipairs({ "Namespace.lua", "Modules/HelpFrame.lua", "Modules/NoteCleanupWizard.lua" }) do
+				assert(load(read("BetterFriendlist_Help/" .. file), "@" .. file, "t", env))("BetterFriendlist_Help", namespace)
+			end
+		end,
+	})
+	env = coreEnv
+	env.CreateFrame = function() error("Utility frame created while loading the shared addon") end
+	check(shared:IsWindowAvailable("HelpFrame") and shared:IsWindowAvailable("NoteCleanupWizard") and #requests == 0,
+		"Both utility windows can be discovered while their companion remains unloaded")
+	check(shared:GetWindow(first) == shared[first], first .. " can load the shared companion first")
+	check(type(shared:GetWindow("HelpFrame").CreateFrame) == "function"
+		and type(shared:GetWindow("NoteCleanupWizard").CreateWizardFrame) == "function"
+		and type(shared:GetWindow("NoteCleanupWizard").CreateBackupViewerFrame) == "function"
+		and #requests == 1, "Help, Note Cleanup, and the backup viewer all come from one lazy load")
+end
+
+-- Losing the separate Raid Tools TOC must leave the tool window and its event work lazy.
+do
+	local B, requested, env = NewCore({ BetterFriendlist_RaidView = "demand" })
+	B.L = {}
+	function B:RegisterEventCallback()
+		error("Raid Tools registered an event before its window was created")
+	end
+	env.GetInspectSpecialization = function() end
+	env.CreateFrame = function() error("Raid Tools created a frame while loading Raid View") end
+	assert(load(read("BetterFriendlist_RaidView/Modules/RaidTools.lua"), "@production Raid Tools", "t", env))("BetterFriendlist_RaidView", B)
+	local tools = B:GetModule("RaidTools")
+	tools:Initialize()
+	tools:Hide()
+	check(not tools:IsShown() and #requested == 0, "Raid Tools stays inactive when only its module loads")
+	local create = Method(read("BetterFriendlist_RaidView/Modules/RaidTools.lua"), "RaidTools", "CreateFrame")
+	check(create:find("RegisterRaidToolEvents()", 1, true), "Raid Tools creates its event listeners with its window")
+end
 
 -- Settings and the tag editor call the icon picker through core, which loads it on first use.
 local shown
@@ -188,7 +229,7 @@ for window, addon in pairs(NewCore({}).WINDOW_ADDONS) do
 	local files = {}
 	for line in toc:gmatch("[^\n]+") do
 		if not line:find("^#") then
-			files[#files + 1] = line:gsub("\\", "/")
+			files[#files + 1] = line:gsub("%s+%[AllowLoad[^%]]+%]%s*$", ""):gsub("\\", "/")
 		end
 	end
 	check(files[1] == "Namespace.lua" and #files > 1, window .. ": companion loads Namespace.lua first")
@@ -207,6 +248,10 @@ for window, addon in pairs(NewCore({}).WINDOW_ADDONS) do
 	end
 end
 check(windowCount > 0, "window registry is not empty")
+for _, retired in ipairs({ "BetterFriendlist_NoteCleanup", "BetterFriendlist_RaidTools" }) do
+	check(not exists(retired .. "/" .. retired .. ".toc") and not pkgmeta:find(retired, 1, true),
+		retired .. " is absent from the source and release package")
+end
 
 do
 	local brokerAddon = "BetterFriendlist_Brokers"
@@ -374,7 +419,7 @@ end
 -- Entry points that XML calls stay in core and load the window first.
 local raidCallbacks = read("UI/RaidFrameCallbacks.lua")
 check(between(raidCallbacks, "function BetterRaidFrame_RaidToolsButton_OnClick(", "\nend\n"):find('BFL:GetWindow("RaidTools")', 1, true),
-	"Raid Tools button loads its companion")
+	"Raid Tools button resolves the tool module from Raid View")
 check(between(read("BetterFriendlist.lua"), "function BetterFriendsFrame_HelpButton_OnClick(", "\nend\n"):find('BFL:GetWindow("HelpFrame")', 1, true),
 	"Help button loads its companion")
 for _, path in ipairs({ "Modules/FriendTags.lua", "BetterFriendlist_Interactions/Modules/FriendTagHints.lua", "BetterFriendlist_Settings/Modules/SettingsTabs.lua" }) do
@@ -414,16 +459,24 @@ do
 		{ "Initialize", "WrapModuleMethod", "InstallNoteCleanupWizardHooks", "InstallWindowHooks" }, env)
 	DarkTheme:Initialize()
 	modules.RaidTools = { CreateFrame = function() return "raidFrame" end }
-	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidTools") end
-	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidTools") end
+	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
+	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
 	modules.RaidTools:CreateFrame()
 	check(#skinned == 1 and skinned[1] == "raidFrame", "DarkTheme skins a window loaded after its hooks, once")
 	fakeBFL.HelpFrame = { CreateFrame = function() return "helpFrame" end }
+	fakeBFL.NoteCleanupWizard = {
+		CreateWizardFrame = function() return "cleanupFrame" end,
+		CreateBackupViewerFrame = function() return "backupFrame" end,
+	}
 	for _ = 1, 2 do
 		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_Help") end
 	end
 	check(fakeBFL.HelpFrame:CreateFrame() == "helpFrame" and #skinned == 2 and skinned[2] == "help",
 		"DarkTheme skins the help window loaded after its hooks, once")
+	fakeBFL.NoteCleanupWizard:CreateWizardFrame()
+	fakeBFL.NoteCleanupWizard:CreateBackupViewerFrame()
+	check(#skinned == 4 and skinned[3] == "cleanupFrame" and skinned[4] == "backupFrame",
+		"DarkTheme skins both cleanup windows from the same late-loaded addon, once")
 	local installHooks = Method(read("BetterFriendlist_BuiltinSkin/Modules/DarkTheme.lua"), "DarkTheme", "InstallHooks")
 	local _, count = installHooks:gsub("self:InstallWindowHooks%(%)", "")
 	check(count == 2, "DarkTheme:InstallHooks installs window hooks on first and repeat runs")
@@ -455,7 +508,7 @@ do
 		CreateBackupViewerFrame = function() end, ShowBackupViewer = function() end,
 	}
 	for _ = 1, 2 do
-		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidTools") end
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
 	end
 	modules.RaidTools:CreateFrame()
 	check(#skinned == 1, "ElvUI skins a window loaded after its first pass")
@@ -486,7 +539,7 @@ do
 	EllesmereUISkin:Initialize()
 	modules.RaidTools = { CreateFrame = function() end }
 	for _ = 1, 2 do
-		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidTools") end
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
 	end
 	modules.RaidTools:CreateFrame()
 	check(#applied == 1 and applied[1] == "RaidTools:CreateFrame", "EllesmereUI skins a window loaded after its hooks, once")
@@ -772,8 +825,19 @@ do
 				and recent == owner:EnsureDeferredView(frame, "RecentAlliesFrame") and hooks == 1,
 				"auxiliary frames and integration hooks are reused")
 			local header = { SearchBox = {} }
-			local dropdowns = {}
-			env.CreateFrame = function(kind, _, parent, template)
+			local legacyWindow = { FriendsTabHeader = header }
+			check(not header.Tab1 and not legacyWindow.BottomTab1, "Modern starts without native Legacy text tabs")
+			local tabs, dropdowns = {}, {}
+			env.BetterFriendsFrame_UpdateQuickJoinTab = function() end
+			env.BetterFriendsFrame_UpdateRaidTabState = function() end
+			env.CreateFrame = function(kind, name, parent, template)
+				if kind == "Button" then
+					check((parent == header and template == "BFLLegacyTopTabTemplate")
+						or (parent == legacyWindow and template == "BFLLegacyBottomTabTemplate"), "Legacy tabs use native templates")
+					local tab = { SetID = function(self, id) self.id = id end, SetText = function() end, SetPoint = function() end }
+					tabs[name] = tab
+					return tab
+				end
 				check(kind == "DropdownButton" and parent == header and template == "BFLLegacyHeaderDropdownTemplate",
 					"legacy controls use the native dropdown template")
 				local button = { SetPoint = function(self, point, relative)
@@ -782,9 +846,37 @@ do
 				end }
 				return button
 			end
-			ui:EnsureLegacyHeaderControls({ FriendsTabHeader = header })
-			ui:EnsureLegacyHeaderControls({ FriendsTabHeader = header })
+			ui:EnsureLegacyHeaderControls(legacyWindow)
+			local top, bottom = header.Tab1, legacyWindow.BottomTab1
+			ui:EnsureLegacyHeaderControls(legacyWindow)
+			check(top == header.Tab1 and bottom == legacyWindow.BottomTab1 and tabs.BetterFriendsFrameTab4.id == 4
+				and tabs.BetterFriendsFrameBottomTab4.id == 4, "Legacy navigation retains native IDs and reuses its controls")
 			check(#dropdowns == 3 and header.SecondarySortDropdown == dropdowns[3], "legacy header controls are built once")
+
+			local listeners = {}
+			local generator = function() end
+			local dropdown = {
+				menuGenerator = generator, menuDescription = {},
+				GetMenuDescription = function(self) return self.menuDescription end,
+				ClearMenuState = function(self) self.menuDescription, self.menuGenerator = nil, nil end,
+				SetupMenu = function(self, callback) self.menuGenerator, self.menuDescription = callback, {} end,
+				HookScript = function(_, event, handler)
+					check(not listeners[event], "header menu installs one hook per event")
+					listeners[event] = handler
+				end,
+			}
+			ui:ReleaseHeaderMenuWhenHidden(dropdown)
+			ui:ReleaseHeaderMenuWhenHidden(dropdown)
+			listeners.OnHide(dropdown)
+			check(not dropdown.menuDescription and not dropdown.menuGenerator, "hidden header drops native description")
+			listeners.OnShow(dropdown)
+			check(dropdown.menuDescription and dropdown.menuGenerator == generator
+				and not dropdown.bflHiddenHeaderMenuGenerator, "reopen restores the menu once")
+			listeners.OnHide(dropdown)
+			local newer = function() end
+			dropdown:SetupMenu(newer)
+			listeners.OnShow(dropdown)
+			check(dropdown.menuGenerator == newer, "reopen preserves a newer registration")
 		end
 		check(#errors == 0, errors[1] or "all available companions loaded")
 	end

@@ -270,6 +270,13 @@ detected Retail, PTR, Beta, or Classic clients.
 
 ## CleanCopy Troubleshooting
 
+When a 3.3.0 build includes Note Cleanup in Help and Raid Tools in Raid View,
+the deployment scripts move the old standalone folders to
+`Interface/BetterFriendlist-RetiredAddOns` after installing the replacements.
+Older source trees and ZIPs that still ship the standalone addons keep them.
+If you install a ZIP by copying files manually over an older 3.3.0 folder,
+move the old standalone Note Cleanup and Raid Tools folders out of AddOns.
+
 `BFL-Deploy.ps1` uses `robocopy` for `CleanCopy` mirrors. Keep robocopy retries bounded:
 the script passes `/R:1 /W:1` by default so access, permission, or lock failures surface
 within seconds. Do not remove those options; robocopy's default retry behavior can make a

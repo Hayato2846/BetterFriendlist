@@ -748,7 +748,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "WoW 好友"
 	L.AUTO_RAID_ASSIST_MANUAL = "手動"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "切換 BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "要在 WoW 的按鍵設定中將 BetterFriendlist 原本的快捷鍵重新設為社交面板快捷鍵嗎？\n\n%s"
 	-- ========================================
 	-- BETA FEATURES (Advanced Tab)
 	-- ========================================
@@ -1712,9 +1712,10 @@ BFL:RegisterLocale("zhTW", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - 設定"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "已重設公會介面警告。"
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist 會讓魔獸世界設定中的經典公會介面保持關閉，讓你按下公會快捷鍵時能開啟暴雪的獨立公會視窗。"
+	L.CMD_RESET_FILTER_SUCCESS = "下次登入或重新載入介面時，將再次顯示公會視窗提示。"
 	L.CMD_RESET_HEADER = "重設："
-	L.CMD_RESET_HELP_WARNING = "重設公會警告"
+	L.CMD_RESET_HELP_WARNING = "重設經典公會介面提示"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

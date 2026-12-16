@@ -1467,7 +1467,7 @@ do
 		return render(self, ...)
 	end
 	local xml = mainXML
-	local tabSetup = assert(xml:find("PanelTemplates_SetNumTabs(self, 4)", 1, true))
+	local tabSetup = assert(xml:find("PanelTemplates_SetNumTabs(self, 0)", 1, true))
 	local onShow = assert(xml:sub(tabSetup):match("<OnShow>(.-)</OnShow>"))
 	local showTabs = assert(load("local self = ...;\n" .. onShow, "@root OnShow", "t", env))
 	local rendererSource = Read(repo .. "/BetterFriendlist_DeferredViews/FriendsUIRenderer.lua")

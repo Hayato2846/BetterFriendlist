@@ -320,9 +320,12 @@ function QuickFilters:GetTagFilterText()
 end
 
 function QuickFilters:InitDropdown(dropdown)
-	if not dropdown then
+	if not dropdown then return end
+	if dropdown.bflQuickFilterInitialized then
+		self:RefreshDropdown(dropdown)
 		return
 	end
+	dropdown.bflQuickFilterInitialized = true
 
 	if not IsModernDropdown(dropdown) then
 		local isElvUIActive = BFL.IsElvUISkinActive and BFL:IsElvUISkinActive()

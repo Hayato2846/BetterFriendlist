@@ -200,12 +200,12 @@ end
 function AutoRaidAssist:FindFriendByContactKey(contactKey)
 	local ContactIdentity = GetContactIdentity()
 	local FriendsList = GetFriendsList()
-	if not (ContactIdentity and FriendsList and FriendsList.friendsList) then
+	if not (ContactIdentity and FriendsList and FriendsList:GetFriendsForBackground()) then
 		return nil
 	end
 	local lookupKey = ContactIdentity:NormalizeLookupKey(CanonicalContactKey(ContactIdentity, contactKey))
 	if not lookupKey then return nil end
-	for _, friend in ipairs(FriendsList.friendsList) do
+	for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 		local friendKey = ResolveFriendContactKey(ContactIdentity, friend)
 		if ContactIdentity:NormalizeLookupKey(friendKey) == lookupKey then
 			return friend
@@ -258,7 +258,7 @@ function AutoRaidAssist:GetCandidateCacheSignature(FriendsList, GuildRosterData)
 	return table.concat({
 		self.candidateSourceVersion or 0,
 		BFL.NicknameCacheVersion or 0,
-		FriendsList and FriendsList.friendsList and #FriendsList.friendsList or 0,
+		FriendsList and FriendsList:GetFriendsForBackground() and #FriendsList:GetFriendsForBackground() or 0,
 		groupState,
 		groupCount or 0,
 		guildOnline or 0,
@@ -331,8 +331,8 @@ function AutoRaidAssist:BuildCandidateCache()
 	local seen = {}
 	local parts = {}
 
-	if FriendsList and FriendsList.friendsList then
-		for _, friend in ipairs(FriendsList.friendsList) do
+	if FriendsList and FriendsList:GetFriendsForBackground() then
+		for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 			local key = ResolveFriendContactKey(ContactIdentity, friend)
 			local lookupKey = ContactIdentity:NormalizeLookupKey(key)
 			if key and lookupKey and not seen[lookupKey] then

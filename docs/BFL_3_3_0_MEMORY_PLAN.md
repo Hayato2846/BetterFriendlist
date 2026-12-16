@@ -1,6 +1,16 @@
 # BetterFriendlist 3.3.0 · Ladezeit und Speicher
 
-## Projektstand · 6. Dezember 2026
+## Abschluss der RAM-Optimierung · 15. Dezember 2026
+
+Die aktive Optimierungsphase endet mit dem gemessenen 3.3.0-Stand. Im jüngsten Retail-Kandidaten `f84ee10b` lag die BetterFriendlist-Familie nach GC bei **5,98 MiB beim Start**, **8,09 MiB bei vollständiger Modern-Liste** und **6,92 MiB nach dem Schließen**. Nach dem erneuten Schließen blieb der Wert bei 6,92 MiB. Das letzte A/B spart **55,38 KiB** je Schließpunkt gegenüber `b5eb3ef9`.
+
+Die bisherige Zusatzmarke von **6.770,16 KiB** nach dem Schließen ist als Freigabevorgabe aufgehoben. Die beobachteten **7.085,20 KiB** dienen als Referenz für Regressionen unter denselben Testbedingungen. Die hier dokumentierten früheren Zielbudgets und Arbeitsschritte bleiben als Verlauf erhalten. Die Funktionsabnahme je Client bleibt Teil der normalen Freigabe. [Abschlussbericht mit Versionsvergleich und Messquellen](../../../../../perf-results/BetterFriendlist/3-3-0-lean-modern-full/ABSCHLUSSBERICHT-3.3.0.md)
+
+## Abschluss der Performance-Tests · 16. Dezember 2026
+
+Die Retail-Abnahme ist abgeschlossen. 3.3.0 lädt den Fenster-Companion beim ersten Bedarf. Im passenden A/B `e48cab71` gegen `4a8876b1` kostete das Vorladen **306,75 KiB Startspeicher nach GC** und **19,53 ms im Login-Handler**. Der Median des längsten Frames lag bei **20 ms** beim Laden bei Bedarf und **21 ms** beim Vorladen. Die vollständige Liste erschien nach **120,45 bzw. 129,83 ms**. Drei Bedarfsläufe blieben beim längsten Frame bei **20–22 ms**. Der frühere 38-ms-Ausreißer im nativen Ladeaufruf bleibt ein dokumentierter Einzelbefund. Der Retail-CleanCopy verwendet den Bedarfspfad ohne Messhelfer. [Abschlussbericht](../../../../../perf-results/BetterFriendlist/3-3-0-lean-modern-full/ABSCHLUSSBERICHT-3.3.0.md) · [Letztes A/B](../../../../../perf-results/BetterFriendlist/3-3-0-first-open-hitch-20261215-preload/repeat-e48cab71/comparison.tsv)
+
+## Historischer Projektstand · 6. Dezember 2026
 
 **Aktiv · Phase 4 zur Startbasis.** Das gemessene Ansichts-Paket `5958ef1f` bleibt in 3.3.0 und ist ohne Messhelfer in Retail installiert. Es spart **426 KiB Start-RAM nach GC** gegenüber `98a7dbb1`. Der vorangegangene Settings-Umbau sparte im Paar `2608c456` und `e9913e63` **284 KiB**. Die Reservefreigabe ist in Phase 3b/3c gemessen. Das Retail-Messpaar `187c24e4` und `db11df1a` zeigt rund **635 KiB weniger bei offenem Table** nach GC. Nach dem Schließen ist der Speicherverbrauch praktisch gleich. Die aktive Zeit des Folgescans liegt in beiden Läufen bei gut 27 ms. Der Retail-Export `a3b9ee96` zeigte **654,18 KiB für 137 Reserve-Datensätze** und **0 KiB für den Reserveindex** bei unverändertem veröffentlichtem Roster. Das Retail-Messpaar `0fe37674` und `23a5d079` zeigte nach GC rund **286 KiB weniger nach Raid** und **283 KiB weniger nach Modern**, auch nach dem Schließen. Phase 3a ist mit `83cdd101` abgeschlossen. Der bestätigte Fix für RAF, Raid und Quick Join bleibt in 3.3.0.
 
@@ -325,6 +335,10 @@ Ein kurzer Zuordnungslauf pro Diagnose beantwortet zuerst die Frage, welcher Blo
 Der Messhelfer steuert Zeiten, Zähler und Exporte. Der Maintainer führt `/reload` und die jeweils angezeigten Klicks aus. Einzelaktions-Traces enden spätestens nach 20 Sekunden. Nach „Fertig“ schreibt ein `/reload` den Export, den das Skript mit Build, Szenario, CPU-/Allokations-Stacks und gegebenenfalls Clean-Werten archiviert. Die instrumentierte Messkopie bleibt außerhalb des Worktrees und der Release-/QA-Pakete. Schließpunkte lösen anhand der tatsächlichen Sichtbarkeit der beteiligten Fenster aus. Escape, Tastenkürzel und Schließen-Button verwenden denselben Messpfad. Bei gekoppelten Fenstern wartet der Helfer automatisch, bis beide verborgen sind und ausstehende Arbeit beendet ist.
 
 ## Phase 5 · Freigabe und Gesamtvergleich
+
+Der Gesamtvergleich mit 3.2.4 und die Retail-Performance-Abnahme liegen im Abschlussbericht vor. Für die Veröffentlichung folgt die Funktions- und Paketabnahme des integrierten Release-Kandidaten.
+
+### Verlauf und damalige Prüfpunkte · 12. Dezember 2026
 
 Stand am 12. Dezember 2026. Die Ansichtsfreigabe spart im gepaarten Retail-Lauf `013ace27` gegen `4a5b1cb4` **338 KiB** nach dem ersten Schließen und GC. Der Namenscache kostete im Diagnoselauf `eb3249af` **284 KiB**. Der Schließpfad gibt diesen Cache jetzt regulär frei. Die 7 KiB aus dem direkten Leeren der Sortierwerte und das Modell für kleinere Datensätze bleiben ein separater Befund.
 

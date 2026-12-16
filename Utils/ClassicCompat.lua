@@ -866,13 +866,13 @@ local function PrepareUnitPopupContext(menuType, contextData)
 			contextData.bfl_streamerDisplayName = UNKNOWN or "Unknown"
 		end
 		local FriendsList = BFL:GetModule("FriendsList")
-		if FriendsList and FriendsList.friendsList then
+		if FriendsList and FriendsList:GetFriendsForBackground() then
 			local friend = nil
 
 			-- 1. Try BNet ID (Most reliable for BNet)
 			local bnetIDAccount = contextData.bnetIDAccount
 			if not BFL:IsSecret(bnetIDAccount) and bnetIDAccount then
-				for _, f in ipairs(FriendsList.friendsList) do
+				for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 					if f.type == "bnet" and not BFL:IsSecret(f.bnetAccountID) and f.bnetAccountID == bnetIDAccount then
 						friend = f
 						break
@@ -883,7 +883,7 @@ local function PrepareUnitPopupContext(menuType, contextData)
 			-- 2. Try Friend Index (Most reliable for WoW)
 			-- contextData.friendsList is the index for WoW friends in UnitPopup (confusing name by Blizz)
 			if not friend and contextData.friendsList and type(contextData.friendsList) == "number" then
-				for _, f in ipairs(FriendsList.friendsList) do
+				for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 					if f.type == "wow" and f.index == contextData.friendsList then
 						friend = f
 						break
@@ -893,7 +893,7 @@ local function PrepareUnitPopupContext(menuType, contextData)
 
 			-- 3. Try GUID (WoW fallback)
 			if not friend and contextData.guid then
-				for _, f in ipairs(FriendsList.friendsList) do
+				for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 					if f.type == "wow" and f.guid == contextData.guid then
 						friend = f
 						break
@@ -903,7 +903,7 @@ local function PrepareUnitPopupContext(menuType, contextData)
 
 			-- 4. Try Name (Last resort fallback)
 			if not friend and contextData.name then
-				for _, f in ipairs(FriendsList.friendsList) do
+				for _, f in ipairs(FriendsList:GetFriendsForBackground()) do
 					if f.type == "wow" and (f.name == contextData.name or f.characterName == contextData.name) then
 						friend = f
 						break
@@ -4054,14 +4054,24 @@ local function GetExactPlayerNameForPartyAction(nameOrUnit)
 end
 
 function Compat.PromoteToAssistant(name, exactNameMatch)
-	if Compat.IsSocialActionRestricted() or (BFL.IsSecret and BFL:IsSecret(exactNameMatch)) then return false end
-	local exactName, exactFromUnit = GetExactPlayerNameForPartyAction(name)
-	if exactName == nil or exactName == "" then
+	if (InCombatLockdown and InCombatLockdown()) or (BFL.IsSecret and BFL:IsSecret(exactNameMatch)) then
 		return false
 	end
-	if exactNameMatch == nil and exactFromUnit then
-		exactNameMatch = true
+
+	-- An explicit exact name can also be the spelling of a unit token.
+	local exactName = name
+	if exactNameMatch == true then
+		if Compat.AreRegionalUniqueNamesEnabled() then
+			exactName = Compat.NormalizePlayerName(name)
+		end
+	else
+		local exactFromUnit
+		exactName, exactFromUnit = GetExactPlayerNameForPartyAction(name)
+		if exactNameMatch == nil and exactFromUnit then
+			exactNameMatch = true
+		end
 	end
+	if not IsSafeNameValue(exactName) or exactName == UNKNOWN or exactName == UNKNOWNOBJECT then return false end
 	if C_PartyInfo and C_PartyInfo.PromoteToAssistant then
 		C_PartyInfo.PromoteToAssistant(exactName, exactNameMatch)
 		return true

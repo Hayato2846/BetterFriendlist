@@ -384,11 +384,54 @@ function Install-BFLCleanCopy {
     }
 }
 
+function Archive-BFLRetiredCompanions {
+    param([object]$ClientInfo, [string[]]$InstalledCompanions)
+
+    $addOnsRoot = [IO.Path]::GetFullPath($ClientInfo.AddOnsRoot)
+    foreach ($retired in Get-BFLRetiredCompanions) {
+        if ($retired.Name -in $InstalledCompanions -or $retired.Replacement -notin $InstalledCompanions) {
+            continue
+        }
+
+        $oldPath = Join-Path $addOnsRoot $retired.Name
+        if (-not (Test-Path -LiteralPath $oldPath)) { continue }
+        $replacement = Join-Path $addOnsRoot $retired.Replacement
+        $toc = Join-Path $replacement "$($retired.Replacement).toc"
+        if ((Get-Content -LiteralPath $toc) -notcontains $retired.Entry -or
+            -not (Test-Path -LiteralPath (Join-Path $replacement $retired.Entry) -PathType Leaf)) {
+            continue
+        }
+
+        $old = Get-Item -LiteralPath $oldPath -Force
+        if (-not $old.PSIsContainer -or $old.FullName -ne $oldPath -or
+            $old.Parent.FullName -ne $addOnsRoot -or
+            (Test-Path -LiteralPath (Join-Path $oldPath '.git')) -or
+            -not (Test-Path -LiteralPath (Join-Path $oldPath "$($retired.Name).toc") -PathType Leaf)) {
+            throw "Unexpected retired companion: $oldPath"
+        }
+
+        $interfaceRoot = Split-Path -Parent $addOnsRoot
+        foreach ($path in @($interfaceRoot, $addOnsRoot)) {
+            if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Cannot archive a retired companion through a linked parent: $path"
+            }
+        }
+        $archiveRoot = Join-Path $interfaceRoot 'BetterFriendlist-RetiredAddOns'
+        Ensure-BFLDirectory $archiveRoot
+        if ((Get-Item -LiteralPath $archiveRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Retired companion archive is a link: $archiveRoot"
+        }
+        $archive = Join-Path $archiveRoot ("$($retired.Name)-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        Move-Item -LiteralPath $oldPath -Destination $archive
+        Write-Host "Archived $($retired.Name) outside AddOns: $archive"
+    }
+}
+
 $clients = Resolve-BFLClients $Client
 $rootPath = Resolve-BFLRoot $Root
 $sourceRoot = [System.IO.Path]::GetFullPath($Source)
 foreach ($clientName in $clients) {
-    $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot
+    $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot -IncludeRetiredCompanions
 
     if (-not (Test-Path -LiteralPath $info.ClientRoot)) {
         Write-Host "Skipping missing client $($info.Key): $($info.ClientRoot)"
@@ -424,12 +467,14 @@ foreach ($clientName in $clients) {
                     }
                 }
             }
+            Archive-BFLRetiredCompanions -ClientInfo $info -InstalledCompanions @($availableCompanions | ForEach-Object Name)
         }
         'Link' {
             Set-BFLAddonLink -LinkPath $info.AddOnPath -TargetPath $sourceRoot -Type $LinkType -Force:$Force
             foreach ($companion in $availableCompanions) {
                 Set-BFLAddonLink -LinkPath $companion.AddOnPath -TargetPath (Join-Path $sourceRoot $companion.Name) -Type $LinkType -TocFile $companion.TocFile -Force:$Force
             }
+            Archive-BFLRetiredCompanions -ClientInfo $info -InstalledCompanions @($availableCompanions | ForEach-Object Name)
         }
         'Zip' {
             if ([string]::IsNullOrWhiteSpace($Zip)) {
@@ -449,10 +494,11 @@ foreach ($clientName in $clients) {
                         -Type $LinkType `
                         -TocFile $companion.TocFile `
                         -Force:$Force
-                } else {
+                } elseif ($companion.Name -notin (Get-BFLRetiredCompanions | ForEach-Object Name)) {
                     Write-Warning "ZIP does not contain $($companion.Name); companion deployment skipped for $($info.Key)."
                 }
             }
+            Archive-BFLRetiredCompanions -ClientInfo $info -InstalledCompanions $zipDeploy.DeployedCompanions
         }
     }
 }

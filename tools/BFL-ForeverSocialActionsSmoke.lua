@@ -395,6 +395,7 @@ local friends = { friendsList = { { type = "bnet", bnetAccountID = 42, gameAccou
 	{ clientProgram = "WoW", characterName = "Ada-Lovelace", realmName = "Realm" },
 	{ clientProgram = "WoW", characterName = "Grace-Hopper", realmName = "OtherRealm" },
 } } } }
+function friends:GetFriendsForBackground() return self.friendsList end
 function friends:BuildAccountDisplay(raw) return { text = raw.characterName, raw = raw } end
 env.GetFriendsList = function() return friends end
 env.BFL_IsOwnMenuContext = function(context) return context.bflOwn == true end

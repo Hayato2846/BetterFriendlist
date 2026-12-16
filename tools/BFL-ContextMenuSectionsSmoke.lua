@@ -150,6 +150,7 @@ for _, backend in ipairs({ forever, classic, false }) do
 	local character = { uid = "wow_Ada-Realm", type = "wow", name = "Ada-Realm" }
 	local otherRealmCharacter = { uid = "wow_Ada-OtherRealm", type = "wow", name = "Ada-OtherRealm" }
 	friends.friendsList = { first, second, character, otherRealmCharacter }
+	function friends:GetFriendsForBackground() return self.friendsList end
 	function friends:GetFriendUID(friend) return friend.uid end
 	function friends:ResolveFriendByUID(uid) if uid == character.uid then return character end end
 	function BFL:NormalizeWoWFriendName(name) return BFL.NormalizePlayerIdentityName(name, nil, "Realm") end

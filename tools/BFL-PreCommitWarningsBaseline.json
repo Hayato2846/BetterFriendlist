@@ -18,8 +18,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "AutoRaidAssist.lua",
-      "Line": 167,
-      "Signature": "DEBUG-PRINT|AutoRaidAssist.lua|167"
+      "Line": 174,
+      "Signature": "DEBUG-PRINT|AutoRaidAssist.lua|174"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -78,152 +78,152 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2352,
-      "Signature": "DEBUG-PRINT|Core.lua|2352"
+      "Line": 2151,
+      "Signature": "DEBUG-PRINT|Core.lua|2151"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2387,
-      "Signature": "DEBUG-PRINT|Core.lua|2387"
+      "Line": 2186,
+      "Signature": "DEBUG-PRINT|Core.lua|2186"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 2998,
-      "Signature": "DEBUG-PRINT|Core.lua|2998"
+      "Line": 2793,
+      "Signature": "DEBUG-PRINT|Core.lua|2793"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3018,
-      "Signature": "DEBUG-PRINT|Core.lua|3018"
+      "Line": 2813,
+      "Signature": "DEBUG-PRINT|Core.lua|2813"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3038,
-      "Signature": "DEBUG-PRINT|Core.lua|3038"
+      "Line": 2833,
+      "Signature": "DEBUG-PRINT|Core.lua|2833"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3045,
-      "Signature": "DEBUG-PRINT|Core.lua|3045"
+      "Line": 2840,
+      "Signature": "DEBUG-PRINT|Core.lua|2840"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3098,
-      "Signature": "DEBUG-PRINT|Core.lua|3098"
+      "Line": 2893,
+      "Signature": "DEBUG-PRINT|Core.lua|2893"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3125,
-      "Signature": "DEBUG-PRINT|Core.lua|3125"
+      "Line": 2920,
+      "Signature": "DEBUG-PRINT|Core.lua|2920"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3133,
-      "Signature": "DEBUG-PRINT|Core.lua|3133"
+      "Line": 2928,
+      "Signature": "DEBUG-PRINT|Core.lua|2928"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3145,
-      "Signature": "DEBUG-PRINT|Core.lua|3145"
+      "Line": 2940,
+      "Signature": "DEBUG-PRINT|Core.lua|2940"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3509,
-      "Signature": "DEBUG-PRINT|Core.lua|3509"
+      "Line": 3304,
+      "Signature": "DEBUG-PRINT|Core.lua|3304"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3510,
-      "Signature": "DEBUG-PRINT|Core.lua|3510"
+      "Line": 3305,
+      "Signature": "DEBUG-PRINT|Core.lua|3305"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3511,
-      "Signature": "DEBUG-PRINT|Core.lua|3511"
+      "Line": 3306,
+      "Signature": "DEBUG-PRINT|Core.lua|3306"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3512,
-      "Signature": "DEBUG-PRINT|Core.lua|3512"
+      "Line": 3307,
+      "Signature": "DEBUG-PRINT|Core.lua|3307"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3513,
-      "Signature": "DEBUG-PRINT|Core.lua|3513"
+      "Line": 3308,
+      "Signature": "DEBUG-PRINT|Core.lua|3308"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3514,
-      "Signature": "DEBUG-PRINT|Core.lua|3514"
+      "Line": 3309,
+      "Signature": "DEBUG-PRINT|Core.lua|3309"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3515,
-      "Signature": "DEBUG-PRINT|Core.lua|3515"
+      "Line": 3310,
+      "Signature": "DEBUG-PRINT|Core.lua|3310"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3516,
-      "Signature": "DEBUG-PRINT|Core.lua|3516"
+      "Line": 3311,
+      "Signature": "DEBUG-PRINT|Core.lua|3311"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3523,
-      "Signature": "DEBUG-PRINT|Core.lua|3523"
+      "Line": 3318,
+      "Signature": "DEBUG-PRINT|Core.lua|3318"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 3524,
-      "Signature": "DEBUG-PRINT|Core.lua|3524"
+      "Line": 3319,
+      "Signature": "DEBUG-PRINT|Core.lua|3319"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 566,
-      "Signature": "DEBUG-PRINT|Core.lua|566"
+      "Line": 607,
+      "Signature": "DEBUG-PRINT|Core.lua|607"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 569,
-      "Signature": "DEBUG-PRINT|Core.lua|569"
+      "Line": 610,
+      "Signature": "DEBUG-PRINT|Core.lua|610"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 641,
-      "Signature": "DEBUG-PRINT|Core.lua|641"
+      "Line": 682,
+      "Signature": "DEBUG-PRINT|Core.lua|682"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 652,
-      "Signature": "DEBUG-PRINT|Core.lua|652"
+      "Line": 693,
+      "Signature": "DEBUG-PRINT|Core.lua|693"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Core.lua",
-      "Line": 654,
-      "Signature": "DEBUG-PRINT|Core.lua|654"
+      "Line": 695,
+      "Signature": "DEBUG-PRINT|Core.lua|695"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -648,8 +648,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "FrameSettings.lua",
-      "Line": 903,
-      "Signature": "DEBUG-PRINT|FrameSettings.lua|903"
+      "Line": 933,
+      "Signature": "DEBUG-PRINT|FrameSettings.lua|933"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -1452,80 +1452,80 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1309,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1309"
+      "Line": 1311,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1311"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1317,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1317"
+      "Line": 1319,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1319"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1397,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1397"
+      "Line": 1399,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1399"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1458,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1458"
+      "Line": 1460,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1460"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1523,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1523"
+      "Line": 1525,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1525"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1590,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1590"
+      "Line": 1592,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1592"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 1602,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|1602"
+      "Line": 1604,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|1604"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 307,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|307"
+      "Line": 309,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|309"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 313,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|313"
+      "Line": 315,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|315"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 328,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|328"
+      "Line": 330,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|330"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
-      "Line": 364,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|364"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "RaidTools.lua",
-      "Line": 640,
-      "Signature": "DEBUG-PRINT|RaidTools.lua|640"
+      "Line": 366,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|366"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "RaidTools.lua",
       "Line": 642,
       "Signature": "DEBUG-PRINT|RaidTools.lua|642"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "RaidTools.lua",
+      "Line": 644,
+      "Signature": "DEBUG-PRINT|RaidTools.lua|644"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -1842,50 +1842,38 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1040,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1040"
+      "Line": 1042,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1042"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1063,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1063"
+      "Line": 1065,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1065"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1450,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1450"
+      "Line": 1452,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1452"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1456,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1456"
+      "Line": 1458,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1458"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1463,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1463"
+      "Line": 1465,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1465"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1495,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1495"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "SettingsPanel.lua",
-      "Line": 1499,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1499"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "SettingsPanel.lua",
-      "Line": 1500,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1500"
+      "Line": 1497,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1497"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -1896,128 +1884,140 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1511,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1511"
+      "Line": 1502,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1502"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1514,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1514"
+      "Line": 1503,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1503"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1557,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1557"
+      "Line": 1513,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1513"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1563,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1563"
+      "Line": 1516,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1516"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1567,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1567"
+      "Line": 1559,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1559"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1577,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1577"
+      "Line": 1565,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1565"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1584,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1584"
+      "Line": 1569,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1569"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1587,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1587"
+      "Line": 1579,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1579"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1593,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1593"
+      "Line": 1586,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1586"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1601,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1601"
+      "Line": 1589,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1589"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1613,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1613"
+      "Line": 1595,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1595"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1622,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1622"
+      "Line": 1603,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1603"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1625,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1625"
+      "Line": 1615,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1615"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1633,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1633"
+      "Line": 1624,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1624"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1636,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1636"
+      "Line": 1627,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1627"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1698,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1698"
+      "Line": 1635,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1635"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1701,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1701"
+      "Line": 1638,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1638"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1702,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1702"
+      "Line": 1700,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1700"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1705,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1705"
+      "Line": 1703,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1703"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1718,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1718"
+      "Line": 1704,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1704"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "SettingsPanel.lua",
-      "Line": 1721,
-      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1721"
+      "Line": 1707,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1707"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "SettingsPanel.lua",
+      "Line": 1720,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1720"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "SettingsPanel.lua",
+      "Line": 1723,
+      "Signature": "DEBUG-PRINT|SettingsPanel.lua|1723"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -2748,122 +2748,50 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13485,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13485"
+      "Line": 13497,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13497"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13486,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13486"
+      "Line": 13498,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13498"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13489,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13489"
+      "Line": 13501,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13501"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13504,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13504"
+      "Line": 13516,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13516"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13505,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13505"
+      "Line": 13517,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13517"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13508,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13508"
+      "Line": 13520,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13520"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13533,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13533"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13536,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13536"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13546,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13546"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13547,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13547"
+      "Line": 13545,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13545"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
       "Line": 13548,
       "Signature": "DEBUG-PRINT|TestSuite.lua|13548"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13549,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13549"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13550,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13550"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13551,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13551"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13552,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13552"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13553,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13553"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13554,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13554"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13555,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13555"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13556,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13556"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13557,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13557"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -2904,8 +2832,26 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
+      "Line": 13564,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13564"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13565,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13565"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
       "Line": 13566,
       "Signature": "DEBUG-PRINT|TestSuite.lua|13566"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13567,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13567"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -2916,80 +2862,62 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
+      "Line": 13569,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13569"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13570,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13570"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13571,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13571"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13572,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13572"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13573,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13573"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13574,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13574"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13575,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13575"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13578,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13578"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13580,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13580"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
       "Line": 136,
       "Signature": "DEBUG-PRINT|TestSuite.lua|136"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13615,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13615"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13616,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13616"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13617,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13617"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13618,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13618"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13619,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13619"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13620,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13620"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13621,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13621"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13622,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13622"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13623,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13623"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13624,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13624"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13625,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13625"
-    },
-    {
-      "Type": "DEBUG-PRINT",
-      "Path": "TestSuite.lua",
-      "Line": 13626,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13626"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -3042,8 +2970,80 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "TestSuite.lua",
-      "Line": 13665,
-      "Signature": "DEBUG-PRINT|TestSuite.lua|13665"
+      "Line": 13635,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13635"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13636,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13636"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13637,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13637"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13638,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13638"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13639,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13639"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13640,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13640"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13641,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13641"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13642,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13642"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13643,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13643"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13644,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13644"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13645,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13645"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13646,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13646"
+    },
+    {
+      "Type": "DEBUG-PRINT",
+      "Path": "TestSuite.lua",
+      "Line": 13677,
+      "Signature": "DEBUG-PRINT|TestSuite.lua|13677"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -3912,14 +3912,14 @@
     {
       "Type": "TIMER-CLEANUP",
       "Path": "AutoRaidAssist.lua",
-      "Line": 1141,
-      "Signature": "TIMER-CLEANUP|AutoRaidAssist.lua|1141"
+      "Line": 1102,
+      "Signature": "TIMER-CLEANUP|AutoRaidAssist.lua|1102"
     },
     {
       "Type": "TIMER-CLEANUP",
       "Path": "AutoRaidAssist.lua",
-      "Line": 1529,
-      "Signature": "TIMER-CLEANUP|AutoRaidAssist.lua|1529"
+      "Line": 1482,
+      "Signature": "TIMER-CLEANUP|AutoRaidAssist.lua|1482"
     },
     {
       "Type": "TIMER-CLEANUP",
@@ -3930,14 +3930,14 @@
     {
       "Type": "TIMER-CLEANUP",
       "Path": "RaidTools.lua",
-      "Line": 1089,
-      "Signature": "TIMER-CLEANUP|RaidTools.lua|1089"
+      "Line": 1091,
+      "Signature": "TIMER-CLEANUP|RaidTools.lua|1091"
     },
     {
       "Type": "TIMER-CLEANUP",
       "Path": "RaidTools.lua",
-      "Line": 1534,
-      "Signature": "TIMER-CLEANUP|RaidTools.lua|1534"
+      "Line": 1536,
+      "Signature": "TIMER-CLEANUP|RaidTools.lua|1536"
     }
   ]
 }

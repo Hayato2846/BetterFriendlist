@@ -293,3 +293,58 @@ function QuickJoin:OpenContextMenu(guid, anchorFrame)
 		end)
 	end)
 end
+
+local FriendsUI = BFL:GetModule("FriendsUI")
+local function SafeShow(frame, shown)
+	if frame then frame:SetShown(shown) end
+end
+
+function FriendsUI:ApplyModernQuickJoinGeometry(sectionID, rightInset)
+	local quickJoinFrame = BetterFriendsFrame and BetterFriendsFrame.QuickJoinFrame
+	local contentInset = quickJoinFrame and quickJoinFrame.ContentInset
+	if not contentInset then
+		return
+	end
+	local modernQuickJoin = sectionID == "quick_join"
+	contentInset:ClearAllPoints()
+	contentInset:SetAllPoints(quickJoinFrame)
+	contentInset:SetAlpha(1)
+	SafeShow(contentInset.Bg, not modernQuickJoin)
+	SafeShow(contentInset.NineSlice, not modernQuickJoin)
+	local joinButton = contentInset.JoinQueueButton
+	if joinButton then
+		joinButton:SetShown(not modernQuickJoin)
+	end
+	if contentInset.ScrollBoxContainer then
+		contentInset.ScrollBoxContainer:ClearAllPoints()
+		contentInset.ScrollBoxContainer:SetPoint("TOPLEFT", contentInset, "TOPLEFT", 0, 0)
+		contentInset.ScrollBoxContainer:SetPoint("BOTTOMRIGHT", contentInset, "BOTTOMRIGHT", -(rightInset or 18), 0)
+	end
+end
+
+function FriendsUI:RestoreLegacyQuickJoinGeometry()
+	local quickJoinFrame = BetterFriendsFrame and BetterFriendsFrame.QuickJoinFrame
+	local contentInset = quickJoinFrame and quickJoinFrame.ContentInset
+	if not contentInset then
+		return
+	end
+	contentInset:ClearAllPoints()
+	contentInset:SetPoint("TOPLEFT", quickJoinFrame, "TOPLEFT", 0, 80)
+	contentInset:SetPoint("BOTTOMRIGHT", quickJoinFrame, "BOTTOMRIGHT", 0, 0)
+	contentInset:SetAlpha(1)
+	SafeShow(contentInset.Bg, true)
+	SafeShow(contentInset.NineSlice, true)
+	SafeShow(contentInset.JoinQueueButton, true)
+	if contentInset.ScrollBoxContainer then
+		contentInset.ScrollBoxContainer:ClearAllPoints()
+		contentInset.ScrollBoxContainer:SetPoint("TOPLEFT", contentInset, "TOPLEFT", 4, -4)
+		contentInset.ScrollBoxContainer:SetPoint("BOTTOMRIGHT", contentInset, "BOTTOMRIGHT", -24, 4)
+	end
+end
+
+function FriendsUI:ApplyQuickJoinControlTheme(quickJoin, theme, palette, themed)
+	local content = quickJoin.ContentInset
+	if not content then return end
+	theme.Controls(palette, themed, content.JoinQueueButton)
+	theme.Font(content, content.NoGroupsText, palette.disabledText, themed)
+end

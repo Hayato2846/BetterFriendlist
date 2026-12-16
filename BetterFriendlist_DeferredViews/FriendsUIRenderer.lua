@@ -168,54 +168,48 @@ local function ConfigureModernReadyCheckButton(button, legacyButton)
 	end
 end
 
+-- Store anchors inline so each control needs only one persistent layout record.
+local function AddLayoutPoints(state, object, count, offset)
+	for point = 1, count do
+		local index = offset + (point - 1) * 5
+		state[index], state[index + 1], state[index + 2], state[index + 3], state[index + 4] = object:GetPoint(point)
+	end
+end
+
 local function CaptureRegionState(region)
 	if not (region and region.GetNumPoints and region.GetPoint) then
 		return nil
 	end
-	local state = {
-		region = region,
-		points = {},
-		width = region.GetWidth and region:GetWidth() or nil,
-		height = region.GetHeight and region:GetHeight() or nil,
-		shown = region.IsShown and region:IsShown() or nil,
-		alpha = region.GetAlpha and region:GetAlpha() or nil,
-		font = region.GetFont and { region:GetFont() } or nil,
-		justifyH = region.GetJustifyH and region:GetJustifyH() or nil,
-		justifyV = region.GetJustifyV and region:GetJustifyV() or nil,
-	}
-	for index = 1, region:GetNumPoints() do
-		state.points[index] = { region:GetPoint(index) }
+	local count = region:GetNumPoints()
+	local font, size, flags
+	if region.GetFont then
+		font, size, flags = region:GetFont()
 	end
+	local state = {
+		region, region.GetWidth and region:GetWidth(), region.GetHeight and region:GetHeight(),
+		region.IsShown and region:IsShown(), region.GetAlpha and region:GetAlpha(),
+		font, size, flags, region.GetJustifyH and region:GetJustifyH(), region.GetJustifyV and region:GetJustifyV(), count,
+	}
+	AddLayoutPoints(state, region, count, 12)
 	return state
 end
 
 local function RestoreRegionState(state)
-	local region = state and state.region
-	if not region then
-		return
-	end
+	local region, width, height, shown, alpha, font, size, flags, justifyH, justifyV, count = unpack(state, 1, 11)
 	region:ClearAllPoints()
-	for _, point in ipairs(state.points or {}) do
-		region:SetPoint(unpack(point))
+	for index = 12, 11 + count * 5, 5 do
+		region:SetPoint(unpack(state, index, index + 4))
 	end
-	if state.width and state.height and state.width > 0 and state.height > 0 and region.SetSize then
-		region:SetSize(state.width, state.height)
+	if width and height and width > 0 and height > 0 and region.SetSize then
+		region:SetSize(width, height)
 	end
-	if state.font and state.font[1] and region.SetFont then
-		region:SetFont(unpack(state.font))
+	if font and region.SetFont then
+		region:SetFont(font, size, flags)
 	end
-	if state.justifyH and region.SetJustifyH then
-		region:SetJustifyH(state.justifyH)
-	end
-	if state.justifyV and region.SetJustifyV then
-		region:SetJustifyV(state.justifyV)
-	end
-	if state.alpha ~= nil and region.SetAlpha then
-		region:SetAlpha(state.alpha)
-	end
-	if state.shown ~= nil and region.SetShown then
-		region:SetShown(state.shown)
-	end
+	if justifyH and region.SetJustifyH then region:SetJustifyH(justifyH) end
+	if justifyV and region.SetJustifyV then region:SetJustifyV(justifyV) end
+	if alpha ~= nil and region.SetAlpha then region:SetAlpha(alpha) end
+	if shown ~= nil and region.SetShown then region:SetShown(shown) end
 end
 
 local function ApplyModernSearchBoxVisual(searchBox)
@@ -270,20 +264,13 @@ local function CaptureFrameState(frame)
 	if not IsLayoutFrame(frame) then
 		return nil
 	end
-	local points = {}
-	for index = 1, frame:GetNumPoints() do
-		points[index] = { frame:GetPoint(index) }
-	end
-	return {
-		frame = frame,
-		parent = frame:GetParent(),
-		points = points,
-		width = frame:GetWidth(),
-		height = frame:GetHeight(),
-		shown = frame:IsShown(),
-		alpha = frame:GetAlpha(),
-		frameLevel = frame:GetFrameLevel(),
+	local count = frame:GetNumPoints()
+	local state = {
+		frame, frame:GetParent(), frame:GetWidth(), frame:GetHeight(),
+		frame:IsShown(), frame:GetAlpha(), frame:GetFrameLevel(), count,
 	}
+	AddLayoutPoints(state, frame, count, 9)
+	return state
 end
 
 local function CaptureLegacyWhoLayout(state, who)
@@ -318,7 +305,53 @@ local function CaptureLegacyWhoLayout(state, who)
 	end
 end
 
+function FriendsUI:EnsureLegacyNavigation(frame)
+	local header = frame and frame.FriendsTabHeader
+	if not header or header.Tab1 then return end
+
+	local L = GetL()
+	local topLabels = {
+		L.TAB_FRIENDS or FRIENDS, L.CONTACTS_RECENT_ALLIES_TAB_NAME or CONTACTS_RECENT_ALLIES_TAB_NAME,
+		L.RECRUIT_A_FRIEND or RECRUIT_A_FRIEND, L.GUILD_TAB_TITLE or GUILD,
+	}
+	local bottomLabels = { CONTACTS_TAB_TITLE, WHO, RAID, QUICK_JOIN }
+	for index = 1, 4 do
+		local tab = CreateFrame("Button", "BetterFriendsFrameTab" .. index, header, "BFLLegacyTopTabTemplate")
+		tab:SetID(index)
+		tab:SetText(topLabels[index])
+		header["Tab" .. index] = tab
+
+		local bottomTab = CreateFrame("Button", "BetterFriendsFrameBottomTab" .. index, frame, "BFLLegacyBottomTabTemplate")
+		bottomTab:SetID(index)
+		bottomTab:SetText(bottomLabels[index])
+		local previous = frame["BottomTab" .. (index - 1)]
+		if previous then
+			bottomTab:SetPoint("LEFT", previous, "RIGHT", -15, 0)
+		else
+			bottomTab:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 5, -30)
+		end
+		frame["BottomTab" .. index] = bottomTab
+	end
+	BetterFriendsFrame_UpdateQuickJoinTab()
+	BetterFriendsFrame_UpdateRaidTabState()
+end
+
 function FriendsUI:EnsureLegacyHeaderControls(frame)
+	self:EnsureLegacyNavigation(frame)
+	local bnet = frame and frame.FriendsTabHeader and frame.FriendsTabHeader.BattlenetFrame
+	if bnet then
+		local contacts = bnet.ContactsMenuButton
+		if not contacts then
+			contacts = CreateFrame("DropdownButton", nil, bnet, "BFLLegacyContactsMenuButtonTemplate")
+			bnet.ContactsMenuButton = contacts
+			contacts:SetPoint("LEFT", bnet, "RIGHT", 2, 0)
+			local settings = CreateFrame("DropdownButton", nil, bnet, "BFLLegacySettingsButtonTemplate")
+			bnet.SettingsButton = settings
+			settings:SetPoint("LEFT", contacts, "RIGHT", 2, 0)
+		end
+		contacts:Show()
+		bnet.SettingsButton:Show()
+	end
 	local header = frame and frame.FriendsTabHeader
 	if not header or not header.SearchBox or header.SecondarySortDropdown then return end
 	local previous = header.SearchBox
@@ -328,12 +361,54 @@ function FriendsUI:EnsureLegacyHeaderControls(frame)
 		if not dropdown then
 			dropdown = CreateFrame("DropdownButton", nil, header, "BFLLegacyHeaderDropdownTemplate")
 			header[field] = dropdown
+			self:ReleaseHeaderMenuWhenHidden(dropdown)
 			dropdown:SetPoint("LEFT", previous, "RIGHT", 5, 0)
-			if self.legacyState then
-				self.legacyState.frames["header." .. field] = CaptureFrameState(dropdown)
-			end
 		end
 		previous = dropdown
+	end
+end
+
+function FriendsUI:ApplyLegacyWindowChrome(frame)
+	local portrait = frame.WindowPortrait
+	if not portrait then return end
+	if not frame.Inset.LegacyArt then
+		local art = CreateFrame("Frame", nil, frame.Inset, "BFLLegacyInsetArtTemplate")
+		frame.Inset.LegacyArt, frame.Inset.Bg, frame.Inset.NineSlice = art, art.Bg, art.NineSlice
+	end
+	frame.Inset.LegacyArt:Show()
+	frame.PortraitButton, frame.PortraitIcon, frame.PortraitMask = portrait, portrait.Icon, portrait.Mask
+	portrait:SetParent(frame)
+	portrait:SetFrameStrata(frame:GetFrameStrata())
+	portrait:SetFrameLevel(frame:GetFrameLevel() + 20)
+	portrait:ClearAllPoints()
+	portrait:SetPoint("TOPLEFT", frame, "TOPLEFT", -5, 7)
+	portrait:SetSize(60, 60)
+	portrait.Icon:SetSize(60, 60)
+	portrait.Mask:SetSize(60, 60)
+	if portrait.BFL_ModernSquarePortrait then
+		portrait.Icon:AddMaskTexture(portrait.Mask)
+		portrait.BFL_ModernSquarePortrait = nil
+	end
+	portrait.Icon:Show()
+	portrait.Mask:Show()
+	portrait:Show()
+	local corner = frame.NineSlice and frame.NineSlice.TopLeftCorner
+	if corner then BFL.SetTextureOrAtlas(corner, "UI-Frame-PortraitMetal-CornerTopLeft", nil, true) end
+end
+
+function FriendsUI:EnsureLegacyFooter(frame)
+	if not frame.AddFriendButton then
+		frame.AddFriendButton = CreateFrame("Button", nil, frame, "BFLLegacyAddFriendButtonTemplate")
+		frame.SendMessageButton = CreateFrame("Button", nil, frame, "BFLLegacySendMessageButtonTemplate")
+		BFL:GetModule("FriendsList"):UpdateSendMessageButton()
+	end
+end
+
+function FriendsUI:EnsureRecruitmentButton(frame)
+	if frame and not frame.RecruitmentButton then
+		local button = CreateFrame("Button", nil, frame, "BFLLegacyRecruitmentButtonTemplate")
+		button:SetText(GetL().RAF_RECRUITMENT)
+		frame.RecruitmentButton = button
 	end
 end
 
@@ -343,27 +418,14 @@ function FriendsUI:CaptureLegacyLayout()
 	end
 	local frame = BetterFriendsFrame
 	local fields = {
-		"Inset",
-		"ScrollFrame",
-		"MinimalScrollBar",
 		"RecentAlliesFrame",
 		"RecruitAFriendFrame",
 		"QuickJoinFrame",
 		"RaidFrame",
 		"GuildFrame",
-		"AddFriendButton",
-		"SendMessageButton",
-		"RecruitmentButton",
-		"FriendsTabHeader",
-		"BottomTab1",
-		"BottomTab2",
-		"BottomTab3",
-		"BottomTab4",
-		"StreamerModeButton",
-		"HelpButton",
 		"IgnoreListWindow",
 	}
-	local state = { frames = {}, regions = {}, title = frame.TitleText and frame.TitleText:GetText() }
+	local state = { frames = {}, regions = {} }
 	for _, field in ipairs(fields) do
 		state.frames[field] = CaptureFrameState(frame[field])
 	end
@@ -385,27 +447,9 @@ function FriendsUI:CaptureLegacyLayout()
 		state.frames[key] = CaptureFrameState(nestedFrame)
 	end
 	local header = frame.FriendsTabHeader
-	if header then
-		state.searchInstruction = header.SearchBox
-			and header.SearchBox.Instructions
-			and header.SearchBox.Instructions:GetText()
-		for _, field in ipairs({ "StatusDropdown", "BattlenetFrame", "SearchBox", "QuickFilterDropdown", "PrimarySortDropdown", "SecondarySortDropdown" }) do
-			state.frames["header." .. field] = CaptureFrameState(header[field])
-		end
-		local bnetFrame = header.BattlenetFrame
-		for _, field in ipairs({ "ContactsMenuButton", "SettingsButton", "BroadcastFrame" }) do
-			state.frames["bnet." .. field] = CaptureFrameState(bnetFrame and bnetFrame[field])
-		end
-	end
-	if frame.portrait and frame.portrait.GetTexture then
-		state.portraitTexture = frame.portrait:GetTexture()
-	end
+	local account = header and header.BattlenetFrame
+	state.frames["bnet.BroadcastFrame"] = CaptureFrameState(account and account.BroadcastFrame)
 	local regionMap = {
-		["title"] = (frame.TitleContainer and frame.TitleContainer.TitleText) or frame.TitleText,
-		["header.searchIcon"] = header and header.SearchBox and header.SearchBox.searchIcon,
-		["header.searchInstructions"] = header and header.SearchBox and header.SearchBox.Instructions,
-		["header.statusText"] = header and header.StatusDropdown
-			and (header.StatusDropdown.Text or header.StatusDropdown.TextRegion or header.StatusDropdown.SelectionText),
 		["guild.searchIcon"] = frame.GuildFrame and frame.GuildFrame.SearchBox and frame.GuildFrame.SearchBox.searchIcon,
 		["guild.searchInstructions"] = frame.GuildFrame and frame.GuildFrame.SearchBox and frame.GuildFrame.SearchBox.Instructions,
 		["guild.searchBackdrop"] = frame.GuildFrame and frame.GuildFrame.SearchBox and frame.GuildFrame.SearchBox.Backdrop,
@@ -417,7 +461,17 @@ function FriendsUI:CaptureLegacyLayout()
 	self.legacyState = state
 end
 
+function FriendsUI:OnBroadcastFrameCreated(frame)
+	if self.legacyState then
+		self.legacyState.frames["bnet.BroadcastFrame"] = CaptureFrameState(frame)
+	end
+	self:InstallBroadcastFrameAnchorHook()
+end
+
 function FriendsUI:OnDeferredViewCreated(key, view)
+	if key == "RecruitAFriendFrame" then
+		self:EnsureRecruitmentButton(BetterFriendsFrame)
+	end
 	local state = self.legacyState
 	if state then
 		state.frames[key] = CaptureFrameState(view)
@@ -537,7 +591,7 @@ function FriendsUI:CreateModernRoot()
 	local root = CreateFrame("Frame", nil, BetterFriendsFrame, "BFLModernFriendsRootTemplate")
 	root:SetAllPoints(BetterFriendsFrame)
 	root:SetFrameLevel(BetterFriendsFrame:GetFrameLevel() + 1)
-	root.PortraitOverlay:SetFrameLevel(root:GetFrameLevel() + 20)
+	root.PortraitOverlay = BetterFriendsFrame.WindowPortrait
 	root:Hide()
 	self.root = root
 
@@ -561,6 +615,8 @@ function FriendsUI:CreateModernRoot()
 	self:RefreshSortButtonText()
 
 	local filterDropdown = root.FilterBar.FilterDropdown
+	self:ReleaseHeaderMenuWhenHidden(filterDropdown)
+	self:ReleaseHeaderMenuWhenHidden(root.FilterBar.SortButton)
 	local QuickFilters = BFL:GetModule("QuickFilters")
 	if filterDropdown and QuickFilters and QuickFilters.InitDropdown then
 		QuickFilters:InitDropdown(filterDropdown)
@@ -634,7 +690,6 @@ function FriendsUI:CreateModernRoot()
 	copyBattleTagButton:SetScript("OnLeave", GameTooltip_Hide)
 	root.BattleNetBar.NativeCopyBattleTagButton = CreateNativeBattleTagCopyButton(root.BattleNetBar)
 
-	self:CreateNavigationTabs()
 	return root
 end
 
@@ -792,48 +847,6 @@ function FriendsUI:ApplyContactChrome(sectionID, header)
 	return chrome, showFilterBar
 end
 
-local function GetModernRaidTextWidth(region, fallback)
-	if region and region.GetStringWidth then
-		local width = region:GetStringWidth()
-		if width and width > 0 then
-			return width
-		end
-	end
-	return fallback or 0
-end
-
-local RAID_MEMBER_COUNT_ICON_TEXTURE = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon"
-
-local function NormalizeModernRaidMemberCountText(memberCount)
-	if not memberCount then
-		return
-	end
-	local countText = tostring(memberCount:GetText() or ""):match("(%d+/%d+)$")
-	if countText then
-		memberCount:SetText(countText)
-	end
-end
-
-local function NormalizeLegacyRaidMemberCountText(memberCount)
-	if not memberCount then
-		return
-	end
-	local text = tostring(memberCount:GetText() or "")
-	if text ~= "" and not text:find("|T", 1, true) then
-		memberCount:SetText("|T" .. RAID_MEMBER_COUNT_ICON_TEXTURE .. ":16:16|t " .. text)
-	end
-end
-
-local function SizeCompactModernRaidButton(button, minWidth, maxWidth)
-	if not button then
-		return
-	end
-	local fontString = button.GetFontString and button:GetFontString()
-	local textWidth = GetModernRaidTextWidth(fontString, minWidth - 28)
-	local width = math.max(minWidth, math.min(maxWidth, math.ceil(textWidth + 28)))
-	button:SetSize(width, 24)
-end
-
 function FriendsUI:ApplyModernSectionTopChrome(sectionID)
 	if not self.root then
 		return
@@ -843,59 +856,6 @@ function FriendsUI:ApplyModernSectionTopChrome(sectionID)
 	local _, themed = self:GetModernThemeColors()
 	SafeShow(self.root.TopFade, not themed and not self:IsTableActive())
 	SafeShow(self.root.TopDivider, sectionID ~= "raid")
-end
-
-function FriendsUI:RestoreLegacyRaidGeometry()
-	local raid = BetterFriendsFrame and BetterFriendsFrame.RaidFrame
-	local control = raid and raid.ControlPanel
-	if not control then
-		return
-	end
-	control:ClearAllPoints()
-	control:SetPoint("TOPLEFT", raid, "TOPLEFT", 14, -8)
-	control:SetPoint("TOPRIGHT", raid, "TOPRIGHT", -14, -8)
-	control:SetHeight(48)
-	local helpButton = BetterFriendsFrame.HelpButton
-	if helpButton then
-		helpButton:SetParent(BetterFriendsFrame)
-		helpButton:SetSize(24, 24)
-		if helpButton.Icon then
-			helpButton.Icon:SetSize(18, 18)
-		end
-	end
-	SafeShow(control.EveryoneAssistIcon, false)
-	SafeShow(control.TankFrame, false)
-	SafeShow(control.HealerFrame, false)
-	SafeShow(control.DamagerFrame, false)
-	SafeShow(control.RoleSummary, true)
-	NormalizeLegacyRaidMemberCountText(control.MemberCount)
-	if control.RaidInfoButton then
-		control.RaidInfoButton:SetSize(90, 22)
-	end
-	local groupsInset = raid.GroupsInset
-	if groupsInset then
-		groupsInset:ClearAllPoints()
-		groupsInset:SetPoint("TOPLEFT", control, "BOTTOMLEFT", -4, 10)
-		groupsInset:SetPoint("BOTTOMRIGHT", raid, "BOTTOMRIGHT", -2, 21)
-		SafeShow(groupsInset.Bg, true)
-		SafeShow(groupsInset.NineSlice, true)
-		local container = groupsInset.GroupsContainer
-		if container then
-			container:ClearAllPoints()
-			container:SetPoint("TOPLEFT", groupsInset, "TOPLEFT", 10, -2)
-			container:SetPoint("BOTTOMRIGHT", groupsInset, "BOTTOMRIGHT", -10, 2)
-		end
-	end
-	if raid.ConvertToRaidButton then
-		raid.ConvertToRaidButton:ClearAllPoints()
-		raid.ConvertToRaidButton:SetPoint("BOTTOMRIGHT", raid, "BOTTOMRIGHT", -2, -1)
-		raid.ConvertToRaidButton:SetSize(150, 21)
-	end
-	if raid.RaidToolsButton then
-		raid.RaidToolsButton:ClearAllPoints()
-		raid.RaidToolsButton:SetPoint("TOPLEFT", raid.GroupsInset, "BOTTOMLEFT", -2, -1)
-		raid.RaidToolsButton:SetSize(150, 21)
-	end
 end
 
 function FriendsUI:RestoreLegacyHeaderActions()
@@ -971,89 +931,6 @@ function FriendsUI:QueueLegacyHeaderActionRestore()
 	end)
 end
 
-function FriendsUI:ApplyModernQuickJoinGeometry(sectionID)
-	local quickJoinFrame = BetterFriendsFrame and BetterFriendsFrame.QuickJoinFrame
-	local contentInset = quickJoinFrame and quickJoinFrame.ContentInset
-	if not contentInset then
-		return
-	end
-	local modernQuickJoin = sectionID == "quick_join"
-	contentInset:ClearAllPoints()
-	contentInset:SetAllPoints(quickJoinFrame)
-	contentInset:SetAlpha(1)
-	SafeShow(contentInset.Bg, not modernQuickJoin)
-	SafeShow(contentInset.NineSlice, not modernQuickJoin)
-	local joinButton = contentInset.JoinQueueButton
-	if joinButton then
-		joinButton:SetShown(not modernQuickJoin)
-	end
-	if contentInset.ScrollBoxContainer then
-		contentInset.ScrollBoxContainer:ClearAllPoints()
-		contentInset.ScrollBoxContainer:SetPoint("TOPLEFT", contentInset, "TOPLEFT", 0, 0)
-		contentInset.ScrollBoxContainer:SetPoint("BOTTOMRIGHT", contentInset, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, 0)
-	end
-end
-
-function FriendsUI:RestoreLegacyQuickJoinGeometry()
-	local quickJoinFrame = BetterFriendsFrame and BetterFriendsFrame.QuickJoinFrame
-	local contentInset = quickJoinFrame and quickJoinFrame.ContentInset
-	if not contentInset then
-		return
-	end
-	contentInset:ClearAllPoints()
-	contentInset:SetPoint("TOPLEFT", quickJoinFrame, "TOPLEFT", 0, 80)
-	contentInset:SetPoint("BOTTOMRIGHT", quickJoinFrame, "BOTTOMRIGHT", 0, 0)
-	contentInset:SetAlpha(1)
-	SafeShow(contentInset.Bg, true)
-	SafeShow(contentInset.NineSlice, true)
-	SafeShow(contentInset.JoinQueueButton, true)
-	if contentInset.ScrollBoxContainer then
-		contentInset.ScrollBoxContainer:ClearAllPoints()
-		contentInset.ScrollBoxContainer:SetPoint("TOPLEFT", contentInset, "TOPLEFT", 4, -4)
-		contentInset.ScrollBoxContainer:SetPoint("BOTTOMRIGHT", contentInset, "BOTTOMRIGHT", -24, 4)
-	end
-end
-
-function FriendsUI:LayoutRequestsFrame()
-	local requests = self.root and self.root.RequestsFrame
-	if not requests then return end
-	requests.ScrollBox:ClearAllPoints()
-	requests.ScrollBox:SetPoint("TOPLEFT", requests, "TOPLEFT", 0, 0)
-	requests.ScrollBox:SetPoint("BOTTOMRIGHT", requests, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, 0)
-	self:AnchorModernScrollBar(requests.ScrollBar, requests.ScrollBox)
-	self:LayoutRealIDWarning()
-end
-
-function FriendsUI:LayoutRealIDWarning()
-	local requests = self.root and self.root.RequestsFrame
-	local warning = requests and requests.RealIDWarning
-	if not warning then
-		return
-	end
-
-	-- Blizzard's 12.1 FriendRequestsListRealIDWarningTemplate is a DIALOG
-	-- overlay. Keep the complete warning, including its BACKGROUND layer,
-	-- above recycled request cards and their buttons.
-	if warning.SetFrameStrata then
-		warning:SetFrameStrata("DIALOG")
-	end
-	if warning.SetFrameLevel then
-		local contentLevel = requests.GetFrameLevel and requests:GetFrameLevel() or 0
-		for _, content in ipairs({ requests.ScrollBox, requests.ScrollBar }) do
-			if content and content.GetFrameLevel then
-				contentLevel = math.max(contentLevel, content:GetFrameLevel() or 0)
-			end
-		end
-		warning:SetFrameLevel(contentLevel + 10)
-	end
-	if warning.Background then
-		if warning.Background.SetDrawLayer then
-			warning.Background:SetDrawLayer("BACKGROUND", 0)
-		end
-		warning.Background:Show()
-	end
-end
-
 function FriendsUI:AnchorModernScrollBar(scrollBar, scrollBox)
 	if not (scrollBar and scrollBox) then
 		return
@@ -1102,6 +979,7 @@ function FriendsUI:RestoreLegacyMainInsetLayout()
 		return
 	end
 
+	frame.Inset:SetAlpha(1)
 	frame.Inset:ClearAllPoints()
 	frame.Inset:SetPoint("TOPLEFT", firstTab, "BOTTOMLEFT", -4, 1)
 	frame.Inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 26)
@@ -1110,6 +988,14 @@ function FriendsUI:RestoreLegacyMainInsetLayout()
 		frame.ScrollFrame:ClearAllPoints()
 		frame.ScrollFrame:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 4, -4)
 		frame.ScrollFrame:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -22, 2)
+		frame.ScrollFrame:SetFrameLevel(frame:GetFrameLevel() + 1)
+		local scrollbar = frame.MinimalScrollBar
+		if scrollbar then
+			scrollbar:ClearAllPoints()
+			scrollbar:SetPoint("TOPLEFT", frame.ScrollFrame, "TOPRIGHT", 5, 0)
+			scrollbar:SetPoint("BOTTOMLEFT", frame.ScrollFrame, "BOTTOMRIGHT", 5, 0)
+			scrollbar:SetFrameLevel(frame:GetFrameLevel() + 1)
+		end
 	end
 end
 
@@ -1239,141 +1125,46 @@ function FriendsUI:ApplyModernRootGeometry()
 	end
 end
 
+local viewControlTheme = {
+	Atlas = ApplyModernAtlasColor,
+	Font = ApplyThemedFontColor,
+	Controls = function(palette, themed, ...)
+		for index = 1, select("#", ...) do
+			local control = select(index, ...)
+			if control then ApplyModernControlTheme(control, palette, themed) end
+		end
+	end,
+	Search = function(search, palette, themed)
+		if not search then return end
+		ApplyThemedFontColor(search, search.Instructions, palette.disabledText, themed)
+		ApplyTextureColor(
+			search.searchIcon,
+			themed and OpaqueThemeColor(palette.accent) or MODERN_BLIZZARD_THEME_COLORS.control
+		)
+	end,
+}
+
 function FriendsUI:ApplyModernVisibleControlTheme(palette, themed)
-	if not BetterFriendsFrame then
-		return
-	end
-
 	local frame = BetterFriendsFrame
-	local raf = frame.RecruitAFriendFrame
-	local who = frame.WhoFrame
-	local raid = frame.RaidFrame
-	local quickJoin = frame.QuickJoinFrame
-	local guild = frame.GuildFrame
-	local WhoFrame = BFL:GetModule("WhoFrame")
-	local builder = WhoFrame and WhoFrame.builder
-	local controls = {
-		frame.RecruitmentButton,
-		raf and raf.RewardClaiming and raf.RewardClaiming.ClaimOrViewRewardButton,
-		raf and raf.RecruitList and raf.RecruitList.Header,
-		raf and raf.SplashFrame and raf.SplashFrame.OKButton,
-		who and who.EditBox,
-		who and who.ColumnDropdown,
-		who and who.WhoButton,
-		who and who.AddFriendButton,
-		who and who.GroupInviteButton,
-		raid and raid.ControlPanel and raid.ControlPanel.RaidInfoButton,
-		raid and raid.ControlPanel and raid.ControlPanel.ReadyCheckButton,
-		raid and raid.ConvertToRaidButton,
-		raid and raid.RaidToolsButton,
-		quickJoin and quickJoin.ContentInset and quickJoin.ContentInset.JoinQueueButton,
-		guild and guild.SearchBox,
-		guild and guild.FilterDropdown,
-		guild and guild.SortDropdown,
-		guild and guild.NameHeader,
-		guild and guild.RankHeader,
-		guild and guild.LevelHeader,
-		guild and guild.ZoneHeader,
-		guild and guild.ILvlHeader,
-		guild and guild.FilterAll,
-		guild and guild.FilterOnline,
-		guild and guild.FilterOffline,
-		guild and guild.ActionsButton,
-		guild and guild.InvitePlayerButton,
-		builder and builder.nameInput,
-		builder and builder.guildInput,
-		builder and builder.zoneInput,
-		builder and builder.levelMin,
-		builder and builder.levelMax,
-		builder and builder.classDropdown,
-		builder and builder.raceDropdown,
-		builder and builder.searchBtn,
-		builder and builder.resetBtn,
-	}
-	for _, control in pairs(controls) do
-		ApplyModernControlTheme(control, palette, themed)
+	if not frame then return end
+	if frame.RecruitmentButton then
+		ApplyModernControlTheme(frame.RecruitmentButton, palette, themed)
 	end
-
-	for _, searchBox in pairs({
-		who and who.EditBox,
-		guild and guild.SearchBox,
-		builder and builder.nameInput,
-		builder and builder.guildInput,
-		builder and builder.zoneInput,
-	}) do
-		if searchBox then
-			ApplyThemedFontColor(searchBox, searchBox.Instructions, palette.disabledText, themed)
-			ApplyTextureColor(
-				searchBox.searchIcon,
-				themed and OpaqueThemeColor(palette.accent) or MODERN_BLIZZARD_THEME_COLORS.control
-			)
+	if frame.RecruitAFriendFrame then
+		local raf = BFL:GetModule("RAF")
+		if raf and raf.ApplyWindowControlTheme then
+			raf:ApplyWindowControlTheme(frame.RecruitAFriendFrame, viewControlTheme, palette, themed)
 		end
 	end
-	if builder then
-		for _, fontString in ipairs({
-			builder.levelLabel,
-			builder.levelToLabel,
-			builder.previewLabel,
-			builder.previewText,
-		}) do
-			ApplyThemedFontColor(WhoFrame.builderFlyout, fontString, palette.text, themed)
-		end
-		for _, row in ipairs(builder.fieldRows or {}) do
-			ApplyThemedFontColor(WhoFrame.builderFlyout, row.label, palette.text, themed)
-		end
-		for _, dropdown in ipairs(builder.dropdowns or {}) do
-			ApplyThemedFontColor(WhoFrame.builderFlyout, dropdown.BFL_ModernBuilderLabel, palette.text, themed)
-		end
+	if (frame.WhoFrame or frame.GuildFrame) and self.ApplyDirectoryControlTheme then
+		self:ApplyDirectoryControlTheme(frame.WhoFrame, frame.GuildFrame, viewControlTheme, palette, themed)
 	end
-
-	local rewardPanel = raf and raf.RewardClaiming
-	if rewardPanel and rewardPanel.Background then
-		ApplyModernAtlasColor(rewardPanel.Background, palette.surface, themed)
-		if themed then
-			local SkinEngine = BFL:GetModule("SkinEngine")
-			if SkinEngine and SkinEngine.StyleBackdrop then
-				SkinEngine:StyleBackdrop(rewardPanel, palette.surface, palette.border)
-			end
-		end
-		ApplyThemedFontColor(rewardPanel, rewardPanel.MonthCount, palette.text, themed)
-		ApplyThemedFontColor(rewardPanel, rewardPanel.EarnInfo, palette.text, themed)
-		ApplyThemedFontColor(rewardPanel, rewardPanel.NextRewardName, palette.accent, themed)
+	if frame.RaidFrame and self.ApplyRaidControlTheme then
+		self:ApplyRaidControlTheme(frame.RaidFrame, viewControlTheme, palette, themed)
 	end
-	local recruitHeader = raf and raf.RecruitList and raf.RecruitList.Header
-	if recruitHeader then
-		ApplyThemedFontColor(recruitHeader, recruitHeader.RecruitedFriends, palette.accent, themed)
-		ApplyThemedFontColor(recruitHeader, recruitHeader.Count, palette.text, themed)
+	if frame.QuickJoinFrame and self.ApplyQuickJoinControlTheme then
+		self:ApplyQuickJoinControlTheme(frame.QuickJoinFrame, viewControlTheme, palette, themed)
 	end
-
-	local groups = raid and raid.GroupsInset and raid.GroupsInset.GroupsContainer
-	if groups then
-		for index = 1, 8 do
-			local group = groups["Group" .. index]
-			if group then
-				ApplyModernAtlasColor(group.Background, palette.surface, themed)
-				ApplyThemedFontColor(group, group.GroupTitle, palette.text, themed)
-			end
-		end
-	end
-	if raid then
-		ApplyThemedFontColor(raid, raid.NotInRaid, palette.text, themed)
-		local control = raid.ControlPanel
-		if control then
-			ApplyThemedFontColor(control, control.EveryoneAssistLabel, palette.text, themed)
-			ApplyThemedFontColor(control, control.MemberCount, palette.text, themed)
-			for _, roleFrame in pairs({ control.TankFrame, control.HealerFrame, control.DamagerFrame }) do
-				ApplyThemedFontColor(roleFrame, roleFrame and roleFrame.Count, palette.text, themed)
-			end
-			self:RefreshModernReadyCheckIconColor(control.ReadyCheckButton)
-		end
-	end
-	local quickJoinContent = quickJoin and quickJoin.ContentInset
-	ApplyThemedFontColor(
-		quickJoinContent,
-		quickJoinContent and quickJoinContent.NoGroupsText,
-		palette.disabledText,
-		themed
-	)
 	local helpIcon = frame.HelpButton and frame.HelpButton.Icon
 	if helpIcon then
 		SetTextureDesaturated(helpIcon, themed)
@@ -1387,306 +1178,16 @@ end
 local renderer = {}
 
 function renderer.ApplyModernDirectoryGeometry(self, sectionID)
-	local frame = BetterFriendsFrame
-	local root = self.root
-	if not (frame and root) then
-		return
-	end
-
-	local guild = frame.GuildFrame
-	local guildActive = sectionID == "guild"
-	if guild then
-		SafeShow(guild.SearchBox, guildActive)
-		SafeShow(guild.FilterDropdown, guildActive)
-		SafeShow(guild.SortDropdown, guildActive)
-		SafeShow(guild.ActionsButton, false)
-		if guildActive then
-			if guild.SortDropdown then
-				guild.SortDropdown:ClearAllPoints()
-				guild.SortDropdown:SetPoint("RIGHT", root.FilterBar, "RIGHT", -7, 0)
-				guild.SortDropdown:SetSize(92, MODERN_TOP_CONTROL_HEIGHT)
-				self:ConstrainModernDropdownText(guild.SortDropdown, 1)
-			end
-			if guild.FilterDropdown then
-				guild.FilterDropdown:ClearAllPoints()
-				guild.FilterDropdown:SetPoint(
-					"RIGHT",
-					guild.SortDropdown or root.FilterBar,
-					guild.SortDropdown and "LEFT" or "RIGHT",
-					guild.SortDropdown and -7 or -7,
-					0
-				)
-				guild.FilterDropdown:SetSize(92, MODERN_TOP_CONTROL_HEIGHT)
-				self:ConstrainModernDropdownText(guild.FilterDropdown, 1)
-			end
-			if guild.SearchBox then
-				guild.SearchBox:ClearAllPoints()
-				guild.SearchBox:SetPoint("LEFT", root.FilterBar, "LEFT", 15, 0)
-				guild.SearchBox:SetPoint(
-					"RIGHT",
-					guild.FilterDropdown or guild.SortDropdown or root.FilterBar,
-					"LEFT",
-					-7,
-					0
-				)
-				guild.SearchBox:SetHeight(MODERN_TOP_CONTROL_HEIGHT)
-				ApplyModernSearchBoxVisual(guild.SearchBox)
-				if guild.SearchBox.Instructions then
-					guild.SearchBox.Instructions:SetText(SOCIAL_UI_SEARCH_BOX_INSTRUCTIONS or SEARCH or "Search")
-				end
-			end
-			if guild.ListInset then
-				SafeShow(guild.ListInset.Bg, false)
-				SafeShow(guild.ListInset.NineSlice, false)
-			end
-			SafeShow(guild.HeaderDivider, false)
-			local GuildFrame = BFL:GetModule("GuildFrame")
-			if GuildFrame and GuildFrame.UpdateLayout then
-				GuildFrame:UpdateLayout()
-			end
-		end
-	end
-
-	local who = frame.WhoFrame
-	local whoActive = sectionID == "who"
-	if who then
-		SafeShow(who.EditBox, whoActive)
-		SafeShow(who.WhoButton, whoActive)
-		SafeShow(who.AddFriendButton, whoActive)
-		SafeShow(who.GroupInviteButton, whoActive)
-		if whoActive then
-			who.WhoButton:ClearAllPoints()
-			who.WhoButton:SetPoint("RIGHT", root.FilterBar, "RIGHT", -7, 0)
-			who.WhoButton:SetSize(92, MODERN_TOP_CONTROL_HEIGHT)
-			who.EditBox:ClearAllPoints()
-			who.EditBox:SetPoint("LEFT", root.FilterBar, "LEFT", 15, 0)
-			who.EditBox:SetPoint("RIGHT", who.WhoButton, "LEFT", -7, 0)
-			who.EditBox:SetHeight(MODERN_TOP_CONTROL_HEIGHT)
-			ApplyModernSearchBoxVisual(who.EditBox)
-			if who.EditBox.Instructions then
-				who.EditBox.Instructions:SetText(SOCIAL_UI_SEARCH_BOX_INSTRUCTIONS or SEARCH or "Search")
-			end
-
-			who.ListInset:ClearAllPoints()
-			who.ListInset:SetAllPoints(who)
-			SafeShow(who.ListInset.Bg, false)
-			SafeShow(who.ListInset.NineSlice, false)
-			local WhoFrame = BFL:GetModule("WhoFrame")
-			if WhoFrame and WhoFrame.ApplyModernSearchBuilderLayout then
-				WhoFrame:ApplyModernSearchBuilderLayout()
-			end
-			local builderOffset = who.BFL_ModernBuilderHeight or 0
-			who.NameHeader:ClearAllPoints()
-			who.NameHeader:SetPoint("TOPLEFT", who.ListInset, "TOPLEFT", 4, -2 - builderOffset)
-			self:StyleModernWhoHeader(who.NameHeader)
-			who.ColumnDropdown:ClearAllPoints()
-			who.ColumnDropdown:SetPoint("TOPLEFT", who.NameHeader, "TOPRIGHT", -1, 0)
-			self:StyleModernWhoHeader(who.ColumnDropdown)
-			who.LevelHeader:ClearAllPoints()
-			who.LevelHeader:SetPoint("TOPLEFT", who.ColumnDropdown, "TOPRIGHT", -1, 0)
-			self:StyleModernWhoHeader(who.LevelHeader)
-			who.ClassHeader:ClearAllPoints()
-			who.ClassHeader:SetPoint("TOPLEFT", who.LevelHeader, "TOPRIGHT", -1, 0)
-			self:StyleModernWhoHeader(who.ClassHeader)
-
-			who.ListInset.Totals:ClearAllPoints()
-			who.ListInset.Totals:SetPoint("BOTTOMLEFT", who.ListInset, "BOTTOMLEFT", 8, 6)
-			who.ListInset.Totals:SetPoint("BOTTOMRIGHT", who.ListInset, "BOTTOMRIGHT", -MODERN_SCROLL_BOX_RIGHT_INSET, 6)
-
-			local buttonGap = 7
-			who.AddFriendButton:ClearAllPoints()
-			who.AddFriendButton:SetPoint("RIGHT", root.BottomActionBar, "CENTER", -buttonGap / 2, 0)
-			who.AddFriendButton:SetSize(140, 30)
-			who.GroupInviteButton:ClearAllPoints()
-			who.GroupInviteButton:SetPoint("LEFT", root.BottomActionBar, "CENTER", buttonGap / 2, 0)
-			who.GroupInviteButton:SetSize(140, 30)
-
-			if WhoFrame and WhoFrame.UpdateResponsiveLayout then
-				WhoFrame._lastLayoutWidth = nil
-				WhoFrame:UpdateResponsiveLayout()
-			end
-		end
+	if self.LayoutModernDirectoryTab then
+		self:LayoutModernDirectoryTab(
+			sectionID, SafeShow, ApplyModernSearchBoxVisual, MODERN_TOP_CONTROL_HEIGHT, MODERN_SCROLL_BOX_RIGHT_INSET
+		)
 	end
 end
 
 function renderer.ApplyModernRaidGeometry(self)
-	local raid = BetterFriendsFrame and BetterFriendsFrame.RaidFrame
-	local control = raid and raid.ControlPanel
-	if not control then
-		return
-	end
-
-	control:ClearAllPoints()
-	control:SetPoint("TOPLEFT", raid, "TOPLEFT", 0, 0)
-	control:SetPoint("TOPRIGHT", raid, "TOPRIGHT", 0, 0)
-	control:SetHeight(32)
-
-	local helpButton = BetterFriendsFrame.HelpButton
-	if helpButton then
-		helpButton:SetParent(control)
-		helpButton:ClearAllPoints()
-		helpButton:SetSize(24, 24)
-		helpButton:SetFrameLevel(control:GetFrameLevel() + 5)
-		if helpButton.Icon then
-			helpButton.Icon:SetSize(17, 17)
-		end
-	end
-
-	local assist = control.EveryoneAssistCheckbox
-	if assist then
-		assist:ClearAllPoints()
-		assist:SetPoint("TOPLEFT", control, "TOPLEFT", 8, -4)
-		assist:SetSize(24, 24)
-	end
-	local assistIcon = control.EveryoneAssistIcon
-	if assistIcon then
-		ApplyAtlasTexture(assistIcon, "friends-icon-raidAssist")
-		assistIcon:SetSize(17, 15)
-		assistIcon:ClearAllPoints()
-		assistIcon:SetPoint("LEFT", assist, "RIGHT", 2, 0)
-		assistIcon:Show()
-	end
-	local assistLabel = control.EveryoneAssistLabel
-	if assistLabel then
-		assistLabel:ClearAllPoints()
-		assistLabel:SetPoint("LEFT", assistIcon or assist, "RIGHT", 2, 0)
-		assistLabel:SetJustifyH("LEFT")
-		assistLabel:SetText(ALL_ASSIST_LABEL_SHORT or ALL or "All")
-		if GameFontNormalMed1 then
-			assistLabel:SetFontObject(GameFontNormalMed1)
-		end
-		assistLabel:Show()
-	end
-	if helpButton then
-		helpButton:SetPoint("LEFT", assistLabel or assist, "RIGHT", 4, 0)
-	end
-
-	SafeShow(control.TankFrame, false)
-	SafeShow(control.HealerFrame, false)
-	SafeShow(control.DamagerFrame, false)
-	SafeShow(control.RoleSummary, true)
-
-	local readyCheckWidth = 28
-	local utilityButtonHeight = 28
-	local rightPadding = 4
-	local panelWidth = control:GetWidth()
-	if not panelWidth or panelWidth <= 0 then
-		panelWidth = raid:GetWidth() or 400
-	end
-	local narrowLayout = panelWidth < 400
-	local utilityGap = narrowLayout and 2 or 4
-	local assistLabelWidth = GetModernRaidTextWidth(assistLabel, 20)
-	local leftSectionEnd = 8 + 24 + 2 + 17 + 2 + assistLabelWidth + (helpButton and 28 or 0)
-	local readyCheckVisible = control.ReadyCheckButton and control.ReadyCheckButton:IsShown()
-	local combatIconVisible = control.CombatIcon and control.CombatIcon:IsShown()
-	local utilityWidth = 0
-	if readyCheckVisible then
-		utilityWidth = readyCheckWidth + utilityGap
-	elseif combatIconVisible then
-		utilityWidth = 16 + utilityGap
-	end
-	NormalizeModernRaidMemberCountText(control.MemberCount)
-	local memberWidth = GetModernRaidTextWidth(control.MemberCount, 32)
-	local outerGap = narrowLayout and 2 or 6
-	local roleToMemberCountGap = narrowLayout and 2 or 6
-	-- RoleCountNoScriptsTemplate is 125 px wide, while its visible role cells end
-	-- at DamagerIcon's right edge (114 px from the frame's left edge). Measure
-	-- the visible block instead of its transparent trailing template padding.
-	local roleVisibleWidth = 114
-	local centerWidth = roleVisibleWidth
-		+ roleToMemberCountGap
-		+ memberWidth
-	local centerStart = leftSectionEnd + outerGap
-	-- Keep the complete left sequence stable. Only Raid Info flexes between its
-	-- preferred and minimum text-safe width when the frame approaches 380 px.
-	local raidInfoSpace = panelWidth
-		- rightPadding
-		- utilityWidth
-		- (centerStart + centerWidth + outerGap)
-	local raidInfoWidth = math.max(80, math.min(88, math.floor(raidInfoSpace + 0.5)))
-
-	if control.RoleSummary then
-		control.RoleSummary:ClearAllPoints()
-		control.RoleSummary:SetPoint("LEFT", control, "LEFT", centerStart, 0)
-		control.RoleSummary:Show()
-	end
-	if control.MemberCount then
-		local damagerIcon = control.RoleSummary and control.RoleSummary.DamagerIcon
-		control.MemberCount:ClearAllPoints()
-		control.MemberCount:SetPoint("LEFT", damagerIcon or control.RoleSummary, "RIGHT", roleToMemberCountGap, 0)
-		control.MemberCount:SetJustifyH("LEFT")
-		control.MemberCount:Show()
-	end
-
-	if control.RaidInfoButton then
-		ConfigureModernRaidInfoButton(control.RaidInfoButton, control.BFL_LegacyRaidInfoButton)
-		control.RaidInfoButton:ClearAllPoints()
-		control.RaidInfoButton:SetPoint("TOPRIGHT", control, "TOPRIGHT", -rightPadding, -2)
-		control.RaidInfoButton:SetSize(raidInfoWidth, utilityButtonHeight)
-	end
-	if control.ReadyCheckButton then
-		control.ReadyCheckButton:ClearAllPoints()
-		control.ReadyCheckButton:SetPoint("TOPRIGHT", control.RaidInfoButton, "TOPLEFT", -utilityGap, 0)
-		control.ReadyCheckButton:SetSize(readyCheckWidth, utilityButtonHeight)
-		if not control.ReadyCheckButton.BFL_ModernRaidGeometryHooked then
-			control.ReadyCheckButton:HookScript("OnShow", function()
-				if FriendsUI:IsModernActive() then
-					FriendsUI:ApplyModernRaidGeometry()
-				end
-			end)
-			control.ReadyCheckButton.BFL_ModernRaidGeometryHooked = true
-		end
-	end
-	if control.CombatIcon then
-		control.CombatIcon:ClearAllPoints()
-		control.CombatIcon:SetPoint("CENTER", control.RaidInfoButton, "LEFT", -(utilityGap + 8), -1)
-	end
-
-	local groupsInset = raid.GroupsInset
-	if groupsInset then
-		groupsInset:ClearAllPoints()
-		groupsInset:SetPoint("TOPLEFT", control, "BOTTOMLEFT", 0, 0)
-		groupsInset:SetPoint("BOTTOMRIGHT", raid, "BOTTOMRIGHT", 0, 31)
-		SafeShow(groupsInset.Bg, false)
-		SafeShow(groupsInset.NineSlice, false)
-		SafeShow(groupsInset.backdrop, false)
-		SafeShow(groupsInset.BFL_DarkBackdrop, false)
-		if groupsInset.SetBackdrop then
-			groupsInset:SetBackdrop(nil)
-		end
-		local container = groupsInset.GroupsContainer
-		if container then
-			container:ClearAllPoints()
-			container:SetPoint("TOPLEFT", groupsInset, "TOPLEFT", 9, -7)
-			container:SetPoint("BOTTOMRIGHT", groupsInset, "BOTTOMRIGHT", -9, 0)
-		end
-	end
-
-	SizeCompactModernRaidButton(raid.RaidToolsButton, 72, 110)
-	SizeCompactModernRaidButton(raid.ConvertToRaidButton, 120, 180)
-	if raid.RaidToolsButton then
-		raid.RaidToolsButton:ClearAllPoints()
-		raid.RaidToolsButton:SetPoint("BOTTOMLEFT", raid, "BOTTOMLEFT", 8, 5)
-	end
-	if raid.ConvertToRaidButton then
-		raid.ConvertToRaidButton:ClearAllPoints()
-		raid.ConvertToRaidButton:SetPoint("BOTTOMRIGHT", raid, "BOTTOMRIGHT", -8, 5)
-	end
-
-	if not raid.BFL_ModernRaidResizeHooked then
-		raid:HookScript("OnSizeChanged", function()
-			if not FriendsUI:IsModernActive() or not raid:IsVisible() then
-				return
-			end
-			FriendsUI:ApplyModernRaidGeometry()
-			local RaidFrame = BFL:GetModule("RaidFrame")
-			if RaidFrame and RaidFrame.UpdateGroupLayout then
-				RaidFrame._lastLayoutWidth = nil
-				RaidFrame._lastLayoutHeight = nil
-				RaidFrame:UpdateGroupLayout()
-			end
-		end)
-		raid.BFL_ModernRaidResizeHooked = true
+	if self.LayoutModernRaidTab then
+		self:LayoutModernRaidTab(SafeShow, ApplyAtlasTexture, ConfigureModernRaidInfoButton)
 	end
 end
 
@@ -1763,7 +1264,7 @@ function renderer.ApplyModernScrollBarGeometry(self, sectionID)
 		end
 	end
 
-	if allSections or sectionID == "friend_requests" and self.requestsInitialized then
+	if self.requestsInitialized and (allSections or sectionID == "friend_requests") then
 		self:LayoutRequestsFrame()
 	end
 end
@@ -1891,8 +1392,8 @@ function renderer.ApplyModernContentLayout(self, sectionID, skipNavigationRefres
 		end
 	end
 	self:ApplyModernDirectoryGeometry(sectionID)
-	if sectionID == "quick_join" then
-		self:ApplyModernQuickJoinGeometry(sectionID)
+	if sectionID == "quick_join" and self.ApplyModernQuickJoinGeometry then
+		self:ApplyModernQuickJoinGeometry(sectionID, MODERN_SCROLL_BOX_RIGHT_INSET)
 	end
 	local requests = self.root.RequestsFrame
 	if requests then
@@ -1956,6 +1457,12 @@ function renderer.ApplyModernLayout(self)
 	self:ApplyModernActionButtonTemplates()
 	root:Show()
 	local frame = BetterFriendsFrame
+	if frame.Inset.LegacyArt then frame.Inset.LegacyArt:Hide() end
+	local portrait = root.PortraitOverlay
+	frame.PortraitButton, frame.PortraitIcon, frame.PortraitMask = nil, nil, nil
+	portrait:SetParent(root)
+	portrait:SetFrameStrata(root:GetFrameStrata())
+	portrait:SetFrameLevel(root:GetFrameLevel() + 20)
 	local header = frame.FriendsTabHeader
 	local headerControlOffsetY = self:GetModernHeaderControlOffsetY()
 	if BFL.FrameInitializer and BFL.FrameInitializer.InitializeStatusDropdown then
@@ -2014,35 +1521,70 @@ function renderer.ApplyModernLayout(self)
 	self:RefreshBattleTag()
 end
 
+local function RestoreLegacyHeaderGeometry(frame)
+	local header = frame.FriendsTabHeader
+	local title = frame.TitleContainer.TitleText
+	title:ClearAllPoints()
+	title:SetPoint("TOP", frame.TitleContainer, "TOP", 0, -5)
+	title:SetPoint("LEFT", frame.TitleContainer)
+	title:SetPoint("RIGHT", frame.TitleContainer)
+	title:SetText("BetterFriendlist")
+
+	local account = header.BattlenetFrame
+	account:SetParent(header)
+	account:SetFrameLevel(header:GetFrameLevel() + 1)
+	account:ClearAllPoints()
+	account:SetPoint("TOP", frame.TitleContainer, "TOP", 10, -26)
+	account:SetSize(190, 29)
+	SafeShow(account.Background, true)
+
+	local status = header.StatusDropdown
+	status:SetParent(header)
+	status:SetFrameLevel(header:GetFrameLevel() + 1)
+	status:ClearAllPoints()
+	status:SetPoint("RIGHT", account, "LEFT", -7, 0)
+	status:SetSize(51, 25)
+
+	local search = header.SearchBox
+	search:SetParent(header)
+	search:SetFrameLevel(header:GetFrameLevel() + 2)
+	search:ClearAllPoints()
+	search:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 10, 60)
+	search:SetSize(220, 28)
+	search.BFL_LastWidth = nil
+	if search.searchIcon then
+		search.searchIcon:ClearAllPoints()
+		search.searchIcon:SetPoint("LEFT", search, "LEFT", 1, -1)
+	end
+	if search.Instructions then
+		search.Instructions:ClearAllPoints()
+		search.Instructions:SetPoint("LEFT", search, "LEFT", 16, -1)
+		search.Instructions:SetPoint("RIGHT", search, "RIGHT", -20, -1)
+		search.Instructions:SetText(search.instructionText)
+	end
+end
+
 function renderer.RestoreLegacyLayout(self)
 	if not BetterFriendsFrame then
 		return
 	end
 	SafeShow(self.root, false)
 	self:EnsureLegacyHeaderControls(BetterFriendsFrame)
+	self:EnsureLegacyFooter(BetterFriendsFrame)
 	self:RestoreLegacyActionButtonTemplates()
-	self:RestoreLegacyQuickJoinGeometry()
+	if self.RestoreLegacyQuickJoinGeometry then self:RestoreLegacyQuickJoinGeometry() end
 	if self.legacyState then
 		for _, state in pairs(self.legacyState.frames) do
 			RestoreFrameState(state, true)
 		end
-		if BetterFriendsFrame.portrait and self.legacyState.portraitTexture then
-			BetterFriendsFrame.portrait:SetTexture(self.legacyState.portraitTexture)
-		end
-		if BetterFriendsFrame.TitleText then
-			BetterFriendsFrame.TitleText:SetText(self.legacyState.title or "BetterFriendlist")
-		end
 		for _, state in pairs(self.legacyState.regions or {}) do
 			RestoreRegionState(state)
 		end
-		local header = BetterFriendsFrame.FriendsTabHeader
-		if header and header.SearchBox and header.SearchBox.Instructions and self.legacyState.searchInstruction then
-			header.SearchBox.Instructions:SetText(self.legacyState.searchInstruction)
-		end
 	end
+	RestoreLegacyHeaderGeometry(BetterFriendsFrame)
 	self:InstallBroadcastFrameAnchorHook()
 	self:RefreshBattleTag()
-	SafeShow(self.root and self.root.PortraitOverlay, false)
+	self:ApplyLegacyWindowChrome(BetterFriendsFrame)
 	self:RestoreLegacyTabs(false)
 	self:RestoreLegacyMainInsetLayout()
 	local who = BetterFriendsFrame.WhoFrame
@@ -2091,7 +1633,7 @@ function renderer.RestoreLegacyLayout(self)
 			GuildFrame:UpdateGuildListAnchors()
 		end
 	end
-	self:RestoreLegacyRaidGeometry()
+	if self.RestoreLegacyRaidGeometry then self:RestoreLegacyRaidGeometry(SafeShow) end
 	local RaidFrame = BFL:GetModule("RaidFrame")
 	if BetterFriendsFrame.RaidFrame and RaidFrame and RaidFrame.UpdateControlPanel then
 		RaidFrame._lastLayoutWidth = nil

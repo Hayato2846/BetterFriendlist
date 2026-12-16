@@ -1199,24 +1199,24 @@ function FriendsUI:IsSectionAvailable(sectionID)
 end
 
 local function RestoreFrameState(state, restoreShown)
-	if not state or not IsLayoutFrame(state.frame) then
+	if not state or not IsLayoutFrame(state[1]) then
 		return
 	end
-	local frame = state.frame
-	frame:SetParent(state.parent)
+	local frame, parent, width, height, shown, alpha, frameLevel, pointCount = unpack(state, 1, 8)
+	frame:SetParent(parent)
 	frame:ClearAllPoints()
-	for _, point in ipairs(state.points) do
-		frame:SetPoint(unpack(point))
+	for index = 9, 8 + pointCount * 5, 5 do
+		frame:SetPoint(unpack(state, index, index + 4))
 	end
-	if #state.points <= 1 and state.width and state.height and state.width > 0 and state.height > 0 then
-		frame:SetSize(state.width, state.height)
+	if pointCount <= 1 and width and height and width > 0 and height > 0 then
+		frame:SetSize(width, height)
 	end
-	frame:SetAlpha(state.alpha or 1)
-	if state.frameLevel then
-		frame:SetFrameLevel(state.frameLevel)
+	frame:SetAlpha(alpha or 1)
+	if frameLevel then
+		frame:SetFrameLevel(frameLevel)
 	end
 	if restoreShown then
-		SafeShow(frame, state.shown)
+		SafeShow(frame, shown)
 	end
 end
 
@@ -1364,19 +1364,17 @@ function FriendsUI:RefreshNavigation()
 		return false
 	end
 	self.navigationDirty = nil
-	local modernActive = self:IsModernActive()
-	if modernActive then
-		self:HideLegacyTabs()
-	end
-	if not self.sideTabs then
+	if not self:IsModernActive() or not self.root then
 		return
 	end
+	self:HideLegacyTabs()
 	local capabilities = self:GetCapabilities()
 	local counts = {
 		friend_requests = self:GetSectionCount("friend_requests"),
 		quick_join = self:GetSectionCount("quick_join"),
 	}
 	local availableSections = self:BuildAvailableSectionIDs(capabilities, counts)
+	self:CreateNavigationTabs(availableSections)
 	local visibleSections = {}
 	for _, sectionID in ipairs(availableSections) do
 		visibleSections[sectionID] = true
@@ -1387,28 +1385,29 @@ function FriendsUI:RefreshNavigation()
 	local storyRaidRestricted = self:IsStoryRaidTabRestricted()
 	for _, definition in ipairs(SECTION_DEFINITIONS) do
 		local tab = definition.tab
-		local available = visibleSections[definition.id] == true
-		local disabledByStoryRaid = definition.id == "raid" and available and storyRaidRestricted
-		local enabled = available and not disabledByStoryRaid
-		tab.tooltipText = L[definition.labelKey] or definition.id
-		tab.disabledReason = disabledByStoryRaid
-			and (DIFFICULTY_LOCKED_REASON_STORY_RAID or L.FRIENDS_UI_RAID_STORY_DISABLED or "Unavailable during a Story raid.")
-			or nil
-		tab:SetEnabled(enabled)
-		tab:SetShown(available)
-		local selected = enabled and self.selectedSection == definition.id
-		self:UpdateSideTabContents(tab, definition, counts[definition.id] or 0, selected, skinSideTabs)
-		local icon = GetSideTabIcon(tab)
-		if icon and disabledByStoryRaid then
-			icon:SetDesaturated(true)
+		if tab then
+			local available = visibleSections[definition.id] == true
+			local disabledByStoryRaid = definition.id == "raid" and available and storyRaidRestricted
+			local enabled = available and not disabledByStoryRaid
+			tab.tooltipText = L[definition.labelKey] or definition.id
+			tab.disabledReason = disabledByStoryRaid
+				and (DIFFICULTY_LOCKED_REASON_STORY_RAID or L.FRIENDS_UI_RAID_STORY_DISABLED or "Unavailable during a Story raid.")
+				or nil
+			tab:SetEnabled(enabled)
+			tab:SetShown(available)
+			local selected = enabled and self.selectedSection == definition.id
+			self:UpdateSideTabContents(tab, definition, counts[definition.id] or 0, selected, skinSideTabs)
+			local icon = GetSideTabIcon(tab)
+			if icon and disabledByStoryRaid then
+				icon:SetDesaturated(true)
+			end
 		end
 	end
 	self:LayoutNavigationTabs(availableSections, skinSideTabs)
 	local frameSettings = BFL:GetModule("FrameSettings")
 	if frameSettings and frameSettings.db then frameSettings:ApplyClamping() end
 	if
-		modernActive
-		and self.selectedSection
+		self.selectedSection
 		and not visibleSections[self.selectedSection]
 		and availableSections[1]
 		and not self.refreshingFriendTabSelection
@@ -1422,11 +1421,7 @@ function FriendsUI:RefreshNavigation()
 	-- Modern section switch. The frame palette and content geometry are already
 	-- applied by ThemeManager/ApplyModernContentLayout; rerunning ApplyTheme here
 	-- recursively laid out and re-skinned the whole visible UI for a tab update.
-	if modernActive then
-		self:RefreshModernSideTabSelection()
-	elseif self.root and self.root:IsShown() then
-		self:ApplyTheme(self.currentTheme)
-	end
+	self:RefreshModernSideTabSelection()
 	local gamepad = BFL:GetModule("ForeverGamepad")
 	if gamepad then gamepad:RequestRefresh(true) end
 end
@@ -2422,9 +2417,9 @@ function FriendsUI:RestoreLegacyTabs(resetSelection)
 		return
 	end
 
-	-- Bottom tabs are part of the Legacy frame contract. Modern hides them, but
-	-- a live style switch must rebuild the same registry and visibility that a
-	-- cold Legacy load gets instead of relying on the pre-Modern shown state.
+	-- The navigation IDs also route Modern sections. Register the native text
+	-- tabs only after their widgets exist.
+	if not frame.BottomTab1 and self.EnsureLegacyNavigation then self:EnsureLegacyNavigation(frame) end
 	frame.Tabs = {
 		frame.BottomTab1,
 		frame.BottomTab2,
@@ -2803,7 +2798,7 @@ function FriendsUI:ShowSocialSideWindow(sideWindowType)
 		end
 	end
 	if sideWindowType == sideTypes.BattleNetBroadcastFrame then
-		local broadcastFrame = self:GetBroadcastFrame()
+		local broadcastFrame = BFL:EnsureBroadcastFrame()
 		if broadcastFrame then
 			self:AnchorAuxiliaryWindow(broadcastFrame, 0)
 			if broadcastFrame.ShowFrame then
@@ -3485,6 +3480,36 @@ function FriendsUI:GetFriendCardGroupState(friend)
 	return ok and not BFL:IsSecret(group) and group ~= nil
 end
 
+function FriendsUI:EnsureTravelPassArt(button)
+	if not button.bflLazyTravelPassArt then return end
+	if not button.PushedTexture then
+		local texture = button:CreateTexture(nil, "BORDER")
+		texture:SetAllPoints(button)
+		button:SetPushedTexture(texture)
+		button.PushedTexture = texture
+	end
+	if not button.HighlightTexture then
+		local texture = button:CreateTexture(nil, "HIGHLIGHT")
+		texture:SetAllPoints(button)
+		texture:SetBlendMode("ADD")
+		button:SetHighlightTexture(texture)
+		button.HighlightTexture = texture
+	end
+end
+
+local function CreateCardTint(button, sublevel)
+	local mask = button.BFL_CardTintMask
+	if not mask then
+		mask = button:CreateMaskTexture(nil, "BACKGROUND", nil, -8)
+		mask:SetAllPoints(button)
+		button.BFL_CardTintMask = mask
+	end
+	local tint = button:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+	tint:SetAllPoints(button)
+	tint:AddMaskTexture(mask)
+	return tint
+end
+
 function FriendsUI:StyleFriendCard(button, settings)
 	if not self:IsModernActive() or not button then
 		return
@@ -3514,11 +3539,16 @@ function FriendsUI:StyleFriendCard(button, settings)
 		-- remains dominant and therefore preserves contrast for ARTWORK text.
 		button.CardBackground:SetAlpha(factionTint and (themed and 0.68 or 0.76) or 1)
 	end
-	if button.FactionTintMask then
-		ApplyAtlasTexture(button.FactionTintMask, atlas)
-	end
-	if button.ThemeTintMask then
-		ApplyAtlasTexture(button.ThemeTintMask, atlas)
+	if button.bflHasCardTint then
+		if factionTint and not button.FactionTint then
+			button.FactionTint = CreateCardTint(button, -8)
+		end
+		if themed and not button.ThemeTint then
+			button.ThemeTint = CreateCardTint(button, -6)
+		end
+		if button.BFL_CardTintMask then
+			ApplyAtlasTexture(button.BFL_CardTintMask, atlas)
+		end
 	end
 	if button.ThemeTint then
 		if themed then
@@ -3583,6 +3613,10 @@ function FriendsUI:StyleFriendCard(button, settings)
 		actionButton:SetSize(actionSize, actionSize)
 		actionButton:ClearAllPoints()
 		actionButton:SetPoint("TOPRIGHT", button, "TOPRIGHT", -4, actionYOffset)
+		local isInGroup = self:GetFriendCardGroupState(friend)
+		button.bflFriendCardInGroup = isInGroup
+		local enabled = friend and friend.connected == true and (friend.type ~= "bnet" or friend.canInvite == true)
+		if enabled then self:EnsureTravelPassArt(actionButton, false) end
 		ApplyAtlasTexture(actionButton.NormalTexture, "common-button-tertiary-square-normal")
 		ApplyAtlasTexture(actionButton.PushedTexture, "common-button-tertiary-square-pressed")
 		ApplyAtlasTexture(actionButton.DisabledTexture, "common-button-tertiary-square-normal")
@@ -3607,9 +3641,6 @@ function FriendsUI:StyleFriendCard(button, settings)
 		ApplyTextureColor(actionButton.DisabledTexture, controlTint)
 		ApplyTextureColor(actionButton.HighlightTexture, skinInviteButton and palette.hover or MODERN_BLIZZARD_THEME_COLORS.control)
 
-		local isInGroup = self:GetFriendCardGroupState(friend)
-		button.bflFriendCardInGroup = isInGroup
-		local enabled = friend and friend.connected == true and (friend.type ~= "bnet" or friend.canInvite == true)
 		actionButton:SetEnabled(enabled == true)
 		if actionButton.ActionIcon then
 			local atlas = isInGroup and "friends-icon-friendsInGroup" or "friends-icon-friendsAvailable"
@@ -4051,6 +4082,10 @@ end
 BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}
 BFL.DeferredViewsSources.FriendsUIWindow = function()
 	return ApplyAtlasTexture, ApplyBattleNetActionTheme, ApplySectionIcon, ApplySolidTextureColor,
-		ApplyThemedFontColor, GetDB, GetL, GetSideTabIcon, SECTION_BY_ID, SECTION_DEFINITIONS, STYLE_MODERN,
+		GetDB, GetL, GetSideTabIcon, SECTION_BY_ID, SECTION_DEFINITIONS, STYLE_MODERN,
 		STYLE_TABLE, SafeShow
+end
+
+BFL.DeferredViewsSources.FriendRequests = function()
+	return ApplyAtlasTexture, ApplyThemedFontColor, GetL, MODERN_SCROLL_BOX_RIGHT_INSET
 end

@@ -24,4 +24,6 @@ RaidFrameRenderer.lua
 RaidWindow.lua
 Raid.xml [AllowLoadGameType mainline]
 Raid_Classic.xml [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
+RaidGeometry.lua [AllowLoadGameType mainline]
+Modules\RaidTools.lua
 Ready.lua

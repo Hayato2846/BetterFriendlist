@@ -84,6 +84,7 @@ local function setup(accounts, options)
 		GetNormalizedRealmName = function() return "Home" end, GetRealmName = function() return "Home" end,
 		GetCurrentRegion = function() return 3 end, GetServerTime = function() return 1700000000 end,
 		GetCVarBool = function() return false end, BNGetNumFriendInvites = function() return 0 end,
+		debugprofilestop = options.profileTime,
 		C_PartyInfo = { CanFormCrossFactionParties = function() return false end },
 		C_QuestSession = { Exists = function() return false end },
 		C_GameRules = { GetActiveGameMode = function() return 0 end },
@@ -234,7 +235,10 @@ do
 	local context = setup({ normal("Idle#1234") })
 	local list, BFL = context.list, context.BFL
 	local tags = context.execute(read("Modules/FriendTags.lua"), "FriendTags")
-	local friend = { _bflFriendTagsCacheKeys = { row = "row|bnet|1", broker = "broker|bnet|1" } }
+	local friend = { type = "bnet", index = 1, uid = "bnet_Tag#1234", battleTag = "Tag#1234",
+		bnetAccountID = 42, connected = false, bflFriendAction = { kind = "bnet", id = 42, tag = "Tag#1234" },
+		displayName = "Display-only text", _sort_status = 8,
+		_bflFriendTagsCacheKeys = { row = "row|bnet|1", broker = "broker|bnet|1" } }
 	local roster = { friend }
 	local snapshot = { records = roster }
 	local cache = {
@@ -271,8 +275,21 @@ do
 	local version = BFL.FriendsListVersion
 	retry.callback()
 	check(not list.idlePresentationTimer and not list.chunkedTableSnapshot, "Table comparison is released after idle")
-	equal(list.friendsList, roster, "Idle release keeps the published roster")
-	equal(list.bnetFriendsByIndex, index, "Idle release keeps the Battle.net index")
+	equal(#list.friendsList, 0, "Idle release drops the presentation roster")
+	local background = list:GetFriendsForBackground()
+	check(background ~= roster and #background == #roster, "Idle release keeps a compact background roster")
+	local packed = background[1]
+	equal(list.bnetFriendsByIndex[1], packed, "Battle.net index references the compact record")
+	equal(list:ResolveFriendByUID(friend.uid), packed, "Closed-window actions resolve the current friend")
+	equal(packed.connected, false, "Compaction retains false values")
+	equal(packed.bflFriendAction, nil, "The background record does not duplicate its BattleTag identity")
+	check(BFL.FriendActions.Same(BFL.FriendActions.Capture(packed), friend.bflFriendAction),
+		"Capturing a compact record recreates the same action identity")
+	check(packed.displayName == nil and packed._sort_status == nil, "Compaction drops view-only fields")
+	equal(tags:NormalizeFriendContext(packed).bnetAccountID, 42, "Native tag menus receive a keyed friend record")
+	packed.index = 3
+	equal(list:CopyFriendRecord(packed).index, 3, "A native reorder can update the compact record")
+	check(not list:CanReuseRosterOnOpen(), "An expired presentation cannot be rendered as a warm reopen")
 	equal(BFL.FriendsListVersion, version, "Idle release does not publish a roster update")
 	check(cache.tagsByFriendSurface["broker|bnet|1"] and cache.tagsByFriendSurface["filter|bnet|1"]
 		and cache.tagsByFriendSurface["search|bnet|1"] and cache.brokerTextByFriend["brokerText|bnet|1"],
@@ -798,7 +815,7 @@ do
 	context.setShown(true)
 	renderTabs()
 	equal(context.paints(), paints + 2, "A later tab render applies the pending Legacy style")
-	equal(template, "BetterFriendsListButtonTemplate", "The same view acquires Legacy row templates")
+	equal(template, "BFLModernFriendCardTemplate", "Legacy and Modern share the same ScrollBox row pool")
 end
 
 local function visibleCount(context)
@@ -904,7 +921,10 @@ do
 	local row = {
 		friendData = friend, Name = label, lastLine1Text = first,
 		gameIconOverlay = { friendData = friend }, travelPassButton = { friendData = friend, bflFriendAction = {} },
-		multiAccountRow = { entries = { { text = label } }, remainderText = label },
+		multiAccountRow = {
+			entries = { { text = label } }, remainderText = label, visible = true,
+			Hide = function(self) self.visible = false end,
+		},
 		Hide = function() end,
 	}
 	local droppedProvider, droppedTags, droppedMeasurements
@@ -920,8 +940,19 @@ do
 		and roster == list.friendsList and index == list.bnetFriendsByIndex,
 		"closing releases formatted text and names while the published roster and index remain available")
 	check(row.friendData == nil and row.gameIconOverlay.friendData == nil and row.travelPassButton.friendData == nil
-		and row.travelPassButton.bflFriendAction == nil and row.lastLine1Text == nil and label.value == "",
+		and row.travelPassButton.bflFriendAction == nil and row.lastLine1Text == nil and label.value == ""
+		and not row.multiAccountRow.visible,
 		"pooled rows clear text and child action references")
+	local nativeAccessor = function() return friend end
+	list.scrollBox.Flush = function()
+		droppedProvider = true
+		nativeAccessor = nil
+	end
+	list.scrollView.RemoveDataProvider = function() error("Expected the native ScrollBox flush") end
+	droppedProvider = false
+	list:ReleaseWindowPresentation()
+	check(droppedProvider and not nativeAccessor and list.windowScrollOffset == 5,
+		"closing flushes hidden native rows and keeps the scroll offset")
 	equal(list:GetFormattedButtonText(friend), first, "reopening reconstructs the original formatted name")
 end
 
@@ -1009,6 +1040,8 @@ for _, view in ipairs({
 	local list, BFL, env = context.list, context.BFL, context.env
 	BFL.IsForever = false
 	local otherViewVisible = false
+	local viewInitializations = 0
+	list.InitializeFriendsWindowLayout = function() viewInitializations = viewInitializations + 1 end
 	list.UpdateScrollBoxExtent = function() end
 	env.BetterFriendsFrame[view.name] = { IsVisible = function() return otherViewVisible end }
 	env.BetterFriendsFrame.ScrollFrame = { IsShown = function() return not otherViewVisible end }
@@ -1039,11 +1072,13 @@ for _, view in ipairs({
 	render()
 	equal(reads, 0, "Automatic refreshes wait until Friends is selected")
 	check(not list.scheduledRefreshTimer, "The other view does not schedule an unused roster update")
+	equal(viewInitializations, 0, "Opening another view leaves the Friends viewport cold")
 
 	otherViewVisible = false
 	render()
 	check(reads > 0 and not list.rosterRefreshDeferred, "Switching to Friends completes the deferred scan")
 	equal(visibleCount(context), 1, "Friends paints the populated roster on section switch")
+	equal(viewInitializations, BFL.IsClassic and 0 or 1, "Mainline creates the Friends viewport on first render")
 	local published, scannedReads = list.friendsList, reads
 
 	otherViewVisible = true
@@ -1455,6 +1490,49 @@ do
 	end
 	equal(visibleCount(context), #large, "Reopening publishes a complete roster")
 end
+do
+	local function MeasureRebuild(profileStep)
+		local accounts, profileTime = {}, 0
+		for index = 1, 137 do
+			local account = normal(("Restore%d#1234"):format(index))
+			account.bnetAccountID = index
+			accounts[index] = account
+		end
+		local context = setup(accounts, { modern = true, profileTime = function()
+			profileTime = profileTime + profileStep
+			return profileTime
+		end })
+		local list, cursor = context.list, 1
+		local function Drain()
+			local slices = 0
+			while cursor <= #context.timers do
+				local timer = context.timers[cursor]
+				cursor = cursor + 1
+				if not timer.cancelled and timer.delay == 0 then
+					timer.callback()
+					slices = slices + 1
+					check(slices < 2000, "Roster work finishes in bounded slices")
+				end
+			end
+			return slices
+		end
+		list:UpdateFriendsList()
+		local initial = Drain()
+		context.setShown(false)
+		context.hooks.OnHide()
+		assert(list.idlePresentationTimer).callback()
+		check(list.backgroundRoster ~= nil, "The timed reopen rebuilds a released presentation")
+		context.setShown(true)
+		context.hooks.OnShow()
+		local reopen = Drain()
+		equal(#list.friendsList, #accounts, "The reopened presentation contains the full roster")
+		return initial, reopen
+	end
+	local quickInitial, quickReopen = MeasureRebuild(0)
+	check(quickInitial - quickReopen >= 4, "A moderately sized idle reopen schedules fewer cheap slices")
+	local slowInitial, slowReopen = MeasureRebuild(2)
+	check(slowReopen >= slowInitial - 2, "The time cap still splits expensive work")
+end
 -- Closing detaches the presentation but preserves published data and records still used by other readers.
 for _, count in ipairs({ 100, 101, 301 }) do
 	local accounts = {}
@@ -1810,8 +1888,16 @@ do
 	local context = setup({ normal("Alpha#1234"), title(42) })
 	local BFL, env, list = context.BFL, context.env, context.list
 	local settings = env.BetterFriendlistDB
-	settings.brokerEnabled = true
+	settings.brokerEnabled, settings.brokerShowLabel, settings.enableBetaFeatures = true, false, true
+	settings.quickFilter = "custom_filter_7"
+	settings.customQuickFilters = {
+		custom_filter_7 = { name = "Offline fixture", ast = {
+			type = "group", op = "AND", children = { { type = "condition", field = "online", op = "is", value = false } },
+		} },
+	}
 	settings.enableTertiarySort, settings.tertiarySort = true, "nickname"
+	BFL:GetModule("FilterSortRegistry"):Initialize()
+	context.setShown(false)
 	BFL.modules.DB:Set("enableTertiarySort", true)
 	BFL.modules.DB:Set("tertiarySort", "nickname")
 	function BFL:RegisterEventCallback(event, callback, _, gate)
@@ -1829,7 +1915,12 @@ do
 	local setTooltip = LoadBroker(context, "\nreturn function(frame) viewState.tooltip = frame; brokerTooltipEventGate.active = frame ~= nil end")
 	BFL.Broker:Initialize()
 	check(dataObject, "Broker registered its display object")
-	check(countReads > 0, "Broker initialized its count display")
+	equal(dataObject.text, "0/2", "The saved custom filter controls the broker from startup")
+	equal(#list:GetFriendsForBackground(), 0, "Applying the startup filter does not build the Friends roster")
+	settings.quickFilter = "all"
+	BFL.Broker:UpdateBrokerText(true)
+	check(countReads > 0, "The all-friends broker uses its count fast path")
+	context.setShown(true)
 	list:UpdateFriendsList()
 	context.setShown(false)
 	local sortCalls = 0

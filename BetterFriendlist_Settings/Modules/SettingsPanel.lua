@@ -260,6 +260,8 @@ function Settings:RefreshVisibleWindowAnchor()
 	local FriendsUI = BFL:GetModule("FriendsUI")
 	if FriendsUI and FriendsUI.AnchorAuxiliaryWindow then
 		FriendsUI:AnchorAuxiliaryWindow(settingsFrame, 0, true)
+	elseif BFL.IsClassic and BetterFriendsFrame and frameSettings.db then
+		frameSettings:AnchorClassicSettings(settingsFrame, BetterFriendsFrame)
 	elseif BetterFriendsFrame then
 		settingsFrame:ClearAllPoints()
 		settingsFrame:SetPoint("TOPLEFT", BetterFriendsFrame, "TOPRIGHT", 5, 0)

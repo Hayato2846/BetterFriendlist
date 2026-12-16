@@ -428,21 +428,58 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 	button:Show()
 end
 
-function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
-	local row = button and button.multiAccountRow
-	if not row then
-		return
+function renderer.ReleaseMultiAccountRow(button)
+	local row = button.multiAccountRow
+	if not row then return end
+	row:Hide()
+	for _, entry in ipairs(row.entries) do
+		entry.text:SetText("")
 	end
+	if row.remainderText then row.remainderText:SetText("") end
 
+	local viewport = row.bflAccountViewport
+	if viewport then
+		row:ClearAllPoints()
+		row:SetParent(viewport)
+		local pool = viewport.bflFreeMultiAccountRows
+		pool[#pool + 1] = row
+		button.multiAccountRow = nil
+	end
+end
+
+local function AcquireMultiAccountRow(button, viewport)
+	local row
+	if viewport then
+		local pool = viewport.bflFreeMultiAccountRows or {}
+		viewport.bflFreeMultiAccountRows = pool
+		row = table.remove(pool)
+	end
+	if row then
+		row:SetParent(button)
+		row:SetFrameLevel(button:GetFrameLevel() + 1)
+	else
+		row = CreateFrame("Frame", nil, button)
+		row.entries = {}
+		row.bflAccountViewport = viewport
+	end
+	button.multiAccountRow = row
+	return row
+end
+
+function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
+	if not button then return end
+	local row = button.multiAccountRow
+	if not row and not (self.scrollBox or self.settingsSample) then return end
 	local data = BuildMultiAccountRowData(self, friend)
 	if not data or not data.entries or #data.entries == 0 then
-		row:Hide()
-		if button then
-			button.lastHasMultiAccountRow = false
-		end
+		renderer.ReleaseMultiAccountRow(button)
+		button.lastHasMultiAccountRow = false
 		return
 	end
 
+	if not row then
+		row = AcquireMultiAccountRow(button, not self.settingsSample and self.scrollBox or nil)
+	end
 	button.lastHasMultiAccountRow = true
 	local infoFontPath = self.fontCache and self.fontCache.infoPath
 	local infoFontSize = self.fontCache and self.fontCache.infoSize or BASE_FONT_SIZE
@@ -473,7 +510,8 @@ function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 	row:SetPoint("TOPRIGHT", button.Info, "BOTTOMRIGHT", 0, -FRIEND_ROW_LINE_GAP)
 
 	for _, entry in ipairs(row.entries) do
-		entry:Hide()
+		entry.icon:Hide()
+		entry.text:Hide()
 	end
 	if row.remainderText then
 		row.remainderText:Hide()
@@ -483,17 +521,21 @@ function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 	local titleIconSize
 	if Enum and Enum.TitleIconVersion then titleIconSize = Enum.TitleIconVersion.Small end
 	for idx, entryData in ipairs(data.entries or {}) do
-		local entryFrame = row.entries[idx]
-		if not entryFrame then
-			break
+		local entry = row.entries[idx]
+		if not entry then
+			local icon = row:CreateTexture(nil, "ARTWORK")
+			local text = row:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontSmall")
+			text:SetJustifyH("LEFT")
+			text:SetWordWrap(false)
+			text:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+			entry = { icon = icon, text = text }
+			row.entries[idx] = entry
 		end
-
-		entryFrame:ClearAllPoints()
-		entryFrame:SetPoint("LEFT", row, "LEFT", cursorX, 0)
-		entryFrame:SetSize(rowWidth - cursorX, rowHeight)
+		entry.icon:ClearAllPoints()
+		entry.icon:SetPoint("LEFT", row, "LEFT", cursorX, 0)
 
 		ApplyClientIcon(
-			entryFrame.icon,
+			entry.icon,
 			entryData.clientProgram,
 			iconSize,
 			titleIconSize,
@@ -502,19 +544,19 @@ function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 			entryData.subIcon,
 			entryData.taleboundIcon
 		)
-		entryFrame.icon:SetSize(iconSize, iconSize)
-		entryFrame.icon:Show()
+		entry.icon:SetSize(iconSize, iconSize)
+		entry.icon:Show()
 
 		if infoFontPath then
-			SafeSetFont(entryFrame.text, infoFontPath, infoFontSize, infoFontOutline)
+			SafeSetFont(entry.text, infoFontPath, infoFontSize, infoFontOutline)
 		end
 		if infoShadow then
-			entryFrame.text:SetShadowOffset(1, -1)
+			entry.text:SetShadowOffset(1, -1)
 		else
-			entryFrame.text:SetShadowOffset(0, 0)
+			entry.text:SetShadowOffset(0, 0)
 		end
-		entryFrame.text:SetTextColor(infoR, infoG, infoB, infoA)
-		entryFrame.text:SetWidth(math.max(0, rowWidth - cursorX - iconSize - 4))
+		entry.text:SetTextColor(infoR, infoG, infoB, infoA)
+		entry.text:SetWidth(math.max(0, rowWidth - cursorX - iconSize - 4))
 
 		-- Build display text: name + info (level, zone or richPresence)
 		local displayText = entryData.name or ""
@@ -545,15 +587,19 @@ function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 		end
 		if entryData.restrictionText then displayText = displayText .. " (" .. entryData.restrictionText .. ")" end
 
-		entryFrame.text:SetText(displayText)
+		entry.text:SetText(displayText)
 
-		local textWidth = entryFrame.text:GetStringWidth() or 0
+		local textWidth = entry.text:GetStringWidth() or 0
 		cursorX = cursorX + iconSize + textWidth + 8
 
-		entryFrame:Show()
+		entry.text:Show()
 	end
 
-	if data.remainder and data.remainder > 0 and row.remainderText then
+	if data.remainder and data.remainder > 0 then
+		if not row.remainderText then
+			row.remainderText = row:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontSmall")
+			row.remainderText:SetJustifyH("LEFT")
+		end
 		if infoFontPath then
 			SafeSetFont(row.remainderText, infoFontPath, infoFontSize, infoFontOutline)
 		end
@@ -606,6 +652,78 @@ function renderer.UpdateModernGameIcons(self, button, friend, games, badgeCounts
 	if previous ~= button.gameIcon then return previous end
 end
 
+local modernArtKeys = { "CardBackground", "FactionTint", "ThemeTint" }
+
+local function ApplySharedFriendRowStyle(button, modern)
+	if not button.bflSharedFriendRow or button.bflSharedFriendRowModern == modern then return end
+	button.bflSharedFriendRowModern = modern
+	local highlight, action = button.highlight, button.travelPassButton
+	highlight:ClearAllPoints()
+	if modern then
+		local art = button.bflStoredModernArt
+		if art then
+			for _, key in ipairs(modernArtKeys) do button[key] = art[key] end
+			button.bflStoredModernArt = nil
+		end
+		button.CardBackground:Show()
+		button.background:ClearAllPoints()
+		button.background:SetDrawLayer("BORDER", -8)
+		button.background:SetAllPoints(button)
+		BFL.SetTextureOrAtlas(highlight, "friends-card-selected")
+		highlight:SetAllPoints(button)
+		action.ActionIcon:Show()
+	else
+		local art = {}
+		for _, key in ipairs(modernArtKeys) do
+			art[key] = button[key]
+			if button[key] then button[key]:Hide() end
+			button[key] = nil
+		end
+		button.bflStoredModernArt = art
+		button.background:SetDrawLayer("BACKGROUND")
+		button.background:ClearAllPoints()
+		button.background:SetPoint("TOPLEFT", 0, -1)
+		button.background:SetPoint("BOTTOMRIGHT", 0, 1)
+		highlight:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
+		highlight:SetTexCoord(0, 1, 0, 1)
+		highlight:SetPoint("TOPLEFT", 0, -1)
+		highlight:SetPoint("BOTTOMRIGHT", 0, 1)
+		highlight:SetDesaturated(false)
+		highlight:SetVertexColor(HIGHLIGHT_LIGHT_BLUE:GetRGBA())
+		action.ActionIcon:Hide()
+	end
+	button.lastBgR, button.lastInviteAtlas = nil, nil
+end
+
+local function OpenGameAccountPicker(overlay)
+	local list = BFL:GetModule("FriendsList")
+	if list and overlay.friendData then list:ShowGameAccountPicker(overlay, overlay.friendData) end
+end
+
+local function ShowGameAccountPickerTooltip(overlay)
+	local friend = overlay.friendData
+	if friend and friend.gameAccounts and #friend.gameAccounts > 1 then
+		BFL_Tooltip:SetOwner(overlay, "ANCHOR_RIGHT")
+		BFL_Tooltip:SetText((L and L.MENU_SWITCH_GAME_ACCOUNT) or "Switch Game Account", 1, 1, 1)
+		BFL_Tooltip:Show()
+	end
+end
+
+local function HideGameAccountPickerTooltip()
+	BFL_Tooltip:Hide()
+end
+
+local function CreateGameAccountPickerOverlay(button)
+	local overlay = CreateFrame("Button", nil, button)
+	overlay.BFL_DarkInvisibleOverlayButton = true
+	overlay:SetSize(28, 28)
+	overlay:SetScript("OnClick", OpenGameAccountPicker)
+	overlay:SetScript("OnEnter", ShowGameAccountPickerTooltip)
+	overlay:SetScript("OnLeave", HideGameAccountPickerTooltip)
+	button.gameIconOverlay = overlay
+	return overlay
+end
+
 function renderer.UpdateFriendButton(self, button, elementData)
 	local tableView = BFL:GetModule("TableView")
 	if tableView and tableView:IsActive() and not self.settingsSample then
@@ -613,6 +731,9 @@ function renderer.UpdateFriendButton(self, button, elementData)
 	end
 	local friend = elementData.friend
 	local groupId = elementData.groupId
+	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
+	local modern = FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() == true
+	ApplySharedFriendRowStyle(button, modern == true)
 	local factionColor = not button.CardBackground and self.settingsCache.showFactionBg
 		and self:GetFactionBackgroundColor(friend, self.playerFaction)
 	button.BFL_FriendFactionColor = factionColor or nil
@@ -662,8 +783,6 @@ function renderer.UpdateFriendButton(self, button, elementData)
 	-- Calculate dynamic row height for icon positioning (needed for layout updates)
 	local nameSize = self.fontCache and self.fontCache.nameSize or BASE_FONT_SIZE
 	local infoSize = self.fontCache and self.fontCache.infoSize or BASE_FONT_SIZE
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	local modern = FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive()
 	local visualMinimum = isCompactMode and COMPACT_ROW_MINIMUM or (modern and MODERN_ROW_MINIMUM or 34)
 	local rowHeight = button:GetHeight()
 		or CalculateFriendRowHeight(
@@ -810,11 +929,13 @@ function renderer.UpdateFriendButton(self, button, elementData)
 			button.travelPassButton:ClearAllPoints()
 			button.travelPassButton:SetPoint("TOPRIGHT", 0, tpYOffset)
 
-			-- Scale textures
-			button.travelPassButton:GetNormalTexture():SetSize(actionWidth, actionHeight)
-			button.travelPassButton:GetPushedTexture():SetSize(actionWidth, actionHeight)
-			button.travelPassButton:GetDisabledTexture():SetSize(actionWidth, actionHeight)
-			button.travelPassButton:GetHighlightTexture():SetSize(actionWidth, actionHeight)
+			local action = button.travelPassButton
+			local normal, pushed = action:GetNormalTexture(), action:GetPushedTexture()
+			local disabled, highlight = action:GetDisabledTexture(), action:GetHighlightTexture()
+			if normal then normal:SetSize(actionWidth, actionHeight) end
+			if pushed then pushed:SetSize(actionWidth, actionHeight) end
+			if disabled then disabled:SetSize(actionWidth, actionHeight) end
+			if highlight then highlight:SetSize(actionWidth, actionHeight) end
 		end
 	end
 
@@ -1016,28 +1137,26 @@ function renderer.UpdateFriendButton(self, button, elementData)
 				badgeCount = friend.numGameAccounts
 			end
 		end
+		if badgeCount and badgeCount > 1 and not button.gameAccountBadge then
+			button.gameAccountBadge = self:CreateGameAccountBadge(button)
+		end
 		self:SetGameAccountBadge(button.gameAccountBadge, button.gameIcon, badgeCount)
 		local lastGameIcon = self:UpdateModernGameIcons(button, friend,
 			button.gameIcon:IsShown() and additionalGames, self.settingsCache.showMultiAccountBadge and gameCounts)
 
 		-- The picker is shared by the whole game icon strip.
-		if button.gameIconOverlay then
-			local showOverlay = friend.type == "bnet"
-				and friend.connected
-				and friend.gameAccounts
-				and #friend.gameAccounts > 1
-				and button.gameIcon:IsShown()
-			if showOverlay then
-				button.gameIconOverlay.friendData = friend
-				button.gameIconOverlay:ClearAllPoints()
-				button.gameIconOverlay:SetPoint("TOPLEFT", button.gameIcon)
-				button.gameIconOverlay:SetPoint("BOTTOMRIGHT", lastGameIcon or button.gameIcon)
-				button.gameIconOverlay:SetFrameLevel(button:GetFrameLevel() + 10)
-				button.gameIconOverlay:Show()
-			else
-				button.gameIconOverlay.friendData = nil
-				button.gameIconOverlay:Hide()
-			end
+		if not self.settingsSample and self.scrollBox and friend.connected and friend.gameAccounts
+			and #friend.gameAccounts > 1 and button.gameIcon:IsShown() then
+			local overlay = button.gameIconOverlay or CreateGameAccountPickerOverlay(button)
+			overlay.friendData = friend
+			overlay:ClearAllPoints()
+			overlay:SetPoint("TOPLEFT", button.gameIcon)
+			overlay:SetPoint("BOTTOMRIGHT", lastGameIcon or button.gameIcon)
+			overlay:SetFrameLevel(button:GetFrameLevel() + 10)
+			overlay:Show()
+		elseif button.gameIconOverlay then
+			button.gameIconOverlay.friendData = nil
+			button.gameIconOverlay:Hide()
 		end
 
 
@@ -1059,7 +1178,10 @@ function renderer.UpdateFriendButton(self, button, elementData)
 
 				-- Set art based on faction when the client has the atlas, otherwise keep the file fallback.
 				local targetAtlas = friend.inviteAtlas or "default"
-				if button.lastInviteAtlas ~= targetAtlas then
+				if not modern and button.lastInviteAtlas ~= targetAtlas then
+					if FriendsUI and FriendsUI.EnsureTravelPassArt then
+						FriendsUI:EnsureTravelPassArt(button.travelPassButton)
+					end
 					button.lastInviteAtlas = targetAtlas
 					SetTravelPassButtonTextures(button.travelPassButton, targetAtlas)
 				end
@@ -1218,31 +1340,24 @@ function renderer.UpdateFriendButton(self, button, elementData)
 				local baseText = (line1BaseText ~= "" and line1BaseText) or line1Text
 				local nameWidth = button.Name:GetWidth() or 0
 				if baseText ~= "" and nameWidth > 0 then
-					if not button.favoriteMeasure then
-						button.favoriteMeasure = button:CreateFontString(nil, "ARTWORK")
-						button.favoriteMeasure:Hide()
-						button.favoriteMeasure:SetJustifyH("LEFT")
-						button.favoriteMeasure:SetWordWrap(true)
-						if button.favoriteMeasure.SetNonSpaceWrap then
-							button.favoriteMeasure:SetNonSpaceWrap(true)
-						end
+					local measure = self.favoriteMeasure
+					if not measure then
+						local parent = self.settingsSampleParent or self.scrollBox or button:GetParent()
+						measure = parent:CreateFontString(nil, "ARTWORK")
+						measure:Hide()
+						measure:SetJustifyH("LEFT")
+						measure:SetWordWrap(true)
+						if measure.SetNonSpaceWrap then measure:SetNonSpaceWrap(true) end
+						if measure.SetMaxLines then measure:SetMaxLines(0) end
+						self.favoriteMeasure = measure
 					end
-
-					if button.favoriteMeasureFontVersion ~= button.lastFontVersion then
-						local fontPath, fontSize, fontFlags = button.Name:GetFont()
-						if fontPath then
-							SafeSetFont(button.favoriteMeasure, fontPath, fontSize, fontFlags)
-							button.favoriteMeasureFontVersion = button.lastFontVersion
-						end
-					end
-
-					button.favoriteMeasure:SetWidth(nameWidth)
-					if button.favoriteMeasure.SetMaxLines then
-						button.favoriteMeasure:SetMaxLines(0)
-					end
-					EnsureFontSet(button.favoriteMeasure)
-					button.favoriteMeasure:SetText(baseText)
-					local baseWidth = button.favoriteMeasure:GetStringWidth() or 0
+					local path, size, flags = button.Name:GetFont()
+					if path then SafeSetFont(measure, path, size, flags) end
+					measure:SetWidth(nameWidth)
+					EnsureFontSet(measure)
+					measure:SetText(baseText)
+					local baseWidth = measure:GetStringWidth() or 0
+					measure:SetText("")
 					if baseWidth > 0 then
 						currentWidth = baseWidth
 					end
@@ -1309,7 +1424,6 @@ function renderer.UpdateFriendButton(self, button, elementData)
 		)
 	end
 
-	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
 	if FriendsUI and FriendsUI.StyleFriendCard then
 		FriendsUI:StyleFriendCard(button, self.settingsSample and self.settingsCache or nil)
 	end
@@ -1531,10 +1645,6 @@ function renderer.UpdateInviteButton(self, button, data)
 					for i, invite in ipairs(BFL.MockFriendInvites.invites) do
 						if invite.inviteID == parent.inviteID then
 							table.remove(BFL.MockFriendInvites.invites, i)
-							BFL:DebugPrint(
-								"|cff00ff00BetterFriendlist:|r "
-									.. string.format(BFL.L.MOCK_INVITE_ACCEPTED, BFL:SafeToString(invite.accountName))
-							)
 							break
 						end
 					end
@@ -1590,13 +1700,6 @@ function renderer.UpdateInviteButton(self, button, data)
 							for i, invite in ipairs(BFL.MockFriendInvites.invites) do
 								if invite.inviteID == inviteID then
 									table.remove(BFL.MockFriendInvites.invites, i)
-									BFL:DebugPrint(
-										"|cffff0000BetterFriendlist:|r "
-											.. string.format(
-												BFL.L.MOCK_INVITE_DECLINED,
-												BFL:SafeToString(invite.accountName)
-											)
-									)
 									break
 								end
 							end

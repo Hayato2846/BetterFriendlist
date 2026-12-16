@@ -266,7 +266,7 @@ local function LoadEnUS()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "WoW Friend"
 	L.AUTO_RAID_ASSIST_MANUAL = "Manual"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "Toggle BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "Restore the old BetterFriendlist shortcut under Social in WoW’s key bindings?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1974,9 +1974,10 @@ local function LoadEnUS()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Show/set mock configuration"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "Classic Guild UI warning flag reset. The popup will show on next login/reload."
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist keeps the classic guild interface turned off in WoW’s settings so your Guild shortcut opens Blizzard’s separate Guild window."
+	L.CMD_RESET_FILTER_SUCCESS = "The guild window notice will appear again the next time you log in or reload the UI."
 	L.CMD_RESET_HEADER = "Reset Commands:"
-	L.CMD_RESET_HELP_WARNING = "Reset Classic Guild UI warning popup"
+	L.CMD_RESET_HELP_WARNING = "Reset the classic guild interface notice"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

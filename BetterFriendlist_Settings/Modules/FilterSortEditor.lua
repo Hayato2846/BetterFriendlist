@@ -335,7 +335,7 @@ end
 
 function Registry:CountQuickFilterMatches(id)
 	local FriendsList = BFL:GetModule("FriendsList")
-	local list = FriendsList and FriendsList.friendsList
+	local list = FriendsList and FriendsList:GetFriendsForBackground()
 	if type(list) ~= "table" then
 		return 0, 0
 	end

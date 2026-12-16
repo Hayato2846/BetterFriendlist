@@ -207,7 +207,10 @@ local function attemptActions()
 	BFL.ConvertToRaid(); BFL.ConvertToParty(); BFL.SetBNetBlocked(42, true)
 end
 inCombat = true; attemptActions(); equal(mutationCount, 0, "Combat prevents restricted social mutations")
-inCombat, restricted = false, true; attemptActions(); equal(mutationCount, 0, "Active addon restrictions prevent mutations")
+inCombat, restricted = false, true; attemptActions()
+equal(mutationCount, 1, "The general restriction still blocks other social actions")
+equal(lastName, "Ada-OtherRealm", "Assistant promotion retains its exact target when only general addon restrictions are active")
+mutationCount = 0
 restricted = false
 env.C_PartyInfo.CanPromoteToLeader = function() return false end
 check(not BFL.PromoteToLeader("raid1"), "Leader promotion checks permission at execution")

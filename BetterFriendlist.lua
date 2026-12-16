@@ -1319,10 +1319,9 @@ local function UpdateFriendsList()
 		-- FriendsList:SetSortMode(currentSortMode)
 
 		-- Update friends list data
+		-- The public getter reads the current roster directly.
 		FriendsList:UpdateFriendsList()
 
-		-- Sync local state for compatibility
-		friendsList = FriendsList.friendsList
 	end
 end
 
@@ -1535,7 +1534,8 @@ end
 
 -- Global function for getting friends list (called from XML)
 function BetterFriendlist_GetFriendsList()
-	return friendsList
+	local roster = GetFriendsList()
+	return roster and roster:GetLegacyFriendsList()
 end
 
 -- Global function for updating the display (called from XML)
@@ -1879,11 +1879,10 @@ function BetterFriendsFrame_UpdateRaidTabState()
 	end -- Classic has different tab layout
 
 	local raidTab = BetterFriendsFrame.BottomTab3
-	if not raidTab then
-		return
-	end
-
 	local storyRaidRestricted = IsStoryRaidTabRestricted()
+	if not raidTab then
+		return storyRaidRestricted
+	end
 	local enableRaidTab = not storyRaidRestricted
 	if raidTab.SetMotionScriptsWhileDisabled then
 		raidTab:SetMotionScriptsWhileDisabled(true)
@@ -2036,7 +2035,7 @@ end
 
 -- Toggle the friends frame
 -- tabIndex: Optional tab to show when opening (1=Friends, 2=Who, 3=Raid, 4=Quick Join)
-function ToggleBetterFriendsFrame(tabIndex) -- BFL:DebugPrint("[BFL] ToggleBetterFriendsFrame() called - Frame shown: " .. tostring(BetterFriendsFrame:IsShown()) .. ", tabIndex: " .. tostring(tabIndex))
+function ToggleBetterFriendsFrame(tabIndex)
 	if BFL.IsGameRuleActive and BFL:IsGameRuleActive("IngameFriendsListDisabled") then
 		if BetterFriendsFrame and BetterFriendsFrame:IsShown() then
 			HideBetterFriendsFrame()
@@ -2599,7 +2598,7 @@ function BetterFriendsFrame_ShowTab(tabIndex)
 	-- Without this, PanelTemplates_GetSelectedTab returns stale values after reopen
 	if frame.FriendsTabHeader then
 		local header = frame.FriendsTabHeader
-		if type(header.numTabs) ~= "number" or header.numTabs < 1 then
+		if header.Tab1 and (type(header.numTabs) ~= "number" or header.numTabs < 1) then
 			header.Tabs = header.Tabs or { header.Tab1, header.Tab2, header.Tab3, header.Tab4 }
 			local numTabs = header.Tab4 and header.Tab4:IsShown() and 4 or 3
 			PanelTemplates_SetNumTabs(header, numTabs)
@@ -3936,7 +3935,7 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 		local canUseBroadCastFrame = BNFeaturesEnabled() and BNConnected()
 		if canUseBroadCastFrame then
 			rootDescription:CreateButton(CONTACTS_MENU_BROADCAST_BUTTON_NAME or L.MENU_SET_BROADCAST, function()
-				local broadcastFrame = BetterFriendsFrame.FriendsTabHeader.BattlenetFrame.BroadcastFrame
+				local broadcastFrame = BFL:EnsureBroadcastFrame()
 				if broadcastFrame then
 					broadcastFrame:ToggleFrame()
 				end
@@ -4510,7 +4509,7 @@ end
 SLASH_BFLRESET1 = "/bflreset"
 SlashCmdList["BFLRESET"] = function(msg)
 	if msg == "warning" then
-		BetterFriendlistDB.classicGuildUIWarningShown = nil
+		BetterFriendlistDB.classicGuildUINoticeShown = nil
 		AddChatMessage("|cff00ff00BetterFriendlist:|r " .. L.CMD_RESET_FILTER_SUCCESS)
 	else
 		AddChatMessage("|cff00ff00BetterFriendlist " .. L.CMD_RESET_HEADER .. "|r")

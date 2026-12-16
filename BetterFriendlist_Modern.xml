@@ -25,33 +25,12 @@
 	</Button>
 
 	<Button name="BFLModernSocialCardSurfaceTemplate" virtual="true">
+		<KeyValues>
+			<KeyValue key="bflHasCardTint" value="true" type="boolean" />
+		</KeyValues>
 		<Layers>
-			<Layer level="BACKGROUND" textureSubLevel="-8">
-				<Texture parentKey="FactionTint" setAllPoints="true" alphaMode="BLEND" hidden="true">
-					<Color r="1" g="1" b="1" a="1" />
-				</Texture>
-				<!--
-					Faction color forms the opaque card base. The native card
-					surface is composited above it, while text remains on ARTWORK.
-				-->
-				<MaskTexture parentKey="FactionTintMask" atlas="friends-card-default" setAllPoints="true">
-					<MaskedTextures>
-						<MaskedTexture childKey="FactionTint" />
-					</MaskedTextures>
-				</MaskTexture>
-			</Layer>
 			<Layer level="BACKGROUND" textureSubLevel="-7">
 				<Texture parentKey="CardBackground" atlas="friends-card-default" setAllPoints="true" />
-			</Layer>
-			<Layer level="BACKGROUND" textureSubLevel="-6">
-				<Texture parentKey="ThemeTint" setAllPoints="true" hidden="true" alphaMode="BLEND">
-					<Color r="1" g="1" b="1" a="0" />
-				</Texture>
-				<MaskTexture parentKey="ThemeTintMask" atlas="friends-card-default" setAllPoints="true">
-					<MaskedTextures>
-						<MaskedTexture childKey="ThemeTint" />
-					</MaskedTextures>
-				</MaskTexture>
 			</Layer>
 			<!-- Runtime keeps this legacy compatibility region transparent. -->
 			<Layer level="BORDER" textureSubLevel="-8">

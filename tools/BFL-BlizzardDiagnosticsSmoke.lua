@@ -44,7 +44,7 @@ local function fixture(flavor)
 		assert(loadfile(root .. "/" .. path, "t", env))("BetterFriendlist", BFL)
 	end
 	local DB, settings = BFL.modules.DB, BFL.modules.Settings
-	local function initialize(profile) env.BetterFriendlistDB = profile; DB:Initialize(); return profile end
+	local function initialize(profile) env.BetterFriendlistDB = profile; DB:Initialize(); return env.BetterFriendlistDB end
 	local function dialog() return assert(env.StaticPopupDialogs[assert(shown, "confirmation is missing")]) end
 	return BFL, env, DB, settings, initialize, dialog
 end

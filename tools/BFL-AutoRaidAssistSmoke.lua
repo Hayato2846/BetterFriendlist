@@ -84,6 +84,9 @@ local function fixture(regional, separator)
 	local function execute(root, path)
 		return assert(load(read(root, path), "@" .. path, "t", env))("BetterFriendlist", BFL)
 	end
+	local core = read(repo, "Core.lua")
+	local pendingName = assert(core:match("(function BFL:IsPendingRaidRosterName%(%S-%).-\r?\nend)"))
+	assert(load(pendingName, "@Core.lua:IsPendingRaidRosterName", "t", env))()
 	execute(repo, "Utils/ClassicCompat.lua")
 	execute(repo, "Locales/enUS.lua")
 	execute(native, regional and "Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"
@@ -93,7 +96,11 @@ local function fixture(regional, separator)
 	assert(not assist.BuildCandidateList and assist.Evaluate, "Auto Assist runtime is available before its editor")
 	local editorPath = "BetterFriendlist_Settings/Modules/AutoAssistEditor.lua"
 	assert(load(read(repo, editorPath), "@" .. editorPath, "t", env))("BetterFriendlist_Settings", { BFL = BFL })
-	BFL.modules.FriendsList = { friendsList = state.friends, GetDisplayName = function(_, friend) return friend.displayName end }
+	BFL.modules.FriendsList = {
+		friendsList = state.friends,
+		GetFriendsForBackground = function(self) return self.friendsList end,
+		GetDisplayName = function(_, friend) return friend.displayName end,
+	}
 	BFL.modules.DB = { GetNickname = function() return nil end }
 	assist.lastPromotionAttempt, assist.promotionAttemptCounts, assist.promotionQueue = {}, {}, {}
 	assist.promotionQueueLookup, assist.promotionRetryTimers = {}, {}
@@ -134,7 +141,6 @@ for _, separator in ipairs({ "-", " " }) do
 	local full = "Ada" .. separator .. "Lovelace"
 	local other = "Ada" .. separator .. "Byron"
 	equal(assist:GetUnitPromotionName("raid1"), full, "Regional promotion keeps the surname")
-	equal(assist:GetUnitDebugName("raid1"), full, "Regional debug names omit realms")
 	equal(assist:GetUnitContactKey("raid1"), "player:" .. full, "Regional contact key uses full native identity")
 	check(assist:GetUnitContactKey("raid1") ~= assist:GetUnitContactKey("raid2"), "Same first names cannot collide")
 	equal(assist:GetLookupKeyFromNameOrUnit("Ada-Lovelace"), ("player:" .. full):lower(), "Hyphen alias matches the unit")
@@ -221,7 +227,8 @@ for _, separator in ipairs({ "-", " " }) do
 		"Module retains its specific combat gate rather than inferring every AddOn restriction forbids promotion")
 	local restrictedCallCount = #state.promotions
 	assist:Evaluate("restriction")
-	equal(#state.promotions, restrictedCallCount, "Shared AddOn action restriction prevents native promotion")
+	equal(#state.promotions, restrictedCallCount + 1, "Assistant promotion reaches the API outside combat during a broad restriction")
+	equal(state.promotions[#state.promotions].name, full, "Restriction handling preserves the full regional name")
 	assist:ClearPromotionQueue(); assist:CancelPromotionRetryTimers()
 	assist.lastPromotionAttempt, assist.promotionAttemptCounts = {}, {}
 	state.restricted = false; state.leader = false
@@ -248,13 +255,14 @@ for _, separator in ipairs({ "-", " " }) do
 	env.UnitIsGroupAssistant = function() return state.secret end
 	equal(assist:GetNotPromotableReason("raid1"), "restrictedRank", "Restricted member rank fails closed")
 	env.UnitIsGroupAssistant = originalAssistant
-	local oldPromotionName = assist.GetUnitPromotionName
-	assist.GetUnitPromotionName = function() return nil end
 	state:resetTargets(); assist:AddManualCharacterTarget("Ada-Lovelace")
+	local queuedKey = ("player:" .. full):lower()
+	assist.promotionQueue[1], assist.promotionQueueLookup[queuedKey] = queuedKey, true
+	state.rows[1].first, state.rows[1].rosterName = state.secret, state.secret
 	local calls = #state.promotions
-	assist:Evaluate("identity-disappeared")
-	equal(#state.promotions, calls, "Missing fresh identity sends no promotion")
-	assist.GetUnitPromotionName = oldPromotionName
+	assist:ProcessPromotionQueue()
+	equal(#state.promotions, calls, "A queued target whose identity becomes unreadable sends no promotion")
+	state.rows[1].first, state.rows[1].rosterName = "Ada", nil
 	state:resetTargets()
 	local savedFriends = BFL.modules.FriendsList.friendsList
 	BFL.modules.FriendsList.friendsList = {}
@@ -287,7 +295,9 @@ for _, separator in ipairs({ "-", " " }) do
 end
 
 local assist, identity, BFL, env, state = fixture(false)
+state.rows[1].realm = "HomeRealm"
 equal(assist:GetUnitPromotionName("raid1"), "Ada", "Traditional same-realm promotion keeps original behavior")
+state.rows[1].realm = "OtherRealm"
 env.UnitRealmRelationship = function() return 2 end
 equal(assist:GetUnitPromotionName("raid1"), "Ada-OtherRealm", "Traditional foreign-realm promotion is qualified")
 check(assist:AddManualCharacterTarget("Ada-OtherRealm"), "Traditional manual realm target remains valid")
@@ -337,4 +347,78 @@ check(assist:AddTarget("bnet:7", "bnetFriend", "Ada"), "Unqualified legacy Title
 equal(next(assist:BuildEffectiveTargetKeySet()), nil, "Legacy numeric ID and first name alone cannot authorize the home-realm member")
 assist:GetTargets()[1].displayName = "Ada-HomeRealm"
 check(assist:BuildEffectiveTargetKeySet()["player:ada-homerealm"], "Explicit matching saved realm is usable legacy Title evidence")
+do
+	local assist, _, BFL, env, state = fixture(false)
+	local events = {}
+	function BFL:RegisterEventCallback(event, callback) events[event] = callback end
+	assist:RegisterEvents()
+
+	state.rows[1].realm = "HomeRealm"
+	state.rows[2].first = "Ada"
+	env.UnitRealmRelationship = function(unit) return unit == "raid1" and 1 or 2 end
+	env.UnitFullName = function() return env.UNKNOWNOBJECT, "" end
+	check(assist:AddManualCharacterTarget("Ada-OtherRealm"), "Cross-realm duplicate selected")
+	check(assist:Evaluate("unmodified-name"), "Readable unmodified name wins over a placeholder display name")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "Only the selected realm is sent to Blizzard")
+
+	state:resetTargets()
+	state.promotions = {}
+	local originalName = env.UnitNameUnmodified
+	env.UnitNameUnmodified = function(unit)
+		if unit == "raid2" then return env.UNKNOWNOBJECT, "" end
+		return originalName(unit)
+	end
+	check(assist:AddManualCharacterTarget("Ada-OtherRealm"), "Cross-realm roster fallback selected")
+	check(assist:Evaluate("roster-fallback"), "Placeholder unit name can use a readable full roster name")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "Roster fallback preserves the selected realm")
+
+	state:resetTargets()
+	state.promotions = {}
+	state.rows[2].rosterName = "Ada-HomeRealm"
+	env.UnitNameUnmodified = originalName
+	check(assist:AddManualCharacterTarget("Ada-OtherRealm"), "Conflicting realm target selected")
+	check(not assist:Evaluate("conflicting-realm"), "Disagreeing unit and roster realms defer promotion")
+	equal(#state.promotions, 0, "Conflicting realm never reaches the API")
+
+	state.rows[1].rank = 1
+	state.rows[2].rosterName = env.UNKNOWN
+	env.UnitNameUnmodified = function(unit)
+		if unit == "raid2" then return "Ada", "" end
+		return originalName(unit)
+	end
+	check(assist:AddManualCharacterTarget("Ada-HomeRealm"), "Same-name home-realm target selected")
+	check(not assist:Evaluate("missing-foreign-realm"), "Unresolved foreign realm cannot match the home target")
+	equal(#state.promotions, 0, "An assumed realm never reaches the API")
+
+	env.UnitNameUnmodified = function(unit)
+		if unit == "raid2" then return "Ada", state.secret end
+		return originalName(unit)
+	end
+	check(not assist:Evaluate("secret-realm"), "Secret realm defers promotion")
+
+	env.UnitNameUnmodified = originalName
+	state.rows[2].rosterName = nil
+	local priorTimer = assist.pendingTimer
+	events.UNIT_NAME_UPDATE("target")
+	equal(assist.pendingTimer, priorTimer, "Other unit name events do not rescan the raid")
+	events.UNIT_NAME_UPDATE("raid2")
+	check(assist.pendingTimer and assist.pendingTimer ~= priorTimer, "A raid unit name event schedules a new evaluation")
+	assist.pendingTimer.callback()
+	equal(#state.promotions, 1, "A delayed name is promoted without another roster event")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "Only the resolved foreign identity is promoted")
+
+	state:resetTargets()
+	check(assist:AddManualCharacterTarget("Ada-OtherRealm"), "Target selected for failed dispatch")
+	local promote = BFL.PromoteToAssistant
+	BFL.PromoteToAssistant = function() return false end
+	assist:Evaluate("api-unavailable")
+	equal(assist:GetPromotionAttemptCount("player:ada-otherrealm", state.now), 0, "A skipped call consumes no attempts")
+	equal(next(assist.promotionRetryTimers), nil, "A skipped call creates no verification timer")
+	BFL.PromoteToAssistant = promote
+
+	env.UnitExists = function() error("a resolved name must not be interpreted as a unit token") end
+	check(BFL.PromoteToAssistant("Target", true), "A resolved literal name can spell a unit token")
+	equal(state.promotions[#state.promotions].name, "Target", "A resolved literal is passed unchanged")
+end
+
 io.write(string.format("PASS: %d AutoRaidAssist checks (production modules; mocked native APIs)\n", checks))

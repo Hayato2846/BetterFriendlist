@@ -1026,24 +1026,57 @@ local function AreGameAccountInfosEqual(left, right, keepRace)
 	return not keepRace or AreSafeValuesEqual(left.raceName, right.raceName)
 end
 
+-- Each byte maps a named field to its value slot. The shape string is shared
+-- by records with the same fields, and the array stores only present values.
+local function CreateCompactRosterLayout(fields, mutable)
+	local slots = {}
+	for index, field in ipairs(fields) do slots[field] = index end
+	local unpackValues = unpack or table.unpack
+	local layout = {
+		__index = function(record, field)
+			local slot = slots[field]
+			local valueSlot = slot and string.byte(record[1], slot)
+			if valueSlot and valueSlot > 0 then return rawget(record, valueSlot + 1) end
+		end,
+	}
+	if mutable then
+		layout.__newindex = function(record, field, value)
+			local slot = slots[field]
+			local valueSlot = slot and string.byte(record[1], slot)
+			if valueSlot and valueSlot > 0 then
+				rawset(record, valueSlot + 1, value)
+			else
+				rawset(record, field, value)
+			end
+		end
+	end
+
+	local function Pack(record, fieldCount, skipSlot)
+		local positions, values, count = {}, {}, 0
+		for slot = 1, fieldCount do
+			local value
+			if slot ~= skipSlot then value = record[fields[slot]] end
+			if BFL:IsSecret(value) then return record end
+			if value ~= nil then
+				count = count + 1
+				values[count] = value
+				positions[slot] = count
+			else
+				positions[slot] = 0
+			end
+		end
+		return setmetatable({ string.char(unpackValues(positions, 1, fieldCount)), unpackValues(values, 1, count) }, layout)
+	end
+	return Pack, layout, slots
+end
+
 do
-	-- Array storage keeps one copy of the account data and a shared field map.
-	-- Missing values have a sentinel so nil and false keep their distinct meanings.
-	local missing = {}
-	local fields, slots = {}, {}
+	local fields = {}
 	for _, field in ipairs(GAME_ACCOUNT_COMPARE_FIELDS) do fields[#fields + 1] = field end
 	fields[#fields + 1] = "bflRestriction"
 	fields[#fields + 1] = "bflIsInvitable"
 	fields[#fields + 1] = "raceName" -- Last slot, retained only for opted-in observation.
-	for slot, field in ipairs(fields) do slots[field] = slot end
-
-	local compact = {
-		__index = function(account, field)
-			local slot = slots[field]
-			local value = slot and rawget(account, slot)
-			if value ~= missing then return value end
-		end,
-	}
+	local packRecord, compact = CreateCompactRosterLayout(fields)
 
 	function FriendsList:IsCompactGameAccount(account)
 		return self:IsReadableInviteRecord(account) and getmetatable(account) == compact
@@ -1053,18 +1086,7 @@ do
 		if not self:IsReadableInviteRecord(account) then return account end
 		local prior = cache[account]
 		if prior then return prior end
-		local packed, last = {}, 0
-		for slot = 1, keepRace and #fields or #fields - 1 do
-			local value = account[fields[slot]]
-			-- Preserve protected fields and their fail-closed behavior on the
-			-- exceptional path. They must not be used as table keys or compared.
-			if BFL:IsSecret(value) then return account end
-			if value ~= nil then
-				for gap = last + 1, slot - 1 do packed[gap] = missing end
-				packed[slot], last = value, slot
-			end
-		end
-		packed = setmetatable(packed, compact)
+		local packed = packRecord(account, keepRace and #fields or #fields - 1)
 		cache[account] = packed
 		return packed
 	end
@@ -2485,11 +2507,11 @@ end
 
 -- Resolve current friend data by stable UID
 function FriendsList:ResolveFriendByUID(uid)
-	if not uid or not self.friendsList then
+	if not uid then
 		return nil
 	end
 
-	for _, friend in ipairs(self.friendsList) do
+	for _, friend in ipairs(self:GetFriendsForBackground()) do
 		local friendUID = friend.uid or GetFriendUID(friend)
 		if friendUID == uid then
 			return friend
@@ -2768,8 +2790,12 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 	local isStreamerMode = self:IsStreamerModeActive()
 	local streamerNameFormat = isStreamerMode and (self.settingsCache.streamerModeNameFormat or "battletag") or nil
 
-	if not self.displayNameCache then
-		self.displayNameCache = {}
+	-- Native menus can request a formatted name while the window is closed.
+	-- Keep those lookups off the per-window cache.
+	local cacheByUID
+	if not self.backgroundRoster then
+		self.displayNameCache = self.displayNameCache or {}
+		cacheByUID = self.displayNameCache
 	end
 
 	-- PERFY OPTIMIZATION: Direct cache access (Phase 22: Use preset system)
@@ -2812,11 +2838,16 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		and not BFL:IsSecret(friend.classFileName) and not BFL:IsSecret(friend.classFilename)
 
 	-- CACHE CHECK (Persistent with Validation)
-	if not self.displayNameCache[uid] then
-		self.displayNameCache[uid] = {}
+	local friendCache, modeKey
+	if cacheByUID then
+		friendCache = cacheByUID[uid]
+		if not friendCache then
+			friendCache = {}
+			cacheByUID[uid] = friendCache
+		end
+		modeKey = formatOverride and ("format:" .. formatOverride) or (forSorting and 2 or 1)
 	end
-	local modeKey = formatOverride and ("format:" .. formatOverride) or (forSorting and 2 or 1)
-	local cacheEntry = self.displayNameCache[uid][modeKey]
+	local cacheEntry = friendCache and friendCache[modeKey]
 
 	-- Check if cache is valid (inputs haven't changed)
 	if
@@ -3103,36 +3134,38 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		result = name
 	end
 
-	-- Update Cache
-	self.displayNameCache[uid][modeKey] = {
-		result = result,
-		format = format,
-		formatGameName = formatGameName,
-		formatColors = colors,
-		showRealmName = showRealmName,
-		colorClassNames = colorClassNames,
-		showFactionIcons = showFactionIcons,
-		factionIcon = factionIcon,
-		locationText = locationText,
-		locationKind = locationKind,
-		isStreamerMode = isStreamerMode,
-		streamerNameFormat = streamerNameFormat,
-		note = note,
-		nicknameVersion = nicknameVersion, -- Phase 6: Store version
-		rawName = rawName,
-		rawBattleTag = rawBattleTag,
-		rawAccountName = rawAccountName,
-		rawTitleCustomName = rawTitleCustomName,
-		friendLevel = friendLevel,
-		timerunningSeasonID = timerunningSeasonID,
-		connected = friend.connected,
-		className = friend.className,
-		classID = friend.classID,
-		classFile = friend.classFile,
-		classFileName = friend.classFileName,
-		classFilename = friend.classFilename,
-		characterName = characterName, -- Phase 22b: Cache invalidation for character changes
-	}
+	if friendCache then
+		-- Update Cache
+		friendCache[modeKey] = {
+			result = result,
+			format = format,
+			formatGameName = formatGameName,
+			formatColors = colors,
+			showRealmName = showRealmName,
+			colorClassNames = colorClassNames,
+			showFactionIcons = showFactionIcons,
+			factionIcon = factionIcon,
+			locationText = locationText,
+			locationKind = locationKind,
+			isStreamerMode = isStreamerMode,
+			streamerNameFormat = streamerNameFormat,
+			note = note,
+			nicknameVersion = nicknameVersion, -- Phase 6: Store version
+			rawName = rawName,
+			rawBattleTag = rawBattleTag,
+			rawAccountName = rawAccountName,
+			rawTitleCustomName = rawTitleCustomName,
+			friendLevel = friendLevel,
+			timerunningSeasonID = timerunningSeasonID,
+			connected = friend.connected,
+			className = friend.className,
+			classID = friend.classID,
+			classFile = friend.classFile,
+			classFileName = friend.classFileName,
+			classFilename = friend.classFilename,
+			characterName = characterName, -- Phase 22b: Cache invalidation for character changes
+		}
+	end
 
 	return result
 end
@@ -3283,9 +3316,83 @@ local function HookScript_OnFrameShow()
 	end
 end
 
+do
+	-- Keep the fields used for background reconciliation and native actions.
+	-- Put the fields shared by offline contacts first.
+	local fields = {
+		"type", "index", "uid", "connected", "bnetAccountID", "battleTag", "accountName",
+		"bflFriendAction", "isFavorite", "lastOnlineTime", "rawNote", "note", "customMessage",
+		"customMessageTime", "isAFK", "isDND", "friendLevel", "friendTags", "friendTagsMask",
+		"titleCustomName", "knownCharacterAppearOffline", "knownCharacterIsFriend",
+		"knownCharacterPrimary", "gameAccountInfo", "numGameAccounts", "canInvite",
+		"name", "guid", "notes", "afk", "dnd", "area", "realmName", "level", "className", "classID",
+		"classFilename", "characterName", "areaName", "factionName", "timerunningSeasonID",
+		"gameName", "isMobileButTreatedOffline", "totalGameAccounts", "gameAccounts",
+		"invitableAccounts", "numInvitableAccounts", "inviteAtlas", "inviteRestriction",
+		"originalGameAccountInfo", "hasPreferredAccountOverride",
+	}
+	local packRecord, compactRecord, slots = CreateCompactRosterLayout(fields, true)
+
+	local function PackFriend(record)
+		local action = record.bflFriendAction
+		local skipSlot
+		if FriendsList:IsReadableInviteRecord(action) and action.kind == "bnet" and action.tag
+			and not BFL:IsSecret(record.battleTag) and action.tag == record.battleTag
+			and not BFL:IsSecret(record.bnetAccountID) and action.id == record.bnetAccountID then
+			-- Capture can reconstruct an ordinary BattleTag identity from the
+			-- same record. Retain the distinct Title Friend and fail-closed paths.
+			skipSlot = slots.bflFriendAction
+		end
+		return packRecord(record, #fields, skipSlot)
+	end
+
+	function FriendsList:GetFriendsForBackground()
+		return self.backgroundRoster or self.friendsList
+	end
+
+	function FriendsList:CopyFriendRecord(record)
+		local copy = {}
+		if getmetatable(record) == compactRecord then
+			for _, key in ipairs(fields) do copy[key] = record[key] end
+		else
+			for key, value in pairs(record) do copy[key] = value end
+		end
+		return copy
+	end
+
+	function FriendsList:GetLegacyFriendsList()
+		if not self.backgroundRoster then return self.friendsList end
+		local friends = {}
+		for position, friend in ipairs(self.backgroundRoster) do
+			friends[position] = self:CopyFriendRecord(friend)
+		end
+		return friends
+	end
+
+	function FriendsList:ReleaseIdleRosterProjection()
+		if self.backgroundRoster or #self.friendsList == 0 then return end
+
+		local roster, index = {}, {}
+		for position, friend in ipairs(self.friendsList) do
+			local record = PackFriend(friend)
+			roster[position] = record
+			if friend.type == "bnet" and not BFL:IsSecret(friend.index) and friend.index then
+				index[friend.index] = record
+			end
+		end
+
+		self.backgroundRoster, self.bnetFriendsByIndex = roster, index
+		self.friendsList = {}
+		self:DropRosterReserve()
+		self.nextBNetFriendTagMasksByAccount = nil
+		self.displayNameCache = nil
+		needsRenderOnShow = true
+	end
+end
+
 function FriendsList:ScheduleIdlePresentationRelease(frame, delay)
 	local friendTags = BFL:GetModule("FriendTags")
-	if not (self.chunkedTableSnapshot or (friendTags and friendTags.runtimeCache)) then return end
+	if #self.friendsList == 0 and not (self.chunkedTableSnapshot or (friendTags and friendTags.runtimeCache)) then return end
 	if not (C_Timer and C_Timer.NewTimer) then return end
 
 	local timer
@@ -3298,36 +3405,38 @@ function FriendsList:ScheduleIdlePresentationRelease(frame, delay)
 			return
 		end
 
-		-- The Table comparison snapshot is only used by the next scan. The
-		-- published roster and its indexes still serve background consumers.
+		local preview = BFL:GetModule("PreviewMode")
+		if self.settingsSample or (preview and preview.IsComponentEnabled and preview:IsComponentEnabled("friends")) then
+			return
+		end
 		self.chunkedTableSnapshot = nil
 		if friendTags then friendTags:ReleaseIdlePresentationCaches(self.friendsList) end
+		self:ReleaseIdleRosterProjection()
 	end)
 	timer = self.idlePresentationTimer
+end
+
+function FriendsList:EnsureFriendsViewport(frame)
+	if self.friendsWindowLayoutReady == frame then return true end
+	if not self.InitializeFriendsWindowLayout and not BFL:LoadDeferredViews() then return false end
+	self:InitializeFriendsWindowLayout()
+	self.friendsWindowLayoutReady = frame
+	return true
 end
 
 function FriendsList:InitializeFriendsWindow(frame)
 	if self.friendsWindowOwner == frame then return end
 	self.friendsWindowOwner = frame
 
-	local function EnsureLayout(owner)
-		if self.friendsWindowLayoutReady == owner then return true end
-		if not self.InitializeFriendsWindowLayout and not BFL:LoadDeferredViews() then return false end
-		self:InitializeFriendsWindowLayout()
-		self.friendsWindowLayoutReady = owner
-		return true
-	end
-
-	-- Mainline creates this frame on demand. Classic's frame already exists
-	-- during login, so its hidden view can wait for the first OnShow.
-	if not BFL.IsClassic or frame:IsShown() then EnsureLayout(frame) end
+	-- Classic's FauxScrollFrame still initializes on the first window show.
+	if BFL.IsClassic and frame:IsShown() then self:EnsureFriendsViewport(frame) end
 	frame:HookScript("OnShow", function()
 		local idleTimer = self.idlePresentationTimer
 		if idleTimer then
 			self.idlePresentationTimer = nil
 			idleTimer:Cancel()
 		end
-		if EnsureLayout(frame) then HookScript_OnFrameShow() end
+		if not BFL.IsClassic or self:EnsureFriendsViewport(frame) then HookScript_OnFrameShow() end
 	end)
 	frame:HookScript("OnHide", function()
 		self:ReleaseInactiveRoster()
@@ -3443,7 +3552,6 @@ function FriendsList:OnTextScaleUpdated()
 		self.scrollBox:ForEachFrame(function(button)
 			button.lastFontVersion = nil
 			button.lastLayoutFontVersion = nil
-			button.favoriteMeasureFontVersion = nil
 		end)
 	end
 	self.lastBuildSignature = nil
@@ -3453,9 +3561,8 @@ function FriendsList:OnTextScaleUpdated()
 	self.inactiveDisplayBuildList = nil
 	self.activeProviderDisplayList = nil
 	self.forceLayoutRebuild = true
-	self:InitializeScrollBox()
 	self:UpdateScrollBoxExtent()
-	self:RenderDisplay(true)
+	if self.scrollBox then self:RenderDisplay(true) end
 end
 
 -- Invalidate settings cache (called by DB:Set to ensure immediate UI response)
@@ -3728,7 +3835,7 @@ function FriendsList:FlushBNetSnapshotCheck()
 end
 
 function FriendsList:ReconcileBNetSnapshot()
-	if not self:IsRosterCurrentForReuse() then return false end
+	if not self:IsRosterCurrentForReuse(true) then return false end
 
 	local snapshot, index = self.reopenRoster, self.bnetFriendsByIndex
 	local getFriend = BFL.GetBNetFriendInfo
@@ -3753,7 +3860,7 @@ function FriendsList:ReconcileBNetSnapshot()
 		if friend ~= index[friendIndex] then reordered = true end
 	end
 	if next(previousByID) or self.reopenRoster ~= snapshot or self.bnetFriendsByIndex ~= index
-		or not self:IsRosterCurrentForReuse() then return false end
+		or not self:IsRosterCurrentForReuse(true) then return false end
 
 	-- Publish the new positions only after every contact has been verified.
 	-- The roster array, UI order and version stay valid across a native reorder.
@@ -4401,11 +4508,11 @@ end
 
 function FriendsList:CanReuseRosterOnOpen()
 	if self.bnetSnapshotCheckActive then return false end
-	if self.bnetSnapshotTimer then return self:FlushBNetSnapshotCheck() end
+	if self.bnetSnapshotTimer and not self:FlushBNetSnapshotCheck() then return false end
 	return self:IsRosterCurrentForReuse()
 end
 
-function FriendsList:IsRosterCurrentForReuse()
+function FriendsList:IsRosterCurrentForReuse(verifyBackground)
 	local snapshot = self.reopenRoster
 	if not snapshot or not snapshot.completedAt or self.rosterChanged or isUpdatingFriendsList or hasPendingUpdate
 		or self.chunkedFriendsListUpdate or self.updateTimer
@@ -4416,7 +4523,7 @@ function FriendsList:IsRosterCurrentForReuse()
 		or snapshot.registryVersion ~= BFL.FilterSortRegistryVersion or snapshot.locale ~= BFL.ConfiguredLocale
 		or snapshot.streamerMode ~= (BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true)
 		-- The roster API has no revision token. Reuse applies to brief reopenings.
-		or GetTime() - snapshot.completedAt > ROSTER_REOPEN_SECONDS
+		or (not verifyBackground and (self.backgroundRoster or GetTime() - snapshot.completedAt > ROSTER_REOPEN_SECONDS))
 		or not (BNConnected and BNGetNumFriends and BNGetNumFriendInvites and BFL.GetNumWoWFriends)
 		or (BFL.IsBattleNetFriendsListEnabled and not BFL.IsBattleNetFriendsListEnabled())
 		or (BFL.MockFriendInvites and BFL.MockFriendInvites.enabled)
@@ -4543,6 +4650,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	reopenRoster.locale = BFL.ConfiguredLocale
 	reopenRoster.streamerMode = BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true
 	local updateBudget = isChunkedUpdate and CreateChunkedFriendsListUpdateBudget(0) or nil
+	local rebuildingProjection = self.backgroundRoster ~= nil
 
 	-- Update settings cache before processing
 	self:UpdateSettingsCache()
@@ -4602,6 +4710,11 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		end
 		if updateBudget then
 			updateBudget.maxBatchSize = GetChunkedFriendsListUpdateMaxBatchSize(numBNetTotal)
+			if rebuildingProjection and GetFriendsListProfileTime and numBNetTotal <= VERY_LARGE_BNET_FRIEND_LIST_THRESHOLD then
+				-- While restoring a released view, let the frame time budget
+				-- take precedence over the normal item cap on moderately sized lists.
+				updateBudget.maxBatchSize = LARGE_BNET_FRIEND_LIST_THRESHOLD
+			end
 		end
 		if
 			not isChunkedUpdate
@@ -5086,7 +5199,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	-- PERFY OPTIMIZATION: Pre-resolve numeric key extractors for inline SortComparator
 	local primaryKeyFn = sortNumericKey[primarySort] or sortNumericKey.status
 	local secondaryKeyFn = sortNumericKey[secondarySort] or sortNumericKey.name
-	local bnetFriendsByIndex = self.bnetFriendsByIndex or {}
+	local bnetFriendsByIndex = (not self.backgroundRoster and self.bnetFriendsByIndex) or {}
 	if isChunkedUpdate then
 		bnetFriendsByIndex = self.chunkedBNetIndexBuffer or {}
 		self.chunkedBNetIndexBuffer = bnetFriendsByIndex
@@ -5188,12 +5301,14 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 	YieldChunkedFriendsListUpdatePhase(isChunkedUpdate, updateBudget, false)
 	if isChunkedUpdate then
 		self.chunkedFriendsListBuffer, self.friendsList = self.friendsList, friendsList
-		self.chunkedBNetIndexBuffer = self.bnetFriendsByIndex
+		self.chunkedBNetIndexBuffer = not self.backgroundRoster and self.bnetFriendsByIndex or nil
 	end
+	self.backgroundRoster = nil
 	self.bnetFriendsByIndex = bnetFriendsByIndex
 	self:ApplyFilters()
 	self:ApplySort()
-	if isChunkedUpdate then
+	if isChunkedUpdate and (not rebuildingProjection or not GetFriendsListProfileTime
+		or GetFriendsListProfileTime() - updateBudget.batchStartedAt >= FRIENDS_LIST_UPDATE_TIME_BUDGET_MS) then
 		coroutine.yield(true)
 	end
 
@@ -6125,7 +6240,7 @@ function FriendsList:GetFriendsForGroup(targetGroupId)
 	if not DB then return groupFriends end
 	local context = self:GetRosterDisplayGroupContext(DB)
 	local ids, assigned = {}, {}
-	for _, friend in ipairs(self.friendsList) do
+	for _, friend in ipairs(self:GetFriendsForBackground()) do
 		if self:PassesFilters(friend) then
 			self:CollectDisplayGroups(friend, context, ids, assigned)
 			for _, id in ipairs(ids) do
@@ -6731,6 +6846,10 @@ end
 
 -- Friends Display Rendering
 function FriendsList:RenderDisplay(ignoreVisibility, reopening, snapshotUnchanged)
+	if self.backgroundRoster then
+		needsRenderOnShow = true
+		return
+	end
 	if self.styleRefreshTimer then
 		self.styleRefreshIgnoreVisibility = self.styleRefreshIgnoreVisibility or ignoreVisibility
 		return
@@ -6769,6 +6888,10 @@ function FriendsList:RenderDisplay(ignoreVisibility, reopening, snapshotUnchange
 		end
 	end
 
+	if not BFL.IsClassic and self.friendsWindowOwner == BetterFriendsFrame and not self:EnsureFriendsViewport(BetterFriendsFrame) then
+		needsRenderOnShow = true
+		return
+	end
 	-- Clear dirty flag since we're rendering now
 	needsRenderOnShow = false
 
@@ -7140,7 +7263,7 @@ do
 
 	Button_OnDragStart = function(button)
 		local friend = button.friendData
-		if FriendsList.activeFriendDrag or not friend or not button.dragOverlay then return end
+		if FriendsList.activeFriendDrag or not friend then return end
 		local uid = FriendsList:GetFriendUID(friend)
 		if not uid or uid ~= button.bflGroupActionUID then return end
 
@@ -7158,7 +7281,15 @@ do
 		if BFL:IsSecret(name) then name = UNKNOWN or "" end
 		local ghost = FriendsList:ShowFriendDragGhost(button, name)
 		FriendsList.activeFriendDrag = { button = button, uid = uid, key = groupKey, name = name, ghost = ghost }
-		button.dragOverlay:Show()
+		local overlay = button.dragOverlay
+		if not overlay then
+			overlay = button:CreateTexture(nil, "OVERLAY")
+			overlay:SetAllPoints()
+			overlay:SetColorTexture(1.0, 0.843, 0.0, 0.5)
+			overlay:SetBlendMode("ADD")
+			button.dragOverlay = overlay
+		end
+		overlay:Show()
 		button:SetAlpha(0.5)
 		BFL_Tooltip:Hide()
 		button:SetScript("OnUpdate", Button_OnDragUpdate)
@@ -7761,7 +7892,7 @@ BFL.DeferredViewsSources.FriendsListPresentation = function()
 		Button_OnDragStop, CLASSIC_BUTTON_HEIGHT, CLASSIC_COMPACT_BUTTON_HEIGHT, CollectAdditionalGameAccounts,
 		CompareElementData, FormatColorCode, FriendButton_OnSizeChanged, GetClassFileForFriend,
 		GetColoredLevelText, GetDB, GetFilterSortRegistry, GetFriendUID, GetItemHeight, HasTokenCaseInsensitive,
-		L, MAX_MULTI_ACCOUNT_ROW_ENTRIES, ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow
+		L, ReplaceTokenCaseInsensitive, ShouldShowMultiAccountRow
 end
 
 function FriendsList:CreateSettingsSampleContext(parent)

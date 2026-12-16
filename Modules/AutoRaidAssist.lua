@@ -58,6 +58,13 @@ local function HasReadableUnit(unit)
 	return not UnitExists or ReadBoolean(UnitExists, unit) == true
 end
 
+local function GetRaidIndexFromUnit(unit)
+	if IsSecret(unit) or type(unit) ~= "string" then
+		return nil
+	end
+	return tonumber(unit:match("^raid(%d+)$"))
+end
+
 local function UsesRegionalNames()
 	return BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled() == true
 end
@@ -365,6 +372,11 @@ function AutoRaidAssist:RegisterEvents()
 		end, 70)
 	end
 
+	BFL:RegisterEventCallback("UNIT_NAME_UPDATE", function(unit)
+		if GetRaidIndexFromUnit(unit) then
+			Schedule("unit-name")
+		end
+	end, 70, self.friendStatusEventGate)
 	BFL:RegisterEventCallback("BN_FRIEND_INFO_CHANGED", function()
 		Schedule("bnet")
 	end, 80, self.friendStatusEventGate)
@@ -708,40 +720,17 @@ function AutoRaidAssist:InvalidateCandidateCache()
 	self.candidateSourceVersion = (self.candidateSourceVersion or 0) + 1
 end
 
-local function GetRaidIndexFromUnit(unit)
-	if IsSecret(unit) or type(unit) ~= "string" then
-		return nil
-	end
-	return tonumber(unit:match("^raid(%d+)$"))
-end
-
-local function SplitRosterPlayerName(fullName)
-	if IsSecret(fullName) or type(fullName) ~= "string" or fullName == "" then
-		return nil, nil
-	end
-	if UsesRegionalNames() then
-		local identity = GetContactIdentity()
-		return identity and identity:NormalizePlayerName(fullName) or nil, nil
-	end
-	local name, realm = fullName:match("^([^-]+)%-(.+)$")
-	if name and name ~= "" then
-		return name, realm
-	end
-	return fullName, nil
-end
-
 function AutoRaidAssist:GetUnitRosterInfo(unit)
 	local raidIndex = GetRaidIndexFromUnit(unit)
 	if not (raidIndex and GetRaidRosterInfo) then
 		return nil, nil, nil
 	end
-	local rosterName, rank = GetRaidRosterInfo(raidIndex)
+	local fullName, rank = GetRaidRosterInfo(raidIndex)
 	if IsSecret(rank) then rank = nil end
-	local name, realm = SplitRosterPlayerName(rosterName)
-	if not name then
-		return nil, nil, rank
-	end
-	realm = realm or CurrentRealm()
+	if BFL:IsPendingRaidRosterName(fullName) then return nil, nil, rank end
+
+	local name, realm = BFL.SplitPlayerName(fullName)
+	if BFL:IsPendingRaidRosterName(name) then return nil, nil, rank end
 	return name, realm, rank
 end
 
@@ -749,76 +738,52 @@ function AutoRaidAssist:GetUnitNameParts(unit)
 	if IsSecret(unit) or type(unit) ~= "string" then
 		return nil, nil, nil
 	end
-	if UsesRegionalNames() then
-		-- Camelot's unmodified unit name joins first name and surname. The
-		-- second name part must never be interpreted as a realm or stripped.
-		local name = BFL.GetUnmodifiedUnitFullName and BFL.GetUnmodifiedUnitFullName(unit)
-		if not name and UnitName then
-			local first, surname = UnitName(unit)
-			if not IsSecret(first) and not IsSecret(surname) then
-				local identity = GetContactIdentity()
-				name = identity and identity:NormalizePlayerName(first, surname)
-			end
-		end
-		local rosterName, _, rank = self:GetUnitRosterInfo(unit)
-		local identity = GetContactIdentity()
-		return identity and identity:NormalizePlayerName(name or rosterName) or nil, nil, rank
-	end
+
 	local name, realm
-	if UnitFullName then
-		name, realm = UnitFullName(unit)
+	local readUnitName = UnitNameUnmodified or UnitFullName or UnitName
+	if readUnitName then
+		name, realm = readUnitName(unit)
 	end
 	if IsSecret(name) or IsSecret(realm) then return nil, nil, nil end
-	if not name and UnitName then
+	if not UnitNameUnmodified and UnitName and readUnitName ~= UnitName and BFL:IsPendingRaidRosterName(name) then
 		name, realm = UnitName(unit)
+		if IsSecret(name) or IsSecret(realm) then return nil, nil, nil end
 	end
-	if IsSecret(name) or IsSecret(realm) then return nil, nil, nil end
+	if BFL:IsPendingRaidRosterName(name) then name, realm = nil, nil end
 
 	local rosterName, rosterRealm, rosterRank = self:GetUnitRosterInfo(unit)
-	if not name then
-		name, realm = rosterName, rosterRealm
-	elseif not realm or realm == "" then
-		realm = rosterRealm
+	if UsesRegionalNames() then
+		local identity = GetContactIdentity()
+		return identity and identity:NormalizePlayerName(name, realm) or rosterName, nil, rosterRank
 	end
-	if not realm or realm == "" then
-		realm = CurrentRealm()
+
+	if realm == "" then realm = nil end
+	if realm then realm = realm:gsub("%s+", "") end
+	if rosterRealm then rosterRealm = rosterRealm:gsub("%s+", "") end
+	if name and rosterName and (name ~= rosterName or (realm and rosterRealm and realm ~= rosterRealm)) then
+		return nil, nil, rosterRank
 	end
+
+	name = name or rosterName
+	realm = realm or rosterRealm
+	if name and not realm and HasReadableUnit(unit) and UnitRealmRelationship and LE_REALM_RELATION_SAME then
+		local relation = UnitRealmRelationship(unit)
+		if not IsSecret(relation) and relation == LE_REALM_RELATION_SAME then
+			realm = CurrentRealm()
+		end
+	end
+	if not realm or realm == "" then return nil, nil, rosterRank end
 	return name, realm, rosterRank
 end
 
-function AutoRaidAssist:GetUnitDebugName(unit)
-	local name, realm = self:GetUnitNameParts(unit)
-	if not name or name == "" then
-		return nil
-	end
-	if UsesRegionalNames() then return name end
-	if realm and realm ~= "" then
-		return name .. "-" .. realm
-	end
+local function GetPromotionName(name, realm)
+	if not name then return nil end
+	if realm and realm ~= CurrentRealm() then return name .. "-" .. realm end
 	return name
 end
 
 function AutoRaidAssist:GetUnitPromotionName(unit)
-	local name, realm = self:GetUnitNameParts(unit)
-	if not name or name == "" then
-		return nil
-	end
-	if UsesRegionalNames() then return name end
-
-	local hasUnit = HasReadableUnit(unit)
-	local isSameRealm = false
-	if hasUnit and UnitRealmRelationship and LE_REALM_RELATION_SAME then
-		local relation = UnitRealmRelationship(unit)
-		if IsSecret(relation) then return nil end
-		isSameRealm = relation == LE_REALM_RELATION_SAME
-	elseif realm and GetNormalizedRealmName then
-		isSameRealm = realm == CurrentRealm()
-	end
-
-	if realm and realm ~= "" and not isSameRealm then
-		return name .. "-" .. realm
-	end
-	return name
+	return GetPromotionName(self:GetUnitNameParts(unit))
 end
 
 function AutoRaidAssist:GetUnitContactKey(unit)
@@ -826,16 +791,13 @@ function AutoRaidAssist:GetUnitContactKey(unit)
 	if not ContactIdentity or not unit then
 		return nil
 	end
-	local name, realm = self:GetUnitNameParts(unit)
-	return ContactIdentity:GetContactKeyFromPlayerName(name, realm)
+	local name, realm, rank = self:GetUnitNameParts(unit)
+	return ContactIdentity:GetContactKeyFromPlayerName(name, realm), name, realm, rank
 end
 
 function AutoRaidAssist:GetLookupKeyFromNameOrUnit(nameOrUnit)
 	local ContactIdentity = GetContactIdentity()
-	if not (ContactIdentity and type(nameOrUnit) == "string" and nameOrUnit ~= "") then
-		return nil
-	end
-	if BFL.IsSecret and BFL:IsSecret(nameOrUnit) then
+	if IsSecret(nameOrUnit) or not (ContactIdentity and type(nameOrUnit) == "string" and nameOrUnit ~= "") then
 		return nil
 	end
 
@@ -844,8 +806,7 @@ function AutoRaidAssist:GetLookupKeyFromNameOrUnit(nameOrUnit)
 		contactKey = self:GetUnitContactKey(nameOrUnit)
 	end
 	if not contactKey then
-		local name, realm = SplitRosterPlayerName(nameOrUnit)
-		contactKey = ContactIdentity:GetContactKeyFromPlayerName(name, realm)
+		contactKey = ContactIdentity:GetContactKeyFromPlayerName(nameOrUnit)
 	end
 	return ContactIdentity:NormalizeLookupKey(contactKey)
 end
@@ -1005,8 +966,8 @@ function AutoRaidAssist:AddBNetTargetGameKeys(target, keySet)
 	end
 
 	local FriendsList = GetFriendsList()
-	if FriendsList and FriendsList.friendsList then
-		for _, friend in ipairs(FriendsList.friendsList) do
+	if FriendsList and FriendsList:GetFriendsForBackground() then
+		for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
 			if Matches(friend) then
 				if not numericTitle and IsReadableTable(friend.gameAccounts) then
 					for _, gameAccountInfo in ipairs(friend.gameAccounts) do
@@ -1233,9 +1194,8 @@ function AutoRaidAssist:CanPromoteNow(reason)
 	return true
 end
 
-function AutoRaidAssist:GetNotPromotableReason(unit)
-	local rosterName, _, rosterRank = self:GetUnitNameParts(unit)
-	if not HasReadableUnit(unit) and (not rosterName or rosterName == "") then
+local function GetNotPromotableReason(unit, name, rosterRank)
+	if not name and not HasReadableUnit(unit) then
 		return "missingUnit"
 	end
 	local isPlayer = ReadBoolean(UnitIsUnit, unit, "player")
@@ -1263,8 +1223,9 @@ function AutoRaidAssist:GetNotPromotableReason(unit)
 	return nil
 end
 
-function AutoRaidAssist:IsPromotableUnit(unit)
-	return self:GetNotPromotableReason(unit) == nil
+function AutoRaidAssist:GetNotPromotableReason(unit)
+	local name, _, rank = self:GetUnitNameParts(unit)
+	return GetNotPromotableReason(unit, name, rank)
 end
 
 function AutoRaidAssist:FindPromotableUnitForLookupKey(lookupKey, ContactIdentity)
@@ -1281,18 +1242,10 @@ function AutoRaidAssist:FindPromotableUnitForLookupKey(lookupKey, ContactIdentit
 	local count = GetNumGroupMembers() or 0
 	for index = 1, count do
 		local unit = "raid" .. tostring(index)
-		if self:IsPromotableUnit(unit) then
-			local unitKey = self:GetUnitContactKey(unit)
-			if ContactIdentity:NormalizeLookupKey(unitKey) == lookupKey then
-				DebugLog(
-					"FindPromotableUnitForLookupKey lookup=%s matched unit=%s name=%s key=%s",
-					DebugValue(lookupKey),
-					unit,
-					DebugValue(self:GetUnitDebugName(unit)),
-					DebugValue(unitKey)
-				)
-				return unit
-			end
+		local unitKey, name, realm, rank = self:GetUnitContactKey(unit)
+		if ContactIdentity:NormalizeLookupKey(unitKey) == lookupKey and not GetNotPromotableReason(unit, name, rank) then
+			DebugLog("FindPromotableUnitForLookupKey lookup=%s matched unit=%s", DebugValue(lookupKey), unit)
+			return unit, GetPromotionName(name, realm)
 		end
 	end
 	DebugLog("FindPromotableUnitForLookupKey lookup=%s no promotable unit found members=%d", DebugValue(lookupKey), count)
@@ -1327,10 +1280,10 @@ function AutoRaidAssist:CollectPromotionCandidates(targetKeys, ContactIdentity, 
 	)
 	for index = 1, count do
 		local unit = "raid" .. tostring(index)
-		local unitName = self:GetUnitDebugName(unit)
-		local unitKey = self:GetUnitContactKey(unit)
+		local unitKey, name, realm, rank = self:GetUnitContactKey(unit)
+		local unitName = realm and (name .. "-" .. realm) or name
 		local lookupKey = ContactIdentity:NormalizeLookupKey(unitKey)
-		local notPromotableReason = self:GetNotPromotableReason(unit)
+		local notPromotableReason = GetNotPromotableReason(unit, name, rank)
 		if notPromotableReason then
 			if lookupKey and targetKeys[lookupKey] and notPromotableReason == "alreadyAssistant" then
 				self:ResetPromotionAttemptCount(lookupKey)
@@ -1659,8 +1612,8 @@ function AutoRaidAssist:ProcessPromotionQueue()
 			if self:IsDemotedLookupKey(lookupKey) then
 				DebugLog("ProcessPromotionQueue skipped lookup=%s reason=manuallyDemoted", DebugValue(lookupKey))
 			else
-				local unit = self:FindPromotableUnitForLookupKey(lookupKey, ContactIdentity)
-				if unit then
+				local unit, promotionName = self:FindPromotableUnitForLookupKey(lookupKey, ContactIdentity)
+				if unit and promotionName then
 					local lastAttempt = self.lastPromotionAttempt[lookupKey] or 0
 					local cooldownRemaining = PROMOTION_COOLDOWN - (now - lastAttempt)
 					if cooldownRemaining <= 0 then
@@ -1672,39 +1625,27 @@ function AutoRaidAssist:ProcessPromotionQueue()
 								attemptCount
 							)
 						else
-							local promotionName = self:GetUnitPromotionName(unit)
-							local promotionKey = ContactIdentity:GetContactKeyFromPlayerName(promotionName)
-							if not promotionName or ContactIdentity:NormalizeLookupKey(promotionKey) ~= lookupKey then
+							local dispatched = BFL.PromoteToAssistant(promotionName, true)
+							if dispatched then
+								attemptCount = self:RecordPromotionAttempt(lookupKey, now)
+								self.lastPromotionAttempt[lookupKey] = now
+								DebugLog(
+									"PromoteAttempt dispatched lookup=%s unit=%s apiName=%s attempt=%d/%d",
+									DebugValue(lookupKey),
+									unit,
+									DebugValue(promotionName),
+									attemptCount,
+									PROMOTION_MAX_ATTEMPTS
+								)
+								self:SchedulePromotionRetry(
+									lookupKey,
+									PROMOTION_COOLDOWN + PROMOTION_RETRY_GRACE,
+									"promotion-verify"
+								)
 								self:ScheduleNextQueuedPromotion()
-								return false
+								return true
 							end
-							attemptCount = self:RecordPromotionAttempt(lookupKey, now)
-							self.lastPromotionAttempt[lookupKey] = now
-							DebugLog(
-								"PromoteAttempt lookup=%s unit=%s name=%s apiName=%s attempt=%d/%d queueRemaining=%d",
-								DebugValue(lookupKey),
-								unit,
-								DebugValue(self:GetUnitDebugName(unit)),
-								DebugValue(promotionName),
-								attemptCount,
-								PROMOTION_MAX_ATTEMPTS,
-								#self.promotionQueue
-							)
-							local promoted = BFL.PromoteToAssistant(promotionName, true)
-							DebugLog(
-								"PromoteAttempt dispatched lookup=%s unit=%s apiName=%s apiResult=%s",
-								DebugValue(lookupKey),
-								unit,
-								DebugValue(promotionName),
-								DebugValue(promoted)
-							)
-							self:SchedulePromotionRetry(
-								lookupKey,
-								PROMOTION_COOLDOWN + PROMOTION_RETRY_GRACE,
-								"promotion-verify"
-							)
-							self:ScheduleNextQueuedPromotion()
-							return true
+							DebugLog("PromoteAttempt skipped lookup=%s unit=%s reason=notDispatched", DebugValue(lookupKey), unit)
 						end
 					else
 						DebugLog(

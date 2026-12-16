@@ -1495,9 +1495,12 @@ end
 function FriendTags:NormalizeFriendContext(friend, explicitUID)
 	local normalized
 	if type(friend) == "table" then
-		normalized = {}
-		for key, value in pairs(friend) do
-			normalized[key] = value
+		local roster = BFL:GetModule("FriendsList")
+		if roster and roster.CopyFriendRecord then
+			normalized = roster:CopyFriendRecord(friend)
+		else
+			normalized = {}
+			for key, value in pairs(friend) do normalized[key] = value end
 		end
 	elseif type(friend) == "string" then
 		normalized = {
@@ -2757,7 +2760,7 @@ function FriendTags:HandoffKnownLocalBlizzardTags(refreshCallback)
 	end
 
 	local FriendsList = BFL:GetModule("FriendsList")
-	local friends = FriendsList and FriendsList.friendsList
+	local friends = FriendsList and FriendsList:GetFriendsForBackground()
 	if type(friends) ~= "table" then
 		return 0, "missingFriendsList"
 	end

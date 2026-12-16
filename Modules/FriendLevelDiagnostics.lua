@@ -207,7 +207,7 @@ end
 
 local function FindBFLFriend(FriendsList, friendIndex, accountInfo, kind)
 	local indexFallback
-	for _, friend in ipairs((FriendsList and FriendsList.friendsList) or {}) do
+	for _, friend in ipairs((FriendsList and FriendsList:GetFriendsForBackground()) or {}) do
 		if friend.type == kind then
 			if kind == "bnet" then
 				if accountInfo and SafeEqual(friend.bnetAccountID, accountInfo.bnetAccountID) then

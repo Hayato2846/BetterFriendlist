@@ -360,9 +360,6 @@ local defaults = {
 
 	-- Migration tracking
 	friendGroupsMigrated = false, -- Track if FriendGroups migration has been completed
-	socialKeybindMigrated = false, -- Track if TOGGLESOCIAL was moved to BetterFriendlist's native binding on secret-value clients
-	socialKeybindMigrationVersion = nil, -- Last social keybind migration version
-	socialKeybindMigratedKeys = {}, -- Keys moved from TOGGLESOCIAL to BETTERFRIENDLIST_TOGGLE
 	themeSettingsIndependentDefaultsVersion = 1, -- Tracks independent Theme tab default derivation
 	lastChangelogVersion = "0.0.0", -- Last version the user saw the changelog for
 	settingsRedesignHintSeen = false, -- Account-wide acknowledgement of the redesigned settings
@@ -371,6 +368,48 @@ local defaults = {
 	changelogWindowSize = { width = 600, height = 500 },
 	version = BFL.Version,
 }
+
+-- Keep migration markers materialized. They describe completed work even
+-- when their numbers happen to match today's defaults.
+local function ProfileScalarDefault(key)
+	local value = defaults[key]
+	if type(value) ~= "table" and key ~= "version" and not key:match("MigrationVersion$")
+		and key ~= "themeSettingsIndependentDefaultsVersion" then
+		return value
+	end
+end
+
+local profileDefaults = { __index = function(_, key)
+	if type(key) == "string" then return ProfileScalarDefault(key) end
+end }
+
+function DB:StoreProfileOverrides(target, values)
+	for key, value in pairs(values) do
+		if type(key) ~= "string" or value ~= ProfileScalarDefault(key) then
+			target[key] = value
+		end
+	end
+	return setmetatable(target, profileDefaults)
+end
+
+function DB:CopySharedProfileDefaults(target, excluded, flavorExcluded)
+	for key in pairs(defaults) do
+		if target[key] == nil and not excluded[key] and not (flavorExcluded and flavorExcluded[key]) then
+			target[key] = ProfileScalarDefault(key)
+		end
+	end
+end
+
+function DB:MergeRecentFriendHistory(profile)
+	local known = type(profile.knownFriendUIDs) == "table" and profile.knownFriendUIDs or {}
+	if type(profile.recentlyAddedTimestamps) == "table" then
+		for uid, stamp in pairs(profile.recentlyAddedTimestamps) do
+			if type(uid) == "string" and type(stamp) == "number" then known[uid] = stamp end
+		end
+	end
+	profile.knownFriendUIDs = known
+	profile.recentlyAddedTimestamps = nil
+end
 
 function DB:InternalDeepCopy(orig)
 	local orig_type = type(orig)
@@ -633,6 +672,10 @@ function DB:Initialize()
 		BetterFriendlistDB = {}
 	end
 
+	-- Imports and reinitialization can pass a live profile back here. Let the
+	-- pre-default migrations see which values actually exist on disk.
+	local wasSparse = getmetatable(BetterFriendlistDB) == profileDefaults
+	setmetatable(BetterFriendlistDB, nil)
 	BetterFriendlistDB.taintFreeWhisper = nil
 	self:ApplyExternalMenuBridgeDefaultMigration(BetterFriendlistDB)
 	self:ApplyBlizzardDiagnosticsMigration(BetterFriendlistDB)
@@ -745,15 +788,20 @@ function DB:Initialize()
 		BetterFriendlistDB.themeSettingsIndependentDefaultsVersion = THEME_SETTINGS_INDEPENDENT_DEFAULTS_VERSION
 	end
 
-	-- Apply defaults
+	-- Mutable subtrees belong to the profile. Scalar defaults are shared.
 	for key, value in pairs(defaults) do
-		if BetterFriendlistDB[key] == nil then
-			if type(value) == "table" then
-				BetterFriendlistDB[key] = self:InternalDeepCopy(value)
-			else
-				BetterFriendlistDB[key] = value
-			end
+		if BetterFriendlistDB[key] == nil and ProfileScalarDefault(key) == nil then
+			BetterFriendlistDB[key] = type(value) == "table" and self:InternalDeepCopy(value) or value
 		end
+	end
+	self:MergeRecentFriendHistory(BetterFriendlistDB)
+	if wasSparse then
+		for key, value in pairs(BetterFriendlistDB) do
+			if type(key) == "string" and value == ProfileScalarDefault(key) then BetterFriendlistDB[key] = nil end
+		end
+		setmetatable(BetterFriendlistDB, profileDefaults)
+	else
+		BetterFriendlistDB = self:StoreProfileOverrides({}, BetterFriendlistDB)
 	end
 	self:NormalizeThemeSettings()
 	self:NormalizeThemeSetting()
@@ -1025,7 +1073,6 @@ function DB:ResetFontColors()
 		BFL:ForceRefreshFriendsList()
 	end
 
-	BFL:DebugPrint("Database: Font colors reset to Blizzard defaults.")
 end
 
 function DB:Get(key, default)
@@ -1055,6 +1102,9 @@ function DB:Set(key, value)
 	-- Optimization: Increment version counter to invalidate render caches
 	if BFL.SettingsVersion then
 		BFL.SettingsVersion = BFL.SettingsVersion + 1
+	end
+	if getmetatable(BetterFriendlistDB) == profileDefaults and type(key) == "string" and ProfileScalarDefault(key) == value then
+		value = nil
 	end
 	BetterFriendlistDB[key] = value
 

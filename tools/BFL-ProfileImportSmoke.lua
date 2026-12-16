@@ -119,6 +119,27 @@ check(Settings:DeserializeTable("{1,2,3,4,5,6,7,8,9,10,11}") == nil, "bound path
 codec.MAX_NODES = maxNodes
 check(Settings:DeserializeTable(string.rep("{x=", 42) .. "0" .. string.rep("}", 42)) == nil, "bound input nesting")
 
+local sparse = { knownFriendUIDs = { ["wow_Old-Realm"] = true },
+	recentlyAddedTimestamps = { ["wow_Recent-Realm"] = 123456 },
+	showWelcomeMessage = false, enableSmoothScrolling = false }
+env.BetterFriendlistDB = sparse
+DB:Initialize()
+local migrated = env.BetterFriendlistDB
+check(rawget(migrated, "enableSmoothScrolling") == nil and migrated.enableSmoothScrolling == false,
+	"the live profile resolves omitted scalar defaults")
+check(rawget(migrated, "showWelcomeMessage") == false and DB:Get("showWelcomeMessage") == false,
+	"an explicit false override survives the sparse migration")
+check(migrated.knownFriendUIDs["wow_Old-Realm"] == true and migrated.knownFriendUIDs["wow_Recent-Realm"] == 123456
+	and migrated.recentlyAddedTimestamps == nil, "old and recent contact history share a single index")
+local historyBackup = exportedData()
+check(historyBackup.knownFriendUIDs["wow_Recent-Realm"] == true
+	and historyBackup.recentlyAddedTimestamps["wow_Recent-Realm"] == 123456,
+	"version-3 exports retain the two backwards-compatible fields")
+check(importData(historyBackup) and migrated.knownFriendUIDs["wow_Recent-Realm"] == 123456
+	and migrated.recentlyAddedTimestamps == nil, "import restores the shared history index")
+DB:Set("showWelcomeMessage", true)
+check(rawget(migrated, "showWelcomeMessage") == nil and migrated.showWelcomeMessage,
+	"reverting a setting removes its physical override")
 local db = reset()
 check(DB:Get("foreverGamepadEnabled") == nil, "A new database does not add the internal Gamepad preference")
 for _, enabled in ipairs({ true, false }) do

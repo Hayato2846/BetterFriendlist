@@ -363,10 +363,8 @@ local function GetRecentlyAddedAgeDays(friend)
 		return friend.sampleRecentlyAdded
 	end
 	local uid = GetFriendUID(friend)
-	if not uid or not BetterFriendlistDB or type(BetterFriendlistDB.recentlyAddedTimestamps) ~= "table" then
-		return nil
-	end
-	local timestamp = BetterFriendlistDB.recentlyAddedTimestamps[uid]
+	local recentlyAdded = BFL:GetModule("RecentlyAdded")
+	local timestamp = uid and recentlyAdded and recentlyAdded:GetTimestamp(uid)
 	if not timestamp then
 		return nil
 	end

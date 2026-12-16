@@ -26,4 +26,5 @@ GuildFrameRenderer.lua
 GuildWindow.lua
 Views.xml [AllowLoadGameType mainline]
 Views_Classic.xml [AllowLoadGameType vanilla, tbc, wrath, cata, mists]
+DirectoryGeometry.lua [AllowLoadGameType mainline]
 Ready.lua

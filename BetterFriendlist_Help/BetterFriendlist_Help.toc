@@ -21,3 +21,4 @@
 
 Namespace.lua
 Modules\HelpFrame.lua
+Modules\NoteCleanupWizard.lua

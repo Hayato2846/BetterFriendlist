@@ -2809,3 +2809,30 @@ function RAF:OnShow(frame)
 		self:UpdateRecruitList(frame, frame.rafInfo.recruits)
 	end
 end
+
+function RAF:ApplyWindowControlTheme(raf, theme, palette, themed)
+	theme.Controls(palette, themed,
+		raf.RewardClaiming and raf.RewardClaiming.ClaimOrViewRewardButton,
+		raf.RecruitList and raf.RecruitList.Header,
+		raf.SplashFrame and raf.SplashFrame.OKButton
+	)
+	local rewardPanel = raf and raf.RewardClaiming
+	if rewardPanel and rewardPanel.Background then
+		theme.Atlas(rewardPanel.Background, palette.surface, themed)
+		if themed then
+			local SkinEngine = BFL:GetModule("SkinEngine")
+			if SkinEngine and SkinEngine.StyleBackdrop then
+				SkinEngine:StyleBackdrop(rewardPanel, palette.surface, palette.border)
+			end
+		end
+		theme.Font(rewardPanel, rewardPanel.MonthCount, palette.text, themed)
+		theme.Font(rewardPanel, rewardPanel.EarnInfo, palette.text, themed)
+		theme.Font(rewardPanel, rewardPanel.NextRewardName, palette.accent, themed)
+	end
+	local recruitHeader = raf and raf.RecruitList and raf.RecruitList.Header
+	if recruitHeader then
+		theme.Font(recruitHeader, recruitHeader.RecruitedFriends, palette.accent, themed)
+		theme.Font(recruitHeader, recruitHeader.Count, palette.text, themed)
+	end
+
+end

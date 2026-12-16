@@ -67,6 +67,7 @@ end
 -- Generated from CHANGELOG.md by the package check.
 local RELEASE_VERSIONS = {
 	"DRAFT",
+	"3.2.5",
 	"3.2.4",
 	"3.2.3",
 	"3.2.1",
@@ -76,7 +77,6 @@ local RELEASE_VERSIONS = {
 	"3.1.7",
 	"3.1.6",
 	"3.1.5",
-	"3.1.4",
 }
 
 local releaseHeaders, installedVersion

@@ -342,7 +342,7 @@ BFL:RegisterLocale("ptBR", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "Amigo do WoW"
 	L.AUTO_RAID_ASSIST_MANUAL = "Manual"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "Mostrar/ocultar BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "Restaurar o atalho antigo do BetterFriendlist no painel social dos atalhos de teclado do WoW?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1914,9 +1914,10 @@ BFL:RegisterLocale("ptBR", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Config"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "Aviso da interface da guilda redefinido."
+	L.CLASSIC_GUILD_UI_NOTICE = "O BetterFriendlist mantém a interface clássica da guilda desativada nas opções do WoW para que o atalho da guilda abra a janela separada da Blizzard."
+	L.CMD_RESET_FILTER_SUCCESS = "O aviso sobre a janela da guilda voltará a aparecer quando você entrar no jogo ou recarregar a interface."
 	L.CMD_RESET_HEADER = "Redefinição:"
-	L.CMD_RESET_HELP_WARNING = "Redefinir o aviso da guilda"
+	L.CMD_RESET_HELP_WARNING = "Redefinir o aviso sobre a interface clássica da guilda"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

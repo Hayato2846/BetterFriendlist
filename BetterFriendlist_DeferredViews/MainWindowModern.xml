@@ -65,6 +65,7 @@
 		</Layers>
 		<Frames>
 			<Button parentKey="travelPassButton" hidden="true" motionScriptsWhileDisabled="true">
+				<KeyValues><KeyValue key="bflLazyTravelPassArt" value="true" type="boolean" /></KeyValues>
 				<Size x="34" y="34" />
 				<Anchors>
 					<Anchor point="RIGHT" x="-4" />
@@ -77,9 +78,7 @@
 					</Layer>
 				</Layers>
 				<NormalTexture parentKey="NormalTexture" atlas="common-button-tertiary-square-normal" />
-				<PushedTexture parentKey="PushedTexture" atlas="common-button-tertiary-square-pressed" />
 				<DisabledTexture parentKey="DisabledTexture" atlas="common-button-tertiary-square-normal" />
-				<HighlightTexture parentKey="HighlightTexture" atlas="common-button-tertiary-square-normal" alphaMode="ADD" />
 				<Scripts>
 					<OnClick>BetterFriendsList_TravelPassButton_OnClick(self);</OnClick>
 					<OnEnter>BetterFriendsList_TravelPassButton_OnEnter(self);</OnEnter>
@@ -95,101 +94,6 @@
 			<OnLeave>BetterFriendsList_Button_OnLeave(self);</OnLeave>
 		</Scripts>
 	</Button>
-
-	<Button name="BFLModernFriendRequestCardTemplate" virtual="true" registerForClicks="LeftButtonUp, RightButtonUp">
-		<Size x="366" y="70" />
-		<Layers>
-			<Layer level="BACKGROUND">
-				<Texture parentKey="Background" atlas="friends-card-battleNet" setAllPoints="true" />
-				<Texture parentKey="ThemeTint" setAllPoints="true" hidden="true" alphaMode="BLEND">
-					<Color r="1" g="1" b="1" a="0" />
-				</Texture>
-				<MaskTexture parentKey="ThemeTintMask" atlas="friends-card-battleNet" setAllPoints="true">
-					<MaskedTextures>
-						<MaskedTexture childKey="ThemeTint" />
-					</MaskedTextures>
-				</MaskTexture>
-			</Layer>
-			<Layer level="ARTWORK">
-				<FontString parentKey="RequestTimestamp" inherits="UserScaledFontBody" justifyH="LEFT" justifyV="MIDDLE" maxLines="1" wordwrap="false">
-					<Anchors>
-						<Anchor point="TOPLEFT" x="10" y="-11" />
-						<Anchor point="RIGHT" x="-145" />
-					</Anchors>
-				</FontString>
-				<FontString parentKey="Name" inherits="UserScaledFontHeader" justifyH="LEFT" justifyV="MIDDLE" maxLines="1" wordwrap="false">
-					<Anchors>
-						<Anchor point="TOPLEFT" relativeKey="$parent.RequestTimestamp" relativePoint="BOTTOMLEFT" y="-4" />
-						<Anchor point="RIGHT" x="-145" />
-					</Anchors>
-				</FontString>
-				<FontString parentKey="FriendType" inherits="UserScaledFontBody" justifyH="LEFT" justifyV="MIDDLE" maxLines="1" wordwrap="false">
-					<Anchors>
-						<Anchor point="TOPLEFT" relativeKey="$parent.Name" relativePoint="BOTTOMLEFT" y="-4" />
-						<Anchor point="RIGHT" x="-145" />
-					</Anchors>
-				</FontString>
-			</Layer>
-		</Layers>
-		<Frames>
-			<Button parentKey="AcceptButton" inherits="UserScaledFrameTemplate">
-				<Size x="90" y="34" />
-				<KeyValues>
-					<KeyValue key="baseWidth" value="90" type="number" />
-					<KeyValue key="baseHeight" value="34" type="number" />
-					<KeyValue key="maxWidth" value="110" type="number" />
-					<KeyValue key="useScaleWeight" value="true" type="boolean" />
-					<KeyValue key="useScaleWeightForHeight" value="true" type="boolean" />
-					<KeyValue key="scaleWeight" value="0.6" type="number" />
-				</KeyValues>
-				<Anchors><Anchor point="RIGHT" x="-32" y="-11" /></Anchors>
-				<ButtonText parentKey="Text" inherits="UserScaledFontGameHighlight" justifyH="CENTER" justifyV="MIDDLE" maxLines="1" wordwrap="false">
-					<Anchors><Anchor point="LEFT" x="8" /><Anchor point="RIGHT" x="-8" /></Anchors>
-				</ButtonText>
-				<NormalTexture parentKey="NormalTexture" atlas="common-button-tertiary-normal" />
-				<PushedTexture parentKey="PushedTexture" atlas="common-button-tertiary-pressed" />
-				<HighlightTexture parentKey="HighlightTexture" atlas="common-button-tertiary-normal" alphaMode="ADD" alpha="0.6" />
-			</Button>
-			<DropdownButton parentKey="DeclineButton" inherits="UserScaledFrameTemplate">
-				<Size x="23" y="23" />
-				<KeyValues>
-					<KeyValue key="baseWidth" value="23" type="number" />
-					<KeyValue key="baseHeight" value="23" type="number" />
-					<KeyValue key="useScaleWeight" value="true" type="boolean" />
-					<KeyValue key="useScaleWeightForHeight" value="true" type="boolean" />
-					<KeyValue key="scaleWeight" value="0.6" type="number" />
-				</KeyValues>
-				<Anchors><Anchor point="LEFT" relativeKey="$parent.AcceptButton" relativePoint="RIGHT" x="5" y="0" /></Anchors>
-				<NormalTexture atlas="auctionhouse-ui-filter-redx" setAllPoints="true" />
-				<HighlightTexture atlas="auctionhouse-ui-filter-redx" setAllPoints="true" alphaMode="ADD" alpha="0.4" />
-			</DropdownButton>
-		</Frames>
-		<HighlightTexture atlas="friends-card-selected" alphaMode="ADD" />
-	</Button>
-
-	<Button name="BFLModernFriendRequestHeaderTemplate" virtual="true" enableMouse="false">
-		<Size x="366" y="24" />
-		<Layers>
-			<Layer level="ARTWORK">
-				<FontString parentKey="ButtonText" inherits="UserScaledFontSystem15Shadow" justifyH="LEFT" justifyV="MIDDLE" maxLines="1" wordwrap="false">
-					<Anchors><Anchor point="LEFT" x="8" y="1" /><Anchor point="RIGHT" x="-8" y="1" /></Anchors>
-				</FontString>
-			</Layer>
-		</Layers>
-		<NormalTexture atlas="common-button-list-collapseExpand" />
-	</Button>
-
-	<Frame name="BFLModernFriendRequestSpacerTemplate" virtual="true">
-		<Size y="2" />
-	</Frame>
-
-	<DropdownButton name="BFLModernRecentFilterDropdownTemplate" virtual="true" inherits="WowStyle1FilterDropdownTemplate" hidden="true">
-		<Size x="92" y="29" />
-		<KeyValues>
-			<KeyValue key="resizeToText" value="false" type="boolean" />
-			<KeyValue key="text" value="FILTER" type="global" />
-		</KeyValues>
-	</DropdownButton>
 
 	<Frame name="BFLModernFriendsRootTemplate" inherits="BFLModernFriendsSurfaceTemplate" virtual="true">
 		<Layers>
@@ -219,10 +123,6 @@
 			</Layer>
 		</Layers>
 		<Frames>
-			<Frame parentKey="PortraitOverlay" inherits="BFLModernPortraitVisualTemplate" enableMouse="false">
-				<Anchors><Anchor point="TOPLEFT" x="-5" y="7" /></Anchors>
-			</Frame>
-
 			<Frame parentKey="BattleNetBar" inherits="BFLModernBattleNetBarSurfaceTemplate">
 				<Anchors>
 					<Anchor point="TOPLEFT" x="-1" y="-48" />
@@ -270,63 +170,5 @@
 			</Frame>
 
 		</Frames>
-	</Frame>
-	<Frame name="BFLModernFriendRequestsTemplate" virtual="true" hidden="true">
-		<Anchors><Anchor point="TOPLEFT" x="8" y="-104" /><Anchor point="BOTTOMRIGHT" x="-8" y="42" /></Anchors>
-		<Frames>
-			<Frame parentKey="RealIDWarning" hidden="true" frameStrata="DIALOG" enableMouse="true">
-				<Anchors><Anchor point="TOPLEFT" /><Anchor point="BOTTOMRIGHT" /></Anchors>
-				<Layers>
-					<Layer level="BACKGROUND"><Texture parentKey="Background" file="Interface\Buttons\WHITE8X8" setAllPoints="true"><Color color="BLACK_FONT_COLOR" a="0.85" /></Texture></Layer>
-					<Layer level="OVERLAY">
-						<Texture parentKey="PlayerIcon" atlas="friends-icon-addFriend" useAtlasSize="true"><Anchors><Anchor point="TOP" y="-67" /></Anchors></Texture>
-					</Layer>
-					<Layer level="ARTWORK">
-						<Texture parentKey="BattleNetIcon" atlas="friends-icon-addFriend-logo-battleNet" useAtlasSize="true"><Anchors><Anchor point="BOTTOMLEFT" relativeKey="$parent.PlayerIcon" relativePoint="BOTTOM" y="10" /></Anchors></Texture>
-					</Layer>
-				</Layers>
-				<Frames>
-					<Button parentKey="ContinueButton" inherits="SharedButtonTemplate">
-						<Size x="100" y="30" />
-						<Anchors><Anchor point="TOP" relativePoint="BOTTOM" y="95" /></Anchors>
-					</Button>
-					<Frame parentKey="ScrollableWarningText" inherits="ScrollingFontTemplate">
-						<Anchors>
-							<Anchor point="TOP" relativeKey="$parent.PlayerIcon" relativePoint="BOTTOM" y="-27" />
-							<Anchor point="LEFT" x="30" />
-							<Anchor point="RIGHT" x="-30" />
-							<Anchor point="BOTTOM" relativeKey="$parent.ContinueButton" relativePoint="TOP" y="20" />
-						</Anchors>
-						<KeyValues>
-							<KeyValue key="fontName" value="UserScaledFontGameHighlight" type="string" />
-						</KeyValues>
-					</Frame>
-					<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
-						<Anchors>
-							<Anchor point="TOPLEFT" relativeKey="$parent.ScrollableWarningText" relativePoint="TOPRIGHT" x="17" />
-							<Anchor point="BOTTOMLEFT" relativeKey="$parent.ScrollableWarningText" relativePoint="BOTTOMRIGHT" x="17" />
-						</Anchors>
-						<Scripts>
-							<OnLoad inherit="append">
-								BFL:GetModule("ScrollbarStyle"):Register(self, self:GetParent())
-							</OnLoad>
-						</Scripts>
-					</EventFrame>
-				</Frames>
-				<Scripts><OnMouseWheel function="nop" /></Scripts>
-			</Frame>
-			<Frame parentKey="ScrollBox" inherits="WowScrollBoxList">
-				<Anchors><Anchor point="TOPLEFT" /><Anchor point="BOTTOMRIGHT" x="-18" /></Anchors>
-			</Frame>
-			<EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
-				<Anchors><Anchor point="TOPLEFT" relativeKey="$parent.ScrollBox" relativePoint="TOPRIGHT" x="4" /><Anchor point="BOTTOMLEFT" relativeKey="$parent.ScrollBox" relativePoint="BOTTOMRIGHT" x="4" /></Anchors>
-				<Scripts>
-					<OnLoad inherit="append">
-						BFL:GetModule("ScrollbarStyle"):Register(self, self:GetParent())
-					</OnLoad>
-				</Scripts>
-			</EventFrame>
-		</Frames>
-		<Layers><Layer level="ARTWORK"><FontString parentKey="EmptyLabel" inherits="BetterFriendlistFontLarge" justifyH="CENTER" wordwrap="true" hidden="true"><Anchors><Anchor point="CENTER" /><Anchor point="LEFT" x="30" /><Anchor point="RIGHT" x="-30" /></Anchors><Color color="FRIENDS_GRAY_COLOR" /></FontString></Layer></Layers>
 	</Frame>
 </Ui>

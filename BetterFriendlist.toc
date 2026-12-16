@@ -72,6 +72,7 @@ Modules\HouseListProxy.lua [AllowLoadGameType mainline]
 Data\SkinColors.lua
 Modules\ThemePalette.lua
 Modules\Database.lua
+Modules\SocialKeybinds.lua
 Modules\TitleFriendNotes.lua
 Modules\ContactIdentity.lua
 Modules\FriendLocalTime.lua

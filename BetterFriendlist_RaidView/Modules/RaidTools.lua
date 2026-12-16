@@ -295,7 +295,9 @@ local POS_TANK = 5
 
 function RaidTools:Initialize()
 	L = BFL.L
+end
 
+local function RegisterRaidToolEvents()
 	-- Pause or abort sort when entering combat
 	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", function()
 		if processing then
@@ -2036,6 +2038,7 @@ function RaidTools:CreateFrame()
 		RaidTools:StopInspecting()
 	end)
 
+	RegisterRaidToolEvents()
 	toolsFrame = frame
 	return frame
 end

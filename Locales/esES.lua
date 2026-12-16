@@ -263,7 +263,7 @@ BFL:RegisterLocale("esES", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "Amigo de WoW"
 	L.AUTO_RAID_ASSIST_MANUAL = "Manual"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "Alternar BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "¿Quieres volver a asignar el atajo anterior de BetterFriendlist al panel social en las asignaciones de teclas de WoW?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1923,9 +1923,10 @@ BFL:RegisterLocale("esES", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Configurar"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "Restablecer aviso interfaz de hermandad. Saldrá al recargar."
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist mantiene desactivada la interfaz clásica de hermandad en los ajustes de WoW para que el atajo de hermandad abra la ventana independiente de Blizzard."
+	L.CMD_RESET_FILTER_SUCCESS = "El aviso de la ventana de hermandad volverá a aparecer cuando inicies sesión o recargues la interfaz."
 	L.CMD_RESET_HEADER = "Comandos Restablecer:"
-	L.CMD_RESET_HELP_WARNING = "Restablecerear aviso interfaz de hermandad"
+	L.CMD_RESET_HELP_WARNING = "Restablecer el aviso de la interfaz clásica de hermandad"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

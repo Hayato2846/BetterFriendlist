@@ -58,6 +58,7 @@ local function CreateFriendsWindow(self)
 	self.MainFrame = frame
 	if not friendsUI:IsModernActive() then
 		friendsUI:EnsureLegacyHeaderControls(frame)
+		friendsUI:ApplyLegacyWindowChrome(frame)
 	end
 	self:GetModule("FrameSettings"):InitializeFriendsWindow(frame)
 	self:GetModule("FriendsList"):InitializeFriendsWindow(frame)
@@ -90,6 +91,29 @@ function BFL:EnsureFriendsWindow()
 	self.creatingFriendsWindow = nil
 	if not ok then error(frame, 0) end
 	return frame
+end
+
+function BFL:EnsureBroadcastFrame()
+	local frame = BetterFriendsFrame
+	local header = frame and frame.FriendsTabHeader
+	local account = header and header.BattlenetFrame
+	if not account then return end
+	if account.BroadcastFrame or not self.IsMainline then return account.BroadcastFrame end
+	local broadcast = CreateFrame("Frame", nil, account, "BFLDeferredBroadcastFrameTemplate")
+	account.BroadcastFrame = broadcast
+	self.FrameInitializer:SetupBroadcastFrame(frame)
+	if broadcast.EditBox and broadcast.EditBox.PromptText then
+		broadcast.EditBox.PromptText:SetText(self.L.FRIENDS_LIST_ENTER_TEXT)
+	end
+	self:GetModule("FriendsUI"):OnBroadcastFrameCreated(broadcast)
+	local darkTheme = self:GetModule("DarkTheme")
+	local skin = self:GetModule("SkinEngine")
+	if darkTheme and skin and skin.IsActive and skin:IsActive() then
+		darkTheme:SkinCreatedFrame(broadcast)
+	end
+	local elvUI = self:GetModule("ElvUISkin")
+	if elvUI and elvUI:IsSkinEnabled() then elvUI:RegisterSkin() end
+	return broadcast
 end
 
 function BFL:EnsureDeferredView(owner, key)

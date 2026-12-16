@@ -239,6 +239,12 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	for key, value in pairs(source) do
 		if not codec.LOCAL_KEYS[key] and (restoreFlavorState or not codec.FLAVOR_KEYS[key]) then publicSource[key] = value end
 	end
+	if not full then
+		self:CopySharedProfileDefaults(publicSource, codec.LOCAL_KEYS, codec.FLAVOR_KEYS)
+		-- Legacy partial imports inherit the current history. Validate a
+		-- detached version-3 representation before restoring the live schema.
+		self:CopyRecentFriendHistoryForTransfer(publicSource)
+	end
 	if not codec:ValidateData(publicSource) then return nil, "ERROR_EXPORT_STRUCTURE" end
 	staged = codec:Copy(publicSource)
 	staged.exportVersion = nil
@@ -392,6 +398,7 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	end
 	-- Keep the imported addon version until a future version migration can see it.
 	staged.version = full and importData.version or BetterFriendlistDB.version
+	self:MergeRecentFriendHistory(staged)
 	return staged
 end
 
@@ -407,17 +414,34 @@ local function GetGroups()
 	return BFL:GetModule("Groups")
 end
 
+function DB:CopyRecentFriendHistoryForTransfer(profile)
+	local known, timestamps = {}, {}
+	for uid, value in pairs(profile.knownFriendUIDs or {}) do
+		if type(value) == "number" then
+			known[uid], timestamps[uid] = true, value
+		else
+			known[uid] = value
+		end
+	end
+	-- Profiles exported before the normal login lifecycle can still have
+	-- the legacy timestamp table, including local test fixtures.
+	for uid, value in pairs(profile.recentlyAddedTimestamps or {}) do timestamps[uid] = value end
+	profile.knownFriendUIDs, profile.recentlyAddedTimestamps = known, timestamps
+end
+
 local transfer = {}
 -- Full backups include private notes and note backups. Global Sync carries a
 -- flavor scope; installation identity and delivery journals stay local.
 function transfer.ExportSettings(self)
-	local codec = BFL.ProfileCodec
+	local codec, DB = BFL.ProfileCodec, GetDB()
 	if type(BetterFriendlistDB) ~= "table" then return nil, L.ERROR_DB_NOT_AVAILABLE end
-	if not codec then return nil, L.ERROR_MODULES_NOT_LOADED end
+	if not codec or not DB then return nil, L.ERROR_MODULES_NOT_LOADED end
 	local exportData = {}
 	for key, value in pairs(BetterFriendlistDB) do
 		if not codec.LOCAL_KEYS[key] then exportData[key] = value end
 	end
+	DB:CopySharedProfileDefaults(exportData, codec.LOCAL_KEYS)
+	DB:CopyRecentFriendHistoryForTransfer(exportData)
 	exportData.exportVersion = 3
 	-- Derived from this running client, never from imported SavedVariables.
 	exportData.exportFlavor = codec:GetCurrentFlavor()
@@ -481,6 +505,7 @@ function transfer.ImportSettings(self, importString)
 	-- Save original references, not another deep copy: modules retain references
 	-- to the DB and some nested settings tables. Failed imports restore both.
 	local live, previous, oldGroups = BetterFriendlistDB, {}, {}
+	local previousDefaults = getmetatable(live)
 	for key, value in pairs(live) do previous[key] = value end
 	for key, value in pairs(Groups.groups or {}) do oldGroups[key] = value end
 	local NoteSync = BFL:GetModule("NoteSync")
@@ -491,11 +516,13 @@ function transfer.ImportSettings(self, importString)
 		wipe(live)
 		for key, value in pairs(values) do live[key] = value end
 	end
-	replace(staged)
+	wipe(live)
+	DB:StoreProfileOverrides(live, staged)
 	BFL.SettingsVersion = (previousVersion or 0) + 1
 	local applied = pcall(RefreshImportedProfile, "settings-import")
 	if not applied then
 		replace(previous)
+		setmetatable(live, previousDefaults)
 		-- Keep the version monotonic so every consumer discards imported caches.
 		BFL.SettingsVersion = BFL.SettingsVersion + 1
 		pcall(RefreshImportedProfile, "settings-import-rollback")
@@ -514,8 +541,7 @@ function transfer.ImportSettings(self, importString)
 		-- This hook resets installation-local pending writes and schedules the
 		-- committed DB as the source of truth, without importing old note tags.
 		if NoteSync.OnDatabaseImported then
-			local ok = pcall(NoteSync.OnDatabaseImported, NoteSync)
-			if not ok then BFL:DebugPrint("Note synchronization could not resume after profile import.") end
+			pcall(NoteSync.OnDatabaseImported, NoteSync)
 		end
 	end
 	return true, nil

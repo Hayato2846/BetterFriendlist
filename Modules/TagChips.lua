@@ -13,7 +13,6 @@ local DEFAULT_CHIPS_PER_LINE = 3
 local FULL_WIDTH_ROW_INSET = 8
 local STANDALONE_CHIP_MAX_WIDTH = 180
 local MAX_ROW_CHIPS = 20
-local MAX_RENDERED_CHIPS = MAX_ROW_CHIPS + 1
 local CHIP_BORDER_INSET = 1
 local BLIZZARD_PICKER_ICON_ZOOM = 0.16
 local EMPTY_TABLE = {}
@@ -301,23 +300,32 @@ local function GetAvailableRowWidth(friendsList, FriendTags, friend)
 	return math.max(36, math.floor(buttonWidth - leftInset - rightInset))
 end
 
-local function HideRow(row)
-	if not row then
-		return
-	end
-	row:Hide()
-	if row.chips then
-		for _, chip in ipairs(row.chips) do
-			chip:Hide()
+local function ClearChip(chip)
+	chip._bflVisualProfile, chip._bflVisualLabel = nil, nil
+	chip.label:SetText("")
+	chip.icon:SetTexture(nil)
+	chip:Hide()
+end
+
+local function ReleaseSurplusChips(row, keep)
+	local chips, viewport = row.chips, row.bflTagViewport
+	local pool = viewport and viewport.bflFreeTagChips
+	for index = #chips, keep + 1, -1 do
+		local chip = chips[index]
+		ClearChip(chip)
+		if pool then
+			chip:ClearAllPoints()
+			chip:SetParent(viewport)
+			pool[#pool + 1] = chip
+			chips[index] = nil
 		end
 	end
 end
 
 function TagChips:ReleaseRenderedRow(row)
-	for _, chip in ipairs(row.chips or {}) do
-		chip._bflVisualProfile, chip._bflVisualLabel = nil, nil
-		chip.label:SetText("")
-	end
+	row:Hide()
+	row:ClearAllPoints()
+	ReleaseSurplusChips(row, 0)
 end
 
 function TagChips:ReleaseWindowRowData()
@@ -724,8 +732,10 @@ local function ApplyChipGeometry(chip, metrics)
 		return
 	end
 	chip:SetHeight(metrics.height)
-	ApplyPillGeometry(chip.pillBorder, chip, 0, metrics.height)
-	ApplyPillGeometry(chip.pillBackground, chip, CHIP_BORDER_INSET, metrics.height)
+	if chip.pillBorder then
+		ApplyPillGeometry(chip.pillBorder, chip, 0, metrics.height)
+		ApplyPillGeometry(chip.pillBackground, chip, CHIP_BORDER_INSET, metrics.height)
+	end
 	ApplyFont(chip.label, metrics)
 	chip._bflGeometryKey = geometryKey
 end
@@ -735,8 +745,6 @@ local function CreateChip(parent)
 	local chip = CreateFrame("Frame", nil, parent)
 	chip:SetHeight(metrics.height)
 	chip:EnableMouse(false)
-	chip.pillBorder = CreatePillLayer(chip, "BACKGROUND", 0, metrics.height)
-	chip.pillBackground = CreatePillLayer(chip, "BORDER", CHIP_BORDER_INSET, metrics.height)
 
 	chip.icon = chip:CreateTexture(nil, "ARTWORK")
 	chip.icon:SetSize(metrics.iconSize, metrics.iconSize)
@@ -781,7 +789,6 @@ local function UpdateChipVisual(chip, profile, labelText, allowIcon, overflow, m
 	end
 
 	local tr, tg, tb, ta = CopyColor(profile.textColor, DEFAULT_TEXT_COLOR)
-	SetChipPillColors(chip.pillBorder, chip.pillBackground, profile.color)
 	chip.label:SetTextColor(tr, tg, tb, ta)
 	chip.label:SetText(labelText)
 
@@ -793,6 +800,13 @@ local function UpdateChipVisual(chip, profile, labelText, allowIcon, overflow, m
 	local bareIcon = iconOnly and profile.iconOnlyChip ~= true
 	local iconOnlyOffsetX = iconOnly and not bareIcon and (tonumber(profile.chipIconOffsetX) or 0) or 0
 	chip.bareIcon = bareIcon
+	if not bareIcon then
+		if not chip.pillBorder then
+			chip.pillBorder = CreatePillLayer(chip, "BACKGROUND", 0, metrics.height)
+			chip.pillBackground = CreatePillLayer(chip, "BORDER", CHIP_BORDER_INSET, metrics.height)
+		end
+		SetChipPillColors(chip.pillBorder, chip.pillBackground, profile.color)
+	end
 	SetPillShown(chip.pillBorder, not bareIcon)
 	SetPillShown(chip.pillBackground, not bareIcon)
 	chip.label:SetShown(not iconOnly)
@@ -832,7 +846,7 @@ local function UpdateChipVisual(chip, profile, labelText, allowIcon, overflow, m
 	return desiredWidth, hasIcon == true
 end
 
-function TagChips:EnsureRow(button)
+function TagChips:EnsureRow(button, viewport)
 	if not button then
 		return nil
 	end
@@ -845,13 +859,28 @@ function TagChips:EnsureRow(button)
 	row:EnableMouse(false)
 	row:Hide()
 	row.chips = {}
-
-	for index = 1, MAX_RENDERED_CHIPS do
-		row.chips[index] = CreateChip(row)
-	end
+	row.bflTagViewport = viewport
+	if viewport then viewport.bflFreeTagChips = viewport.bflFreeTagChips or {} end
 
 	button.friendTagRow = row
 	return row
+end
+
+local function AcquireRowChip(row, index)
+	local chip = row.chips[index]
+	if chip then return chip end
+
+	local viewport = row.bflTagViewport
+	local pool = viewport and viewport.bflFreeTagChips
+	chip = pool and table.remove(pool)
+	if chip then
+		chip:SetParent(row)
+		chip:SetFrameLevel(row:GetFrameLevel() + 1)
+	else
+		chip = CreateChip(row)
+	end
+	row.chips[index] = chip
+	return chip
 end
 
 function TagChips:GetVisibleRowTags(friend, friendsList, groupId, surface)
@@ -1152,10 +1181,11 @@ function TagChips:UpdateRowChips(button, friend, friendsList, groupId, rowData)
 	end
 	rowData = rowData or self:GetRowData(friend, friendsList, groupId)
 	if not rowData.canRender then
-		HideRow(button and button.friendTagRow)
+		if button and button.friendTagRow then self:ReleaseRenderedRow(button.friendTagRow) end
 		return false
 	end
-	local row = self:EnsureRow(button)
+	local viewport = friendsList and not friendsList.settingsSample and friendsList.scrollBox or nil
+	local row = self:EnsureRow(button, viewport)
 	if not row then
 		return false
 	end
@@ -1198,43 +1228,34 @@ function TagChips:UpdateRowChips(button, friend, friendsList, groupId, rowData)
 	local lineIndex = 0
 	local chipsOnLine = 0
 
-	for index = 1, MAX_RENDERED_CHIPS do
-		local chip = row.chips[index]
-		if index <= renderCount then
-			local entry = renderableTags[index]
-			local tag = entry and entry.tag
-			local labelText
-			local profile
-			if index > visibleCount then
-				labelText = string.format("+%d", overflow)
-				profile = OVERFLOW_PROFILE
-			else
-				labelText = entry.labelText or ""
-				profile = entry.profile or tag and tag.chipProfile or {}
-			end
+	ReleaseSurplusChips(row, renderCount)
+	for index = 1, renderCount do
+		local chip = AcquireRowChip(row, index)
+		local entry = renderableTags[index]
+		local tag = entry and entry.tag
+		local isOverflow = index > visibleCount
+		local labelText = isOverflow and string.format("+%d", overflow) or entry.labelText or ""
+		local profile = isOverflow and OVERFLOW_PROFILE or entry.profile or tag and tag.chipProfile or EMPTY_TABLE
 
-			local desiredWidth = UpdateChipVisual(
-				chip,
-				profile,
-				labelText,
-				index <= visibleCount,
-				index > visibleCount,
-				availableWidth,
-				nil,
-				metrics
-			)
-			if chipsOnLine >= rowData.chipsPerLine or (chipsOnLine > 0 and cursorX + desiredWidth > availableWidth) then
-				lineIndex = lineIndex + 1
-				cursorX = 0
-				chipsOnLine = 0
-			end
-			chip:ClearAllPoints()
-			chip:SetPoint("TOPLEFT", row, "TOPLEFT", cursorX, -(lineIndex * (metrics.height + metrics.rowGap)))
-			cursorX = cursorX + desiredWidth + metrics.chipGap
-			chipsOnLine = chipsOnLine + 1
-		else
-			chip:Hide()
+		local desiredWidth = UpdateChipVisual(
+			chip,
+			profile,
+			labelText,
+			not isOverflow,
+			isOverflow,
+			availableWidth,
+			nil,
+			metrics
+		)
+		if chipsOnLine >= rowData.chipsPerLine or (chipsOnLine > 0 and cursorX + desiredWidth > availableWidth) then
+			lineIndex = lineIndex + 1
+			cursorX = 0
+			chipsOnLine = 0
 		end
+		chip:ClearAllPoints()
+		chip:SetPoint("TOPLEFT", row, "TOPLEFT", cursorX, -(lineIndex * (metrics.height + metrics.rowGap)))
+		cursorX = cursorX + desiredWidth + metrics.chipGap
+		chipsOnLine = chipsOnLine + 1
 	end
 
 	row:Show()

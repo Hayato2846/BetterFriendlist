@@ -13,8 +13,16 @@ assert(profileDefinition, "Unknown BFL preview profile: " .. profile)
 local function UseGermanLocale()
 	BFL_LOCALE = {}
 	BFL.ConfiguredLocale = "deDE"
+	BFL.Locales = BFL.Locales or {}
 	assert(loadstring(germanLocaleSource, "@Locales/deDE.lua"))("BetterFriendlist", BFL)
-	BFL:UpdateBindingGlobals()
+end
+
+local function MarkCaptureComplete(owner)
+	-- The screenshot command can exit zero after a Lua error.
+	local marker = CreateFrame("Frame", "BFLUISimCaptureComplete", owner)
+	marker:SetSize(1, 1)
+	marker:SetPoint("TOPLEFT")
+	marker:Hide()
 end
 
 A_Admin.SetManualClock(GetTime())
@@ -23,6 +31,26 @@ if showTableSettings then BetterFriendlistDB.appearanceOnboardingVersion = BFL.A
 if C_GameRules and not C_GameRules.IsCharacterlessLoginActive then C_GameRules.IsCharacterlessLoginActive = function() return false end end
 -- The prepared kit omits the trivial-level-range query used by native difficulty colors.
 if not UnitQuestTrivialLevelRange then UnitQuestTrivialLevelRange = function() return 10 end end
+if classicSettings then
+	-- The Retail kit supplies the widgets. Reproduce Classic's missing
+	-- Mainline FriendsUI module after opening the legacy friends window.
+	if narrow then UseGermanLocale() end
+	assert(BFL:GetModule("FriendsUI"):SetStyle("legacy"))
+	if not frame:IsShown() then ToggleBetterFriendsFrame(1) end
+	if BFLAppearanceOnboardingFrame then BFLAppearanceOnboardingFrame:Hide() end
+	BFL.IsClassic, BFL.IsMainline = true, false
+	BFL.Modules.FriendsUI, BFL.FriendsUI = nil, nil
+	frame:SetScale(narrow and 1.17 or 1)
+	frame:SetSize(380, 540)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", narrow and 4 or 42, narrow and -65 or -40)
+	BFL:GetModule("Settings"):ShowLegacy()
+	for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
+	local panel = assert(BetterFriendlistSettingsFrame, "Classic Settings did not load")
+	assert(panel:IsShown() and panel.BFL_DockSide, "Classic Settings did not dock")
+	MarkCaptureComplete(UIParent)
+	return
+end
 if interfaceStyle then assert(BFL:GetModule("FriendsUI"):SetStyle(interfaceStyle), "Could not set interface style") end
 if hintStyle then
 	local friendsUI = assert(BFL:GetModule("FriendsUI"))
@@ -1521,8 +1549,4 @@ if showTableSettings then
 	frame = UIParent
 end
 
--- The screenshot command can exit zero after a Lua error. Its frame dump must include this marker.
-local marker = CreateFrame("Frame", "BFLUISimCaptureComplete", frame)
-marker:SetSize(1, 1)
-marker:SetPoint("TOPLEFT")
-marker:Hide()
+MarkCaptureComplete(frame)

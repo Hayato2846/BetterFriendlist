@@ -86,13 +86,13 @@ wowCount = 3
 wow[3] = { name = "New-Realm" }
 events.FRIENDLIST_UPDATE()
 assert(module:IsFriendRecentlyAdded("wow_New-Realm"), "A genuine addition should be counted")
-local originalTimestamp = BetterFriendlistDB.recentlyAddedTimestamps["wow_New-Realm"]
+local originalTimestamp = module:GetTimestamp("wow_New-Realm")
 now = now + 30
 wowCount = 2
 events.FRIENDLIST_UPDATE()
 wowCount = 3
 events.FRIENDLIST_UPDATE()
-assert(BetterFriendlistDB.recentlyAddedTimestamps["wow_New-Realm"] == originalTimestamp, "A temporary omission reset the age")
+assert(module:GetTimestamp("wow_New-Realm") == originalTimestamp, "A temporary omission reset the age")
 
 bnetCount = 3
 bnet[1] = { battleTag = "Existing#1" }
@@ -119,7 +119,7 @@ bnetCount = 4
 events.BN_FRIEND_LIST_SIZE_CHANGED()
 Settle()
 assert(not module:IsFriendRecentlyAdded("bnet_Existing#1"), "Reconnect reset an existing friendship")
-assert(BetterFriendlistDB.recentlyAddedTimestamps["bnet_New#3"] == now, "Reconnect reset a recent friendship's age")
+assert(module:GetTimestamp("bnet_New#3") == now, "Reconnect reset a recent friendship's age")
 
 enabled = false
 wowCount = 4
@@ -131,7 +131,7 @@ Settle()
 assert(not module:IsFriendRecentlyAdded("wow_WhileDisabled-Realm"), "Enabling backdated a friendship")
 now = now + 7 * 86400
 events.FRIENDLIST_UPDATE()
-assert(next(BetterFriendlistDB.recentlyAddedTimestamps) == nil, "Expired timestamps should be pruned")
+assert(#module:GetAllRecentFriendUIDs() == 0, "Expired timestamps should be pruned")
 assert(BetterFriendlistDB.knownFriendUIDs["wow_New-Realm"], "Expiring a timestamp erased the identity")
 local previewSettings = {
 	Get = function(_, key, default)

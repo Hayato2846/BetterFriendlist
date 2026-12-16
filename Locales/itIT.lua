@@ -263,7 +263,7 @@ BFL:RegisterLocale("itIT", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "Amico WoW"
 	L.AUTO_RAID_ASSIST_MANUAL = "Manuale"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "Mostra/nascondi BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "Vuoi ripristinare la vecchia scorciatoia di BetterFriendlist assegnandola al pannello sociale nei comandi di WoW?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1914,9 +1914,10 @@ BFL:RegisterLocale("itIT", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Configurazione"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "Avviso dell’interfaccia della gilda ripristinato."
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist mantiene disattivata l’interfaccia classica della gilda nelle opzioni di WoW. In questo modo il tasto della gilda apre la finestra separata di Blizzard."
+	L.CMD_RESET_FILTER_SUCCESS = "L’avviso sulla finestra della gilda ricomparirà al prossimo accesso o quando ricaricherai l’interfaccia."
 	L.CMD_RESET_HEADER = "Ripristina:"
-	L.CMD_RESET_HELP_WARNING = "Ripristina l’avviso della gilda"
+	L.CMD_RESET_HELP_WARNING = "Reimposta l’avviso sull’interfaccia classica della gilda"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

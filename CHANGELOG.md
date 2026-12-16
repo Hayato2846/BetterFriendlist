@@ -13,6 +13,10 @@ BetterFriendlist uses less memory when you log in.
 
 ### WoW Retail & WoW Forever
 
+#### Improved
+
+- **Friends list** - Opening Modern builds navigation for available tabs. Legacy navigation and the Battle.net broadcast editor load on first use. Friend Tags and details for multiple connected accounts reuse their display controls as you scroll.
+
 #### Added
 - **Table** - Right-click a column header to hide or show its label. You can still sort, move, and resize the column.
 
@@ -24,12 +28,14 @@ BetterFriendlist uses less memory when you log in.
 
 #### Improved
 - **Startup** - BetterFriendlist loads your game language at login. The Settings window, release notes, and skins for other addons load when needed. The friends window applies your saved style and builds its secondary panels when you open them. Who, Guild, Friend Requests, Recruit A Friend, Raid and Quick Join prepare their views when you open the relevant tabs. Opening Recruit A Friend, Raid or Quick Join directly leaves the first friends list scan until you switch to Friends. The Table renderer loads when you use Table or open its editor. The Friends and Guild brokers load at login when either is enabled.
+- **AddOn list** - Help and Note Cleanup share one entry. Raid Tools comes with Raid View.
 - **Settings** - Switching between sections reuses their controls and reduces memory growth while browsing Settings.
 - **Friends List** - The friends window releases its display data and older roster records when you close it. During a longer closure, it also discards cached tag displays and the previous Table comparison. Reopening shortly afterward can reuse a current roster, even when Battle.net sends updates for unchanged friends or reorders its list. Battle.net friends keep a smaller set of game-account data, with extra details loaded for tooltips and menus. Table also frees spare records after a refresh confirms the list is unchanged. Reordering groups refreshes the display using the current friends list.
 - **Guild** - The Guild tab frees its display data when you close it or switch tabs. The Guild broker releases its copy of the guild list when its tooltip closes.
 - **Recent Allies** - The tab frees its displayed list when you leave it and rebuilds it when you return.
 
 #### Fixed
+- **Auto Raid Assist** - Selected players can receive assist inside raid instances outside combat, even if their names take a moment to load.
 - **Friend Tags** - Repeatedly opening and closing the scrollable right-click submenu uses less memory. Switching between tags in the editor reuses the same controls.
 - **Groups and Settings** - Repeatedly opening scrollable group menus and Settings dropdowns uses less memory.
 - **Contacts and Brokers** - Closed Contacts menus release their references, and refreshing an open broker tooltip keeps a single cleanup handler.
@@ -40,6 +46,23 @@ BetterFriendlist uses less memory when you log in.
 
 #### Fixed
 - **Friend Tooltip** - Friends playing WoW Forever show their localized Skyborne race name when you hover over them.
+
+## [3.2.5]        - 2026-12-16
+
+This update improves compatibility with WoW's Social and Guild shortcuts.
+
+### All WoW Versions
+
+#### Fixed
+
+- **Social Shortcut** - Manage your shortcut under Social in WoW's key bindings. BetterFriendlist moves its old shortcut there and offers to recover it if WoW no longer has it assigned.
+
+### WoW Classic
+
+#### Fixed
+
+- **Guild Window** - The Guild shortcut could open your friends list. A one-time notice explains how BetterFriendlist keeps Blizzard's separate Guild window available, even if you already used it.
+- **Settings** - The Settings window now fits the space around your friends list, keeping the close button and resize handle on screen.
 
 ## [3.2.4]        - 2026-12-09
 
@@ -257,30 +280,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Modern Raid Tab** - Online raid and party members have class-colored row backgrounds again.
-
----
-
-## [3.1.4]        - 2026-11-17
-
-### All WoW Versions
-
-#### Improved
-- **Blizzard Friendlist Access** - Moved the option to Advanced under Diagnostics and disabled it once for the 3.1.4 update. Re-enabling requires confirmation that this is for diagnostics only; BetterFriendlist fully replaces Blizzard's friends list and does not support running both lists in parallel.
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Who Searches** - A /who command rejected during the search cooldown no longer overwrites the text in the Who search box.
-
-### WoW Forever
-
-#### Improved
-- **Who Searches** - Blizzard's wait messages appear in the Who tab in your game client's language. Searches with no result or recognized wait message still show the timeout notice.
-
-### WoW Classic
-
-#### Fixed
-- **Who Sorting** - The Name, Level, and Class sort order is kept when Who results refresh or the Who tab is reopened.
 
 ---
 

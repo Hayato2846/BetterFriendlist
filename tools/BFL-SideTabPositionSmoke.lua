@@ -1,8 +1,12 @@
 -- lua tools/BFL-SideTabPositionSmoke.lua <repo> <Retail UI source> <Forever UI source>
 -- Exercise production layout/artwork and real native mouse handlers without a live client.
 local root, retail, forever = assert(arg[1]), assert(arg[2]), assert(arg[3])
-local function Read(path)
-	local file = assert(io.open(path, "rb"))
+local function Read(path, fallback)
+	local file, readError = io.open(path, "rb")
+	if not file and fallback then
+		file, readError = io.open(fallback, "rb")
+	end
+	assert(file, readError)
 	local text = file:read("*a"); file:close()
 	return text:gsub("\r\n", "\n")
 end
@@ -44,8 +48,11 @@ local function Region(coords)
 	function region:IsShown() return self.shown end
 	return region
 end
-for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { root = forever, name = "Forever", offset = -4 } }) do
-	local xml = Read(flavor.root .. "/Interface/AddOns/Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml")
+for _, flavor in ipairs({ { root = retail, name = "Retail" }, { root = forever, name = "Forever" } }) do
+	local sharedXml = flavor.root .. "/Interface/AddOns/Blizzard_SharedXML"
+	local sidePanelTab = sharedXml .. "/Shared/Tabs/SidePanelTabButton"
+	local legacyPanelTemplates = sharedXml .. "/Mainline/SharedUIPanelTemplates"
+	local xml = Read(sidePanelTab .. ".xml", legacyPanelTemplates .. ".xml")
 	local templateStart = assert(xml:find('name="LargeSideTabButtonTemplate"', 1, true))
 	local templateEnd = assert(xml:find("</Frame>", templateStart, true))
 	local maskAtlas = xml:sub(templateStart, templateEnd):match('<MaskTexture parentKey="Mask" atlas="([^"]+)"')
@@ -78,16 +85,23 @@ for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { roo
 		local owner = source:find("function FriendsUI:" .. name .. "(", 1, true) and source or viewSource
 		Execute(Method(owner, "FriendsUI", name))
 	end
-	local nativeSource = Read(flavor.root .. "/Interface/AddOns/Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua")
+	local nativeSource = Read(sidePanelTab .. ".lua", legacyPanelTemplates .. ".lua")
 	for _, name in ipairs({ "OnMouseDown", "OnMouseUp", "SetCustomOnMouseUpHandler" }) do
 		Execute(Method(nativeSource, "SidePanelTabButtonMixin", name))
 	end
-	if flavor.name == "Forever" then
+	local nativeX, nativeY = -2, 0
+	if nativeSource:find("function SidePanelTabButtonMixin:GetPressedIconAnchorOffsets(", 1, true) then
 		for _, name in ipairs({ "GetFinalIconAnchorOffsets", "GetPressedIconAnchorOffsets" }) do
 			Execute(Method(nativeSource, "SidePanelTabButtonMixin", name))
 		end
-		Execute(Method(Read(flavor.root .. "/Interface/AddOns/Blizzard_SharedXML/Camelot/SharedUIPanelTemplates.lua"),
-			"SidePanelTabButtonMixin", "GetIconAnchorOffsetsForTabArt"))
+		local tabArtSource = nativeSource
+		if flavor.name == "Forever" then
+			tabArtSource = Read(sharedXml .. "/Camelot/Tabs/SidePanelTabButton.lua",
+				sharedXml .. "/Camelot/SharedUIPanelTemplates.lua")
+		end
+		Execute(Method(tabArtSource, "SidePanelTabButtonMixin", "GetIconAnchorOffsetsForTabArt"))
+		nativeX, nativeY = Native:GetIconAnchorOffsetsForTabArt()
+		Equal(maskAtlas, "common-sidetab-mask", "native content mask")
 	end
 	local themed = false
 	function FriendsUI:GetModernThemeColors() return {}, themed end
@@ -122,14 +136,15 @@ for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { roo
 	-- A reload starts with the stored side before any interactive theme change.
 	db.modernSideTabPosition = "left"
 	FriendsUI.currentTheme = "ellesmereui"
-	FriendsUI:CreateNavigationTabs()
+	FriendsUI:CreateNavigationTabs({ "friends" })
+	Equal(#FriendsUI.sideTabs, 1, "only available navigation is constructed")
 	local tab = FriendsUI.sideTabs[1]
 	FriendsUI:RefreshFriendTabSettings()
 	if tab.Mask then
 		Equal(tab.Mask:GetAtlas(), "common-sidetab-mask", "saved EUI/left startup preserves the native icon mask atlas")
 		Equal(tab.Mask.textureWrites or 0, 0, "saved EUI/left startup never converts a mask into raw atlas-sheet sampling")
 	else
-		Equal(tab.Mask, nil, "Retail template has no Forever mask")
+		Equal(tab.Mask, nil, "mask presence follows native template")
 	end
 	FriendsUI.currentTheme = nil
 	for _, side in ipairs({ "left", "left", "right", "left", "right" }) do
@@ -151,13 +166,13 @@ for _, flavor in ipairs({ { root = retail, name = "Retail", offset = -2 }, { roo
 			Equal(tab.Mask.wrapX, "CLAMPTOBLACKADDITIVE", "mask retains native horizontal sampling")
 			Equal(tab.Mask.wrapY, "CLAMPTOBLACKADDITIVE", "mask retains native vertical sampling")
 		end
-		local x = side == "left" and -flavor.offset or flavor.offset
+		local x = side == "left" and -nativeX or nativeX
 		tab.scripts.OnMouseDown(tab, "LeftButton")
 		Equal(tab.Icon.point[4], x + 1, "native press keeps mirrored icon center")
-		Equal(tab.Icon.point[5], 4, "press preserves count clearance")
+		Equal(tab.Icon.point[5], nativeY + 4, "press preserves count clearance")
 		tab.scripts.OnMouseUp(tab, "LeftButton", false)
 		Equal(tab.Icon.point[4], x, "release outside restores mirrored icon center")
-		Equal(tab.Icon.point[5], 5, "release preserves count clearance")
+		Equal(tab.Icon.point[5], nativeY + 5, "release preserves count clearance")
 	end
 	FriendsUI:SetSideTabPosition("left")
 	tab.Background.atlas = "replacement"

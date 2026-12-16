@@ -54,14 +54,24 @@ function Resolve-BFLClients {
 
 # Companion AddOns live in repository subfolders and deploy as sibling AddOn folders.
 function Get-BFLCompanionAddonNames {
-    return @('!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_RaidTools', 'BetterFriendlist_Help', 'BetterFriendlist_NoteCleanup', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+    return @('!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_Help', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+}
+
+# Older packages can still contain these manifests. Current builds put the
+# same entry points in the indicated companion.
+function Get-BFLRetiredCompanions {
+    return @(
+        [PSCustomObject]@{ Name = 'BetterFriendlist_NoteCleanup'; Replacement = 'BetterFriendlist_Help'; Entry = 'Modules\NoteCleanupWizard.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_RaidTools'; Replacement = 'BetterFriendlist_RaidView'; Entry = 'Modules\RaidTools.lua' }
+    )
 }
 
 function Get-BFLClientInfo {
     param(
         [Parameter(Mandatory = $true)][string]$Client,
         [string]$Root,
-        [string]$WowRoot
+        [string]$WowRoot,
+        [switch]$IncludeRetiredCompanions
     )
 
     $map = Get-BFLClientMap
@@ -76,7 +86,11 @@ function Get-BFLClientInfo {
     $addOnsRoot = Join-Path $clientRoot 'Interface\AddOns'
     $deployRoot = Join-Path $rootPath "deploy\$Client"
     $deployPath = Join-Path $deployRoot 'BetterFriendlist'
-    $companions = @(foreach ($name in Get-BFLCompanionAddonNames) {
+    $companionNames = @(Get-BFLCompanionAddonNames)
+    if ($IncludeRetiredCompanions) {
+        $companionNames += @(Get-BFLRetiredCompanions | ForEach-Object Name)
+    }
+    $companions = @(foreach ($name in $companionNames) {
         [PSCustomObject]@{
             Name = $name
             TocFile = "$name.toc"

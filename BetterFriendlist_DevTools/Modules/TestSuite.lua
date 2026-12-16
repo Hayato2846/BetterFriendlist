@@ -5115,6 +5115,7 @@ local function RegisterBuiltInTests()
 				local originalUnitIsUnit = UnitIsUnit
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 
 				local ok, err = pcall(function()
@@ -5156,6 +5157,7 @@ local function RegisterBuiltInTests()
 						end
 						return nil, nil
 					end
+					UnitNameUnmodified = UnitFullName
 					GetNormalizedRealmName = function()
 						return "Realm"
 					end
@@ -5182,6 +5184,7 @@ local function RegisterBuiltInTests()
 				UnitIsUnit = originalUnitIsUnit
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				if not ok then
 					error(err, 2)
@@ -5358,6 +5361,7 @@ local function RegisterBuiltInTests()
 				local originalUnitIsGroupAssistant = UnitIsGroupAssistant
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 				local originalGetTime = GetTime
 				local originalCPartyInfo = C_PartyInfo
@@ -5425,6 +5429,7 @@ local function RegisterBuiltInTests()
 						return nil, nil
 					end
 					UnitName = UnitFullName
+					UnitNameUnmodified = UnitFullName
 					GetNormalizedRealmName = function()
 						return "Realm"
 					end
@@ -5498,6 +5503,7 @@ local function RegisterBuiltInTests()
 				UnitIsGroupAssistant = originalUnitIsGroupAssistant
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				GetTime = originalGetTime
 				C_PartyInfo = originalCPartyInfo
@@ -5521,6 +5527,7 @@ local function RegisterBuiltInTests()
 			local originalUnitExists = UnitExists
 			local originalUnitFullName = UnitFullName
 			local originalUnitName = UnitName
+			local originalUnitNameUnmodified = UnitNameUnmodified
 			local originalUnitRealmRelationship = UnitRealmRelationship
 			local originalGetNormalizedRealmName = GetNormalizedRealmName
 			local originalSameRealm = LE_REALM_RELATION_SAME
@@ -5541,6 +5548,7 @@ local function RegisterBuiltInTests()
 					return nil, nil
 				end
 				UnitName = UnitFullName
+				UnitNameUnmodified = UnitFullName
 				UnitRealmRelationship = function(unit)
 					if unit == "raid1" then
 						return LE_REALM_RELATION_SAME
@@ -5572,6 +5580,7 @@ local function RegisterBuiltInTests()
 			UnitExists = originalUnitExists
 			UnitFullName = originalUnitFullName
 			UnitName = originalUnitName
+			UnitNameUnmodified = originalUnitNameUnmodified
 			UnitRealmRelationship = originalUnitRealmRelationship
 			GetNormalizedRealmName = originalGetNormalizedRealmName
 			LE_REALM_RELATION_SAME = originalSameRealm
@@ -5609,6 +5618,7 @@ local function RegisterBuiltInTests()
 				local originalUnitIsGroupAssistant = UnitIsGroupAssistant
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 				local originalGetTime = GetTime
 				local originalCPartyInfo = C_PartyInfo
@@ -5671,6 +5681,7 @@ local function RegisterBuiltInTests()
 						return nil, nil
 					end
 					UnitName = UnitFullName
+					UnitNameUnmodified = UnitFullName
 					GetNormalizedRealmName = function()
 						return "Realm"
 					end
@@ -5715,6 +5726,7 @@ local function RegisterBuiltInTests()
 				UnitIsGroupAssistant = originalUnitIsGroupAssistant
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				GetTime = originalGetTime
 				C_PartyInfo = originalCPartyInfo
@@ -11896,7 +11908,7 @@ local function RegisterBuiltInTests()
 				cachedGroupedFriends = FriendsList and FriendsList.cachedGroupedFriends or nil,
 				searchText = FriendsList and FriendsList.searchText or nil,
 				filterMode = FriendsList and FriendsList.filterMode or nil,
-				recentlyAddedTimestamps = BetterFriendlistDB and BetterFriendlistDB.recentlyAddedTimestamps or nil,
+				knownFriendUIDs = BetterFriendlistDB and BetterFriendlistDB.knownFriendUIDs or nil,
 			}
 			if FriendsList and FriendsList.friendsList then
 				for i, friend in ipairs(FriendsList.friendsList) do
@@ -11962,7 +11974,7 @@ local function RegisterBuiltInTests()
 				gameAccountInfo = { isOnline = false, clientProgram = "" },
 			}
 			local recentUID = GetFriendUID(recentFriend)
-			BetterFriendlistDB.recentlyAddedTimestamps = {
+			BetterFriendlistDB.knownFriendUIDs = {
 				[recentUID] = time(),
 			}
 
@@ -11996,7 +12008,7 @@ local function RegisterBuiltInTests()
 				FriendsList.lastBuildInputs = nil
 			end
 			if BetterFriendlistDB then
-				BetterFriendlistDB.recentlyAddedTimestamps = issue92State.recentlyAddedTimestamps
+				BetterFriendlistDB.knownFriendUIDs = issue92State.knownFriendUIDs
 			end
 		end,
 	})
@@ -13875,44 +13887,6 @@ function TestSuite:RegisterForeverCompatibilityTests()
 		end,
 	})
 
-	self:RegisterTest("data", "Forever_SocialKeybindUsesWritableBindingSet", {
-		description = "Forever never passes a transient or secret binding-set value to SaveBindings",
-		condition = function()
-			return BFL.ResolveWritableBindingSet ~= nil
-		end,
-		action = function(V)
-			local bindingSetEnum = { Default = 0, Account = 1, Character = 2, Current = 3 }
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Account, bindingSetEnum),
-				bindingSetEnum.Account,
-				"Account bindings remain writable"
-			)
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Character, bindingSetEnum),
-				bindingSetEnum.Character,
-				"Character bindings remain writable"
-			)
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Default, bindingSetEnum),
-				nil,
-				"Default bindings are never passed to SaveBindings"
-			)
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Current, bindingSetEnum),
-				nil,
-				"The transient Current binding set is never passed to SaveBindings"
-			)
-			local secretBindingSet = {}
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(secretBindingSet, bindingSetEnum, function(value)
-					return value == secretBindingSet
-				end),
-				nil,
-				"Secret binding-set values are rejected before comparison"
-			)
-		end,
-	})
-
 	self:RegisterTest("data", "Forever_GameRuleSafety", {
 		description = "Game rules fail closed and never inspect secret values",
 		action = function(V)
@@ -13933,48 +13907,6 @@ function TestSuite:RegisterForeverCompatibilityTests()
 				3,
 				"Forever's native tab 2 still maps to BFL Raid"
 			)
-		end,
-	})
-
-	self:RegisterTest("data", "Forever_BindingLabelWaitsForProtectedBootstrap", {
-		description = "Forever does not publish addon binding globals while Blizzard bootstraps the protected Group Finder",
-		condition = function()
-			return BFL.ShouldDeferBindingGlobalWrite ~= nil
-		end,
-		action = function(V)
-			V:Assert(
-				BFL.ShouldDeferBindingGlobalWrite(true, false),
-				"Forever defers the binding label before PLAYER_ENTERING_WORLD has unwound"
-			)
-			V:Assert(
-				not BFL.ShouldDeferBindingGlobalWrite(true, true),
-				"Forever publishes the binding label after the protected bootstrap"
-			)
-			V:Assert(
-				not BFL.ShouldDeferBindingGlobalWrite(false, false),
-				"Other clients retain their existing immediate binding labels"
-			)
-		end,
-	})
-
-	self:RegisterTest("data", "Forever_BindingCategoryAvoidsAddonNamespace", {
-		description = "The BFL keybinding category must not resolve to an addon-owned global during protected UI initialization",
-		condition = function()
-			return type(GetNumBindings) == "function" and type(GetBinding) == "function"
-		end,
-		action = function(V)
-			local bindingCategory
-			for bindingIndex = 1, GetNumBindings() do
-				local action, category = GetBinding(bindingIndex)
-				if action == "BETTERFRIENDLIST_TOGGLE" then
-					bindingCategory = category
-					break
-				end
-			end
-
-			V:AssertNotNil(bindingCategory, "BFL's native keybinding should be registered")
-			V:AssertEqual(bindingCategory, "ADDONS", "BFL should use Blizzard's taint-safe AddOns category")
-			V:Assert(bindingCategory ~= "BetterFriendlist", "The binding category must not collide with _G.BetterFriendlist")
 		end,
 	})
 
@@ -15721,6 +15653,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				local originalUnitIsGroupAssistant = UnitIsGroupAssistant
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalUnitRealmRelationship = UnitRealmRelationship
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 				local originalGetTime = GetTime
@@ -15787,6 +15720,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 						end
 						return nil, nil
 					end
+					UnitNameUnmodified = UnitFullName
 					UnitRealmRelationship = function()
 						return nil
 					end
@@ -15825,6 +15759,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				UnitIsGroupAssistant = originalUnitIsGroupAssistant
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				UnitRealmRelationship = originalUnitRealmRelationship
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				GetTime = originalGetTime
@@ -15872,6 +15807,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				local originalUnitIsGroupAssistant = UnitIsGroupAssistant
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 				local originalGetTime = GetTime
 				local originalCPartyInfo = C_PartyInfo
@@ -15940,6 +15876,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 						return nil, nil
 					end
 					UnitName = UnitFullName
+					UnitNameUnmodified = UnitFullName
 					GetNormalizedRealmName = function()
 						return "Home"
 					end
@@ -15975,6 +15912,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				UnitIsGroupAssistant = originalUnitIsGroupAssistant
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				GetTime = originalGetTime
 				C_PartyInfo = originalCPartyInfo
@@ -16024,6 +15962,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				local originalUnitIsGroupAssistant = UnitIsGroupAssistant
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 				local originalGetTime = GetTime
 				local originalCPartyInfo = C_PartyInfo
@@ -16099,6 +16038,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 						return nil, nil
 					end
 					UnitName = UnitFullName
+					UnitNameUnmodified = UnitFullName
 					GetNormalizedRealmName = function()
 						return "Home"
 					end
@@ -16151,6 +16091,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				UnitIsGroupAssistant = originalUnitIsGroupAssistant
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				GetTime = originalGetTime
 				C_PartyInfo = originalCPartyInfo
@@ -16201,6 +16142,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				local originalUnitIsGroupAssistant = UnitIsGroupAssistant
 				local originalUnitFullName = UnitFullName
 				local originalUnitName = UnitName
+				local originalUnitNameUnmodified = UnitNameUnmodified
 				local originalUnitRealmRelationship = UnitRealmRelationship
 				local originalGetNormalizedRealmName = GetNormalizedRealmName
 				local originalGetTime = GetTime
@@ -16279,6 +16221,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 						return nil, nil
 					end
 					UnitName = UnitFullName
+					UnitNameUnmodified = UnitFullName
 					UnitRealmRelationship = function()
 						return 2
 					end
@@ -16324,6 +16267,7 @@ function TestSuite:RegisterAutoRaidAssistRosterFallbackTest()
 				UnitIsGroupAssistant = originalUnitIsGroupAssistant
 				UnitFullName = originalUnitFullName
 				UnitName = originalUnitName
+				UnitNameUnmodified = originalUnitNameUnmodified
 				UnitRealmRelationship = originalUnitRealmRelationship
 				GetNormalizedRealmName = originalGetNormalizedRealmName
 				GetTime = originalGetTime
@@ -16466,25 +16410,20 @@ function TestSuite:RegisterLateUITests()
 	})
 
 	self:RegisterTest("ui", "FriendTags_RowChipsAreVisualOnly", {
-		description = "Friend tag row chips should provide 20 tag slots plus overflow with mask-free clickthrough pills",
+		description = "Tag chips allocate rounded clickthrough controls only as needed and reuse them between rows",
 		action = function(V)
 			local TagChips = BFL:GetModule("TagChips")
 			V:AssertNotNil(TagChips, "TagChips module should exist")
 			local owner = CreateFrame("Button", nil, UIParent)
 			owner:SetSize(220, 70)
 			local row = TagChips:EnsureRow(owner)
-			local chip = row and row.chips and row.chips[1]
-			V:AssertNotNil(chip, "Tag chip should be created")
-			V:AssertEqual(#row.chips, 21, "Tag rows should provide 20 configured chips plus one overflow chip")
+			V:AssertEqual(#row.chips, 0, "Empty tag rows should start without chips")
+			local chip = TagChips:CreateStandaloneChip(row)
+			V:AssertNotNil(chip, "A chip can be allocated when needed")
 			V:Assert(row:IsMouseEnabled() == false, "Tag row should be clickthrough")
 			V:Assert(chip:IsMouseEnabled() == false, "Tag chip should be clickthrough")
 			V:AssertNil(chip:GetScript("OnEnter"), "Tag chip should not install a tooltip OnEnter handler")
 			V:AssertNil(chip:GetScript("OnLeave"), "Tag chip should not install a tooltip OnLeave handler")
-			V:Assert(chip.pillBorder and chip.pillBorder.left and chip.pillBorder.right and chip.pillBorder.middle, "Tag chip should have rounded border regions")
-			V:Assert(chip.pillBackground and chip.pillBackground.left and chip.pillBackground.right and chip.pillBackground.middle, "Tag chip should have rounded background regions")
-			V:Assert(chip.pillBorder.left:GetNumMaskTextures() == 0, "Tag chip border should not attach async mask textures")
-			V:Assert(chip.pillBackground.left:GetNumMaskTextures() == 0, "Tag chip background should not attach async mask textures")
-
 			local bareWidth, hasBareIcon = TagChips:UpdateStandaloneChip(chip, {
 				iconType = "texture",
 				iconValue = "Interface\\Icons\\INV_Misc_QuestionMark",
@@ -16493,8 +16432,8 @@ function TestSuite:RegisterLateUITests()
 			V:AssertEqual(bareWidth, 14, "Icon-only tags should occupy exactly the icon width")
 			V:Assert(hasBareIcon, "Icon-only tags should retain their icon")
 			V:Assert(chip.bareIcon == true, "An empty chip label should select bare-icon rendering")
-			V:Assert(not chip.pillBorder.left:IsShown(), "Bare icons should hide the chip border")
-			V:Assert(not chip.pillBackground.left:IsShown(), "Bare icons should hide the chip fill")
+			V:AssertNil(chip.pillBorder, "Bare icons should avoid allocating a chip border")
+			V:AssertNil(chip.pillBackground, "Bare icons should avoid allocating a chip fill")
 			V:Assert(not chip.label:IsShown(), "Bare icons should hide the chip label")
 			V:Assert(chip.icon:IsShown(), "Bare icons should remain visible")
 
@@ -16505,6 +16444,10 @@ function TestSuite:RegisterLateUITests()
 				iconOnlyChip = true,
 			}, "", 180)
 			V:Assert(chip.bareIcon == false, "Colored icon-only tags should retain normal chip rendering")
+			V:Assert(chip.pillBorder and chip.pillBorder.left and chip.pillBorder.right and chip.pillBorder.middle, "Tag chip should have rounded border regions")
+			V:Assert(chip.pillBackground and chip.pillBackground.left and chip.pillBackground.right and chip.pillBackground.middle, "Tag chip should have rounded background regions")
+			V:Assert(chip.pillBorder.left:GetNumMaskTextures() == 0, "Tag chip border should not attach async mask textures")
+			V:Assert(chip.pillBackground.left:GetNumMaskTextures() == 0, "Tag chip background should not attach async mask textures")
 			V:Assert(chip.pillBorder.left:IsShown(), "Colored icon-only tags should show the chip border")
 			V:Assert(chip.pillBackground.left:IsShown(), "Colored icon-only tags should show the chip fill")
 			V:Assert(not chip.label:IsShown(), "Colored icon-only tags should not retain an empty label region")
@@ -16557,7 +16500,45 @@ function TestSuite:RegisterLateUITests()
 			)
 			multiAccountRow:Hide()
 			V:AssertEqual(TagChips:GetRowAnchor(owner), owner.Info, "tag chips should otherwise sit below friend info")
+			local viewport = CreateFrame("Frame", nil, owner)
+			local first = CreateFrame("Frame", nil, viewport)
+			local second = CreateFrame("Frame", nil, viewport)
+			first:SetSize(220, 100)
+			second:SetSize(220, 100)
+			local scene = { scrollBox = viewport, settingsCache = {} }
+			local data = {
+				canRender = true, fullWidthTagRows = true, height = 60,
+				availableWidth = 210, maxChips = 1, chipsPerLine = 3,
+				renderableTags = { { labelText = "Raid" }, { labelText = "Keys" } },
+			}
+			local original = TagChips.GetRowData
+			local ok, err = pcall(function()
+				TagChips.GetRowData = function() return data end
+				V:Assert(TagChips:UpdateRowChips(first, {}, scene), "Tags should render in the first row")
+				local visible = first.friendTagRow.chips
+				V:AssertEqual(#visible, 2, "One tag and overflow should allocate two chips")
+				V:AssertEqual(visible[2].label:GetText(), "+1", "Overflow still displays the remaining tag count")
+				local oldChip = visible[1]
+				TagChips:ReleaseRenderedRow(first.friendTagRow)
+				V:AssertEqual(#visible, 0, "The released row no longer owns chips")
+				V:AssertEqual(oldChip:GetParent(), viewport, "The viewport holds the unused chip")
+				V:Assert(not oldChip:IsShown(), "A pooled chip is hidden")
+				V:AssertNil(oldChip._bflVisualProfile, "A pooled chip releases its tag profile")
+				V:Assert(TagChips:UpdateRowChips(second, {}, scene), "Tags should render in the second row")
+				V:AssertEqual(second.friendTagRow.chips[1], oldChip, "A different row reuses the pooled chip")
+				V:AssertEqual(oldChip.label:GetText(), "Raid", "The pooled chip shows the new tag")
+				for index = 3, 21 do data.renderableTags[index] = { labelText = "Tag " .. index } end
+				data.maxChips = 20
+				TagChips:UpdateRowChips(second, {}, scene)
+				V:AssertEqual(#second.friendTagRow.chips, 21, "The full tag limit and overflow are still supported")
+				data.maxChips = 1
+				TagChips:UpdateRowChips(second, {}, scene)
+				V:AssertEqual(#second.friendTagRow.chips, 2, "Shrinking a visible row returns unused chips")
+				V:AssertEqual(#viewport.bflFreeTagChips, 19, "Unused chips remain available to other rows")
+			end)
+			TagChips.GetRowData = original
 			owner:Hide()
+			if not ok then error(err) end
 		end,
 	})
 
