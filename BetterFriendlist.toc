@@ -2,7 +2,7 @@
 ## Title: BetterFriendlist
 ## Notes: Complete replacement for WoW Friends frame - Custom groups, Raid management, Quick Join, and more!
 ## Author: Hayato2846
-## Version: 3.2.4
+## Version: 3.2.5
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## X-Curse-Project-ID: 1381771
 ## X-WoWI-ID: 26984
@@ -76,6 +76,7 @@ Modules\StreamerMode.lua
 Modules\HouseListProxy.lua [AllowLoadGameType mainline]
 Modules\ThemePalette.lua
 Modules\Database.lua
+Modules\SocialKeybinds.lua
 Modules\TitleFriendNotes.lua
 Modules\ContactIdentity.lua
 Modules\FriendLocalTime.lua

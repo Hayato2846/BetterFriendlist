@@ -263,7 +263,7 @@ BFL:RegisterLocale("frFR", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "Ami WoW"
 	L.AUTO_RAID_ASSIST_MANUAL = "Manuel"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "Afficher/masquer BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "Rétablir l’ancien raccourci de BetterFriendlist dans les raccourcis du panneau social de WoW ?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1880,9 +1880,10 @@ BFL:RegisterLocale("frFR", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Configurer"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "Réinitialiser avertissement Guilde. Rechargement."
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist maintient l’interface de guilde classique désactivée dans les options de WoW pour que votre raccourci de guilde ouvre la fenêtre de guilde distincte de Blizzard."
+	L.CMD_RESET_FILTER_SUCCESS = "L’avis sur la fenêtre de guilde s’affichera à la prochaine connexion ou au prochain rechargement de l’interface."
 	L.CMD_RESET_HEADER = "Commandes Réinitialiser :"
-	L.CMD_RESET_HELP_WARNING = "Réinitialiser avertissement Guilde"
+	L.CMD_RESET_HELP_WARNING = "Réinitialiser l’avis sur l’interface de guilde classique"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

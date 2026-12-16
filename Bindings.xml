@@ -1,5 +1,5 @@
 <Bindings>
-	<Binding name="BETTERFRIENDLIST_TOGGLE" category="ADDONS">
+	<Binding name="BETTERFRIENDLIST_TOGGLE" category="ADDONS" hidden="true">
 		ToggleBetterFriendsFrame(1);
 	</Binding>
 </Bindings>

@@ -14243,44 +14243,6 @@ function TestSuite:RegisterForeverCompatibilityTests()
 		end,
 	})
 
-	self:RegisterTest("data", "Forever_SocialKeybindUsesWritableBindingSet", {
-		description = "Forever never passes a transient or secret binding-set value to SaveBindings",
-		condition = function()
-			return BFL.ResolveWritableBindingSet ~= nil
-		end,
-		action = function(V)
-			local bindingSetEnum = { Default = 0, Account = 1, Character = 2, Current = 3 }
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Account, bindingSetEnum),
-				bindingSetEnum.Account,
-				"Account bindings remain writable"
-			)
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Character, bindingSetEnum),
-				bindingSetEnum.Character,
-				"Character bindings remain writable"
-			)
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Default, bindingSetEnum),
-				nil,
-				"Default bindings are never passed to SaveBindings"
-			)
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(bindingSetEnum.Current, bindingSetEnum),
-				nil,
-				"The transient Current binding set is never passed to SaveBindings"
-			)
-			local secretBindingSet = {}
-			V:AssertEqual(
-				BFL.ResolveWritableBindingSet(secretBindingSet, bindingSetEnum, function(value)
-					return value == secretBindingSet
-				end),
-				nil,
-				"Secret binding-set values are rejected before comparison"
-			)
-		end,
-	})
-
 	self:RegisterTest("data", "Forever_GameRuleSafety", {
 		description = "Game rules fail closed and never inspect secret values",
 		action = function(V)
@@ -14301,48 +14263,6 @@ function TestSuite:RegisterForeverCompatibilityTests()
 				3,
 				"Forever's native tab 2 still maps to BFL Raid"
 			)
-		end,
-	})
-
-	self:RegisterTest("data", "Forever_BindingLabelWaitsForProtectedBootstrap", {
-		description = "Forever does not publish addon binding globals while Blizzard bootstraps the protected Group Finder",
-		condition = function()
-			return BFL.ShouldDeferBindingGlobalWrite ~= nil
-		end,
-		action = function(V)
-			V:Assert(
-				BFL.ShouldDeferBindingGlobalWrite(true, false),
-				"Forever defers the binding label before PLAYER_ENTERING_WORLD has unwound"
-			)
-			V:Assert(
-				not BFL.ShouldDeferBindingGlobalWrite(true, true),
-				"Forever publishes the binding label after the protected bootstrap"
-			)
-			V:Assert(
-				not BFL.ShouldDeferBindingGlobalWrite(false, false),
-				"Other clients retain their existing immediate binding labels"
-			)
-		end,
-	})
-
-	self:RegisterTest("data", "Forever_BindingCategoryAvoidsAddonNamespace", {
-		description = "The BFL keybinding category must not resolve to an addon-owned global during protected UI initialization",
-		condition = function()
-			return type(GetNumBindings) == "function" and type(GetBinding) == "function"
-		end,
-		action = function(V)
-			local bindingCategory
-			for bindingIndex = 1, GetNumBindings() do
-				local action, category = GetBinding(bindingIndex)
-				if action == "BETTERFRIENDLIST_TOGGLE" then
-					bindingCategory = category
-					break
-				end
-			end
-
-			V:AssertNotNil(bindingCategory, "BFL's native keybinding should be registered")
-			V:AssertEqual(bindingCategory, "ADDONS", "BFL should use Blizzard's taint-safe AddOns category")
-			V:Assert(bindingCategory ~= "BetterFriendlist", "The binding category must not collide with _G.BetterFriendlist")
 		end,
 	})
 

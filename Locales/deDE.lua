@@ -263,7 +263,7 @@ BFL:RegisterLocale("deDE", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "WoW-Freund"
 	L.AUTO_RAID_ASSIST_MANUAL = "Manuell"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "BetterFriendlist umschalten"
+	L.KEYBIND_SOCIAL_RECOVERY = "Die frühere BetterFriendlist-Taste in WoWs Tastaturbelegung wieder dem Sozialfenster zuweisen?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1925,10 +1925,10 @@ BFL:RegisterLocale("deDE", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Mock-Konfiguration anzeigen/setzen"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS =
-		"Classic Gilden-UI Warnungs-Flag zurückgesetzt. Popup wird beim nächsten Login/Reload angezeigt."
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist hält die klassische Gildenansicht in den WoW-Einstellungen deaktiviert. So öffnet deine Gildentaste das separate Gildenfenster von Blizzard."
+	L.CMD_RESET_FILTER_SUCCESS = "Der Hinweis zum Gildenfenster erscheint beim nächsten Einloggen oder Neuladen der Benutzeroberfläche erneut."
 	L.CMD_RESET_HEADER = "Zurücksetzungsbefehle:"
-	L.CMD_RESET_HELP_WARNING = "Classic Gilden-UI Warnungs-Popup zurücksetzen"
+	L.CMD_RESET_HELP_WARNING = "Hinweis zur klassischen Gildenansicht zurücksetzen"
 
 	-- Misc
 	L.FRIEND_MAX_LEVEL = "Max-Stufe"

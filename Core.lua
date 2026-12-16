@@ -478,9 +478,6 @@ BFL.UseClassID = false -- 11.2.7+ classID optimization
 BFL.HasSecretValues = issecretvalue ~= nil -- 12.0.0+ Secret Values API
 BFL.UseNativeCallbacks = false -- 12.0.0+ Frame:RegisterEventCallback
 
-local SOCIAL_BINDING = "TOGGLESOCIAL"
-local BFL_SOCIAL_BINDING = "BETTERFRIENDLIST_TOGGLE"
-local SOCIAL_BINDING_MIGRATION_VERSION = "2.5.6-social-keybind-v1"
 local CLASSIC_GUILD_UI_CVAR = "useClassicGuildUI"
 
 -- Mock Friend Invites System (for testing)
@@ -517,25 +514,67 @@ local function ShouldForceSeparateClassicGuildWindow()
 	return BFL.IsClassicEra or BFL.IsTBCClassic or BFL.IsWrathClassic or BFL.IsCataClassic
 end
 
-local function EnsureSeparateClassicGuildWindow()
-	if not ShouldForceSeparateClassicGuildWindow() then
+local classicGuildWorldReady, classicGuildCheckQueued, classicGuildCombatPending
+
+local function ShowClassicGuildNotice()
+	-- The old warning described a one-time change. Existing profiles also need
+	-- to know that BetterFriendlist now keeps this setting off.
+	if not classicGuildWorldReady or BetterFriendlistDB.classicGuildUINoticeShown then
 		return
+	end
+	if not (StaticPopupDialogs and StaticPopup_Show and BFL.L and BFL.L.CLASSIC_GUILD_UI_NOTICE) then
+		return
+	end
+
+	StaticPopupDialogs.BFL_CLASSIC_GUILD_UI_WARNING = {
+		text = BFL.L.CLASSIC_GUILD_UI_NOTICE,
+		button1 = OKAY,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
+	}
+	if StaticPopup_Show("BFL_CLASSIC_GUILD_UI_WARNING") then
+		BetterFriendlistDB.classicGuildUINoticeShown = true
+	end
+end
+
+local function EnsureSeparateClassicGuildWindow()
+	if not ShouldForceSeparateClassicGuildWindow() or not BetterFriendlistDB then
+		return false
+	end
+	if InCombatLockdown and InCombatLockdown() then
+		classicGuildCombatPending = true
+		return false
 	end
 
 	local getCVarBool = (C_CVar and C_CVar.GetCVarBool) or GetCVarBool
 	local setCVar = (C_CVar and C_CVar.SetCVar) or SetCVar
-	if not (getCVarBool and setCVar) then
-		return
+	if not getCVarBool then
+		return false
 	end
 
 	local ok, useClassicGuildUI = pcall(getCVarBool, CLASSIC_GUILD_UI_CVAR)
-	if not ok or useClassicGuildUI ~= true then
-		return
+	if not ok or IsSecretValue(useClassicGuildUI) or type(useClassicGuildUI) ~= "boolean" then
+		return false
 	end
 
-	local setOk = pcall(setCVar, CLASSIC_GUILD_UI_CVAR, "0")
-	if not setOk then
-		return
+	-- A previous version or the player may already have selected the separate window.
+	if not useClassicGuildUI then
+		ShowClassicGuildNotice()
+		return true
+	end
+	if not setCVar then
+		return false
+	end
+
+	-- SetCVar can reject a write without throwing. Legacy setters can return nil.
+	local setOk, accepted = pcall(setCVar, CLASSIC_GUILD_UI_CVAR, "0")
+	if not setOk or IsSecretValue(accepted) or accepted == false then
+		return false
+	end
+	local readOk, current = pcall(getCVarBool, CLASSIC_GUILD_UI_CVAR)
+	if not readOk or IsSecretValue(current) or current ~= false then
+		return false
 	end
 
 	if FriendsFrame_UpdateGuildTabVisibility then
@@ -544,6 +583,8 @@ local function EnsureSeparateClassicGuildWindow()
 	if UpdateMicroButtons then
 		pcall(UpdateMicroButtons)
 	end
+	ShowClassicGuildNotice()
+	return true
 end
 
 -- Module registry
@@ -712,302 +753,43 @@ function BFL:IsGuildTabEnabled()
 	return enabled
 end
 
-function BFL.ShouldDeferBindingGlobalWrite(isForever, globalsReady)
-	return isForever == true and globalsReady ~= true
-end
-
-function BFL:UpdateBindingGlobals()
-	-- Forever loads its protected Group Finder from PLAYER_ENTERING_WORLD. If
-	-- Blizzard's keybinding index reads an addon-written BINDING_NAME global in
-	-- that same execution chain, the subsequent LFG initialization is tainted.
-	-- Publish the display label only after that event has fully unwound.
-	if self.ShouldDeferBindingGlobalWrite(self.IsForever, self.foreverBindingGlobalsReady) then
-		self.pendingBindingGlobalsUpdate = true
-		return false
-	end
-
-	local L = self.L or _G.BFL_L
-	_G.BINDING_NAME_BETTERFRIENDLIST_TOGGLE = (L and L.KEYBIND_TOGGLE_BETTERFRIENDLIST) or "Toggle BetterFriendlist"
-	self.pendingBindingGlobalsUpdate = nil
-	return true
-end
-
-local function CollectBindingKeys(action)
-	if not GetBindingKey then
-		return {}
-	end
-
-	local keys = { GetBindingKey(action) }
-	local result = {}
-	for _, key in ipairs(keys) do
-		if key and key ~= "" then
-			result[#result + 1] = key
-		end
-	end
-	return result
-end
-
-local function ContainsKey(keys, targetKey)
-	for _, key in ipairs(keys) do
-		if key == targetKey then
-			return true
-		end
-	end
-	return false
-end
-
-local function IsBindingKeyAssignedToAction(key, action)
-	if not key then
-		return false
-	end
-	return ContainsKey(CollectBindingKeys(action), key)
-end
-
-local function AddUniqueBindingKey(keys, key)
-	if key and key ~= "" and not ContainsKey(keys, key) then
-		keys[#keys + 1] = key
-	end
-end
-
-local function ResolveWritableBindingSet(bindingSet, bindingSetEnum, secretValuePredicate)
-	if secretValuePredicate then
-		local ok, isSecret = pcall(secretValuePredicate, bindingSet)
-		if not ok or isSecret then
-			return nil
-		end
-	end
-
-	local accountSet = bindingSetEnum and bindingSetEnum.Account or 1
-	local characterSet = bindingSetEnum and bindingSetEnum.Character or 2
-	if bindingSet == accountSet or bindingSet == characterSet then
-		return bindingSet
-	end
-	return nil
-end
-
-BFL.ResolveWritableBindingSet = ResolveWritableBindingSet
-
-local function GetWritableBindingSet()
-	local ok, bindingSet = pcall(GetCurrentBindingSet)
-	if not ok then
-		return nil
-	end
-	return ResolveWritableBindingSet(bindingSet, Enum and Enum.BindingSet, issecretvalue)
-end
-
-local function IsBetterFriendlistEnabledForCurrentCharacter()
-	if not (C_AddOns and C_AddOns.GetAddOnEnableState and Enum and Enum.AddOnEnableState) then
-		return true
-	end
-
-	local character = UnitGUID and UnitGUID("player") or nil
-	local ok, state
-	if character then
-		ok, state = pcall(C_AddOns.GetAddOnEnableState, ADDON_NAME, character)
-	else
-		ok, state = pcall(C_AddOns.GetAddOnEnableState, ADDON_NAME)
-	end
-	if not ok then
-		return true
-	end
-	if type(state) ~= "number" then
-		return true
-	end
-
-	return state > Enum.AddOnEnableState.None
-end
-
-function BFL:RestoreMigratedSocialKeybindsForAddonDisable()
-	if IsBetterFriendlistEnabledForCurrentCharacter() then
-		return
-	end
-	if not BetterFriendlistDB then
-		return
-	end
-	if not (GetBindingKey and SetBinding and SaveBindings and GetCurrentBindingSet) then
-		return
-	end
-	local bindingSet = GetWritableBindingSet()
-	if not bindingSet then
-		return
-	end
-
-	local restoreKeys = {}
-	local migratedKeys = BetterFriendlistDB.socialKeybindMigratedKeys
-	if type(migratedKeys) == "table" then
-		for _, key in ipairs(migratedKeys) do
-			if IsBindingKeyAssignedToAction(key, BFL_SOCIAL_BINDING) then
-				AddUniqueBindingKey(restoreKeys, key)
-			end
-		end
-	end
-
-	if #restoreKeys == 0 then
-		for _, key in ipairs(CollectBindingKeys(BFL_SOCIAL_BINDING)) do
-			AddUniqueBindingKey(restoreKeys, key)
-		end
-	end
-
-	if #restoreKeys == 0 then
-		BetterFriendlistDB.socialKeybindMigrated = false
-		BetterFriendlistDB.socialKeybindMigrationVersion = nil
-		BetterFriendlistDB.socialKeybindMigratedKeys = {}
-		return
-	end
-
-	local restored = false
-	local failedKeys = {}
-	for _, key in ipairs(restoreKeys) do
-		local ok, result = pcall(SetBinding, key, SOCIAL_BINDING)
-		if ok and result then
-			restored = true
-		else
-			failedKeys[#failedKeys + 1] = key
-		end
-	end
-
-	if restored then
-		local ok = pcall(SaveBindings, bindingSet)
-		if not ok then
-			return
-		end
-	end
-
-	if #failedKeys > 0 then
-		BetterFriendlistDB.socialKeybindMigratedKeys = failedKeys
-		return
-	end
-
-	BetterFriendlistDB.socialKeybindMigrated = false
-	BetterFriendlistDB.socialKeybindMigrationVersion = nil
-	BetterFriendlistDB.socialKeybindMigratedKeys = {}
-end
-
-function BFL:MigrateSocialKeybindToNativeBinding()
-	if not self.HasSecretValues then
-		return
-	end
-	if not BetterFriendlistDB then
-		return
-	end
-	if InCombatLockdown() then
-		self.pendingSocialKeybindMigration = true
-		return
-	end
-	if not (GetBindingKey and SetBinding and SaveBindings and GetCurrentBindingSet) then
-		return
-	end
-	local bindingSet = GetWritableBindingSet()
-	if not bindingSet then
-		return
-	end
-
-	local socialKeys = CollectBindingKeys(SOCIAL_BINDING)
-	local bflKeys = CollectBindingKeys(BFL_SOCIAL_BINDING)
-
-	if BetterFriendlistDB.socialKeybindMigrationVersion == SOCIAL_BINDING_MIGRATION_VERSION then
-		local migratedKeys = BetterFriendlistDB.socialKeybindMigratedKeys
-		if type(migratedKeys) == "table" and #migratedKeys > 0 then
-			return
-		end
-		if #socialKeys == 0 and #bflKeys > 0 then
-			BetterFriendlistDB.socialKeybindMigrated = true
-			BetterFriendlistDB.socialKeybindMigratedKeys = bflKeys
-		end
-		return
-	end
-
-	if #socialKeys == 0 then
-		local migratedKeys = {}
-		for _, key in ipairs(bflKeys) do
-			AddUniqueBindingKey(migratedKeys, key)
-		end
-		BetterFriendlistDB.socialKeybindMigrated = true
-		BetterFriendlistDB.socialKeybindMigrationVersion = SOCIAL_BINDING_MIGRATION_VERSION
-		BetterFriendlistDB.socialKeybindMigratedKeys = migratedKeys
-		return
-	end
-
-	local migratedKeys = {}
-	for _, key in ipairs(socialKeys) do
-		if not ContainsKey(bflKeys, key) and SetBinding(key, BFL_SOCIAL_BINDING) then
-			AddUniqueBindingKey(migratedKeys, key)
-			AddUniqueBindingKey(bflKeys, key)
-		end
-	end
-
-	local remainingSocialKeys = CollectBindingKeys(SOCIAL_BINDING)
-	if #remainingSocialKeys > 0 then
-		return
-	end
-
-	if #migratedKeys > 0 then
-		local ok = pcall(SaveBindings, bindingSet)
-		if not ok then
-			return
-		end
-	end
-
-	BetterFriendlistDB.socialKeybindMigrated = true
-	BetterFriendlistDB.socialKeybindMigrationVersion = SOCIAL_BINDING_MIGRATION_VERSION
-	BetterFriendlistDB.socialKeybindMigratedKeys = migratedKeys
-end
-
--- Intercept Blizzard's Social keybind before ToggleFriendsFrame runs.
--- This keeps the default FriendsFrame from opening in the background while
--- preserving the user's actual keybinding configuration.
-function BFL:InstallSocialKeybindOverride()
-	if self.HasSecretValues then
-		if self.socialKeybindOwner then
-			ClearOverrideBindings(self.socialKeybindOwner)
-		end
-		self.pendingSocialKeybindOverride = nil
-		return
-	end
-	if self.installingSocialKeybindOverride then
-		return
-	end
-	if InCombatLockdown() then
-		self.pendingSocialKeybindOverride = true
-		return
-	end
-
-	self.installingSocialKeybindOverride = true
-
-	if self.socialKeybindOwner then
-		ClearOverrideBindings(self.socialKeybindOwner)
-	else
-		self.socialKeybindOwner = CreateFrame("Frame")
-	end
-
-	if not self.socialKeybindButton then
-		self.socialKeybindButton = CreateFrame("Button", "BetterFriendlistSocialKeybindButton", UIParent)
-		self.socialKeybindButton:SetSize(1, 1)
-		self.socialKeybindButton:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10, 10)
-		self.socialKeybindButton:EnableMouse(false)
-		self.socialKeybindButton:Show()
-		self.socialKeybindButton:SetScript("OnClick", function()
-			if _G.ToggleBetterFriendsFrame then
-				_G.ToggleBetterFriendsFrame(1)
-			end
-		end)
-	end
-
-	local keys = CollectBindingKeys(SOCIAL_BINDING)
-	for _, key in ipairs(keys) do
-		SetOverrideBindingClick(self.socialKeybindOwner, true, key, "BetterFriendlistSocialKeybindButton")
-	end
-
-	self.pendingSocialKeybindOverride = nil
-	self.installingSocialKeybindOverride = nil
-end
-
 local function RunNextFrame(callback)
 	if C_Timer and C_Timer.After then
 		C_Timer.After(0, callback)
 	else
 		callback()
 	end
+end
+
+-- CVAR_UPDATE is synchronous. Coalesce changes and avoid writing from its callback.
+local function QueueClassicGuildWindowCheck()
+	if classicGuildCheckQueued then
+		return
+	end
+
+	classicGuildCheckQueued = true
+	RunNextFrame(function()
+		EnsureSeparateClassicGuildWindow()
+		classicGuildCheckQueued = nil
+	end)
+end
+
+local function InstallClassicGuildCVarCheck()
+	if not ShouldForceSeparateClassicGuildWindow() then
+		return
+	end
+
+	BFL:RegisterEventCallback("CVAR_UPDATE", function(name, value)
+		if
+			not IsSecretValue(name)
+			and type(name) == "string"
+			and name:lower() == "useclassicguildui"
+			and not IsSecretValue(value)
+			and value == "1"
+		then
+			QueueClassicGuildWindowCheck()
+		end
+	end)
 end
 
 function BFL.ShouldUseUISpecialFrames(isForever)
@@ -1595,9 +1377,26 @@ function BFL:InstallFriendsFrameRedirects()
 			return
 		end
 
+		local routesGuild = BFL.IsClassic and (name == "ToggleFriendsFrame" or name == "OpenFriendsFrame")
 		_G[name] = function(...)
 			if BFL.AllowBlizzardFriendsFrame then
 				return original(...)
+			end
+			if routesGuild and FRIEND_TAB_GUILD and (...) == FRIEND_TAB_GUILD then
+				-- The native Guild shortcut and /groster can both request the old social tab.
+				-- Keep the original route available if the client refuses the CVar change.
+				local separate = BFL.IsMoPClassic or EnsureSeparateClassicGuildWindow()
+				if InCombatLockdown and InCombatLockdown() then return end
+				BFL.AllowBlizzardFriendsFrame = true
+				local ok, result
+				if separate and ToggleGuildFrame then
+					ok, result = pcall(ToggleGuildFrame)
+				else
+					ok, result = pcall(original, ...)
+				end
+				BFL.AllowBlizzardFriendsFrame = false
+				if not ok then error(result, 0) end
+				return result
 			end
 			return directHandler(...)
 		end
@@ -2661,6 +2460,8 @@ eventFrame:RegisterEvent("UPDATE_BINDINGS")
 pcall(eventFrame.RegisterEvent, eventFrame, "BINDINGS_LOADED")
 pcall(eventFrame.RegisterEvent, eventFrame, "ADDONS_UNLOADING")
 
+local socialKeybinds
+
 -- Event handler
 eventFrame:SetScript("OnEvent", function(self, event, ...)
 	if event == "ADDON_LOADED" then
@@ -2671,7 +2472,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 
 			-- Link Localization
 			BFL.L = _G["BFL_L"]
-			BFL:UpdateBindingGlobals()
+			socialKeybinds = BFL:GetModule("SocialKeybinds")
 
 			-- Initialize database
 			local DB = BFL:GetModule("DB")
@@ -2692,6 +2493,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 
 			-- Detect optional features (version-specific APIs)
 			DetectOptionalFeatures()
+			InstallClassicGuildCVarCheck()
 			EnsureSeparateClassicGuildWindow()
 
 			-- Initialize all modules
@@ -2752,10 +2554,6 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		end
 
 		EnsureSeparateClassicGuildWindow()
-		BFL:InstallSocialKeybindOverride()
-		if BFL.bindingsLoaded then
-			BFL:MigrateSocialKeybindToNativeBinding()
-		end
 		BFL:InstallFriendsFrameRedirects()
 		BFL:InstallBetterFriendsFrameEscapeHandler()
 
@@ -2790,15 +2588,19 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			end)
 		end
 	elseif event == "PLAYER_ENTERING_WORLD" then
-		if BFL.IsForever and not BFL.foreverBindingGlobalsReady then
-			-- Timers run after all PLAYER_ENTERING_WORLD handlers, including
-			-- Forever's protected Group Finder bootstrap.
-			C_Timer.After(0, function()
-				BFL.foreverBindingGlobalsReady = true
-				BFL:UpdateBindingGlobals()
-			end)
+		-- Use Core's existing subscriptions. A second registration can fail on Classic.
+		if ShouldForceSeparateClassicGuildWindow() then
+			classicGuildWorldReady = true
+			QueueClassicGuildWindowCheck()
+		end
+		if socialKeybinds then
+			socialKeybinds:OnEnteringWorld()
 		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
+		if classicGuildCombatPending then
+			classicGuildCombatPending = nil
+			QueueClassicGuildWindowCheck()
+		end
 		if BFL.pendingBetterFriendsFrameEscapeHandlerInstall then
 			BFL:InstallBetterFriendsFrameEscapeHandler()
 		end
@@ -2806,20 +2608,13 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 		if BFL.pendingBlizzardFriendsFrameHide then
 			BFL:HideBlizzardFriendsFrameForRedirect()
 		end
-		if BFL.pendingSocialKeybindOverride then
-			BFL:InstallSocialKeybindOverride()
+		if socialKeybinds then
+			socialKeybinds:OnCombatEnded()
 		end
-		if BFL.pendingSocialKeybindMigration then
-			BFL.pendingSocialKeybindMigration = nil
-			BFL:MigrateSocialKeybindToNativeBinding()
+	elseif event == "UPDATE_BINDINGS" or event == "BINDINGS_LOADED" then
+		if socialKeybinds then
+			socialKeybinds:RefreshOverride()
 		end
-	elseif event == "UPDATE_BINDINGS" then
-		BFL:InstallSocialKeybindOverride()
-	elseif event == "BINDINGS_LOADED" then
-		BFL.bindingsLoaded = true
-		BFL:MigrateSocialKeybindToNativeBinding()
-	elseif event == "ADDONS_UNLOADING" then
-		BFL:RestoreMigratedSocialKeybindsForAddonDisable()
 	end
 
 	-- Fire event callbacks for all events

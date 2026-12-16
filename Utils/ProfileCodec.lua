@@ -8,6 +8,7 @@ local Codec = {
 		knownCharacters = true,
 		appearanceOnboardingVersion = true,
 		appearanceOnboardingResume = true,
+		classicGuildUINoticeShown = true,
 		settingsRedesignHintSeen = true,
 		settingsSearchSelections = true,
 		socialKeybindMigrated = true,

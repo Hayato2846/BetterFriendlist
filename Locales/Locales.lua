@@ -98,10 +98,6 @@ function BFL:SetLocale(newLocale)
 		-- Should not happen with our setup.
 	end
 
-	if self.UpdateBindingGlobals then
-		self:UpdateBindingGlobals()
-	end
-	
 	print("|cff00ff00BFL:|r Leveled up! Switched locale to " .. targetKey)
 end
 

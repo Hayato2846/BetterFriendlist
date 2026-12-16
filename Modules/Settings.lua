@@ -698,14 +698,14 @@ end
 -- Opening the window establishes the same anchor, but a live Legacy/Modern
 -- style switch changes the required side-tab clearance without reopening it.
 function Settings:RefreshVisibleWindowAnchor()
-	if not (settingsFrame and settingsFrame:IsShown()) then
-		return
-	end
+	if not (settingsFrame and settingsFrame:IsShown()) then return end
 	local frameSettings = BFL:GetModule("FrameSettings")
 	if frameSettings:ApplySettingsWindowAttachment(settingsFrame) then return end
 	local FriendsUI = BFL:GetModule("FriendsUI")
 	if FriendsUI and FriendsUI.AnchorAuxiliaryWindow then
 		FriendsUI:AnchorAuxiliaryWindow(settingsFrame, 0, true)
+	elseif BFL.IsClassic and BetterFriendsFrame and frameSettings.db then
+		frameSettings:AnchorClassicSettings(settingsFrame, BetterFriendsFrame)
 	elseif BetterFriendsFrame then
 		settingsFrame:ClearAllPoints()
 		settingsFrame:SetPoint("TOPLEFT", BetterFriendsFrame, "TOPRIGHT", 5, 0)

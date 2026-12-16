@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.5]        - 2026-12-16
+
+This update improves compatibility with WoW's Social and Guild shortcuts.
+
+### All WoW Versions
+
+#### Fixed
+
+- **Social Shortcut** - Manage your shortcut under Social in WoW's key bindings. BetterFriendlist moves its old shortcut there and offers to recover it if WoW no longer has it assigned.
+
+### WoW Classic
+
+#### Fixed
+
+- **Guild Window** - The Guild shortcut could open your friends list. A one-time notice explains how BetterFriendlist keeps Blizzard's separate Guild window available, even if you already used it.
+- **Settings** - The Settings window now fits the space around your friends list, keeping the close button and resize handle on screen.
+
 ## [3.2.4]        - 2026-12-09
 
 This update fixes Lua errors in Table and Global Sync and reduces memory use while the friends search is open.
@@ -214,22 +231,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Fixed
 - **Battle.net Party Invites** - The invite button works when WoW provides realm information without a numeric realm ID.
-
----
-
-## [3.1.5]        - 2026-11-21
-
-### All WoW Versions
-
-#### Fixed
-- **Remove Friend** - Character friends can be removed from the right-click menu using Blizzard's confirmation dialog.
-- **Friend Notes** - Editing a character friend's note no longer shows an erroneous player-not-found message.
-- **Friends List** - Newly added character friends and accepted friend requests appear sooner once the game delivers their details.
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Modern Raid Tab** - Online raid and party members have class-colored row backgrounds again.
 
 ---
 

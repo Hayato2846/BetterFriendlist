@@ -463,7 +463,7 @@ BFL:RegisterLocale("ruRU", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "Друг WoW"
 	L.AUTO_RAID_ASSIST_MANUAL = "Вручную"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "Показать или скрыть BetterFriendlist"
+	L.KEYBIND_SOCIAL_RECOVERY = "Назначить прежнюю клавишу BetterFriendlist для окна общения в настройках клавиш WoW?\n\n%s"
 	-- ========================================
 	-- SETTINGS PANEL
 	-- ========================================
@@ -1841,9 +1841,10 @@ BFL:RegisterLocale("ruRU", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - Конфиг"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "Сброшены уведомления интерфейса гильдии"
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist оставляет классический интерфейс гильдии отключённым в настройках WoW, чтобы клавиша гильдии открывала отдельное окно гильдии Blizzard."
+	L.CMD_RESET_FILTER_SUCCESS = "Уведомление об окне гильдии появится снова при следующем входе в игру или перезагрузке интерфейса."
 	L.CMD_RESET_HEADER = "Сброшено:"
-	L.CMD_RESET_HELP_WARNING = "Сброс уведомлений гильдии"
+	L.CMD_RESET_HELP_WARNING = "Сбросить уведомление о классическом интерфейсе гильдии"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"

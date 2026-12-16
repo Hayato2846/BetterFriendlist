@@ -415,6 +415,62 @@ do
 	assert(reopened:GetFrameStrata() == "HIGH", "Reattaching loses the Settings strata")
 	equal(reopened:GetFrameLevel(), 3, "Reattaching loses the Settings frame level")
 	assert(module.db.settingsWindowPosition == saved, "Reattaching overwrites the last independent position")
+
+	-- Classic does not load FriendsUI. Exercise the actual Settings fallback,
+	-- including the first open and moves while the dock remains visible.
+	local previousUI, previousClassic = BFL.modules.FriendsUI, BFL.IsClassic
+	BFL.modules.FriendsUI, BFL.IsClassic = nil, true
+	local file = assert(io.open(root .. "/Modules/Settings.lua", "r"))
+	local refresh = assert(file:read("*a"):match("function Settings:RefreshVisibleWindowAnchor%(%)%s*.-\nend"))
+	file:close()
+	local panel = SettingsWindow()
+	local onUpdate
+	function panel:HookScript(name, callback)
+		assert(name == "OnUpdate" and not onUpdate, "Dock tracker should be installed once")
+		onUpdate = callback
+	end
+	local open = assert(load("local BFL, settingsFrame, Settings = ...\n" .. refresh ..
+		"\nreturn Settings.RefreshVisibleWindowAnchor", "Classic Settings", "t", env))(BFL, panel, {})
+	local function CheckBounds(side)
+		local left, bottom, width, height = geometry:GetRect(panel)
+		local x, _, w = geometry:GetRect(owner)
+		assert(left >= 3.99 and bottom >= 3.99 and left + width <= 1596.01 and bottom + height <= 896.01,
+			"Classic Settings title and resize handle must remain accessible")
+		assert(panel.BFL_DockSide == side and (side == "right" and left >= x + w or side == "left" and left + width <= x),
+			"Dock on the free side of the friends list")
+	end
+	owner.left, owner.bottom, owner.width, owner.height, owner.ratio = 4, 164, 380, 540, 1.17
+	module.db.settingsWindowSize = {}
+	module:FitSettingsWindow(panel)
+	open()
+	CheckBounds("right")
+	assert(panel.width * panel.ratio <= 1120 and panel.height * panel.ratio <= 720)
+	assert(not next(module.db.settingsWindowSize), "Fitting must not save default sizes")
+	owner.left = 975
+	onUpdate()
+	CheckBounds("left")
+	module.db.settingsWindowSize = { width = 1170, height = 800 }
+	open()
+	CheckBounds("left")
+	equal(module.db.settingsWindowSize.width, 1170, "Fitting preserves an oversized width preference")
+	owner.left, owner.bottom = 4, 30
+	panel.BFL_Resizing = true
+	onUpdate()
+	assert(panel.BFL_DockSide == "left")
+	panel.BFL_Resizing = nil
+	onUpdate()
+	CheckBounds("right")
+	module.db.settingsWindowSize = { width = 780, height = 600 }
+	open()
+	equal(panel.width, 780, "Classic restores the chosen width")
+	equal(panel.height, 600, "Classic restores the chosen height")
+	module.db.settingsWindowDetached = true
+	open()
+	local detachedLeft = panel.left
+	owner.left = 975
+	onUpdate()
+	equal(panel.left, detachedLeft, "Moving the owner leaves detached Settings alone")
+	BFL.modules.FriendsUI, BFL.IsClassic = previousUI, previousClassic
 end
 do
 	local frame = Window(10, 5, 800, 675)

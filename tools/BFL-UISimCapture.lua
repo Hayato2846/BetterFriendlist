@@ -1524,6 +1524,23 @@ if showTableSettings then
 	frame = UIParent
 end
 
+if classicSettings then
+	-- The Retail kit supplies the widgets. Reproduce Classic's missing Mainline
+	-- FriendsUI module, with a larger UI scale and a low owner in the narrow case.
+	if BFLAppearanceOnboardingFrame then BFLAppearanceOnboardingFrame:Hide() end
+	if narrow then BFL:SetLocale("deDE") end
+	BFL:GetModule("FriendsUI"):SetStyle("legacy")
+	BFL.IsClassic, BFL.IsMainline = true, false
+	BFL.Modules.FriendsUI, BFL.FriendsUI = nil, nil
+	frame:SetScale(narrow and 1.17 or 1)
+	frame:SetSize(380, 540)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", narrow and 4 or 42, narrow and -65 or -40)
+	BFL:GetModule("Settings"):ShowLegacy()
+	for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
+	frame = UIParent
+end
+
 -- The screenshot command can exit zero after a Lua error. Its frame dump must include this marker.
 local marker = CreateFrame("Frame", "BFLUISimCaptureComplete", frame)
 marker:SetSize(1, 1)

@@ -3,7 +3,7 @@
 param(
     [ValidatePattern('^[a-z0-9_]+$')]
     [string]$Profile = 'friends_headers_i18n',
-    [ValidateSet('friends', 'nickname_hint', 'tag_editor', 'settings_feedback')]
+    [ValidateSet('friends', 'nickname_hint', 'tag_editor', 'settings_feedback', 'classic_settings')]
     [string]$Scenario = 'friends',
 [ValidateSet('normal', 'narrow', 'modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded', 'settings', 'settings-dark-de', 'narrow-dark-de', 'stacked', 'tag-picker', 'custom', 'custom-picker', 'groups', 'groups-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')]
     [string]$Variant,
@@ -55,7 +55,7 @@ $crop = '600x850+30+20'
 if ($Fade -and $Scenario -ne 'nickname_hint') {
     throw '-Fade requires the nickname_hint scenario.'
 }
-if ($ShowFriendTabSettings -or $ShowTableSettings) { $crop = '1600x900+0+0' }
+if ($ShowFriendTabSettings -or $ShowTableSettings -or $Scenario -eq 'classic_settings') { $crop = '1600x900+0+0' }
 if ($InterfaceStyle -eq 'table' -and -not $ShowTableSettings) { $crop = '1000x850+30+20' }
 if ($Scenario -eq 'nickname_hint') {
     $variants = @('modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded')
@@ -179,6 +179,7 @@ foreach ($captureVariant in $variants) {
     }
     $withFrameColor = (@($ExtraAddonPath | Where-Object { (Split-Path $_ -Leaf) -eq 'FrameColor' }).Count -gt 0).ToString().ToLowerInvariant()
     if ($ShowFriendTabSettings) { $targetFrame = 'BetterFriendlistSettingsFrame' }
+    if ($Scenario -eq 'classic_settings') { $targetFrame = 'UIParent' }
     if ($ShowFriendDrag) { $targetFrame = 'UIParent' }
     $configuration = "local profile, narrow, leftAlignedFields, hintStyle, hintExpanded, hintFade, tagScene, feedbackScene, withFrameColor = '$Profile', $narrow, {$($leftAlignedFields -join ', ')}, $hintStyle, $hintExpanded, $hintFade, $tagScene, $feedbackScene, $withFrameColor"
     $lua = Join-Path $run "$captureVariant.lua"
@@ -186,6 +187,7 @@ foreach ($captureVariant in $variants) {
     $log = Join-Path $run "$captureVariant.log"
     $configuration += "`nlocal interfaceStyle = " + $(if ($InterfaceStyle) { "'$InterfaceStyle'" } else { 'nil' })
     $configuration += "`nlocal showTableSettings = $($ShowTableSettings.IsPresent.ToString().ToLowerInvariant())"
+    $configuration += "`nlocal classicSettings = $(($Scenario -eq 'classic_settings').ToString().ToLowerInvariant())"
     $tabConfiguration = "local sideTabPosition, sideTabTheme, showFriendTabSettings, showFriendDrag, friendDragTheme, showBorrowedSearchSkin = '$SideTabPosition', '$SideTabTheme', $($ShowFriendTabSettings.IsPresent.ToString().ToLowerInvariant()), $($ShowFriendDrag.IsPresent.ToString().ToLowerInvariant()), '$FriendDragTheme', $($ShowBorrowedSearchSkin.IsPresent.ToString().ToLowerInvariant())"
     [IO.File]::WriteAllText($lua, "$configuration`n$tabConfiguration`n$scene")
 

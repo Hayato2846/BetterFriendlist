@@ -6772,7 +6772,7 @@ end
 SLASH_BFLRESET1 = "/bflreset"
 SlashCmdList["BFLRESET"] = function(msg)
 	if msg == "warning" then
-		BetterFriendlistDB.classicGuildUIWarningShown = nil
+		BetterFriendlistDB.classicGuildUINoticeShown = nil
 		AddChatMessage("|cff00ff00BetterFriendlist:|r " .. L.CMD_RESET_FILTER_SUCCESS)
 	else
 		AddChatMessage("|cff00ff00BetterFriendlist " .. L.CMD_RESET_HEADER .. "|r")

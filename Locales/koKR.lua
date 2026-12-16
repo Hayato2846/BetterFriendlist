@@ -350,7 +350,7 @@ BFL:RegisterLocale("koKR", function()
 	L.AUTO_RAID_ASSIST_BNET = "BattleTag"
 	L.AUTO_RAID_ASSIST_WOW = "WoW 친구"
 	L.AUTO_RAID_ASSIST_MANUAL = "직접 입력"
-	L.KEYBIND_TOGGLE_BETTERFRIENDLIST = "BetterFriendlist 열기/닫기"
+	L.KEYBIND_SOCIAL_RECOVERY = "WoW 단축키 설정에서 이전 BetterFriendlist 단축키를 소셜 창에 다시 지정할까요?\n\n%s"
 	-- ========================================
 	-- DIALOGS & POPUPS
 	-- ========================================
@@ -1825,9 +1825,10 @@ BFL:RegisterLocale("koKR", function()
 	L.QJ_CMD_CONFIG_HELP = "  |cffffcc00/bflqj config|r - 시험 설정 표시/변경"
 
 	-- BetterFriendlist.lua
-	L.CMD_RESET_FILTER_SUCCESS = "길드 UI 경고를 초기화했습니다."
+	L.CLASSIC_GUILD_UI_NOTICE = "BetterFriendlist는 WoW 설정에서 클래식 길드 인터페이스를 꺼진 상태로 유지합니다. 길드 단축키를 누르면 블리자드의 길드 창이 별도로 열립니다."
+	L.CMD_RESET_FILTER_SUCCESS = "다음에 접속하거나 인터페이스를 다시 불러올 때 길드 창 안내가 다시 표시됩니다."
 	L.CMD_RESET_HEADER = "초기화:"
-	L.CMD_RESET_HELP_WARNING = "길드 경고 초기화"
+	L.CMD_RESET_HELP_WARNING = "클래식 길드 인터페이스 안내 초기화"
 
 	-- Changelog.lua
 	L.CHANGELOG_DISCORD = "   Discord"
