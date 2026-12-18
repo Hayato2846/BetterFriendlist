@@ -1,7 +1,7 @@
-# Local inspections never fetch. Update is the only networked action.
+# Only Update fetches. RetryImpact records local results for pending comparisons.
 [CmdletBinding()]
 param(
-    [ValidateSet('Status', 'API', 'Compare', 'Usage', 'Impact', 'Update')]
+    [ValidateSet('Status', 'API', 'Compare', 'Usage', 'Impact', 'RetryImpact', 'Update')]
     [string]$Action = 'Status',
     [string]$Symbol,
     [string[]]$Branch,
@@ -17,6 +17,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Action -eq 'RetryImpact' -and (-not $Repo -or -not $PublishedCommit)) {
+    throw 'RetryImpact needs -Repo for the active checkout and a verified -PublishedCommit.'
+}
 if (-not $Repo) {
     $parent = Split-Path -Parent $PSScriptRoot
     $Repo = if (Test-Path -LiteralPath (Join-Path $parent 'BetterFriendlist.toc')) {

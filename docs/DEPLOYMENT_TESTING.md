@@ -452,6 +452,25 @@ Local checks report the actual revisions and builds and use the native `AddOns` 
 track `mists`, `mists-ptr`, `vanilla`, and `tbc`, respectively. The other checkouts match their upstream names.
 To refresh the local sources, run `tools/Update-WowUiSources.ps1 -ForceRefresh -Json` in PowerShell 7.
 
+Each fast-forward records the two WoW commits under `<hub>/workflow/wow-ui-impact/<flavor>/`
+before moving HEAD. Custom source directories use a sibling `.bfl-impact` directory. Check
+`pending_impacts` in the Status JSON on every run, including unchanged and partially failed updates.
+The immediate checkout-only analysis and read-only `Impact` queries leave pending work intact.
+
+After verifying the latest stable BetterFriendlist commit against GitHub and its local tag,
+select the active development checkout and run the following offline command.
+
+```powershell
+.\tools\BFL-WowUI.ps1 -Action RetryImpact -Repo $activeCheckout -PublishedCommit $releaseCommit -Json
+```
+
+Inspect `comparisons` for `release:` and `checkout:` matches, then verify Status again.
+Successful comparisons store a JSON result and retire just that pending interval. An unavailable
+release or failed comparison leaves it for the next run. Several updates of the same flavor
+are compared separately. To recover a missed interval from before this tracking existed, add
+`-Branch <flavor> -From <full previous WoW SHA>` after verifying the current WoW HEAD.
+Run `python -m unittest discover -s tools/tests -p test_bigwigs_sources.py -v` for local regression tests.
+
 `BFL-ReviewCheck.ps1` defaults to Portable; `-SmokeMode Full` opts into all tests.
 `BFL-ReadyForQA.ps1` always requests Full through the review check, so it runs the suite once.
 The local release-tag gate inherits that full run and retains its earlier mandatory

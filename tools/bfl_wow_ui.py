@@ -1,4 +1,4 @@
-"""Inspect local BigWigsMods UI sources. Only Update may contact a remote or change a checkout."""
+"""Only Update fetches or advances sources. RetryImpact records local comparisons."""
 import argparse
 import datetime as dt
 import io
@@ -9,8 +9,10 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from collections import defaultdict
+from functools import cache
 
 from bfl_wow_source import BRANCHES, SHA, UPSTREAM, addons_tree, checkout_path, commit_build, reference_root
 
@@ -83,6 +85,67 @@ def read_status(root, branch, max_age_hours, upstream=UPSTREAM):
                 fetch_head=fetched, fetched_at=stamp, freshness=state)
 
 
+def impact_folder(root, branch):
+    """Keep local retry state outside the source and addon checkouts."""
+    parent = root.parent
+    if parent.name == "bigwigs" and parent.parent.name == "references":
+        folder = parent.parent.parent / "workflow" / "wow-ui-impact" / branch
+    else:
+        folder = parent / ".bfl-impact" / root.name / branch
+    if os.name == "nt" and folder.is_absolute() and len(folder.drive) == 2:
+        folder = Path("\\\\?\\" + str(folder))
+    return folder
+
+
+def queue_impact(root, branch, base, head):
+    if not SHA.fullmatch(base) or not SHA.fullmatch(head) or base == head:
+        raise SourceError("Expected two distinct full source commit hashes")
+    folder = impact_folder(root, branch)
+    folder.mkdir(parents=True, exist_ok=True)
+    # The entire request is in the name. A crash cannot leave half-written JSON.
+    marker = folder / f"{base}-{head}.pending"
+    if not marker.with_suffix(".json").exists():
+        try:
+            marker.touch(exist_ok=False)
+        except FileExistsError:
+            pass
+
+
+def pending_impacts(root, branch):
+    folder = impact_folder(root, branch)
+    try:
+        names = os.listdir(folder)
+    except FileNotFoundError:
+        return []
+    pending = []
+    for name in sorted(names):
+        if not name.endswith(".pending"):
+            continue
+        base, _, head = name.removesuffix(".pending").partition("-")
+        if not SHA.fullmatch(base) or not SHA.fullmatch(head) or base == head:
+            raise SourceError(f"Invalid pending comparison: {folder / name}")
+        pending.append(dict(base=base, head=head))
+    return pending
+
+
+def complete_impact(root, branch, repo, published, comparison):
+    """Persist the checked range and evidence before marking this one interval complete."""
+    folder = impact_folder(root, branch)
+    marker = folder / f"{comparison['base']}-{comparison['head']}.pending"
+    receipt = dict(branch=branch, repo=str(repo), published_commit=published,
+                   checkout_commit=git(repo, "rev-parse", "HEAD"),
+                   completed_at=dt.datetime.now(dt.timezone.utc).isoformat(), impact=comparison)
+    handle = tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False)
+    temp = Path(handle.name)
+    try:
+        with handle:
+            json.dump(receipt, handle)
+        os.replace(temp, marker.with_suffix(".json"))
+        marker.unlink(missing_ok=True)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def update(root, before, max_age_hours, force, upstream=UPSTREAM):
     branch = before["branch"]
     remote_branch = BRANCHES[branch]
@@ -114,6 +177,8 @@ def update(root, before, max_age_hours, force, upstream=UPSTREAM):
         if (git(root, "branch", "--show-current") != remote_branch or git(root, "rev-parse", "HEAD") != before["head"]
                 or git(root, "status", "--porcelain")):
             raise SourceError("Checkout changed during fetch. Fast-forward cancelled.")
+        # Record before moving HEAD. Keep the range if the process or analysis fails.
+        queue_impact(root, branch, before["head"], expected)
         git(root, "merge", "--ff-only", "--no-edit", expected)
     after = read_status(root, branch, max_age_hours, upstream)
     if (after["dirty"] or after["head"] != expected or after["fetch_head"] != expected
@@ -197,6 +262,11 @@ SECURITY = re.compile(r"Secret|Restricted|Protected|Taint|Lockdown", re.I)
 
 def inventory(repo, published_commit=None):
     """Include the checkout's edits and, optionally, a verified release without switching branches."""
+    if published_commit:
+        if not SHA.fullmatch(published_commit):
+            raise SourceError("Expected the full published commit SHA")
+        if git(repo, "cat-file", "-t", published_commit) != "commit":
+            raise SourceError("Resolve the published tag to a commit before comparing")
     if not (repo / "BetterFriendlist.toc").is_file():
         raise SourceError(f"BetterFriendlist.toc missing in {repo}")
     files = git(repo, "ls-files", "-co", "--exclude-standard", "--", "*.lua", "*.xml").splitlines()
@@ -214,8 +284,6 @@ def inventory(repo, published_commit=None):
             collect(name, path.read_text(encoding="utf-8-sig", errors="replace"),
                     "checkout:" if published_commit else "")
     if published_commit:
-        if not HEX.fullmatch(published_commit):
-            raise SourceError("Expected the full published commit SHA")
         # Inspect tracked blobs in memory. Do not extract files into either checkout.
         try:
             # Git archive rejects a glob that matches no file in this particular release.
@@ -310,6 +378,31 @@ def impact(root, base, head, index):
     return dict(base=old, head=head, files_changed=len(files), findings=findings)
 
 
+def retry_impacts(root, row, repo, published, get_inventory, previous):
+    """Replay exact historical deltas, even if a newer fast-forward has since occurred."""
+    branch = row["branch"]
+    if previous:
+        if git(root, "merge-base", previous, row["head"]) != previous:
+            raise SourceError("The requested baseline is not an ancestor of the source HEAD")
+        queue_impact(root, branch, previous, row["head"])
+    row["comparisons"] = []
+    errors = []
+    for job in pending_impacts(root, branch):
+        base, head = job["base"], job["head"]
+        try:
+            if (git(root, "merge-base", head, row["head"]) != head
+                    or git(root, "merge-base", base, head) != base):
+                raise SourceError("Pending comparison is outside the checked-out source history")
+            comparison = impact(root, base, head, get_inventory())
+            comparison.update(previous_version=commit_build(git, root, base), version=commit_build(git, root, head))
+            complete_impact(root, branch, repo, published, comparison)
+            row["comparisons"].append(comparison)
+        except (SourceError, OSError, ValueError) as exc:
+            errors.append(f"{base}..{head}: {exc}")
+    if errors:
+        raise SourceError("; ".join(errors))
+
+
 def render(result, limit):
     for row in result["sources"]:
         print(f"{row['branch']:21} {row.get('version', '-'):16} {row.get('head', '-')[:12]} "
@@ -321,8 +414,10 @@ def render(result, limit):
             print("  No matching documentation entry. Check usage and client availability.")
         for hit in row.get("usage", []):
             print("  " + hit)
-        if "impact" in row:
-            changes = row["impact"]
+        for job in row.get("pending_impacts", []):
+            print(f"  Pending: {job['base']}..{job['head']}")
+        for changes in ([row["impact"]] if "impact" in row else row.get("comparisons", [])):
+            print(f"  {changes['base']}..{changes['head']}")
             print(f"  {changes['files_changed']} changed addon files, {len(changes['findings'])} static candidates")
             for finding in changes["findings"][:limit]:
                 flags = " [restrictions]" if finding.get("review_restrictions") else ""
@@ -341,11 +436,12 @@ def render(result, limit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", type=str.lower, choices=("status", "api", "usage", "compare", "impact", "update"))
+    parser.add_argument("action", type=str.lower,
+                        choices=("status", "api", "usage", "compare", "impact", "retryimpact", "update"))
     parser.add_argument("--branch", action="append", choices=BRANCHES)
     parser.add_argument("--root", action="append", default=[], metavar="BRANCH=PATH")
     parser.add_argument("--references", type=Path)
-    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--repo", type=Path)
     parser.add_argument("--published-commit")
     parser.add_argument("--symbol")
     parser.add_argument("--from", dest="base")
@@ -357,8 +453,13 @@ def main():
     action = options.action
     if action != "update":
         os.environ["GIT_NO_LAZY_FETCH"] = "1"
-    if options.published_commit and (action != "impact" or not SHA.fullmatch(options.published_commit)):
-        parser.error("Use -PublishedCommit with Impact and a full BetterFriendlist commit SHA")
+    if options.published_commit and (action not in ("impact", "retryimpact") or not SHA.fullmatch(options.published_commit)):
+        parser.error("Use -PublishedCommit with Impact or RetryImpact and a full BetterFriendlist commit SHA")
+    if action == "retryimpact":
+        if not options.published_commit or not options.repo:
+            parser.error("RetryImpact requires -Repo and a verified -PublishedCommit")
+        if options.base and (len(options.branch or []) != 1 or not SHA.fullmatch(options.base)):
+            parser.error("Backfill needs one -Branch and the previous full source SHA in -From")
     if options.max_age_hours < 1:
         parser.error("Use --force-refresh for an unconditional update")
     if action in ("api", "usage", "compare") and not re.fullmatch(r"\w+(?:\.\w+)?", options.symbol or ""):
@@ -371,7 +472,7 @@ def main():
         if not sep or key not in BRANCHES or not path:
             parser.error("Expecting --root BRANCH=PATH")
         overrides[key] = path
-    repo = options.repo.resolve()
+    repo = (options.repo or Path.cwd()).resolve()
     parent = options.references or reference_root(repo)
     if options.references and (parent / "bigwigs").is_dir():
         parent = parent / "bigwigs"
@@ -380,7 +481,11 @@ def main():
     if options.published_commit:
         result["published_commit"] = options.published_commit
     groups = defaultdict(list)
-    index = None
+
+    @cache
+    def get_inventory():
+        return inventory(repo, options.published_commit)
+
     for branch in dict.fromkeys(selected):
         env_flavor = branch.upper().replace("-", "_")
         override = overrides.get(branch) or (not options.references and os.getenv(f"WOW_UI_{env_flavor}_ROOT"))
@@ -388,11 +493,14 @@ def main():
         row = dict(branch=branch, path=str(root))
         try:
             row = read_status(root, branch, options.max_age_hours)
-            if action == "status" and (row["dirty"] or row["freshness"] not in ("fresh", "stale")
-                                       or row["tracking"] != f"origin/{BRANCHES[branch]}" or row["divergence"] != "+0 -0"):
+            if action in ("status", "retryimpact") and (
+                    row["dirty"] or row["freshness"] not in ("fresh", "stale")
+                    or row["tracking"] != f"origin/{BRANCHES[branch]}" or row["divergence"] != "+0 -0"):
                 raise SourceError("Check local edits, tracking branch, divergence and FETCH_HEAD evidence")
             if action == "update":
                 row = update(root, row, options.max_age_hours, options.force_refresh)
+            if action == "retryimpact":
+                retry_impacts(root, row, repo, options.published_commit, get_inventory, options.base)
             if action in ("api", "compare"):
                 row["contracts"] = lookup(root, options.symbol, row["addons_path"])
                 for entry in row["contracts"]:
@@ -401,10 +509,8 @@ def main():
                 row["usage"] = usages(root, options.symbol, options.limit, row["addons_path"],
                                       forever=branch in ("forever", "forever-ptr"))
             if action == "impact" or row.get("result") == "updated":
-                if index is None:
-                    index = inventory(repo, options.published_commit)
                 base = options.base if action == "impact" else row["previous_head"]
-                row["impact"] = impact(root, base, row["head"], index)
+                row["impact"] = impact(root, base, row["head"], get_inventory())
         except (SourceError, OSError, ValueError) as exc:
             if action == "update":
                 try:
@@ -413,6 +519,13 @@ def main():
                     pass
             row["error"] = str(exc)
             result["failed"] += 1
+        if action in ("status", "update", "retryimpact"):
+            try:
+                row["pending_impacts"] = pending_impacts(root, branch)
+            except (SourceError, OSError) as exc:
+                if "error" not in row:
+                    result["failed"] += 1
+                row["error"] = (row.get("error", "") + " " + str(exc)).strip()
         result["sources"].append(row)
     if action in ("api", "usage", "compare"):
         result["groups"] = [dict(symbol=name, contract=text, sources=locations)
