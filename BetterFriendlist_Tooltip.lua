@@ -34,7 +34,7 @@ if not BFL.IsClassic then
 
 	proxyButton.OnEnter = function(self)
 		if FriendsListButtonMixin and FriendsListButtonMixin.OnEnter then
-			if BFL.HasSecretValues and self.friendData and self.friendData.type == "bnet" and ShowSafeRetailBNetTooltip then
+			if (BFL.HasSecretValues or BFL.IsForever) and self.friendData and self.friendData.type == "bnet" and ShowSafeRetailBNetTooltip then
 				ShowSafeRetailBNetTooltip(self, self.anchorButton, self.friendData)
 				return
 			end
@@ -643,20 +643,21 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 	local gameAccountInfo = GetPrimaryGameAccount(friendData)
 	local connected = SafeBool(friendData.connected, false)
 	local isTitleFriend = BFL.IsTitleFriend and BFL.IsTitleFriend(friendData)
+	local titleAccountName = not private and BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
+		and BFL.GetTitleFriendAccountName(friendData)
 	local showGameAccount = gameAccountInfo and GetGameAccountField(gameAccountInfo, "gameAccountID", nil)
 		and (not isTitleFriend or (connected
 			and SafeBool(GetGameAccountField(gameAccountInfo, "isOnline", connected), false)
 			and SafeString(GetGameAccountField(gameAccountInfo, "characterName", nil), nil)))
-	local showTitleCharacter = not private and isTitleFriend and showGameAccount
+	local showTitleCharacter = not private and not titleAccountName and isTitleFriend and showGameAccount
 
-	-- Title friends have no separate account identity to repeat above the character.
-	-- Keep the existing class-colored character details, without an empty header gap.
+	-- The compact Title Friend layout promotes the character into the header slot.
 	SetPrimaryGameAccountNameAsHeader(showTitleCharacter)
 	local anchor
 	if showTitleCharacter then
 		HideTooltipLine(FriendsTooltipHeader)
 	else
-		anchor = SetTooltipLine(FriendsTooltipHeader, nil, GetSafeDisplayName(friendData))
+		anchor = SetTooltipLine(FriendsTooltipHeader, nil, titleAccountName or GetSafeDisplayName(friendData))
 		SetFontStringColor(FriendsTooltipHeader, connected and FRIENDS_BNET_NAME_COLOR or FRIENDS_GRAY_COLOR)
 	end
 
@@ -1322,13 +1323,15 @@ function BFL:BuildModernFriendTooltip(tooltip, friend)
 	local online = ReadModernField(friend, "connected", "boolean") == true
 	local private = self.StreamerMode and self.StreamerMode:IsActive()
 	local primary = ReadModernField(friend, "gameAccountInfo", "table")
-	local titleCharacter = online and isBNet and self.IsTitleFriend and self.IsTitleFriend(friend)
+	local titleAccountName = not private and isBNet and BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
+		and self.GetTitleFriendAccountName(friend)
+	local titleCharacter = not titleAccountName and online and isBNet and self.IsTitleFriend and self.IsTitleFriend(friend)
 		and ReadModernField(primary, "characterName", "string")
 	local title
 	if private then
 		title = display and display:GetDisplayName(friend) or UNKNOWN
 	else
-		title = isBNet and GetSafeDisplayName(friend) or ReadModernField(friend, "name", "string")
+		title = isBNet and (titleAccountName or GetSafeDisplayName(friend)) or ReadModernField(friend, "name", "string")
 	end
 	local titleColor = isBNet and TOOLTIP_ACCOUNT or HIGHLIGHT_FONT_COLOR
 	if not private and (titleCharacter or not isBNet) then
@@ -1347,7 +1350,8 @@ function BFL:BuildModernFriendTooltip(tooltip, friend)
 	if online then
 		if primary or not isBNet then
 			local character = ReadModernField(primary, "characterName", "string") or ReadModernField(friend, "characterName", "string")
-			local characterInTitle = character and title:find(character, 1, true)
+			local characterInTitle = character and (titleAccountName and title == character
+				or not titleAccountName and title:find(character, 1, true))
 			AddModernAccount(tooltip, primary, friend, display, not isBNet or characterInTitle)
 		else
 			AddModernText(tooltip, FRIENDS_LIST_ONLINE, TOOLTIP_MUTED)

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T17:48:17.6233861+01:00",
+  "generatedAt": "2026-12-18T23:35:55.3847652+01:00",
   "source": "Utils/pre-commit-check.py",
   "warningCount": 699,
   "warnings": [
@@ -234,8 +234,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "Database.lua",
-      "Line": 1409,
-      "Signature": "DEBUG-PRINT|Database.lua|1409"
+      "Line": 1410,
+      "Signature": "DEBUG-PRINT|Database.lua|1410"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -660,14 +660,14 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "FriendsList.lua",
-      "Line": 10822,
-      "Signature": "DEBUG-PRINT|FriendsList.lua|10822"
+      "Line": 10829,
+      "Signature": "DEBUG-PRINT|FriendsList.lua|10829"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "FriendsList.lua",
-      "Line": 10881,
-      "Signature": "DEBUG-PRINT|FriendsList.lua|10881"
+      "Line": 10888,
+      "Signature": "DEBUG-PRINT|FriendsList.lua|10888"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -2046,26 +2046,26 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 11002,
-      "Signature": "DEBUG-PRINT|Settings.lua|11002"
+      "Line": 11017,
+      "Signature": "DEBUG-PRINT|Settings.lua|11017"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 11009,
-      "Signature": "DEBUG-PRINT|Settings.lua|11009"
+      "Line": 11024,
+      "Signature": "DEBUG-PRINT|Settings.lua|11024"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 11030,
-      "Signature": "DEBUG-PRINT|Settings.lua|11030"
+      "Line": 11045,
+      "Signature": "DEBUG-PRINT|Settings.lua|11045"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 11032,
-      "Signature": "DEBUG-PRINT|Settings.lua|11032"
+      "Line": 11047,
+      "Signature": "DEBUG-PRINT|Settings.lua|11047"
     },
     {
       "Type": "DEBUG-PRINT",
@@ -2328,26 +2328,26 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 7707,
-      "Signature": "DEBUG-PRINT|Settings.lua|7707"
+      "Line": 7722,
+      "Signature": "DEBUG-PRINT|Settings.lua|7722"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 7708,
-      "Signature": "DEBUG-PRINT|Settings.lua|7708"
+      "Line": 7723,
+      "Signature": "DEBUG-PRINT|Settings.lua|7723"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 7710,
-      "Signature": "DEBUG-PRINT|Settings.lua|7710"
+      "Line": 7725,
+      "Signature": "DEBUG-PRINT|Settings.lua|7725"
     },
     {
       "Type": "DEBUG-PRINT",
       "Path": "Settings.lua",
-      "Line": 7711,
-      "Signature": "DEBUG-PRINT|Settings.lua|7711"
+      "Line": 7726,
+      "Signature": "DEBUG-PRINT|Settings.lua|7726"
     },
     {
       "Type": "DEBUG-PRINT",

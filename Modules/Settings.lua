@@ -4804,6 +4804,21 @@ function Settings:RefreshGeneralTab()
 		})
 		rulesetRow.BFL_FriendRowSection = "identity"
 		table.insert(allFrames, rulesetRow)
+
+		local titleNameRow = Components:CreateCheckbox(tab, {
+			label = L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME,
+			initialValue = DB:Get("showTitleFriendAccountName", false),
+			callback = function(checked)
+				DB:Set("showTitleFriendAccountName", checked)
+				BFL:ForceRefreshFriendsList()
+				local broker = BFL:GetModule("Broker")
+				if broker then broker:ScheduleObservedTooltipRefresh() end
+			end,
+			tooltipTitle = L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME,
+			tooltipDesc = L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC,
+		})
+		titleNameRow.BFL_FriendRowSection = "identity"
+		table.insert(allFrames, titleNameRow)
 	end
 
 	-- Row 2b: Multi-Account Badge

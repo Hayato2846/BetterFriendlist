@@ -4384,6 +4384,8 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		characterName = ""
 	end
 	local rawAccountName = friend.accountName
+	local titleAccountName = not isStreamerMode and not forSorting
+		and self.settingsCache.showTitleFriendAccountName == true and BFL.GetTitleFriendAccountName(friend)
 	local rawTitleCustomName = friend.titleCustomName
 	local friendLevel = friend.friendLevel
 	if BFL:IsSecret(friendLevel) then friendLevel = nil end
@@ -4420,6 +4422,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		and cacheEntry.note == note
 		and cacheEntry.rawName == rawName
 		and cacheEntry.rawAccountName == rawAccountName
+		and cacheEntry.titleAccountName == titleAccountName
 		and cacheEntry.rawBattleTag == rawBattleTag
 		and cacheEntry.rawTitleCustomName == rawTitleCustomName
 		and cacheEntry.friendLevel == friendLevel
@@ -4443,7 +4446,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 	local titleCustomName = not BFL:IsSecret(rawTitleCustomName)
 		and type(rawTitleCustomName) == "string" and rawTitleCustomName ~= "" and rawTitleCustomName or nil
 	local titleCharacterName
-	if not forSorting and friend.type == "bnet" and characterName ~= ""
+	if not titleAccountName and not forSorting and friend.type == "bnet" and characterName ~= ""
 		and BFL.IsTitleFriend and BFL.IsTitleFriend(friend)
 	then
 		titleCharacterName = characterName
@@ -4479,7 +4482,9 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		else
 			-- DISPLAY MODE: Follow Blizzard's BNet_GetBNetAccountName pattern
 			-- accountName is a kString. If nil/empty, fall back to short BattleTag.
-			if titleCustomName then
+			if titleAccountName then
+				name = titleAccountName
+			elseif titleCustomName then
 				name = titleCustomName
 			elseif titleCharacterName then
 				-- Title identity is the character, not the potentially encoded account label.
@@ -4704,6 +4709,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		rawName = rawName,
 		rawBattleTag = rawBattleTag,
 		rawAccountName = rawAccountName,
+		titleAccountName = titleAccountName,
 		rawTitleCustomName = rawTitleCustomName,
 		friendLevel = friendLevel,
 		timerunningSeasonID = timerunningSeasonID,
@@ -5013,6 +5019,7 @@ function FriendsList:UpdateSettingsCache()
 	self.settingsCache.infoFormatString = DB:GetInfoFormatString()
 	self.settingsCache.infoDisabled = DB:IsInfoDisabled()
 	self.settingsCache.showRealmName = DB:Get("showRealmName", false)
+	self.settingsCache.showTitleFriendAccountName = DB:Get("showTitleFriendAccountName", false)
 	self.settingsCache.compactMode = DB:Get("compactMode", false)
 
 	-- Force layout rebuild if row height-affecting settings changed

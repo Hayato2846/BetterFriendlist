@@ -184,6 +184,24 @@ friend.accountName, friend.titleCustomName = game.characterName, "Raid buddy"
 show()
 equal(nameOccurrences(), 1, "The requested Title tooltip keeps just the character, even with a custom alias")
 friend.titleCustomName = nil
+do
+	local forever, hasSecrets = BFL.IsForever, BFL.HasSecretValues
+	BFL.IsForever, BFL.HasSecretValues = true, false
+	friend.accountName = "Original Character"
+	env.BetterFriendlistDB.showTitleFriendAccountName = true
+	show()
+	equal(header.text, "Original Character", "The native Title tooltip shows the opted-in account header")
+	check(header:IsShown() and name:IsShown() and nameOccurrences() == 1, "The active character has a separate line under the account")
+	proxy:OnEnter()
+	equal(header.text, "Original Character", "The native Forever proxy keeps the opted-in header on refresh")
+	friend.accountName = secret
+	show()
+	check(not header:IsShown() and nameOccurrences() == 1, "A secret account name leaves the native tooltip compact")
+	env.BetterFriendlistDB.showTitleFriendAccountName = false
+	friend.accountName = game.characterName
+	BFL.IsForever, BFL.HasSecretValues = forever, hasSecrets
+	show()
+end
 env.BetterFriendlistDB.colorClassNames = false
 show()
 check(not name.text:find("|c", 1, true), "Disabled class coloring remains disabled")
@@ -305,6 +323,7 @@ check(header:IsShown() and name:IsShown(), "Clients without Title friend capabil
 -- tooltip renderer and Blizzard's native line-measurement helper.
 env.GetCurrentRegion = function() return 3 end
 BFL.L.KC_TITLE, BFL.L.KC_MANUAL, BFL.L.KC_MORE = "Known characters", "%s (manual)", "%d more known characters"
+execute(read(repo, "Utils/FriendNotes.lua"), "FriendNotes")
 local known = execute(read(repo, "Modules/KnownCharacters.lua"), "KnownCharacters")
 known:SetSetting("enabled", true)
 known:SetSetting("maxTooltipCharacters", 2)
@@ -380,6 +399,18 @@ check(content:find("|Ttestpack:15|t", 1, true) and content:find("Lvl 7", 1, true
 check(content:find("Raid note", 1, true) and content:find("DPS, Healer, Tank", 1, true)
 	and content:find("Running keys", 1, true) and content:find("Diablo IV", 1, true)
 	and content:find("Known-Home", 1, true), "Modern includes contact details, other active accounts and known characters")
+local forever, friendLevel, friendLevels = BFL.IsForever, friend.friendLevel, env.Enum.BattleNetFriendLevel
+env.Enum.BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 }
+BFL.IsForever, friend.friendLevel = true, env.Enum.BattleNetFriendLevel.Title
+env.BetterFriendlistDB.showTitleFriendAccountName = true
+friend.accountName = "Original Character"
+show()
+equal(modern.lines[1].text, "Original Character", "Modern shows the opted-in account name in the header")
+check(modernText():find(game.characterName, 1, true), "Modern still shows the separately active character")
+env.BetterFriendlistDB.showTitleFriendAccountName = false
+show()
+check(modern.lines[1].text:find(game.characterName, 1, true), "Turning off the option restores Modern's compact character header")
+env.BetterFriendlistDB.showTitleFriendAccountName = true
 BFL.StreamerMode = { IsActive = function() return true end }
 friend.accountName, friend.name = "Private Real ID", "Private Real ID"
 show()
@@ -398,6 +429,9 @@ check(not modernText():find("Private Real ID", 1, true), "A missing character ca
 game.characterName, friend.characterName = activeCharacterName, activeCharacterName
 friend.accountName, friend.name = "Shared tag", nil
 BFL.StreamerMode = nil
+env.BetterFriendlistDB.showTitleFriendAccountName = nil
+BFL.IsForever, friend.friendLevel = forever, friendLevel
+env.Enum.BattleNetFriendLevel = friendLevels
 
 do
 	local file = io.open(sourceRoot .. "/Interface/AddOns/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")

@@ -722,6 +722,44 @@ for _, modern in ipairs({ false, true }) do
 end
 for _, modern in ipairs({ false, true }) do
 	local account = title()
+	account.accountName = "Original Friend"
+	local context = setup({ account }, { modern = modern })
+	local bfl, db, list = context.BFL, context.BFL.modules.DB, context.list
+	function bfl:GetSafeAccountName(name, tag)
+		return not self:IsSecret(name) and name or tag or "Unknown"
+	end
+	list:UpdateFriendsList()
+	local friend = list.friendsList[1]
+	local brokerName = LoadBroker(context, "\nreturn GetFriendDisplayName")
+	local function plainBrokerName()
+		return (brokerName(friend):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+	end
+	local function setOption(active)
+		db:Set("showTitleFriendAccountName", active)
+		context.env.BetterFriendlistDB.showTitleFriendAccountName = active
+		list:InvalidateSettingsCache()
+		list:UpdateSettingsCache()
+	end
+	equal(list:GetDisplayName(friend), "Ada Lovelace", "Title Friends keep their compact default")
+	equal(plainBrokerName(), "Ada Lovelace", "The Broker keeps its compact default")
+	setOption(true)
+	equal(list:GetDisplayName(friend), "Original Friend (Ada Lovelace)", "Toggling on invalidates the title name cache")
+	equal(list:GetTableNameText(friend, true), "Original Friend", "Table Name uses the account when Character has its own column")
+	equal(list:GetTableCharacterText(friend), "Ada Lovelace", "Table Character keeps the active character")
+	equal(plainBrokerName(), "Original Friend (Ada Lovelace)", "The Broker uses the normal Battle.net name format")
+	bfl.StreamerMode = { IsActive = function() return true end }
+	check(not list:GetDisplayName(friend):find("Original Friend", 1, true), "Streamer Mode masks the opted-in name in the list")
+	check(not brokerName(friend):find("Original Friend", 1, true), "Streamer Mode masks the opted-in name in the Broker")
+	bfl.StreamerMode = nil
+	friend.accountName = protectedAccount
+	equal(list:GetDisplayName(friend), "Ada Lovelace", "A secret account name falls back to the compact list title")
+	equal(plainBrokerName(), "Ada Lovelace", "A secret account name falls back to the compact Broker title")
+	friend.accountName = account.accountName
+	setOption(false)
+	equal(list:GetDisplayName(friend), "Ada Lovelace", "Toggling off restores the compact title")
+end
+for _, modern in ipairs({ false, true }) do
+	local account = title()
 	local context = setup({ account }, { modern = modern, showFactionIcons = true })
 	local seasonIcon = "|TTimerunningIcon:12:12|t"
 	context.env.TimerunningUtil = { AddSmallIcon = function(name) return seasonIcon .. name end }
@@ -1392,6 +1430,89 @@ for _, classic in ipairs({ false, true }) do
 	local entries = context.BFL.modules.KnownCharacters:GetEntries(context.list.friendsList[1])
 	equal(#entries, 1, "The actual Retail/Classic collection path passes its native account snapshot to KnownCharacters")
 	equal(entries[1].source, "observed", "Production collection stores an observed, not guessed, association")
+end
+do
+	local account = title()
+	account.isFriend, account.note = true, ""
+	local context = setup({ account }, {
+		knownCharacters = { enabled = true, observeBattleNet = true, maxTooltipCharacters = 3, contacts = {} },
+	})
+	local BFL, env, list = context.BFL, context.env, context.list
+	env.C_BattleNet.AreTitleFriendsEnabled = function() return true end
+	env.BetterFriendlistDB.titleFriendNotes = { enabled = true, notes = {}, originals = {}, backups = {}, active = {} }
+	context.execute(read("Modules/Database.lua"), "Database")
+	context.execute(read("Modules/TitleFriendNotes.lua"), "TitleFriendNotes")
+	local known, db, notes = BFL.KnownCharacters, BFL.DB, BFL.FriendNotes
+	local token = "ABCD2345"
+	local marker = notes.AppendTitleGroupToken("", token)
+	local groupKey = "t:forever:18:3:" .. token
+	local function scan()
+		list:UpdateFriendsList()
+		return list.friendsList[1]
+	end
+	local function history(friend)
+		return known:GetEntries(friend)
+	end
+	local row = scan()
+	equal(#history(row), 0, "A session ID without a verified Title marker stores no observation")
+	check(known:AddManual(row, "Old Manual"), "An unlinked Title Friend still supports manual links")
+	check(known:SetMain(row, "Old Manual"), "An existing manual Title group can hold a selected main")
+	account.note = marker
+	local alt = game(true)
+	alt.characterName, alt.gameAccountID = "Alt Lovelace", 321
+	env.C_BattleNet.GetFriendNumGameAccounts = function() return 2 end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(_, k)
+		return k == 1 and account.gameAccountInfo or alt
+	end
+	row = scan()
+	equal(db:GetVerifiedTitleFriendToken("bnet_42", false, true), token, "Known Characters shares the roster's verified group token")
+	equal(#history(row), 3, "The focused and indexed characters share a history with existing manual links")
+	check(history(row)[1].isMain and history(row)[1].source == "manual", "Migrating a manual Title group retains its main and source")
+	check(env.BetterFriendlistDB.knownCharacters.contacts[groupKey], "The saved history is keyed by scope and token")
+	account.bnetAccountID, account.gameAccountInfo = 77, game(false)
+	account.gameAccountInfo.characterName = nil
+	db:InvalidateTitleFriendGroupKeys()
+	known:Sanitize(known:GetStore(false))
+	row = scan()
+	equal(#history(row), 3, "Saved Title history survives a new session ID and an offline row without a character name")
+	equal(#history({ type = "bnet", accountInfo = account }), 3, "The broker can read verified Title history through its account snapshot")
+
+	account.gameAccountInfo = game(true)
+	account.gameAccountInfo.characterName = "Third Lovelace"
+	account.appearOffline = true
+	row = scan()
+	equal(#history(row), 3, "Appearing offline never records the current Title character")
+	account.appearOffline = false
+	known:SetSetting("observeBattleNet", false)
+	row = scan()
+	equal(#history(row), 3, "Disabling observation leaves saved Title history available")
+	known:SetSetting("observeBattleNet", true)
+	row = scan()
+	equal(#history(row), 4, "A later character is added to the same verified contact")
+	equal(#known:GetTooltipEntries(row), 3, "The tooltip shows the other known characters without repeating the current one")
+	local matchingCharacter = { type = "wow", name = "Alt Lovelace" }
+	equal(#history(matchingCharacter), 4, "Exact reverse lookup still finds manually linked and observed Title history")
+
+	local duplicate = title(99)
+	duplicate.note, duplicate.isFriend = marker, true
+	context.accounts[2] = duplicate
+	db:RefreshTitleFriendGroupKeys(context.accounts)
+	equal(#history(row), 0, "A duplicated marker cannot resolve a saved Title history")
+	equal(#history(matchingCharacter), 0, "A duplicated marker cannot reveal Title history through a reverse match")
+	check(not known:BeginIndexedObservation(account, 1), "A duplicated marker cannot authorize indexed observation")
+	known:ObserveAccount(account)
+	context.accounts[2] = nil
+	db:RefreshTitleFriendGroupKeys(context.accounts)
+	equal(#history(row), 4, "Title history is visible again after the marker verifies")
+
+	local complete = known:BeginIndexedObservation(account, 1)
+	check(complete, "A verified Title Friend opens an indexed observation batch")
+	account.note = notes.AppendTitleGroupToken("", "BCDE2345")
+	check(not complete({ alt }), "A changed Title marker invalidates the batch even when its session ID is unchanged")
+	account.note = marker
+	known:ClearContact(row)
+	row = scan()
+	equal(#history(row), 0, "Forgetting a Title contact blocks future sightings")
 end
 -- These are the same fixture situations used by the settings comparisons.
 for _, classic in ipairs({ false, true }) do

@@ -1165,6 +1165,7 @@ local function CreateAdvancedTooltip(gameTooltip)
 
 	local friends = {}
 	local private = BFL.StreamerMode and BFL.StreamerMode:IsActive()
+	local showTitleFriendAccountName = not private and BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
 
 	if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
 		local numBNetTotal, numBNetOnline = BNGetNumFriends()
@@ -1276,7 +1277,8 @@ local function CreateAdvancedTooltip(gameTooltip)
 				end
 
 				local info = friend.info
-				local name = private and GetFriendDisplayName(friend) or info.name or "Unknown"
+				local showTitleAccount = showTitleFriendAccountName and BFL.GetTitleFriendAccountName(friend)
+				local name = (private or showTitleAccount) and GetFriendDisplayName(friend) or info.name or "Unknown"
 				local level = info.level or "??"
 				local className = info.className or "UNKNOWN"
 				local zone = info.area or "Unknown"
@@ -1410,8 +1412,10 @@ GetFriendDisplayName = function(friend)
 		else
 			local alias = friend.titleCustomName
 			if BFL:IsSecret(alias) or type(alias) ~= "string" or alias == "" then alias = nil end
-			name = alias or BFL:GetSafeAccountName(friend.accountName, friend.battleTag)
-			if characterName ~= "" and BFL.IsTitleFriend(friend) then
+			local titleAccountName = BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
+				and BFL.GetTitleFriendAccountName(friend)
+			name = titleAccountName or alias or BFL:GetSafeAccountName(friend.accountName, friend.battleTag)
+			if not titleAccountName and characterName ~= "" and BFL.IsTitleFriend(friend) then
 				format = BFL.GetTitleFriendNameFormat(format, characterName, alias, nickname, battletag)
 			end
 		end

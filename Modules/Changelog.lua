@@ -74,6 +74,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.6]        - 2026-12-18
+
+Keep track of the characters your Title Friends play in WoW Forever.
+
+### WoW Forever
+
+#### Added
+- **Known Characters** - Turn on Observe friends' characters to remember WoW characters you see your Title Friends play, as well as those of your Battle.net friends. Title Friends need a working BetterFriendlist friend link.
+- **Title Friends** - Turn on Show Title Friend account names to display the name you originally added, using the same display format as Battle.net friends. The option starts off.
+
 ## [3.2.5]        - 2026-12-16
 
 This update improves compatibility with WoW's Social and Guild shortcuts.
@@ -289,15 +299,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 
 #### Added
 - **My Ruleset Only** - This quick filter shows online friends playing on your own Forever ruleset.
-
----
-
-## [3.1.6]        - 2026-11-21
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Battle.net Party Invites** - The invite button works when WoW provides realm information without a numeric realm ID.
 
 ---
 

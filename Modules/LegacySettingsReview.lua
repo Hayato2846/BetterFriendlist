@@ -10,7 +10,13 @@ local function IsRouteVisible(route)
 	return ui and ui:IsTableActive() or false
 end
 
+local foreverText = {
+	KC_AUTO = "KC_AUTO_FOREVER",
+	KC_AUTO_DESC = "KC_AUTO_FOREVER_DESC",
+}
+
 local function Text(key)
+	key = BFL.IsForever and foreverText[key] or key
 	return L[key] or key
 end
 
@@ -30,6 +36,7 @@ local function Normalize(value)
 end
 
 local function OptionalText(key)
+	key = BFL.IsForever and foreverText[key] or key
 	return BFL_LOCALE[key] or BFL_LOCALE_ENUS[key]
 end
 
@@ -1939,6 +1946,13 @@ function Review:RenderComparisonLane(lane, guide, db, value, width, top)
 	local friends = BuildFriends(renderer, guide.group ~= nil or guide.filterEditor ~= nil, filterExample, guide.tags)
 	if filterExample then PrepareFilterSamples(friends) end
 	local data = { friends[guide.friend or 1] }
+	if guide.titleFriend then
+		local friend = data[1].friend
+		local friendLevels = Enum and Enum.BattleNetFriendLevel
+		friend.friendLevel = friendLevels and friendLevels.Title
+		friend.accountName = friends[2].friend.characterName
+		friend.battleTag, friend.gameAccounts, friend.numGameAccounts = nil, nil, 1
+	end
 	if guide.tagGroups then
 		data = BuildTagGroupComparison(renderer, friends[guide.friend or 2], tags, renderer.settingsSampleTagSettings)
 	elseif guide.filterEditor then
@@ -3578,7 +3592,8 @@ function Review:ShowResults(query)
 							or key == "BROKER_SETTINGS_RULESET_COLOR"
 						local realm = key == "SETTINGS_SHOW_REALM_NAME" or key == "BROKER_COLUMN_REALM"
 							or key == "BROKER_SETTINGS_REALM_COLOR"
-						local wrongClient = (ruleset and not BFL.IsForever) or (realm and BFL.IsForever)
+						local foreverOnly = ruleset or key == "SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME"
+						local wrongClient = (foreverOnly and not BFL.IsForever) or (realm and BFL.IsForever)
 						local hiddenFormatColor = (key == "SETTINGS_FORMAT_COLOR_FIELD" or key == "SETTINGS_FORMAT_FIELD_COLOR")
 							and not customFormatSections[section]
 						local hiddenClassIconStyle = key == "TABLE_CLASS_ICON_STYLE" and not hasClassIconChoices

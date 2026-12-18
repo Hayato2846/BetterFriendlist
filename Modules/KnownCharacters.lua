@@ -6,6 +6,7 @@ local TEXT_DETAILS = { "className", "raceName", "factionName", "zone" }
 local RULESET_KEYS = { RULESET_TYPE_NORMAL = true, RULESET_TYPE_PVP = true, RULESET_TYPE_RP = true, RULESET_TYPE_RPPVP = true }
 local searchNames = setmetatable({}, { __mode = "k" })
 local visibleTooltips = setmetatable({}, { __mode = "k" })
+local titleSubjects = setmetatable({}, { __mode = "k" })
 
 local function Secret(value) return BFL.IsSecret and BFL:IsSecret(value) end
 local function SafeTable(value)
@@ -72,6 +73,39 @@ local function BattleTag(value)
 	if Secret(value) or type(value) ~= "string" or #value > 128 or value:find("[|%c:]") then return nil end
 	return value:match("^[^#%s]+#%d+$") and value:lower() or nil
 end
+
+local function AccountOwner(account, scope, note)
+	if BFL.IsForever and BFL.IsTitleFriend and BFL.IsTitleFriend(account) then
+		local notes = BFL.FriendNotes
+		local uid = notes.GetTitleFriendUID(account)
+		local text, marker = notes.SplitTitleGroupNote(note)
+		local db = uid and marker and note == notes.AppendTitleGroupToken(text, marker) and BFL:GetModule("DB")
+		-- The roster scan already verifies uniqueness. Also match this snapshot
+		-- so an old row or reused account ID cannot claim another contact.
+		if db and db:GetVerifiedTitleFriendToken(uid, false, true) == marker then
+			return "t:" .. scope .. ":" .. marker
+		end
+		return nil
+	end
+	local tag = BattleTag(account.battleTag)
+	if tag then return "b:" .. scope .. ":" .. tag end
+end
+
+local function NativeAccount(friend)
+	local account = friend.accountInfo
+	if SafeTable(account) then return account, account.note end
+	local note = friend.rawNote
+	if not Secret(note) and note == nil then note = friend.note end
+	return friend, note
+end
+
+local function IsTitleOwner(owner)
+	return owner and owner:sub(1, 2) == "t:"
+end
+
+local function TitleOwnerMarker(owner)
+	return owner:match("([^:]+)$")
+end
 local function Name(value, realm)
 	value = Text(value)
 	if not value then return nil end
@@ -100,13 +134,25 @@ local function DisplayedCharacter(friend)
 end
 local function ValidOwner(owner)
 	if Secret(owner) or type(owner) ~= "string" or #owner > 256 then return false end
-	local kind, family, project, region, identity = owner:match("^([bp]):([a-z]+):(%d+):(%d+):(.+)$")
+	local kind, family, project, region, identity = owner:match("^([bpt]):([a-z]+):(%d+):(%d+):(.+)$")
 	if (family ~= "wow" and family ~= "forever") or not Number(tonumber(project)) or not Number(tonumber(region)) then return false end
 	if kind == "b" then return BattleTag(identity) == identity end
+	if kind == "t" then return family == "forever" and BFL.FriendNotes.IsTitleFriendToken(identity) end
 	local name = Text(identity)
 	return name ~= nil and CharacterKey(name) == identity
 end
-local function Subject(owner, anchor)
+local function Subject(owner, anchor, friend, titleUID)
+	if IsTitleOwner(owner) then
+		local account = NativeAccount(friend)
+		local subject = {
+			bnetAccountID = titleUID and tonumber(titleUID:match("^bnet_(%d+)$")) or Number(account.bnetAccountID),
+			friendLevel = Enum.BattleNetFriendLevel.Title,
+			note = BFL.FriendNotes.AppendTitleGroupToken("", TitleOwnerMarker(owner)),
+			characterName = anchor,
+		}
+		titleSubjects[subject] = owner
+		return subject
+	end
 	if owner and owner:sub(1, 2) == "b:" then
 		return { battleTag = BattleTag(owner:match("^b:[a-z]+:%d+:%d+:(.+)$")) }
 	end
@@ -234,14 +280,48 @@ function Known:ResolveIdentity(friend)
 	if not SafeTable(friend) or Secret(friend._isMock) or friend._isMock then return nil end
 	local scope = Scope()
 	if not scope then return nil end
-	local tag = BattleTag(friend.battleTag)
 	local game = SafeTable(friend.gameAccountInfo) and friend.gameAccountInfo or nil
 	local name = Name(friend.characterName, friend.realmName)
 	if not name and not Secret(friend.type) and friend.type == "wow" then name = Name(friend.name, friend.realmName) end
 	if not name and game then name = Name(game.characterName, game.realmName) end
-	if tag then return "b:" .. scope .. ":" .. tag, name, scope end
+	local owner
+	if BFL.IsForever then
+		local account, note = NativeAccount(friend)
+		owner = AccountOwner(account, scope, note)
+	else
+		owner = AccountOwner(friend, scope)
+	end
+	local expected = titleSubjects[friend]
+	if expected and owner ~= expected then return nil end
+	if owner then return owner, name, scope end
 	if name then return "p:" .. scope .. ":" .. CharacterKey(name), name, scope end
 	return nil
+end
+
+local function AdoptLegacyTitleContact(self, owner, scope, name)
+	if not IsTitleOwner(owner) or not name then return end
+	local store = self:GetStore(false)
+	local legacyKey = "p:" .. scope .. ":" .. CharacterKey(name)
+	local legacy = store.contacts[legacyKey]
+	if not SafeGroup(legacy) then return end
+	local group = store.contacts[owner]
+	if SafeGroup(group) then
+		if group.blocked then return end
+		local total = Count(group.characters)
+		for key in pairs(legacy.characters) do
+			if not group.characters[key] then total = total + 1 end
+		end
+		if total > MAX_CHARACTERS then return end
+		for _, character in pairs(legacy.characters) do
+			self:Put(owner, character.name, character.source, character.lastSeen, character)
+		end
+		group.main = group.main or legacy.main
+		group.blocked = legacy.blocked
+	else
+		store.contacts[owner] = legacy
+	end
+	store.contacts[legacyKey] = nil
+	InvalidateSearch()
 end
 
 function Known:FindOwner(friend)
@@ -249,20 +329,27 @@ function Known:FindOwner(friend)
 	if not owner then return nil end
 	local store = self:GetStore(false)
 	if not store then return owner, name, scope end
-	if SafeGroup(store.contacts[owner]) or owner:sub(1, 2) == "b:" or not name then return owner, name, scope end
-	local match, scanned = nil, 0
+	if IsTitleOwner(owner) then AdoptLegacyTitleContact(self, owner, scope, name) end
+	if SafeGroup(store.contacts[owner]) or owner:sub(1, 2) ~= "p:" or not name then return owner, name, scope end
+	local match, titleUID, scanned = nil, nil, 0
+	local isWoWCharacter = not Secret(friend.type) and friend.type == "wow"
 	for key, group in pairs(store.contacts) do
 		scanned = scanned + 1; if scanned > MAX_CONTACTS then break end
 		if not Secret(key) and type(key) == "string" and key:sub(3, #scope + 3) == scope .. ":" and SafeGroup(group) then
 			local entry = group.characters[CharacterKey(name)]
 			local recordedName = SafeTable(entry) and Text(entry.name)
 			if recordedName and CharacterKey(recordedName) == CharacterKey(name) then
-				if match then return nil end -- Ambiguous associations never reveal a guessed account.
-				match = key
+				local titleMatch = IsTitleOwner(key)
+				local db = titleMatch and isWoWCharacter and BFL:GetModule("DB")
+				local uid = db and db:FindVerifiedTitleFriendUID(TitleOwnerMarker(key))
+				if not titleMatch or uid then
+					if match then return nil end -- Ambiguous associations never reveal a guessed account.
+					match, titleUID = key, uid
+				end
 			end
 		end
 	end
-	return match or owner, name, scope
+	return match or owner, name, scope, titleUID
 end
 
 function Known:EnsureGroup(owner)
@@ -313,28 +400,28 @@ function Known:AddManual(friend, value)
 	return true
 end
 
-local function ReadVisibleBattleTag(account)
-	if not SafeTable(account) or Secret(account._isMock) or account._isMock then return nil end
-	if Secret(account.isFriend) or account.isFriend == false or Secret(account.appearOffline) or account.appearOffline == true then return nil end
-	return BattleTag(account.battleTag)
+local function IsVisibleAccount(account)
+	return SafeTable(account) and not Secret(account._isMock) and not account._isMock
+		and not Secret(account.isFriend) and account.isFriend ~= false
+		and not Secret(account.appearOffline) and account.appearOffline ~= true
 end
 
 local function ObservationOwner(self, account)
-	if not self:CanUse() then return nil end
+	if not self:CanUse() or not IsVisibleAccount(account) then return nil end
 	local store = self:GetStore(false)
 	if Secret(store.observeBattleNet) or store.observeBattleNet ~= true then return nil end
-	local tag = ReadVisibleBattleTag(account)
-	if not tag then return nil end
 	local scope, project, region = Scope()
 	if not scope then return nil end
-	local owner = "b:" .. scope .. ":" .. tag
+	local owner = AccountOwner(account, scope, account.note)
+	if not owner then return nil end
+	if IsTitleOwner(owner) and account.isFriend ~= true then return nil end
 	local group = store.contacts[owner]
 	if SafeTable(group) and (Secret(group.blocked) or group.blocked == true) then return nil end
-	return owner, tag, project, region
+	return owner, scope, project, region
 end
 
 local function ObserveAccount(self, account, indexedGames)
-	local owner, _, project, region = ObservationOwner(self, account)
+	local owner, scope, project, region = ObservationOwner(self, account)
 	if not owner then return end
 	local stamp
 	if type(GetServerTime) == "function" then
@@ -351,6 +438,11 @@ local function ObserveAccount(self, account, indexedGames)
 		then return end
 		local name = Name(game.characterName, game.realmName)
 		if not name then return end
+		if IsTitleOwner(owner) then
+			AdoptLegacyTitleContact(self, owner, scope, name)
+			local group = self:GetStore(false).contacts[owner]
+			if SafeGroup(group) and group.blocked then return end
+		end
 		local rulesetKey, area
 		if BFL.IsForever and BFL.GetWoWAccountLocation then
 			local _, kind, _, presenceArea, key = BFL.GetWoWAccountLocation(game)
@@ -371,15 +463,17 @@ function Known:ObserveAccount(account)
 	ObserveAccount(self, account)
 end
 
--- Primary data is bound to the BattleTag in one snapshot. Indexed rows require
--- the same readable BattleTag and session ID at both ends of a synchronous batch.
+-- Primary data and identity come from the same snapshot. Indexed rows require
+-- the same verified owner and session ID at both ends of a synchronous batch.
 function Known:BeginIndexedObservation(account, friendIndex)
-	local _, tag = ObservationOwner(self, account)
-	local id = tag and Number(account.bnetAccountID)
+	local owner, scope = ObservationOwner(self, account)
+	local id = owner and Number(account.bnetAccountID)
 	if not id or not Number(friendIndex) or type(BFL.GetBNetFriendInfo) ~= "function" then return nil end
 	local function Matches()
 		local ok, snapshot = pcall(BFL.GetBNetFriendInfo, friendIndex)
-		return ok and ReadVisibleBattleTag(snapshot) == tag and Number(snapshot.bnetAccountID) == id
+		return ok and IsVisibleAccount(snapshot) and Number(snapshot.bnetAccountID) == id
+			and (not IsTitleOwner(owner) or snapshot.isFriend == true)
+			and AccountOwner(snapshot, scope, snapshot.note) == owner
 	end
 	if not Matches() then return nil end
 	return function(games)
@@ -394,8 +488,11 @@ function Known:GetSearchNames(friend)
 	local store = self:GetStore(false)
 	if not next(store.contacts) then return nil end
 	-- Search returns the owning contact. Reverse matches are for detail views.
-	local owner = self:ResolveIdentity(friend)
+	local owner, name, scope = self:ResolveIdentity(friend)
 	local group = owner and store.contacts[owner]
+	if not SafeGroup(group) and IsTitleOwner(owner) and name then
+		group = store.contacts["p:" .. scope .. ":" .. CharacterKey(name)]
+	end
 	if not SafeGroup(group) then return nil end
 	local names = searchNames[group]
 	if names then return names end
@@ -474,8 +571,9 @@ function Known:ClearContact(friend)
 	if not self:CanUse() then return end
 	local owner = self:FindOwner(friend)
 	local store = self:GetStore(false)
-	if owner and store and (owner:sub(1, 2) ~= "b:" or self:EnsureGroup(owner)) then
-		store.contacts[owner] = owner:sub(1, 2) == "b:" and { blocked = true, characters = {} } or nil
+	local observes = owner and owner:sub(1, 2) ~= "p:"
+	if owner and store and (not observes or self:EnsureGroup(owner)) then
+		store.contacts[owner] = observes and { blocked = true, characters = {} } or nil
 		InvalidateSearch()
 	end
 	self:HideSurfaces()
@@ -498,7 +596,8 @@ function Known:GetTooltipEntries(friend, tooltip)
 	if self:CanUse() and SafeTable(friend) and not Secret(friend.type) and friend.type == "bnet"
 		and SafeTable(friend.knownCharacterPrimary) then
 		local version = BFL.KnownCharactersSearchVersion
-		self:ObserveAccount({ battleTag = friend.battleTag, gameAccountInfo = friend.knownCharacterPrimary,
+		self:ObserveAccount({ battleTag = friend.battleTag, friendLevel = friend.friendLevel,
+			bnetAccountID = friend.bnetAccountID, note = friend.rawNote, gameAccountInfo = friend.knownCharacterPrimary,
 			appearOffline = friend.knownCharacterAppearOffline, isFriend = friend.knownCharacterIsFriend, _isMock = friend._isMock })
 		if version ~= BFL.KnownCharactersSearchVersion then RefreshActiveSearch() end
 	end
@@ -613,8 +712,8 @@ function Known:ShowDialog(friend, clearAll)
 		self.dialog = frame
 	end
 	-- Capture only safe identities, never a recycled row or an account index.
-	local owner, anchor = self:FindOwner(friend)
-	frame.friend = Subject(owner, anchor)
+	local owner, anchor, _, titleUID = self:FindOwner(friend)
+	frame.friend = Subject(owner, anchor, friend, titleUID)
 	frame.clearAll = clearAll == true
 	frame.prompt:SetText(clearAll and BFL.L.KC_CLEAR_CONFIRM or BFL.L.KC_PROMPT)
 	frame.error:SetText(""); frame.editBox:SetText("")
@@ -628,10 +727,12 @@ end
 function Known:PopulateMenu(root, friend)
 	if not self:CanUse() or not self:FindOwner(friend) or not root or not root.CreateButton then return false end
 	-- Own menus only; the caller deliberately excludes native Blizzard menus.
-	local owner, anchor = self:FindOwner(friend)
-	local subject = Subject(owner, anchor)
+	local owner, anchor, _, titleUID = self:FindOwner(friend)
+	local subject = Subject(owner, anchor, friend, titleUID)
 	root:CreateButton(BFL.L.KC_TITLE, function()
 		if not self:CanUse() or InCombat() then return end
+		local currentOwner = self:FindOwner(subject)
+		if not currentOwner then return end
 		if not self.menuOwner then
 			self.menuOwner = CreateFrame("Frame", nil, UIParent)
 			self.menuOwner:SetSize(1, 1)
@@ -655,13 +756,14 @@ function Known:PopulateMenu(root, friend)
 		end
 		items[#items + 1] = { text = BFL.L.KC_CLEAR_CONTACT, destructive = true, func = function() self:ClearContact(subject) end }
 		local store = self:GetStore(false)
-		local group = store and store.contacts[owner]
+		local group = store and store.contacts[currentOwner]
 		if SafeGroup(group) and not Secret(group.blocked) and group.blocked == true
 			and not Secret(store.observeBattleNet) and store.observeBattleNet == true
 		then
 			items[#items + 1] = { text = BFL.L.KC_RESUME, func = function()
 				if self:CanUse() then
-					local current = self:GetStore(false).contacts[owner]
+					local currentOwner = self:FindOwner(subject)
+					local current = currentOwner and self:GetStore(false).contacts[currentOwner]
 					if SafeGroup(current) then current.blocked = false end
 				end
 			end }
@@ -675,7 +777,8 @@ function Known:RegisterLegacyControls(parent, components, frames)
 	local store = self:GetStore(false)
 	table.insert(frames, components:CreateSpacer(parent))
 	table.insert(frames, components:CreateHeader(parent, BFL.L.KC_TITLE, "KC_TITLE"))
-	for _, info in ipairs({ { "enabled", "KC_ENABLE", "KC_DESC" }, { "observeBattleNet", "KC_AUTO", "KC_AUTO_DESC" } }) do
+	local observationKey = BFL.IsForever and "KC_AUTO_FOREVER" or "KC_AUTO"
+	for _, info in ipairs({ { "enabled", "KC_ENABLE", "KC_DESC" }, { "observeBattleNet", observationKey, observationKey .. "_DESC" } }) do
 		local key = info[1]
 		table.insert(frames, components:CreateCheckbox(parent, {
 			label = BFL.L[info[2]], tooltipTitle = BFL.L[info[2]], tooltipDesc = BFL.L[info[3]],

@@ -3763,6 +3763,16 @@ function Compat.IsTitleFriend(accountInfo)
 	return titleLevel ~= nil and accountInfo.friendLevel == titleLevel
 end
 
+function Compat.GetTitleFriendAccountName(friend)
+	if not BFL.IsForever or type(friend) ~= "table"
+		or (issecrettable and issecrettable(friend)) or not Compat.IsTitleFriend(friend) then return nil end
+	local name = friend.accountName
+	if not BFL:IsSecret(name) and type(name) == "string" and name:find("%S")
+		and name ~= "???" and name ~= "Unknown" and name ~= UNKNOWN then
+		return name
+	end
+end
+
 function Compat.GetTitleFriendNameFormat(format, characterName, alias, nickname, battleTag)
 	if alias then
 		if Compat.AreRegionalUniqueNamesEnabled() then
@@ -4542,6 +4552,7 @@ BFL.SendBattleTagFriendInviteByID = Compat.SendBattleTagFriendInviteByID
 BFL.AreTitleFriendCustomNamesEnabled = Compat.AreTitleFriendCustomNamesEnabled
 BFL.IsTitleFriend = Compat.IsTitleFriend
 BFL.GetTitleFriendNameFormat = Compat.GetTitleFriendNameFormat
+BFL.GetTitleFriendAccountName = Compat.GetTitleFriendAccountName
 BFL.IsOfflineTitleFriend = Compat.IsOfflineTitleFriend
 BFL.GetCustomTitleFriendName = Compat.GetCustomTitleFriendName
 BFL.SetCustomTitleFriendName = Compat.SetCustomTitleFriendName
