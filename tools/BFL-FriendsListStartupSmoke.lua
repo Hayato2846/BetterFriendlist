@@ -856,6 +856,69 @@ equal(missing.paints(), 0, "Missing account records do not publish a partial sna
 missing.accounts[2] = normal("Other#1234")
 missing.list:UpdateFriendsList()
 equal(visibleCount(missing), 2, "Missing account records recover once available")
+
+for _, missingIndex in ipairs({ 1, 17 }) do
+	local accounts = {}
+	for index = 1, 33 do
+		accounts[index] = normal("Friend" .. index .. "#1234")
+		accounts[index].bnetAccountID = index
+	end
+	local missingAccount = accounts[missingIndex]
+	accounts[missingIndex] = nil
+	local context = setup(accounts, { count = 33, modern = missingIndex == 17 })
+	local list = context.list
+	local groupKeyRefreshes = 0
+	context.BFL.modules.DB.RefreshTitleFriendGroupKeys = function(_, roster)
+		equal(roster[missingIndex], missingAccount, "Group keys only receive a complete Battle.net roster")
+		groupKeyRefreshes = groupKeyRefreshes + 1
+	end
+
+	local function runRetries()
+		for _ = 1, 3 do
+			local timer = list.scheduledRefreshTimer
+			check(timer and timer.delay == 0.2, "An incomplete roster schedules a short retry")
+			timer.callback()
+		end
+		equal(list.scheduledRefreshTimer, nil, "The roster stops scheduling retries at the limit")
+	end
+
+	list:UpdateFriendsList()
+	equal(context.paints(), 0, "Startup waits for a temporarily missing account")
+	runRetries()
+	equal(visibleCount(context), 32, "A persistent gap still shows all 32 available friends")
+	equal(list.bnetFriendsByIndex[missingIndex], nil, "The missing index has no friend row")
+	equal(list.bnetFriendsByIndex[33].bnetAccountID, 33, "The final friend retains its original Blizzard index")
+	equal(list.bnetFriendTagSnapshotComplete, false, "A partial roster cannot establish complete tag data")
+	equal(groupKeyRefreshes, 0, "A partial roster cannot refresh verified group keys")
+
+	local getAccount = context.env.C_BattleNet.GetFriendAccountInfo
+	context.env.C_BattleNet.GetFriendAccountInfo = function() return nil end
+	list:UpdateFriendsList()
+	equal(visibleCount(context), 32, "Losing all records preserves the available roster")
+	context.env.C_BattleNet.GetFriendAccountInfo = getAccount
+
+	accounts[33].note = "New note"
+	context.events.BN_FRIEND_INFO_CHANGED(33)
+	list.updateTimer.callback()
+	equal(list.bnetFriendsByIndex[33].rawNote, "New note", "Available friends still refresh during the gap")
+
+	accounts[missingIndex] = missingAccount
+	context.events.BN_FRIEND_INFO_CHANGED(missingIndex)
+	list.updateTimer.callback()
+	equal(visibleCount(context), 33, "The friend-list event restores the missing row")
+	equal(list.bnetIncompleteRetryAttempts, 0, "A complete roster resets the retry budget")
+	equal(groupKeyRefreshes, 1, "Group keys refresh once the whole roster is available")
+	check(list.bnetFriendTagSnapshotComplete, "A complete roster restores the tag snapshot")
+
+	local completeTagMasks = list.bnetFriendTagMasksByAccount
+	accounts[missingIndex] = nil
+	list:UpdateFriendsList()
+	runRetries()
+	equal(visibleCount(context), 33, "The last complete roster survives a later persistent gap")
+	equal(list.bnetFriendTagMasksByAccount, completeTagMasks, "The complete tag data is preserved")
+	equal(groupKeyRefreshes, 1, "A later gap cannot rebuild verified group keys")
+end
+
 local nilTag = title()
 nilTag.battleTag = nil
 local nilTagContext = setup({ nilTag })

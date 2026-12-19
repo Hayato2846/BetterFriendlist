@@ -5627,13 +5627,20 @@ function FriendsList:MarkNeedsRenderOnShow()
 	return true
 end
 
-function FriendsList:DeferIncompleteBNetData(ignoreVisibility)
+function FriendsList:DeferIncompleteBNetData(ignoreVisibility, canPublishIncompleteRoster)
+	local attempts = self.bnetIncompleteRetryAttempts or 0
+	local canRetry = attempts < 3
+	if canPublishIncompleteRoster and not canRetry then
+		return false
+	end
+
 	needsRenderOnShow = true
 	isUpdatingFriendsList = false
-	self.bnetIncompleteRetryAttempts = (self.bnetIncompleteRetryAttempts or 0) + 1
-	if self.bnetIncompleteRetryAttempts <= 3 then
+	self.bnetIncompleteRetryAttempts = attempts + 1
+	if canRetry then
 		self:ScheduleRefresh("bnet-data-incomplete", 0.2, ignoreVisibility)
 	end
+	return true
 end
 
 local function CanRunChunkedFriendsListUpdate()
@@ -5871,6 +5878,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		and C_BattleNet.GetFriendAccountInfo
 		and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled())
 		or nil
+	local bnetRosterIncomplete = false
 	-- Classic safeguard: BNGetNumFriends may not exist
 	if bnetFriends and BNGetNumFriends then
 		local numBNetTotal, numBNetOnline, numBNetFavorite = BNGetNumFriends()
@@ -5890,68 +5898,63 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		local titleFriendCustomNamesEnabled = BFL.AreTitleFriendCustomNamesEnabled
 			and BFL.AreTitleFriendCustomNamesEnabled()
 
-		-- Wait for the first account's identity after login/reload. Normal BNet
-		-- friends need their BattleTag for saved groups; Title friends use an
-		-- account ID and must not wait for a BattleTag they never expose.
-		if not self.bnetDataReady then
-			if numBNetTotal == 0 then
-				-- After login/reload, BNGetNumFriends() may temporarily return 0
-				-- even when the user has BNet friends (server data still loading).
-				-- Don't trust zero immediately - schedule a fallback timer.
-				-- If still 0 after 1s, user truly has no BNet friends.
-				if not self.bnetZeroFallbackTimer then
-					self.bnetZeroFallbackTimer = C_Timer.NewTimer(1.0, function()
-						self.bnetZeroFallbackTimer = nil
-						if not self.bnetDataReady then
-							self.bnetDataReady = true
-							self:UpdateFriendsList()
-						end
-					end)
-				end
-				-- Defer render until BNet data actually loads or fallback fires
-				isUpdatingFriendsList = false
-				return
-			else
-				local firstInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(1)
-				if IsBNetFriendIdentityReady(firstInfo) then
-					self.bnetDataReady = true
-					-- Cancel zero fallback timer if it was pending from a previous call
-					if self.bnetZeroFallbackTimer then
-						self.bnetZeroFallbackTimer:Cancel()
-						self.bnetZeroFallbackTimer = nil
+		-- The count can briefly be zero while Battle.net data loads at login.
+		if not self.bnetDataReady and numBNetTotal == 0 then
+			if not self.bnetZeroFallbackTimer then
+				self.bnetZeroFallbackTimer = C_Timer.NewTimer(1.0, function()
+					self.bnetZeroFallbackTimer = nil
+					if not self.bnetDataReady then
+						self.bnetDataReady = true
+						self:UpdateFriendsList()
 					end
-				else
-					-- Data not ready yet - keep the last complete list and retry briefly.
-					self:DeferIncompleteBNetData(ignoreVisibility)
-					return
-				end
+				end)
 			end
+			isUpdatingFriendsList = false
+			return
 		end
 
-		-- Preserve the last complete snapshot if the API temporarily omits one account.
-		-- Event bursts can expose a short interval where the reported count is newer
-		-- than individual account records.
+		-- Keep the last complete roster during a gap. On startup, show the
+		-- available rows after the retries, keeping their original API indices.
+		local hasCompleteRoster = #self.friendsList > 0 and not self.bnetRosterIncomplete
 		local bnetAccountInfos = {}
 		for i = 1, numBNetTotal do
 			local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
 			if not accountInfo then
-				self:DeferIncompleteBNetData(ignoreVisibility)
-				return
+				if self:DeferIncompleteBNetData(ignoreVisibility, not hasCompleteRoster) then
+					return
+				end
+				bnetRosterIncomplete = true
+			elseif not self.bnetDataReady then
+				if not IsBNetFriendIdentityReady(accountInfo) then
+					self:DeferIncompleteBNetData(ignoreVisibility)
+					return
+				end
+				self.bnetDataReady = true
+				if self.bnetZeroFallbackTimer then
+					self.bnetZeroFallbackTimer:Cancel()
+					self.bnetZeroFallbackTimer = nil
+				end
 			end
 			bnetAccountInfos[i] = accountInfo
 			YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
 		end
-		self.bnetIncompleteRetryAttempts = 0
-		local DB = GetDB()
-		if DB and DB.RefreshTitleFriendGroupKeys then DB:RefreshTitleFriendGroupKeys(bnetAccountInfos) end
-		local previousFriendTagMasks = self.bnetFriendTagMasksByAccount
-		local nextFriendTagMasks = self.nextBNetFriendTagMasksByAccount
-		if not nextFriendTagMasks then
-			nextFriendTagMasks = {}
+		if bnetRosterIncomplete then
+			if not next(bnetAccountInfos) then
+				self:DeferIncompleteBNetData(ignoreVisibility)
+				return
+			end
 		else
+			self.bnetIncompleteRetryAttempts = 0
+			local DB = GetDB()
+			if DB and DB.RefreshTitleFriendGroupKeys then DB:RefreshTitleFriendGroupKeys(bnetAccountInfos) end
+		end
+		local previousFriendTagMasks = self.bnetFriendTagMasksByAccount
+		local nextFriendTagMasks
+		if not bnetRosterIncomplete then
+			nextFriendTagMasks = self.nextBNetFriendTagMasksByAccount or {}
 			wipe(nextFriendTagMasks)
 		end
-		local friendTagSnapshotComplete = true
+		local friendTagSnapshotComplete = not bnetRosterIncomplete
 		local FriendTags = friendTagsEnabled and BFL:GetModule("FriendTags") or nil
 		local KnownCharacters = BFL:GetModule("KnownCharacters")
 
@@ -6017,8 +6020,10 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 					or not friendTagSnapshotKeyUsable
 				then
 					friendTagSnapshotComplete = false
-				else
+			else
+				if nextFriendTagMasks then
 					nextFriendTagMasks[friendTagSnapshotKey] = friendTagMask
+				end
 					local previousMask = previousFriendTagMasks and previousFriendTagMasks[friendTagSnapshotKey]
 					friendTagAssignmentChanged = friendTagsEnabled
 						and previousMask ~= nil
@@ -6229,8 +6234,10 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 			YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
 		end
 
-		self.bnetFriendTagMasksByAccount = nextFriendTagMasks
-		self.nextBNetFriendTagMasksByAccount = previousFriendTagMasks or {}
+		if nextFriendTagMasks then
+			self.bnetFriendTagMasksByAccount = nextFriendTagMasks
+			self.nextBNetFriendTagMasksByAccount = previousFriendTagMasks or {}
+		end
 		self.bnetFriendTagSnapshotComplete = friendTagSnapshotComplete
 	end
 
@@ -6432,6 +6439,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 		self.chunkedBNetIndexBuffer = self.bnetFriendsByIndex
 	end
 	self.bnetFriendsByIndex = bnetFriendsByIndex
+	self.bnetRosterIncomplete = bnetRosterIncomplete
 	self:ApplyFilters()
 	self:ApplySort()
 	if isChunkedUpdate then

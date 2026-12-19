@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.7]        - 2026-12-19
+
+### All WoW Versions
+
+#### Fixed
+
+- **Friends** - Fixed a bug that could leave your whole friends list empty if Battle.net couldn't load one friend. Your other friends now show up after a short wait.
+
 ## [3.2.6]        - 2026-12-18
 
 Keep track of the characters your Title Friends play in WoW Forever.
@@ -214,24 +222,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 #### Fixed
 - **Title Friend Groups** - Fixed a bug that could leave you stuck with the "link isn't ready" message when trying to put a Title Friend in a group.
 - **Title Friend Notes** - You can edit short notes you already had on Title Friends without reloading.
-
----
-
-## [3.1.7]        - 2026-11-22
-
-### All WoW Versions
-
-#### Improved
-- **Ruleset Search** - Find Forever friends by ruleset using names such as RP, Roleplay, RP-PvP, or Roleplay PvP. Searching for PvP also finds friends on RP-PvP.
-- **Quick Filters** - WoW Forever Only is now called Forever Only.
-
-#### Fixed
-- **Forever Ruleset Display** - Battle.net friends show Normal, PvP, RP, or RP-PvP when their game status identifies the ruleset, including when realm information is unavailable. The ruleset also appears for additional game accounts. Unfamiliar ruleset labels are shown as supplied by Battle.net.
-
-### WoW Forever
-
-#### Added
-- **My Ruleset Only** - This quick filter shows online friends playing on your own Forever ruleset.
 
 ---
 
