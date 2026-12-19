@@ -2,10 +2,14 @@ $ErrorActionPreference = 'Stop'
 
 Write-Host '[BFL] Git status'
 & git status --short --branch
+if ($LASTEXITCODE -ne 0) { throw "Git status failed with exit code $LASTEXITCODE." }
 
 Write-Host ''
 Write-Host '[BFL] Whitespace check'
 & git diff --check
+if ($LASTEXITCODE -ne 0) { throw 'Whitespace check failed in the working tree.' }
+& git diff --cached --check
+if ($LASTEXITCODE -ne 0) { throw 'Whitespace check failed in the index.' }
 
 Write-Host ''
 Write-Host '[BFL] Compatibility guard'
@@ -25,6 +29,7 @@ $compatAllowedPathPatterns = @(
 
 $compatViolations = @()
 $luaFiles = & git ls-files '*.lua' | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+if ($LASTEXITCODE -ne 0) { throw 'Failed to enumerate tracked Lua files.' }
 
 Write-Host ''
 Write-Host '[BFL] Blizzard global ownership guard'
@@ -149,8 +154,12 @@ Write-Host '[OK] Classic-loaded XML has no direct atlas dependencies.'
 
 Write-Host ''
 Write-Host '[BFL] Project pre-commit check'
-python Utils/pre-commit-check.py 2>&1 |
-    Select-String -Pattern '\[ERROR\]|\[OK\]|\[WARN\] WARN|All checks'
+$checkerOutput = @(& python Utils/pre-commit-check.py 2>&1)
+if ($LASTEXITCODE -ne 0) {
+    $checkerOutput | ForEach-Object { Write-Host $_ }
+    throw "Project pre-commit check failed with exit code $LASTEXITCODE."
+}
+$checkerOutput | Select-String -Pattern '\[ERROR\]|\[OK\]|\[WARN\] WARN|All checks'
 
 Write-Host ''
 Write-Host '[BFL] Release package metadata'
@@ -213,7 +222,7 @@ function Test-PackageIgnoreMatch {
 }
 
 $requiredIgnores = @(
-    '.git', '.github', '.gitignore', '.pkgmeta', '.vscode', '.codex-worktrees',
+    '.git', '.github', '.gitignore', '.pkgmeta', '.agents', '.codex', '.rtk', '.vscode', '.codex-worktrees',
     '.ai-context', 'docs', 'memory-bank', 'old_version', 'plans', 'predecessor',
     'reference', 'tools', '*.md', '*.ps1', '*.py', '*.txt', '*.zip', '*.log',
     '*.bak', '*.lua.bak'
@@ -244,10 +253,11 @@ if ($pkgmetaText -notmatch '(?m)^move-folders:\s*$' -or $pkgmetaText -notmatch $
 }
 
 $trackedFiles = & git ls-files
+if ($LASTEXITCODE -ne 0) { throw 'Failed to enumerate tracked package files.' }
 $internalFiles = @(
     foreach ($file in $trackedFiles) {
         $normalizedFile = ($file -replace '\\', '/')
-        if ($normalizedFile -match '^(\.github/|\.vscode/|\.codex-worktrees/|\.ai-context/|docs/|memory-bank/|old_version/|plans/|predecessor/|reference/|tools/|TestData/|BetterFriendlist_DevTools/|Utils/QA\.lua$|Modules/(?:TestSuite|FriendLevelDiagnostics)\.lua$)' -or
+        if ($normalizedFile -match '^(\.github/|\.agents/|\.codex/|\.rtk/|\.vscode/|\.codex-worktrees/|\.ai-context/|docs/|memory-bank/|old_version/|plans/|predecessor/|reference/|tools/|TestData/|BetterFriendlist_DevTools/|Utils/QA\.lua$|Modules/(?:TestSuite|FriendLevelDiagnostics)\.lua$)' -or
             $normalizedFile -match '\.(md|ps1|py|txt|zip|log|bak)$' -or
             $normalizedFile -match '\.lua\.bak$' -or
             $normalizedFile -in @('.gitignore', '.pkgmeta')) {

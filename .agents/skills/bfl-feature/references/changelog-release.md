@@ -15,7 +15,7 @@ For example, "Pick Table under Interface Style to put Friends and Recent Allies 
 
 ## Promotion and publication
 
-- Do not promote `[DRAFT]` or increment either TOC version until release work is explicitly requested. At promotion use `## [X.Y.Z]        - YYYY-MM-DD` with the current local date, update both TOCs, preserve retained published text and the existing history limit, then run `tools/BFL-PackageCheck.ps1` to sync `Modules/Changelog.lua`.
+- Align every owned TOC at [development start](development.md). Keep `[DRAFT]` undated until explicit release work. At promotion verify the approved version against all owned TOCs without an additional bump. Use `## [X.Y.Z]        - YYYY-MM-DD` with the current local date, preserve retained published text and the existing history limit, then run `tools/BFL-PackageCheck.ps1` to sync the in-game changelog.
 - Before publishing, read the complete version entry line by line, including old and final bullets, and inspect the synchronized in-game changelog. Every command must be player-facing; the same entry reaches packages and Discord.
 - Changelog edits, promotion, commits, merges, and local deployment do not themselves authorize publication, issue comments, or issue closure. Follow the active `AGENTS.md` authorization and release-tag rules. Never use auto-closing issue keywords; reference issues as `(#42)`, `(see #42)`, or `(ref #42)`.
 - Follow `docs/DEPLOYMENT_TESTING.md#release-candidate-flow`, including correction procedures. Use only `tools/BFL-CreateReleaseTag.ps1 -Version X.Y.Z`, adding `-Push` only for explicitly requested publication. Require full localization, translation freshness, and Lua locale-switching smoke before tag creation; do not bypass or move the gate to CI.

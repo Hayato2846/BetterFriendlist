@@ -17,6 +17,8 @@ Run in the active worktree and deploy its complete deployable state, rather than
 - Allow sufficient command time. Program Files writes can require sandbox escalation. For locks/permissions failures, report the actual blocker; if a watcher holds the folder, reopen VSCode on the repo/worktree rather than the deployment folder. Do not ask the maintainer to run a VSCode task instead of executing authorized commands.
 - Verify runtime files and `Modules/Changelog.lua` in targets. Markdown such as `CHANGELOG.md` is excluded. Keep release packages free of internal/workflow files; follow `.pkgmeta` exclusions.
 
-For exact release ZIP installs use `tools/BFL-InstallRelease.ps1 -Client retail -Zip <absolute-release-zip>`. For migrations, release candidates, or old profiles, use `tools/BFL-SavedVariables.ps1` to back up/restore the affected SavedVariables as appropriate; preserve the user's data. Read the relevant `docs/DEPLOYMENT_TESTING.md` section when this workflow or command options are needed.
+Before attributing a test result to a checkout, use `tools/BFL-Deploy.ps1 -Verify -Client retail -Json` with the actual client. Compare the recorded source and payload fingerprint. A recorded deployment may have been replaced. Missing or partial evidence cannot identify the tested build. Keep the history outside addon folders.
+
+For exact release ZIP installs use `tools/BFL-InstallRelease.ps1 -Client retail -Zip <absolute-release-zip>`. For migrations, release candidates, or old profiles, use `tools/BFL-SavedVariables.ps1` to back up/restore the affected SavedVariables as appropriate. Preserve the user's data. Read the relevant `docs/DEPLOYMENT_TESTING.md` section when needed.
 
 The maintainer performs live clicks, invites, friend requests, and whispers. Provide the real entry point, affected client/build, and relevant combat/chat-lockdown/beta state. Analyze supplied logs and distinguish simulated checks from live results.

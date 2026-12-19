@@ -3,7 +3,9 @@
 ## Workspace and scope
 
 - Work in `C:\Users\hofer\Documents\BFL\repos\BetterFriendlist` or the intended worktree, never a deployment folder. Before coding/workflow changes run `git rev-parse --show-toplevel` and `git status --short --branch`.
-- One branch/worktree per feature, issue, or parallel chat. For checkout setup, follow [worktree setup](.agents/skills/bfl-feature/references/worktree.md): check attachments, use Codex creation, confirm returned path/branch. Preserve requested names; issue names start `issue-NNN-` in the worktree and branch feature part. Keep `codex/*` local. Preserve unrelated changes and recheck overlapping diffs.
+- Use [development start](.agents/skills/bfl-feature/references/development.md) for a new addon change. Determine its version, find the intended checkout or prepare and attach a new one, then align owned TOCs and open `[DRAFT]`. Continue existing work in place. Tooling, analysis and documentation alone need no version bump.
+- One worktree per feature, issue or parallel chat unless the maintainer requests shared work. Follow [worktree setup](.agents/skills/bfl-feature/references/worktree.md). Keep `codex/*` local. Preserve unrelated changes and recheck overlapping diffs.
+- Start substantial, parallel or resumed work with `tools/BFL-Context.ps1 -Files <affected paths>`. Inspect `-Json` for detailed overlaps or history. Resolve conflicts against current files and verify installed builds with `tools/BFL-Deploy.ps1 -Verify -Client <client> -Json` before relying on them.
 - GitHub writes require explicit instructions; issue/PR implementation alone does not authorize comments, reactions, metadata or state changes. Use the connector for current remote facts; read the issue/PR body, state and relevant discussion before planning its edits.
 - The maintainer performs live WoW tests. Never use Computer Use, desktop automation or remote input for BFL, or request test contacts/account access. Prepare builds, exact live steps, and analyze supplied results.
 
@@ -12,7 +14,7 @@
 - The addon name is BetterFriendlist, one word with this capitalization. Use that spelling in UI text, translations, changelogs, documentation, and responses.
 - Logic in `Modules/`, helpers in `Utils/`, data in `Data/`; keep UI wiring thin.
 - No emojis in project files. Commits use `{type}: {description} ({context})` with existing BFL types.
-- Assess Retail and every supported Classic flavor for user-visible fixes/features; resolve affected regressions in the same task. Forever is Mainline-family. Verify changed native API/event/template contracts against relevant local sources. Prefer `BFL.Is*`, `BFL.Has*`, `BFL.Compat` over raw version checks.
+- Assess Retail, Forever (Mainline family) and every supported Classic flavor for user-visible fixes/features. Resolve affected regressions in the same task. Use [local source lookup](tools/BFL-WowUI.ps1) and the affected WoW skills for changed native contracts. Check loaded Blizzard usage and prefer `BFL.Is*`, `BFL.Has*`, `BFL.Compat` over raw version checks.
 - Load `betterfriendlist` for runtime work, `bfl-feature` for implementation/releases/deployment, and `bfl-settings` for the unified Settings or editors matching its behavior. Load relevant conditional references before their work, especially visual edits and changelog/releases.
 - New strings and changed `enUS` values need real translations in all 10 non-English locales in the same change. Preserve printf placeholders, WoW markup, links and escaped newlines. Require `tools/BFL-LocalizationCheck.ps1 -Mode Changed -BaseRef <branch-base>`. Allowlist only justified exact locale/key or locale/value exceptions for product names, client keys or established UI terms; no substring/whole-locale exceptions.
 - Keep Perfy instrumentation out of normal source; inspect cleanup with `tools/BFL-PerfyCleanup.ps1`, never `git restore .`.
@@ -29,18 +31,22 @@ Run applicable checks directly. Reuse successful results only for the same relev
 | User-facing locale keys/values | Localization check above, in addition to runtime checks |
 | Visual layout/themes/fonts/scrolling | Visual reference: before/after simulator captures and image review |
 | Implemented runtime features/fixes for QA | Fresh `CleanCopy`; deployment reference defines clients/exceptions |
-| PR readiness, explicit QA, release-near, broad/risky or substantial runtime handoff | `tools/BFL-ReadyForQA.ps1`; `-DeployClient retail`/`all` only when needed |
+| PR readiness, explicit QA, release-near, broad/risky or substantial runtime handoff | `tools/BFL-ReadyForQA.ps1 -Compact` runs full QA and logs details. Use `-DeployClient retail`/`all` only when needed. |
 
 Use `tools/BFL-ReviewCheck.ps1` for focused diagnostics when full QA is unwarranted. Keep `.pkgmeta` excluding internal files (`.agents`, docs, tools, logs, backups, workspace metadata). Report blocked checks/deploys with exact command/reason; distinguish static/simulator evidence from live in-game, taint and controller results.
 
+For substantial or risky changes and release candidates, request an [independent review](.agents/skills/bfl-feature/references/workflows.md#independent-review) of the actual diff before handoff or integration. Include untracked files. Respect the user's delegation preferences.
+
 ## Releases
 
-- Keep upcoming notes under `[DRAFT]`; follow the changelog/release reference. No test/debug/recovery commands in public notes.
+- A development version authorizes no release. Keep notes under `[DRAFT]` until authorized promotion. Follow the changelog/release reference. No test/debug/recovery commands in public notes.
 - Never create/push release tags with raw Git. Use `tools/BFL-CreateReleaseTag.ps1 -Version X.Y.Z`; `-Push` only for explicitly requested publication. Full localization, translation-freshness and Lua locale-switching smoke must pass before a tag exists; never bypass/weaken these gates or move them to CI.
 - Corrections retain the authorized version; tag replacement or a different version needs explicit authorization. Follow the release reference and `docs/DEPLOYMENT_TESTING.md#release-candidate-flow`, including integration and per-destination verification.
 
 ## Context efficiency
 
+- Use Caveman Lite for concise technical updates in the user's language. Preserve exact commands, decisive errors and uncertainty. Write normal project prose in files and external messages.
+- For feature design, fixes and reviews, select the [matching workflow](.agents/skills/bfl-feature/references/workflows.md) when Superpowers or Caveman is available. BFL rules own worktrees, validation, handoff and release authorization. Keep routine planning in chat.
 - Start with specific symbols/scoped `rg` and bounded excerpts; expand to necessary callers/contracts. Avoid whole-file/log/locale/tool-catalog dumps when focused output suffices.
 - Reuse current instructions/findings/checks; re-read after relevant edits, drift or lost context. Preserve unresolved risks across compaction. Load docs by task, not as a startup bundle.
 - Batch independent reads/checks; summarize success and retain full failure diagnostics. Never truncate evidence needed for diagnosis.

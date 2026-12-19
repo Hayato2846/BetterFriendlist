@@ -6,6 +6,8 @@ For the unified Settings and editors matching it, follow `bfl-settings` and [Set
 
 Define the target state and geometry to inspect. Use supplied screenshots/references; if a low-risk request lacks them, state a narrow visual assumption and proceed. For ambiguous substantial redesigns, clarify the direction with a small annotated plan or throwaway mockup when useful.
 
+Only explicitly approved, anonymized captures qualify as reusable design references. Store them outside the package under `<hub>/workflow/visual-references/<surface>/` with the approval date, client/build, theme, scenario, width, scale, PNG SHA-256 and approved details. Revisit when those assumptions change. Still capture the actual checkout for every visual change.
+
 ## Required captures
 
 1. Run `./tools/BFL-UISimCapture.ps1` from the active checkout before editing and after editing with the same fixture. Default: `/bfl preview friends_headers_i18n`. Select the changed surface with `-Profile`, e.g. `guild` or `friend_requests`.

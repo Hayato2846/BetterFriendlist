@@ -42,6 +42,8 @@ ignore:
   - .git
   - .github
   - .agents
+  - .codex
+  - .rtk
   - .gitignore
   - .pkgmeta
   - .codex-worktrees
