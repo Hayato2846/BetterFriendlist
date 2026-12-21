@@ -83,9 +83,10 @@ end
 local function ReadBrokers()
 	local db = BetterFriendlistDB
 	return {
+		layout = run.brokerLayout,
 		friendsEnabled = db and db.brokerEnabled == true or false,
 		guildEnabled = db and db.guildBrokerEnabled == true or false,
-		companionLoaded = C_AddOns.IsAddOnLoaded("BetterFriendlist_Brokers") == true,
+		companionLoaded = run.brokerLayout ~= "integrated" and C_AddOns.IsAddOnLoaded("BetterFriendlist_Brokers") == true,
 	}
 end
 
@@ -94,13 +95,28 @@ local function Finish()
 	measurement.status = measurement.invalid and "invalid" or "finished"
 	measurement.complete = true
 	BFLMemoryProbeExport = measurement
-	Say("Fertig. Bitte /reload, damit die Messdatei geschrieben wird.")
+	if measurement.invalid then
+		Say("Messung ungültig. " .. tostring(measurement.invalid) .. " Bitte /reload zum Speichern.")
+	else
+		Say("Fertig. Bitte /reload, damit die Messdatei geschrieben wird.")
+	end
 end
 
 local function StartupIndex(style, theme)
 	local brokers = ReadBrokers()
+	if brokers.layout then
+		local enabled = brokers.friendsEnabled or brokers.guildEnabled
+		local registered = brokers.layout == "integrated" or enabled
+		if brokers.companionLoaded ~= (brokers.layout == "companion" and enabled)
+			or (BetterFriendlist:GetModule("Broker") ~= nil) ~= registered
+			or (BetterFriendlist:GetModule("GuildBroker") ~= nil) ~= registered then
+			measurement.invalid = "Broker modules do not match the prepared layout and settings"
+			Finish()
+			return
+		end
+	end
 	local previous = measurement.brokers
-	if previous and (previous.friendsEnabled ~= brokers.friendsEnabled
+	if previous and (previous.layout ~= brokers.layout or previous.friendsEnabled ~= brokers.friendsEnabled
 		or previous.guildEnabled ~= brokers.guildEnabled or previous.companionLoaded ~= brokers.companionLoaded
 		or measurement.style ~= style or measurement.theme ~= theme) then
 		measurement.invalid = "Style, theme or broker setup changed between startup samples"
@@ -185,7 +201,7 @@ local function ReadRetained(phase)
 	local heapOK, luaKiB = pcall(collectgarbage, "count")
 	local refreshed = pcall(UpdateAddOnMemoryUsage)
 	local mainKiB = refreshed and AddOnKiB("BetterFriendlist")
-	local brokerKiB = refreshed and AddOnKiB("BetterFriendlist_Brokers")
+	local brokerKiB = refreshed and run.brokerLayout ~= "integrated" and AddOnKiB("BetterFriendlist_Brokers")
 	local mainActive, mainLoaded = C_AddOns.IsAddOnLoaded("BetterFriendlist")
 	return {
 		phase = phase, gc = collected, luaKiB = heapOK and luaKiB or nil,
@@ -207,6 +223,11 @@ local function StoreStartupRetained(index, samples)
 	local settled = samples[#samples]
 	if not (settled.gc and settled.mainLoaded and settled.mainKiB and settled.mainKiB > 0) then
 		measurement.invalid = "Could not read the BetterFriendlist footprint after garbage collection"
+		Finish()
+		return false
+	end
+	if measurement.brokers.companionLoaded and not (settled.brokerKiB and settled.brokerKiB > 0) then
+		measurement.invalid = "Could not read the loaded broker companion footprint after garbage collection"
 		Finish()
 		return false
 	end
@@ -237,6 +258,27 @@ local function CaptureStartupTiming(style, theme)
 	if startupCombined and not StoreStartupRetained(index, { ReadRetained("settled") }) then return end
 	if startupWindow then
 		local total, addOns = ReadMemory()
+		if run.familyCount then
+			local found = 0
+			for _ in pairs(addOns) do found = found + 1 end
+			if found ~= run.familyCount or (addOns.BetterFriendlist_Brokers ~= nil) ~= (run.brokerLayout == "companion") then
+				measurement.invalid = ("Expected %d BetterFriendlist folders with %s brokers, found %d"):format(
+					run.familyCount, run.brokerLayout, found)
+				Finish()
+				return
+			end
+		end
+		if run.lodComparison then
+			measurement.lodComparison = true
+			for name, info in pairs(addOns) do
+				if info.loaded and (name == "BetterFriendlist_DeferredViews" or name == "BetterFriendlist_Interactions"
+					or name == "BetterFriendlist_Settings" or name == "BetterFriendlist_Tools") then
+					measurement.invalid = "Unexpected addon at startup: " .. name
+					Finish()
+					return
+				end
+			end
+		end
 		measurement.samples[#measurement.samples + 1] = {
 			phase = "startup" .. index, kib = total, addOns = addOns, gc = true,
 		}

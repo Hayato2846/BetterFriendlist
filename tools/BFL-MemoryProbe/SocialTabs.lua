@@ -1,8 +1,9 @@
 local _, ns = ...
+local shared = ns.run.sharedTabs and "BetterFriendlist_SocialViews"
 local tabs = {
-	{ id = "recruit_a_friend", label = "Recruit A Friend", frame = "RecruitAFriendFrame", addon = "BetterFriendlist_RAFView" },
-	{ id = "raid", label = "Raid", frame = "RaidFrame", addon = "BetterFriendlist_RaidView" },
-	{ id = "quick_join", label = "Quick Join", frame = "QuickJoinFrame", addon = "BetterFriendlist_QuickJoinView" },
+	{ id = "recruit_a_friend", label = "Recruit A Friend", frame = "RecruitAFriendFrame", addon = shared or "BetterFriendlist_RAFView" },
+	{ id = "raid", label = "Raid", frame = "RaidFrame", addon = shared or "BetterFriendlist_RaidView" },
+	{ id = "quick_join", label = "Quick Join", frame = "QuickJoinFrame", addon = shared or "BetterFriendlist_QuickJoinView" },
 }
 
 function ns.BeginSocialTabs(run, finish, sample, say)
@@ -27,7 +28,7 @@ function ns.BeginSocialTabs(run, finish, sample, say)
 	local function CheckLoadState()
 		for _, tab in ipairs(tabs) do
 			local loaded = C_AddOns.IsAddOnLoaded(tab.addon) == true
-			if loaded ~= (expectedLoaded[tab.id] == true) then return tab.label end
+			if loaded ~= (expectedLoaded[tab.addon] == true) then return tab.label end
 		end
 	end
 
@@ -39,7 +40,15 @@ function ns.BeginSocialTabs(run, finish, sample, say)
 
 	local function OpenTab(index)
 		local tab = tabs[index]
-		if not tab then stop(); return end
+		if not tab then
+			if ns.run.lodComparison then
+				ui.IsFriendTabVisible, ui.IsFriendTabPopulatedOnly = oldVisible, oldPopulated
+				ns.BeginLodComparison(run, finish, sample, say)
+			else
+				stop()
+			end
+			return
+		end
 		if InCombatLockdown and InCombatLockdown() then
 			stop("Combat started during the social tab workload")
 			return
@@ -63,7 +72,7 @@ function ns.BeginSocialTabs(run, finish, sample, say)
 				stop(tab.label .. " did not render its selected pane")
 				return
 			end
-			if ns.run.socialTabsSeparated then expectedLoaded[tab.id] = true end
+			if shared or ns.run.socialTabsSeparated then expectedLoaded[tab.addon] = true end
 			local unexpected = CheckLoadState()
 			if unexpected then
 				stop("Unexpected load state for " .. unexpected .. " after selecting " .. tab.label)

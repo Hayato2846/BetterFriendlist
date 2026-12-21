@@ -159,3 +159,11 @@ function Actions.ResolveGameAccount(identity, gameID, guid)
 		if Matches(game) then return game end
 	end
 end
+
+function Actions.ResolveInvitableGameAccount(identity, gameID, guid)
+	local game = Actions.ResolveGameAccount(identity, gameID, guid)
+	if not game then return nil end
+	local reason = BFL.GetGameAccountRulesetInviteRestriction(game)
+	if reason then return nil, reason end
+	return game
+end

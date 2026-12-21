@@ -54,7 +54,7 @@ env._G = env
 local core = read(repo .. "/Core.lua")
 assert(load(between(core, "function BFL:IsPendingRaidRosterName(", "-- Get a safe"), "@Core.lua", "t", env))()
 local raidCode = read(repo .. "/Modules/RaidFrame.lua")
-local raidWindow = read(repo .. "/BetterFriendlist_RaidView/RaidWindow.lua")
+local raidWindow = read(repo .. "/BetterFriendlist_SocialViews/RaidWindow.lua")
 local code = between(raidCode, "local function IsPendingRaidRosterName(", "local function SafeSetFont(")
 	.. between(raidCode, "local function GetUnitRosterName(", "-- CONSTANTS")
 	.. between(raidCode, "local SORT_MODE_GROUP =", "-- Tab modes")

@@ -618,7 +618,7 @@ env.IsPendingRaidRosterName = function() return false end
 env.UnitIsGroupAssistant = function() return false end
 values.raidShortcuts = { promote = { button = "LeftButton", modifier = "CTRL" } }
 execute(between(read("Modules/RaidFrame.lua"), "local RAID_SHORTCUT_BUTTON_IDS =", "--- Apply configured shortcuts")
-	.. between(read("BetterFriendlist_RaidView/RaidWindow.lua"), "function RaidFrame:HandleShortcutClick(", "function RaidFrame:"),
+	.. between(read("BetterFriendlist_SocialViews/RaidWindow.lua"), "function RaidFrame:HandleShortcutClick(", "function RaidFrame:"),
 	"Raid shortcut click")
 local nativeAssistant = BFL.PromoteToAssistant
 BFL.PromoteToAssistant = function() return false end

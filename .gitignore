@@ -62,6 +62,7 @@ docs/
 *.html
 *.py
 !tools/BFL-MemoryReport.py
+!tools/BFL-GenerateTimeZones.py
 !Utils/pre-commit-check.py
 !tools/BFL-BuildForeverFeatureConcept.py
 !tools/bfl_smoke.py

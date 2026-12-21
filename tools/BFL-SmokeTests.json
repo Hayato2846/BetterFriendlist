@@ -74,6 +74,7 @@
     { "file": "BFL-SocialCompatibilitySmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-TitleFriendGroupsSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-TitleFriendTooltipSmoke.lua", "arguments": ["{repo}", "{live}"] },
+    { "file": "BFL-ToolsCompanionSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-WhoNativeRoutingSmoke.lua", "arguments": ["{repo}", "{forever}"] },
     { "file": "BFL-WhoOwnershipSmoke.lua", "arguments": ["{repo}", "{forever}"] },
     { "file": "BFL-WhoResultsSmoke.lua", "arguments": ["{repo}"] },

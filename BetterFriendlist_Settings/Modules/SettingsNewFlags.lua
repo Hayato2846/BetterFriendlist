@@ -38,6 +38,7 @@ Flags.definitions = {
 	["table.format"] = { route="table", key="TABLE_FORMAT", revision="3.2.0", column="custom" },
 	["table.sortfield"] = { route="table", key="TABLE_SORT_FIELD", revision="3.2.0", column="custom" },
 	friendFormatColors = { route="rows", key="SETTINGS_FORMAT_FIELD_COLOR", revision="3.1.9", customFormat=true },
+	showTitleFriendAccountName = { route="rows", key="SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME", revision="3.2.6", forever=true },
 	useLegacyFriendTooltip = { route="rows", key="SETTINGS_LEGACY_FRIEND_TOOLTIP", revision="3.2.0", available=function()
 		return BFL.CanUseModernFriendTooltip and BFL:CanUseModernFriendTooltip()
 	end },

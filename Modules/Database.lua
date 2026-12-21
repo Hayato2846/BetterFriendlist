@@ -125,6 +125,7 @@ local defaults = {
 	groupArrowAlign = "LEFT", -- Alignment of group header arrow: "LEFT", "CENTER", "RIGHT" (default: LEFT)
 	showFactionIcons = false, -- Show faction icons next to character names (default: OFF)
 	showRealmName = false, -- Show realm name for cross-realm friends (default: OFF)
+	showTitleFriendAccountName = false,
 	grayOtherFaction = false, -- Gray out friends from other faction (default: OFF)
 	grayOtherRuleset = false,
 	showMobileAsAFK = false, -- Show mobile friends with AFK status icon (default: OFF)
@@ -1297,9 +1298,10 @@ function DB:RefreshTitleFriendGroupKeys(accounts)
 	end
 end
 
-function DB:GetVerifiedTitleFriendToken(uid, fresh)
+function DB:GetVerifiedTitleFriendToken(uid, fresh, cachedOnly)
 	local notes = BFL.TitleFriendNotes
 	if not notes or not notes:IsEnabled() then return end
+	if cachedOnly and not titleGroupKeysReady then return end
 	if fresh or not titleGroupKeysReady then
 		local accounts = notes:ReadRoster()
 		if accounts then self:RefreshTitleFriendGroupKeys(accounts)
@@ -1307,6 +1309,14 @@ function DB:GetVerifiedTitleFriendToken(uid, fresh)
 	end
 	local row = titleTokens[uid]
 	if row then return row.token, row.text end
+end
+
+function DB:FindVerifiedTitleFriendUID(token)
+	local notes = BFL.TitleFriendNotes
+	if not titleGroupKeysReady or not notes or not notes:IsEnabled() then return end
+	for uid, row in pairs(titleTokens) do
+		if row.token == token then return uid end
+	end
 end
 
 function DB:GetStoredGroupNoteUID(key)

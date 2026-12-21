@@ -6,6 +6,7 @@ local L = BFL.L -- Localization table
 local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
 local EMPTY_TABLE = {}
 local ROSTER_REOPEN_SECONDS = 15
+local ROSTER_RESERVE_SECONDS = 2
 if table.freeze then
 	table.freeze(EMPTY_TABLE)
 end
@@ -1007,6 +1008,7 @@ local GAME_ACCOUNT_COMPARE_FIELDS = {
 	"playerGuid",
 	"regionID",
 	"isInCurrentRegion",
+	"hasCompatibleRuleSetForParty",
 	"timerunningSeasonID",
 	"guildName",
 	"inviteRestriction",
@@ -2201,12 +2203,8 @@ function FriendsList:GetGameAccountInviteRestriction(gameAccountInfo, playerFact
 		if not ok or (BFL.IsSecret and BFL:IsSecret(allowed)) then return INVITE_RESTRICTION_INFO end
 		if not allowed then return INVITE_RESTRICTION_GAME_MODE end
 	end
-	-- This is additive to native eligibility. A readable but unknown Ruleset
-	-- contributes no new restriction, including in the missing-project branch.
-	if BFL.GetForeverRulesetInviteRestriction then
-		local reason = BFL.GetForeverRulesetInviteRestriction(gameAccountInfo)
-		if reason then return BFL.INVITE_RESTRICTION_RULESET, reason end
-	end
+	local reason = BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo)
+	if reason then return BFL.INVITE_RESTRICTION_RULESET, reason end
 	return INVITE_RESTRICTION_NONE
 end
 
@@ -2261,11 +2259,11 @@ function FriendsList:BuildAccountDisplay(gameAccountInfo, friend)
 	local restriction = self:GetReadableInviteField(gameAccountInfo, "bflRestriction")
 		or self:GetReadableInviteField(gameAccountInfo, "inviteRestriction")
 	local restrictionNone = INVITE_RESTRICTION_NONE
-	local isInvitable
+	local isInvitable, restrictionText
 
 	local cachedInvitable = self:GetReadableInviteField(gameAccountInfo, "bflIsInvitable")
-	if live then
-		restriction = self:GetGameAccountInviteRestriction(gameAccountInfo)
+	if live or restriction == BFL.INVITE_RESTRICTION_RULESET then
+		restriction, restrictionText = self:GetGameAccountInviteRestriction(gameAccountInfo)
 		isInvitable = restriction == restrictionNone
 	elseif cachedInvitable ~= nil then
 		isInvitable = cachedInvitable
@@ -2278,19 +2276,14 @@ function FriendsList:BuildAccountDisplay(gameAccountInfo, friend)
 		if BFL.IsSecret and BFL:IsSecret(gameAccountInfo[key]) then
 			isInvitable = false
 			restriction = INVITE_RESTRICTION_INFO
+			restrictionText = nil
 		end
 	end
-	local restrictionText
-	if BFL.GetForeverRulesetInviteRestriction then
-		restrictionText = BFL.GetForeverRulesetInviteRestriction(gameAccountInfo)
+	if not live and (restriction == nil or restriction == restrictionNone) then
+		restrictionText = BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo)
 		if restrictionText then
 			restriction = BFL.INVITE_RESTRICTION_RULESET
 			isInvitable = false
-		elseif BFL.IsForever and restriction == BFL.INVITE_RESTRICTION_RULESET then
-			-- A prior Ruleset-only snapshot must recover when readable current
-			-- data no longer proves that mismatch. Keep all native restrictions.
-			restriction = self:GetGameAccountInviteRestriction(gameAccountInfo)
-			isInvitable = restriction == INVITE_RESTRICTION_NONE
 		end
 	end
 
@@ -2332,7 +2325,8 @@ function FriendsList:GetInviteAccountEntries(friend)
 	if self:IsReadableInviteRecord(friend.invitableAccounts) then
 		for _, account in ipairs(friend.invitableAccounts) do Add(account, false) end
 	end
-	if BFL.IsForever then
+	local restrictionTypes = BattleNetFriendPartyInviteRestrictionType
+	if BFL.IsForever or (restrictionTypes and restrictionTypes.IncompatibleRuleSet) then
 		if self:IsReadableInviteRecord(friend.gameAccounts) then
 			for _, account in ipairs(friend.gameAccounts) do Add(account, true) end
 		end
@@ -2382,6 +2376,7 @@ function FriendsList:IsOnlyOnlineMenuInviteAccount(bnetAccountID, gameAccountID)
 		and self:GetReadableInviteField(account, "isOnline") == true
 		and self:GetReadableInviteField(account, "wowProjectID") == WOW_PROJECT_ID
 		and BFL.HasBNetInviteRealmInfo(account)
+		and not BFL.GetGameAccountRulesetInviteRestriction(account)
 		and not BFL:IsSecret(guid) and (guid == nil or guid == "")
 end
 
@@ -2828,6 +2823,8 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		characterName = ""
 	end
 	local rawAccountName = friend.accountName
+	local titleAccountName = not isStreamerMode and not forSorting
+		and self.settingsCache.showTitleFriendAccountName == true and BFL.GetTitleFriendAccountName(friend)
 	local rawTitleCustomName = friend.titleCustomName
 	local friendLevel = friend.friendLevel
 	if BFL:IsSecret(friendLevel) then friendLevel = nil end
@@ -2869,6 +2866,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		and cacheEntry.note == note
 		and cacheEntry.rawName == rawName
 		and cacheEntry.rawAccountName == rawAccountName
+		and cacheEntry.titleAccountName == titleAccountName
 		and cacheEntry.rawBattleTag == rawBattleTag
 		and cacheEntry.rawTitleCustomName == rawTitleCustomName
 		and cacheEntry.friendLevel == friendLevel
@@ -2892,7 +2890,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 	local titleCustomName = not BFL:IsSecret(rawTitleCustomName)
 		and type(rawTitleCustomName) == "string" and rawTitleCustomName ~= "" and rawTitleCustomName or nil
 	local titleCharacterName
-	if not forSorting and friend.type == "bnet" and characterName ~= ""
+	if not titleAccountName and not forSorting and friend.type == "bnet" and characterName ~= ""
 		and BFL.IsTitleFriend and BFL.IsTitleFriend(friend)
 	then
 		titleCharacterName = characterName
@@ -2928,7 +2926,9 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 		else
 			-- DISPLAY MODE: Follow Blizzard's BNet_GetBNetAccountName pattern
 			-- accountName is a kString. If nil/empty, fall back to short BattleTag.
-			if titleCustomName then
+			if titleAccountName then
+				name = titleAccountName
+			elseif titleCustomName then
 				name = titleCustomName
 			elseif titleCharacterName then
 				-- Title identity is the character, not the potentially encoded account label.
@@ -3154,6 +3154,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride) -- PHASE
 			rawName = rawName,
 			rawBattleTag = rawBattleTag,
 			rawAccountName = rawAccountName,
+			titleAccountName = titleAccountName,
 			rawTitleCustomName = rawTitleCustomName,
 			friendLevel = friendLevel,
 			timerunningSeasonID = timerunningSeasonID,
@@ -3439,6 +3440,7 @@ function FriendsList:InitializeFriendsWindow(frame)
 		if not BFL.IsClassic or self:EnsureFriendsViewport(frame) then HookScript_OnFrameShow() end
 	end)
 	frame:HookScript("OnHide", function()
+		self:CancelRosterReserveRelease()
 		self:ReleaseInactiveRoster()
 		self:ScheduleIdlePresentationRelease(frame)
 		if self.ReleaseWindowPresentation then
@@ -3602,6 +3604,7 @@ function FriendsList:UpdateSettingsCache()
 	self.settingsCache.infoFormatString = DB:GetInfoFormatString()
 	self.settingsCache.infoDisabled = DB:IsInfoDisabled()
 	self.settingsCache.showRealmName = DB:Get("showRealmName", false)
+	self.settingsCache.showTitleFriendAccountName = DB:Get("showTitleFriendAccountName", false)
 	self.settingsCache.compactMode = DB:Get("compactMode", false)
 
 	-- Force layout rebuild if row height-affecting settings changed
@@ -3879,6 +3882,13 @@ function FriendsList:HasWoWFriendListGrown()
 	return not BFL:IsSecret(count) and type(count) == "number" and count > self.wowFriendCount
 end
 
+function FriendsList:CancelStatusUpdate()
+	if self.updateTimer then
+		self.updateTimer:Cancel()
+		self.updateTimer = nil
+	end
+end
+
 function FriendsList:OnFriendListUpdate(forceImmediate) -- Event Coalescing (Micro-Throttling)
 	self:InvalidateReopenRoster()
 	-- Batch ordinary friend status changes.
@@ -3900,10 +3910,7 @@ function FriendsList:OnFriendListUpdate(forceImmediate) -- Event Coalescing (Mic
 
 	-- Allow a forced refresh or immediate startup population while BattleTags are loading.
 	if forceImmediate == true or not self.bnetDataReady then
-		if self.updateTimer then
-			self.updateTimer:Cancel()
-			self.updateTimer = nil
-		end
+		self:CancelStatusUpdate()
 		self:CancelScheduledRefresh()
 		self:UpdateFriendsList()
 		return
@@ -3941,9 +3948,8 @@ function FriendsList:ScheduleRefresh(reason, delay, ignoreVisibility)
 	end
 	if not ignoreVisibility and self:DeferRosterRefreshForOtherView() then return end
 	local nextFrame = delay == 0
-	if nextFrame and not renderOnly and self.updateTimer then
-		self.updateTimer:Cancel()
-		self.updateTimer = nil
+	if nextFrame and not renderOnly then
+		self:CancelStatusUpdate()
 	end
 	self.scheduledRefreshIgnoreVisibility = self.scheduledRefreshIgnoreVisibility or ignoreVisibility == true
 	if self.scheduledRefreshTimer then
@@ -4309,13 +4315,20 @@ function FriendsList:MarkNeedsRenderOnShow()
 	return true
 end
 
-function FriendsList:DeferIncompleteBNetData(ignoreVisibility)
+function FriendsList:DeferIncompleteBNetData(ignoreVisibility, canPublishIncompleteRoster)
+	local attempts = self.bnetIncompleteRetryAttempts or 0
+	local canRetry = attempts < 3
+	if canPublishIncompleteRoster and not canRetry then
+		return false
+	end
+
 	needsRenderOnShow = true
 	isUpdatingFriendsList = false
-	self.bnetIncompleteRetryAttempts = (self.bnetIncompleteRetryAttempts or 0) + 1
-	if self.bnetIncompleteRetryAttempts <= 3 then
+	self.bnetIncompleteRetryAttempts = attempts + 1
+	if canRetry then
 		self:ScheduleRefresh("bnet-data-incomplete", 0.2, ignoreVisibility)
 	end
+	return true
 end
 
 local function CanRunChunkedFriendsListUpdate()
@@ -4328,7 +4341,16 @@ local function CanRunChunkedFriendsListUpdate()
 		and C_Timer.After
 end
 
+function FriendsList:CancelRosterReserveRelease()
+	local timer = self.rosterReserveTimer
+	if timer then
+		self.rosterReserveTimer = nil
+		timer:Cancel()
+	end
+end
+
 function FriendsList:DropRosterReserve()
+	self:CancelRosterReserveRelease()
 	local buffer = self.chunkedFriendsListBuffer
 	if not buffer or buffer == self.friendsList then return end
 
@@ -4338,6 +4360,40 @@ function FriendsList:DropRosterReserve()
 	if self.chunkedBNetIndexBuffer ~= self.bnetFriendsByIndex then
 		self.chunkedBNetIndexBuffer = nil
 	end
+
+	-- A replaced provider can still hold the previous contacts through its rows.
+	-- An in-place refresh can instead make this array the current display cache.
+	local rows = self.inactiveDisplayBuildList
+	if rows and rows ~= self.activeProviderDisplayList and rows ~= self.cachedDisplayList
+		and not (self.tableRenderedDisplay and self.tableRenderedDisplay.list == rows) then
+		self.inactiveDisplayBuildList = nil
+	end
+end
+
+function FriendsList:ScheduleRosterReserveRelease()
+	self:CancelRosterReserveRelease()
+	local buffer = self.chunkedFriendsListBuffer
+	if not buffer or buffer == self.friendsList or #buffer == 0 or self.settingsSample
+		or not (BetterFriendsFrame and BetterFriendsFrame:IsShown() and C_Timer and C_Timer.NewTimer) then
+		return
+	end
+
+	-- Keep the scratch tables for a burst of refreshes. Never capture the old
+	-- records here or release a buffer while a suspended worker is using it.
+	local timer
+	self.rosterReserveTimer = C_Timer.NewTimer(ROSTER_RESERVE_SECONDS, function()
+		if self.rosterReserveTimer ~= timer then return end
+		self.rosterReserveTimer = nil
+		if isUpdatingFriendsList or self.chunkedFriendsListUpdate or hasPendingUpdate
+			or self.updateTimer or self.scheduledRefreshTimer or self.styleRefreshTimer
+			or self.bnetSnapshotTimer or self.bnetSnapshotCheckActive or self.bnetZeroFallbackTimer
+			or BFL.pendingUpdateTicker or BFL.callbackTicker then
+			self:ScheduleRosterReserveRelease()
+			return
+		end
+		self:DropRosterReserve()
+	end)
+	timer = self.rosterReserveTimer
 end
 
 function FriendsList:ReleaseInactiveRoster()
@@ -4719,7 +4775,8 @@ local function PrepareRosterSortKeys(self, friendsList, tableSnapshot, isChunked
 	return bnetFriendsByIndex
 end
 
-local function PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tableSnapshot, numWoWFriends, ignoreVisibility, isChunkedUpdate, updateBudget, rebuildingProjection)
+local function PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tableSnapshot, numWoWFriends, ignoreVisibility, isChunkedUpdate, updateBudget, bnetRosterIncomplete)
+	local rebuildingProjection = self.backgroundRoster ~= nil
 	-- Keep the previous roster and index together until the next snapshot can
 	-- be published. A hidden frame can discard any earlier slice safely.
 	YieldChunkedFriendsListUpdatePhase(isChunkedUpdate, updateBudget, false)
@@ -4729,6 +4786,7 @@ local function PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tabl
 	end
 	self.backgroundRoster = nil
 	self.bnetFriendsByIndex = bnetFriendsByIndex
+	self.bnetRosterIncomplete = bnetRosterIncomplete
 	self:ApplyFilters()
 	self:ApplySort()
 	if isChunkedUpdate and (not rebuildingProjection or not GetFriendsListProfileTime
@@ -4743,6 +4801,7 @@ local function PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tabl
 	self.wowFriendCount = numWoWFriends
 	self:RenderDisplay(ignoreVisibility)
 	self:FinishRosterRefresh(ignoreVisibility)
+	if isChunkedUpdate then self:ScheduleRosterReserveRelease() end
 end
 
 function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
@@ -4820,13 +4879,13 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 	self:SyncGroups()
 
 	-- Collect Battle.net friends first. Classic may have no Battle.net provider.
-	local bnetFriends = C_BattleNet
+	local bnetFriends = BNGetNumFriends and C_BattleNet
 		and C_BattleNet.GetFriendNumGameAccounts
 		and C_BattleNet.GetFriendAccountInfo
 		and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled())
 		or nil
-	-- Classic safeguard: BNGetNumFriends may not exist
-	if bnetFriends and BNGetNumFriends then
+	local bnetRosterIncomplete = false
+	if bnetFriends then
 		local numBNetTotal, numBNetOnline, numBNetFavorite = BNGetNumFriends()
 		if BFL:IsSecret(numBNetTotal) or type(numBNetTotal) ~= "number" or numBNetTotal < 0
 			or numBNetTotal >= math.huge or numBNetTotal % 1 ~= 0 then
@@ -4862,73 +4921,76 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 		local titleFriendCustomNamesEnabled = BFL.AreTitleFriendCustomNamesEnabled
 			and BFL.AreTitleFriendCustomNamesEnabled()
 
-		-- Wait for the first account's identity after login/reload. Normal BNet
-		-- friends need their BattleTag for saved groups; Title friends use an
-		-- account ID and must not wait for a BattleTag they never expose.
-		if not self.bnetDataReady then
-			if numBNetTotal == 0 then
-				-- After login/reload, BNGetNumFriends() may temporarily return 0
-				-- even when the user has BNet friends (server data still loading).
-				-- Don't trust zero immediately - schedule a fallback timer.
-				-- If still 0 after 1s, user truly has no BNet friends.
-				if not self.bnetZeroFallbackTimer then
-					self.bnetZeroFallbackTimer = C_Timer.NewTimer(1.0, function()
-						self.bnetZeroFallbackTimer = nil
-						if not self.bnetDataReady then
-							self.bnetDataReady = true
-							self:UpdateFriendsList()
-						end
-					end)
-				end
-				-- Defer render until BNet data actually loads or fallback fires
-				isUpdatingFriendsList = false
-				return
-			else
-				local firstInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(1)
-				if self:IsReadableInviteRecord(firstInfo) and IsBNetFriendIdentityReady(firstInfo) then
-					self.bnetDataReady = true
-					-- Cancel zero fallback timer if it was pending from a previous call
-					if self.bnetZeroFallbackTimer then
-						self.bnetZeroFallbackTimer:Cancel()
-						self.bnetZeroFallbackTimer = nil
+		-- The count can briefly be zero while Battle.net data loads at login.
+		if not self.bnetDataReady and numBNetTotal == 0 then
+			if not self.bnetZeroFallbackTimer then
+				self.bnetZeroFallbackTimer = C_Timer.NewTimer(1.0, function()
+					self.bnetZeroFallbackTimer = nil
+					if not self.bnetDataReady then
+						self.bnetDataReady = true
+						self:UpdateFriendsList()
 					end
-				else
-					-- Data not ready yet - keep the last complete list and retry briefly.
-					self:DeferIncompleteBNetData(ignoreVisibility)
-					return
-				end
+				end)
 			end
+			isUpdatingFriendsList = false
+			return
 		end
 
-		-- Preserve the last complete snapshot if the API temporarily omits one account.
-		-- Event bursts can expose a short interval where the reported count is newer
-		-- than individual account records.
+		-- This scan covers status requests queued before the first read. Later
+		-- events must be free to request another scan for already-read contacts.
+		self:CancelStatusUpdate()
+
+		-- Keep the last complete display during a gap. On startup or after the
+		-- display has been released, show available rows after the retries.
+		local hasCompleteDisplay = #self.friendsList > 0 and not self.bnetRosterIncomplete
 		local bnetAccountInfos = {}
 		for i = 1, numBNetTotal do
 			local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
 			if not self:IsReadableInviteRecord(accountInfo) then
-				self:DeferIncompleteBNetData(ignoreVisibility)
-				return
+				local canPublishIncompleteRoster = not hasCompleteDisplay
+					and not BFL:IsSecret(accountInfo) and accountInfo == nil
+				if self:DeferIncompleteBNetData(ignoreVisibility, canPublishIncompleteRoster) then
+					return
+				end
+				bnetRosterIncomplete = true
+				reopenRoster.readable = false
+			else
+				if not self.bnetDataReady then
+					if not IsBNetFriendIdentityReady(accountInfo) then
+						self:DeferIncompleteBNetData(ignoreVisibility)
+						return
+					end
+					self.bnetDataReady = true
+					if self.bnetZeroFallbackTimer then
+						self.bnetZeroFallbackTimer:Cancel()
+						self.bnetZeroFallbackTimer = nil
+					end
+				end
+				if reopenRoster.readable then
+					local id = accountInfo.bnetAccountID
+					reopenRoster.readable = not BFL:IsSecret(id) and type(id) == "number" and id > 0
+						and IsBNetFriendIdentityReady(accountInfo)
+				end
+				bnetAccountInfos[i] = accountInfo
 			end
-			if reopenRoster.readable then
-				local id = accountInfo.bnetAccountID
-				reopenRoster.readable = not BFL:IsSecret(id) and type(id) == "number" and id > 0
-					and IsBNetFriendIdentityReady(accountInfo)
-			end
-			bnetAccountInfos[i] = accountInfo
 			YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
 		end
-		self.bnetIncompleteRetryAttempts = 0
-		local DB = GetDB()
-		if DB and DB.RefreshTitleFriendGroupKeys then DB:RefreshTitleFriendGroupKeys(bnetAccountInfos) end
+		if bnetRosterIncomplete and not next(bnetAccountInfos) then
+			self:DeferIncompleteBNetData(ignoreVisibility)
+			return
+		end
+		if not bnetRosterIncomplete then
+			self.bnetIncompleteRetryAttempts = 0
+			local DB = GetDB()
+			if DB and DB.RefreshTitleFriendGroupKeys then DB:RefreshTitleFriendGroupKeys(bnetAccountInfos) end
+		end
 		local previousFriendTagMasks = self.bnetFriendTagMasksByAccount
-		local nextFriendTagMasks = self.nextBNetFriendTagMasksByAccount
-		if not nextFriendTagMasks then
-			nextFriendTagMasks = {}
-		else
+		local nextFriendTagMasks
+		if not bnetRosterIncomplete then
+			nextFriendTagMasks = self.nextBNetFriendTagMasksByAccount or {}
 			wipe(nextFriendTagMasks)
 		end
-		local friendTagSnapshotComplete = true
+		local friendTagSnapshotComplete = not bnetRosterIncomplete
 		local FriendTags = friendTagsEnabled and BFL:GetModule("FriendTags") or nil
 		local KnownCharacters = BFL:GetModule("KnownCharacters")
 		local keepRace = KnownCharacters and KnownCharacters:IsObservingBattleNet()
@@ -4996,7 +5058,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 					or not friendTagSnapshotKeyUsable
 				then
 					friendTagSnapshotComplete = false
-				else
+				elseif nextFriendTagMasks then
 					nextFriendTagMasks[friendTagSnapshotKey] = friendTagMask
 					local previousMask = previousFriendTagMasks and previousFriendTagMasks[friendTagSnapshotKey]
 					friendTagAssignmentChanged = friendTagsEnabled
@@ -5216,8 +5278,10 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 			YieldChunkedFriendsListUpdate(isChunkedUpdate, updateBudget)
 		end
 
-		self.bnetFriendTagMasksByAccount = nextFriendTagMasks
-		self.nextBNetFriendTagMasksByAccount = previousFriendTagMasks or {}
+		if nextFriendTagMasks then
+			self.bnetFriendTagMasksByAccount = nextFriendTagMasks
+			self.nextBNetFriendTagMasksByAccount = previousFriendTagMasks or {}
+		end
 		self.bnetFriendTagSnapshotComplete = friendTagSnapshotComplete
 	end
 
@@ -5233,6 +5297,9 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 		self:DeferIncompleteBNetData(ignoreVisibility)
 		return
 	end
+	-- Without Battle.net the first read is a character friend. Never cancel
+	-- a timer raised while the Battle.net collection was yielding.
+	if not bnetFriends then self:CancelStatusUpdate() end
 	-- Optimization: Cache player realm to avoid repeated API calls in loop
 	local playerRealm = GetNormalizedRealmName()
 
@@ -5306,7 +5373,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 	end
 
 	local bnetFriendsByIndex = PrepareRosterSortKeys(self, friendsList, tableSnapshot, isChunkedUpdate, updateBudget)
-	PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tableSnapshot, numWoWFriends, ignoreVisibility, isChunkedUpdate, updateBudget, rebuildingProjection)
+	PublishRosterSnapshot(self, friendsList, bnetFriendsByIndex, tableSnapshot, numWoWFriends, ignoreVisibility, isChunkedUpdate, updateBudget, bnetRosterIncomplete)
 end
 
 -- Clear pending update flag (used by ForceRefreshFriendsList to prevent race conditions)
@@ -6267,6 +6334,7 @@ function FriendsList:OptimizedGroupToggle(groupId, expanding, groupFriends) -- O
 	end
 
 	if not headerIndex or (groupFriends and items[headerIndex].collapsed ~= expanding) then
+		wipe(items)
 		return false
 	end
 
@@ -6325,6 +6393,9 @@ function FriendsList:OptimizedGroupToggle(groupId, expanding, groupFriends) -- O
 	for i = 1, #newItems do
 		newProvider:Insert(newItems[i])
 	end
+	-- The provider owns the entries now. Only release the scratch references.
+	wipe(items)
+	wipe(newItems)
 	self.scrollBox:SetDataProvider(newProvider, true) -- retainScrollPosition
 
 	-- OptimizedGroupToggle bypasses BuildDisplayList and installs a provider made
@@ -6759,7 +6830,7 @@ function FriendsList:InviteGroupToParty(groupId)
 		local candidate = inviteCandidates[i]
 		local identity = candidate.identity
 		if identity.kind == "bnet" then
-			local current = BFL.FriendActions.ResolveGameAccount(identity, candidate.gameID, candidate.guid)
+			local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, candidate.gameID, candidate.guid)
 			if current and BFL.IsForever then
 				local allowed, _, fresh = BFL.ValidateForeverInviteTarget(current)
 				current = allowed and fresh or nil

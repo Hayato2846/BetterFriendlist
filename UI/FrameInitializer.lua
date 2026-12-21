@@ -900,6 +900,7 @@ end
 --------------------------------------------------------------------------
 
 function FrameInitializer:SetupBroadcastFrame(frame)
+	if not BFL.CanEditBattleNetBroadcast() then return end
 	local broadcastFrame = frame
 		and frame.FriendsTabHeader
 		and frame.FriendsTabHeader.BattlenetFrame

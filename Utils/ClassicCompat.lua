@@ -1590,6 +1590,14 @@ function Compat.SetBNetBlocked(bnetIDAccount, blocked)
 	return ok == true
 end
 
+function Compat.CanEditBattleNetBroadcast()
+	-- Retail 12.2 still exports the legacy setter as a no-op.
+	if BFL.IsMainline and not BFL.IsForever and (BFL.TOCVersion or 0) >= 120200 then
+		return false
+	end
+	return type(BNSetCustomMessage) == "function"
+end
+
 -- Older FriendsFrame helpers depend on faction/realm locals initialized by
 -- its OnShow. BFL keeps that frame hidden, so prefer the stateless native API.
 local IsReadableGameAccountInfo
@@ -1606,11 +1614,15 @@ function Compat.GetBNetInviteTooltipInfo(friendIndex)
 		return nil
 	end
 	local ok, info = pcall(util.GetBattleNetFriendInviteInfo, friendIndex)
+	if not ok or not IsReadableGameAccountInfo(info) then return nil end
+	local checkNativeTarget = not BFL.IsForever and restrictionTypes.IncompatibleRuleSet ~= nil
+	local nativeGUID = info.playerGUID
+	if checkNativeTarget and BFL.IsSecret and BFL:IsSecret(nativeGUID) then nativeGUID = nil end
 	local restrictionOK, restrictionText, selectedAccount = pcall(function()
 		-- A valid account wins; otherwise show the highest-priority native reason.
 		-- Do not seed with None: Retail's aggregate helper can mask real blocks.
 		local restriction = restrictionTypes.NoGameAccounts
-		local selectedText
+		local selectedText, compatibleAccount
 		local priority = restrictionPriority[restriction] or 0
 		for accountIndex = 1, C_BattleNet.GetFriendNumGameAccounts(friendIndex) do
 			local accountInfo = C_BattleNet.GetFriendGameAccountInfo(friendIndex, accountIndex)
@@ -1632,7 +1644,12 @@ function Compat.GetBNetInviteTooltipInfo(friendIndex)
 				end
 			end
 			if accountRestriction == restrictionTypes.None then
-				return "", accountInfo
+				if not checkNativeTarget then return "", accountInfo end
+				local guid = accountInfo.playerGuid
+				if not (BFL.IsSecret and BFL:IsSecret(guid)) then
+					if nativeGUID and nativeGUID == guid then return "", accountInfo end
+					compatibleAccount = compatibleAccount or accountInfo
+				end
 			end
 			local accountPriority = customReason and (restrictionPriority[restrictionTypes.IncompatibleGameMode] or 12)
 				or (restrictionPriority[accountRestriction] or 0)
@@ -1641,27 +1658,39 @@ function Compat.GetBNetInviteTooltipInfo(friendIndex)
 				priority, selectedText = accountPriority, customReason
 			end
 		end
+		if compatibleAccount then return "", compatibleAccount end
 		return selectedText or util.GetBattleNetFriendPartyInviteRestrictionText(restriction)
 	end)
-	if not ok or not IsReadableGameAccountInfo(info) or not restrictionOK then
-		return nil
-	end
-	if BFL.IsForever and IsReadableGameAccountInfo(selectedAccount) then
-		-- The native selector only prefers faction. Choose the account that also
-		-- passed the ruleset check, without modifying its native snapshot or info.
+	if not restrictionOK then return nil end
+	if (BFL.IsForever or checkNativeTarget) and IsReadableGameAccountInfo(selectedAccount) then
+		-- The native selector prefers faction without checking invite eligibility.
 		local guid, faction = selectedAccount.playerGuid, selectedAccount.factionName
 		if BFL.IsSecret and (BFL:IsSecret(guid) or BFL:IsSecret(faction)) then return nil end
+		if checkNativeTarget and guid and guid == nativeGUID then return info, restrictionText end
+		local isCrossFaction = false
+		if checkNativeTarget and type(util.GameStateUsesFactions) == "function" and type(UnitFactionGroup) == "function" then
+			local usesFactionsOK, usesFactions = pcall(util.GameStateUsesFactions)
+			local playerOK, playerFaction = pcall(UnitFactionGroup, "player")
+			isCrossFaction = usesFactionsOK and playerOK
+				and not (BFL.IsSecret and (BFL:IsSecret(usesFactions) or BFL:IsSecret(playerFaction)))
+				and usesFactions == true and type(playerFaction) == "string" and type(faction) == "string"
+				and faction ~= playerFaction
+		end
 		local inviteType
 		if type(GetDisplayedInviteType) == "function" then
 			local typeOK, value = pcall(GetDisplayedInviteType, guid)
 			if typeOK and not (BFL.IsSecret and BFL:IsSecret(value)) and type(value) == "string" then inviteType = value end
 		end
-		local nativeGUID, nativeType = info.playerGUID, info.inviteType
-		if not inviteType and not (BFL.IsSecret and (BFL:IsSecret(nativeGUID) or BFL:IsSecret(nativeType)))
+		local nativeType = info.inviteType
+		if inviteType and isCrossFaction then
+			inviteType = inviteType .. "_CROSS_FACTION"
+		elseif not inviteType and not (BFL.IsSecret and (BFL:IsSecret(nativeGUID) or BFL:IsSecret(nativeType)))
 			and nativeGUID == guid and type(nativeType) == "string"
-		then inviteType = nativeType end
+		then
+			inviteType = nativeType
+		end
 		info = { inviteType = inviteType, playerGUID = guid, factionName = faction,
-			isCrossFaction = false, gameAccountID = selectedAccount.gameAccountID }
+			isCrossFaction = isCrossFaction, gameAccountID = selectedAccount.gameAccountID }
 	end
 	return info, restrictionText
 end
@@ -2157,6 +2186,13 @@ function Compat.GetPlayerForeverSocialRuleset()
 	return rp and "RP" or "PVE"
 end
 
+local function GetNativeRulesetCompatibility(gameAccountInfo)
+	local compatible = gameAccountInfo.hasCompatibleRuleSetForParty
+	if not (BFL.IsSecret and BFL:IsSecret(compatible)) and type(compatible) == "boolean" then
+		return compatible
+	end
+end
+
 -- Default calls only inspect the supplied target snapshot. Dispatch callers
 -- request a fresh account record and must use its fourth return for identity
 -- and native restrictions; a missing record is not proof of availability.
@@ -2179,12 +2215,31 @@ function Compat.GetForeverRulesetInviteRestriction(gameAccountInfo, refresh)
 		or client ~= (BNET_CLIENT_WOW or "WoW")
 		or (project ~= nil and project ~= FOREVER_PROJECT_ID)
 	then return nil, nil, nil, current end
+	local compatible = GetNativeRulesetCompatibility(current)
+	if compatible ~= nil then
+		local reason = compatible == false and BFL.L.INVITE_RESTRICTION_RULESET or nil
+		return reason, nil, nil, current
+	end
 	local targetToken = GetForeverAccountRuleset(current)
 	if not targetToken then return nil, nil, nil, current end
 	local playerToken = GetPlayerForeverRuleset()
 	if not playerToken or targetToken == playerToken then return nil, targetToken, playerToken, current end
 	local L = BFL.L or {}
 	return L.INVITE_RESTRICTION_RULESET, targetToken, playerToken, current
+end
+
+function Compat.GetGameAccountRulesetInviteRestriction(gameAccountInfo)
+	if BFL.IsForever then
+		local reason = Compat.GetForeverRulesetInviteRestriction(gameAccountInfo)
+		return reason
+	end
+	if not IsReadableGameAccountInfo(gameAccountInfo) then return nil end
+	local client = gameAccountInfo.clientProgram
+	if not (BFL.IsSecret and BFL:IsSecret(client)) and client == (BNET_CLIENT_WOW or "WoW")
+		and GetNativeRulesetCompatibility(gameAccountInfo) == false
+	then
+		return BFL.L.INVITE_RESTRICTION_RULESET
+	end
 end
 
 -- Additional BFL guard, not server authorization. Never switch a captured
@@ -3822,6 +3877,16 @@ function Compat.IsTitleFriend(accountInfo)
 	return titleLevel ~= nil and accountInfo.friendLevel == titleLevel
 end
 
+function Compat.GetTitleFriendAccountName(friend)
+	if not BFL.IsForever or type(friend) ~= "table"
+		or (issecrettable and issecrettable(friend)) or not Compat.IsTitleFriend(friend) then return nil end
+	local name = friend.accountName
+	if not BFL:IsSecret(name) and type(name) == "string" and name:find("%S")
+		and name ~= "???" and name ~= "Unknown" and name ~= UNKNOWN then
+		return name
+	end
+end
+
 function Compat.GetTitleFriendNameFormat(format, characterName, alias, nickname, battleTag)
 	if alias then
 		if Compat.AreRegionalUniqueNamesEnabled() then
@@ -4567,6 +4632,7 @@ BFL.IsWoWAccountRulesetLocation = Compat.IsWoWAccountRulesetLocation
 BFL.GetWoWAccountLocation = Compat.GetWoWAccountLocation
 BFL.GetGameAccountRichPresence = Compat.GetGameAccountRichPresence
 BFL.GetForeverRulesetInviteRestriction = Compat.GetForeverRulesetInviteRestriction
+BFL.GetGameAccountRulesetInviteRestriction = Compat.GetGameAccountRulesetInviteRestriction
 BFL.ValidateForeverInviteTarget = Compat.ValidateForeverInviteTarget
 Compat.IsReadableGameAccountInfo = IsReadableGameAccountInfo
 BFL.IsReadableGameAccountInfo = IsReadableGameAccountInfo
@@ -4580,6 +4646,7 @@ BFL.IsBattleNetFriendsListEnabled = Compat.IsBattleNetFriendsListEnabled
 BFL.AreBattleNetFriendTagsEnabled = Compat.AreBattleNetFriendTagsEnabled
 BFL.GetBNetFriendInviteInfo = Compat.GetBNetFriendInviteInfo
 BFL.CanSetBNetBlocked = Compat.CanSetBNetBlocked
+BFL.CanEditBattleNetBroadcast = Compat.CanEditBattleNetBroadcast
 BFL.IsSocialActionRestricted = Compat.IsSocialActionRestricted
 BFL.IsRaidListSupported = Compat.IsRaidListSupported
 BFL.IsRaidListEnabled = Compat.IsRaidListEnabled
@@ -4611,6 +4678,7 @@ BFL.SendBattleTagFriendInviteByID = Compat.SendBattleTagFriendInviteByID
 BFL.AreTitleFriendCustomNamesEnabled = Compat.AreTitleFriendCustomNamesEnabled
 BFL.IsTitleFriend = Compat.IsTitleFriend
 BFL.GetTitleFriendNameFormat = Compat.GetTitleFriendNameFormat
+BFL.GetTitleFriendAccountName = Compat.GetTitleFriendAccountName
 BFL.IsOfflineTitleFriend = Compat.IsOfflineTitleFriend
 BFL.GetCustomTitleFriendName = Compat.GetCustomTitleFriendName
 BFL.SetCustomTitleFriendName = Compat.SetCustomTitleFriendName

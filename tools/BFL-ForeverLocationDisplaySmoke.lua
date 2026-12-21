@@ -491,7 +491,7 @@ end
 execute(repo .. "/Utils/ClassicCompat.lua")
 execute((arg[3] or native) .. "/Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua")
 local entryType = execute(repo .. "/Modules/QuickJoin.lua", "\nreturn QuickJoinEntry")
-execute(repo .. "/BetterFriendlist_QuickJoinView/QuickJoinRenderer.lua")
+execute(repo .. "/BetterFriendlist_SocialViews/QuickJoinRenderer.lua")
 local entry = setmetatable({ groupInfo = { leaderGUID = "Player-18-1234" }, displayedQueues = {},
 	displayedMembers = { { guid = "Player-18-1234" } } }, entryType)
 local tooltip = { lines = {} }

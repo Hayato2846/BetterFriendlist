@@ -28,6 +28,14 @@ if run.mode == "StartupWindow" then
 	end
 	assert(#run.rounds == 2 and run.rounds[1].settledMs and run.rounds[2].settledMs,
 		"Both Friends window timings are required")
+	if run.lodComparison then
+		assert(run.socialTabs and run.lodTimes, "Missing LoD comparison")
+		for _, id in ipairs({ "interactions", "timezone", "tag", "icon", "help", "settings", "cleanup", "directory" }) do
+			local point = assert(samples["lod-" .. id], "Missing companion checkpoint " .. id)
+			assert(point.gc and run.lodTimes[id], "Missing GC or load time for " .. id)
+			row("lod", id, run.lodTimes[id])
+		end
+	end
 	if run.socialTabs then
 		for _, id in ipairs({ "recruit_a_friend", "raid", "quick_join" }) do
 			local tab = assert(run.socialTabs[id], "Missing social tab " .. id)
@@ -63,6 +71,7 @@ if run.mode == "StartupViews" then
 end
 if run.brokers then
 	row("brokers", run.brokers.friendsEnabled, run.brokers.guildEnabled, run.brokers.companionLoaded)
+	if run.brokers.layout then row("broker-layout", run.brokers.layout) end
 end
 for index, marks in ipairs(run.timings or {}) do
 	local keys = {}

@@ -101,7 +101,7 @@ BFL.GetNumWoWFriends = function() return 2 end
 BFL.GetWoWFriendInfoByIndex = function(index) return { connected = index == 1 } end
 env.BNConnected = function() return true end
 env.BNGetNumFriends = function() return #allAccounts end
-local brokerSource = read("BetterFriendlist_Brokers/Modules/Broker.lua")
+local brokerSource = read("Modules/Broker.lua")
 local brokerUtilsSource = read("Utils/BrokerUtils.lua")
 local bindCleanup = between(brokerUtilsSource, "function BU.BindBrokerTooltipCleanup(", "function BU.ScheduleBrokerTooltipRelease(")
 assert(load("local BU = ...\n" .. bindCleanup, "@production tooltip cleanup", "t", env))(BFL.BrokerUtils)

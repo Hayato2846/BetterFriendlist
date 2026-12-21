@@ -191,14 +191,14 @@ local eui={IsSkinEnabled=function() return theme=="ellesmereui" end}
 eui.facade={Shell=function(w) w.theme=theme end,EditBox=function(w) w.theme=theme end}
 function eui:SkinActionButton(w) if w then w.theme=theme end end
 local euiEnv=setmetatable({EllesmereUISkin=eui,SafeCall=function(api,key,...) return api[key](...) end},{__index=_G})
-method("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinInputDialog",euiEnv)
+method("BetterFriendlist_ExternalSkins/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinInputDialog",euiEnv)
 modules.EllesmereUISkin=eui
 local elv={}
 function elv:SkinModernEditBox(_,w) if w then w.theme=theme end end
 function elv:SkinModernButton(_,w) w.theme=theme end
 local elvEnv=setmetatable({ElvUISkin=elv,GetActiveSettingsSkin=function() return theme=="elvui" and {} end,
  EnsureTransparentBackdrop=function(w) w.backdrop={} end,ApplyModernElvUIBackdrop=function(_,w) w.theme=theme end},{__index=_G})
-method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinInputDialog",elvEnv)
+method("BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua","ElvUISkin","SkinInputDialog",elvEnv)
 modules.ElvUISkin=elv
 modules.SkinEngine={IsActive=function() return BFL:UsesDarkSkinTheme() end,RestoreFrame=function(w) w.theme=nil end}
 for _,key in ipairs({"SkinFrame","SkinEditBox","SkinButton"}) do modules.SkinEngine[key]=function(_,w) w.theme=theme end end
@@ -214,7 +214,7 @@ end
 local styled={}
 function eui:SkinCheckbox(w) if w then styled[w]=true end end
 function eui:SkinIconButton() end
-method("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinRequestedActionControls",euiEnv)
+method("BetterFriendlist_ExternalSkins/Modules/EllesmereUISkin.lua","EllesmereUISkin","SkinRequestedActionControls",euiEnv)
 theme="ellesmereui"
 local assist={};eui:SkinRequestedActionControls({RaidFrame={ControlPanel={EveryoneAssistCheckbox=assist}}})
 check(styled[assist],"EUI Assist All checkbox was skipped")
@@ -228,7 +228,7 @@ check(registry:GetQuickFilterIcon("wowonline")==registry:GetQuickFilterIcon("wow
 BFL.Compat={GetAtlasInfo=function() return {width=96,height=64} end}
 check(registry:FormatIcon("logo-wow-forever",24):find(":27:18",1,true),"Forever icon loses its native aspect ratio or remains undersized")
 -- Use the actual EUI state binder for both Modern buttons and Classic dropdowns.
-local euiSource=read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua")
+local euiSource=read("BetterFriendlist_ExternalSkins/Modules/EllesmereUISkin.lua")
 local a=assert(euiSource:find("local function ReflectControlState(",1,true))
 local b=assert(euiSource:find("local function SkinWidget(",a,true))
 local stateEnv=setmetatable({EllesmereUISkin=eui},{__index=_G})
@@ -293,7 +293,7 @@ hoverRow.BFL_SuppressSettingHover = nil
 review:UpdateSettingHelpHover()
 check(review.highlighted and review.previewHighlighted,"ordinary settings on the groups page lost their hover highlight")
 -- Layout/reopening restores native portrait corners even after the first skin.
-local elvSource=read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua")
+local elvSource=read("BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua")
 local headerStart=assert(elvSource:find("local function SkinSettingsPreviewHeader(",1,true))
 local headerEnd=assert(elvSource:find("local function SkinSettingsPreviewScene(",headerStart,true))
 local skins=0
@@ -352,8 +352,8 @@ local stateStart=assert(elvSource:find("local function HideButtonStateTextures("
 local stateEnd=assert(elvSource:find("local function HideModernNativeChrome(",stateStart,true))
 assert(load(elvSource:sub(stateStart,stateEnd-1).."\nHideButtonStateTexturesExport=HideButtonStateTextures","native states","t",elvEnv))()
 elvEnv.HideButtonStateTextures=elvEnv.HideButtonStateTexturesExport
-method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinModernButton",elvEnv)
-method("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua","ElvUISkin","SkinSettingsActions",elvEnv)
+method("BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua","ElvUISkin","SkinModernButton",elvEnv)
+method("BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua","ElvUISkin","SkinSettingsActions",elvEnv)
 theme="elvui"
 for _,mode in ipairs({{true,true},{true,false},{false,false}}) do
  BFL.IsMainline=mode[1];modules.FriendsUI={IsModernActive=function() return mode[2] end}

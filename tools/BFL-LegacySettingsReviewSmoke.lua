@@ -213,6 +213,16 @@ for _, locale in ipairs(locales) do
 	assert(format and format.section == "SETTINGS_INFO_FORMAT_HEADER", locale .. ": old info label")
 	local known = FindResult(L.KC_AUTO, "KC_AUTO")
 	assert(known and known.route == "knownCharacters" and known.section == "KC_TITLE", locale .. ": known characters")
+	local titleOption = "SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME"
+	assert(not FindResult(L[titleOption], titleOption), locale .. ": Title account option is not a Retail search result")
+	BFL.IsForever = true
+	local foreverKnown = FindResult(L.KC_AUTO_FOREVER, "KC_AUTO")
+	assert(foreverKnown and foreverKnown.label == L.KC_AUTO_FOREVER and foreverKnown.route == known.route,
+		locale .. ": Forever observation text leads to the same setting")
+	local title = FindResult(L[titleOption], titleOption)
+	assert(title and title.route == "rows" and title.section == "SETTINGS_DISPLAY_OPTIONS",
+		locale .. ": Title account option is searchable in Forever")
+	BFL.IsForever = false
 	local theme = FindResult(L.SETTINGS_THEME_WINDOW_OPACITY, "SETTINGS_THEME_WINDOW_OPACITY")
 	assert(theme and theme.section == "SETTINGS_THEME_CUSTOM_HEADER", locale .. ": active theme must rank first")
 end

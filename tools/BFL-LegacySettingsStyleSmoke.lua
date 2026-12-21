@@ -26,6 +26,7 @@ local palettes = {
 }
 local BFL = { IsMainline = true, HasModernScrollBox = true }
 function BFL:RegisterModule(name, module) modules[name] = module; return module end
+BFL.RegisterExternalSkin = BFL.RegisterModule
 function BFL:GetModule(name) return modules[name] end
 function BFL:IsOnDemandAddOnAvailable() return modules.LegacySettingsReview ~= nil end
 function BFL:GetEffectiveTheme() return theme end
@@ -432,7 +433,7 @@ local fakeComparison = {
 	hoverHelp = { scroll = { ScrollBar = scrollBar } },
 }
 
-assert(loadfile(root .. "/BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"))("BetterFriendlist", BFL)
+assert(loadfile(root .. "/BetterFriendlist_ExternalSkins/Modules/EllesmereUISkin.lua"))("BetterFriendlist", BFL)
 local eui = modules.EllesmereUISkin
 function eui:IsSkinEnabled() return true end
 picker.modernDropdown = true
@@ -446,7 +447,7 @@ eui:SkinSettingsComparison(fakeComparison)
 check(euiPicker == picker and euiInput == input and euiScroll == scrollBar,
 	"EllesmereUI skins the live comparison selector, editor and scrollbar with steppers")
 
-assert(loadfile(root .. "/BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"))("BetterFriendlist", BFL)
+assert(loadfile(root .. "/BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua"))("BetterFriendlist", BFL)
 local elv = modules.ElvUISkin
 function elv:IsSkinEnabled() return true end
 function elv:IsModernFriendsUIActive() return false end

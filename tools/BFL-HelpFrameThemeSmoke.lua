@@ -1,4 +1,4 @@
--- lua tools/BFL-HelpFrameThemeSmoke.lua <repo>
+-- lua tools/BFL-HelpFrameThemeSmoke.lua <repo> [EllesmereUIBlizzardSkin directory]
 -- Production Help/Settings style dispatch and external-window adapters.
 local root, checks, theme = arg[1] or ".", 0, "blizzard"
 local function Read(path)
@@ -36,7 +36,7 @@ eui.facade = {
 }
 function eui:SkinScrollBar(target) target.styled = true end
 local euiEnv = setmetatable({ EllesmereUISkin = eui, SafeCall = function(api, key, ...) return api[key](...) end }, { __index = _G })
-assert(load(Method(Read("BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"), "EllesmereUISkin", "SkinSettingsWindow"), "@production EUI window", "t", euiEnv))()
+assert(load(Method(Read("BetterFriendlist_ExternalSkins/Modules/EllesmereUISkin.lua"), "EllesmereUISkin", "SkinSettingsWindow"), "@production EUI window", "t", euiEnv))()
 modules.EllesmereUISkin = eui
 local elv = {}
 local elvEnv = setmetatable({
@@ -47,11 +47,11 @@ local elvEnv = setmetatable({
 	EnsureTransparentBackdrop = function(target) target.transparent = true end,
 	SkinScrollBar = function(_, target) target.styled = true end,
 }, { __index = _G })
-assert(load(Method(Read("BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"), "ElvUISkin", "SkinSettingsWindow"), "@production ElvUI window", "t", elvEnv))()
+assert(load(Method(Read("BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua"), "ElvUISkin", "SkinSettingsWindow"), "@production ElvUI window", "t", elvEnv))()
 modules.ElvUISkin = elv
 local help = {}
 local helpEnv = setmetatable({ HelpFrame = help, BFL = BFL }, { __index = _G })
-assert(load(Method(Read("BetterFriendlist_Help/Modules/HelpFrame.lua"), "HelpFrame", "RefreshAppearance"), "@production Help appearance", "t", helpEnv))()
+assert(load(Method(Read("BetterFriendlist_DeferredViews/Modules/HelpFrame.lua"), "HelpFrame", "RefreshAppearance"), "@production Help appearance", "t", helpEnv))()
 help:RefreshAppearance() -- A theme change must not create a closed help window.
 for _, nextTheme in ipairs({ "blizzard", "dark", "custom", "elvui", "ellesmereui" }) do
 	theme = nextTheme
@@ -75,7 +75,8 @@ for _, nextTheme in ipairs({ "blizzard", "dark", "custom", "elvui", "ellesmereui
 	end
 end
 if arg[2] then
-	local file = assert(io.open(arg[2] .. "/EllesmereUIBlizzardSkin_WindowEngine.lua", "rb"))
+	local file = io.open(arg[2] .. "/Core/EUI_BlizzardSkin_WindowEngine.lua", "rb")
+		or assert(io.open(arg[2] .. "/EllesmereUIBlizzardSkin_WindowEngine.lua", "rb"))
 	local native = file:read("*a"):gsub("\r\n", "\n"); file:close()
 	local first = assert(native:find("local function FadeTextures(", 1, true))
 	local ending = assert(native:find("WSkin.FadeNineSlice = FadeNineSlice", first, true))
@@ -86,6 +87,7 @@ if arg[2] then
 	assert(load(native:sub(first, ending - 1) .. native:sub(insetStart, insetEnd), "@actual EUI inset", "t", nativeEnv))()
 	local function Texture()
 		return { alpha=1, IsObjectType=function(_, kind) return kind == "Texture" end,
+			GetObjectType=function() return "Texture" end,
 			SetAlpha=function(self, value) self.alpha=value end }
 	end
 	local inset, border, pieces = {}, { alpha=1 }, {}

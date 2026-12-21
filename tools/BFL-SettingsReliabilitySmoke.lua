@@ -246,7 +246,7 @@ execute("Utils/BrokerUtils.lua")
 env.CreateFrame = function()
 	return { SetSize = function() end, EnableMouse = function() end, SetFrameStrata = function() end, Hide = function() end }
 end
-local brokerFile = assert(io.open(root .. "/BetterFriendlist_Brokers/Modules/Broker.lua", "rb"))
+local brokerFile = assert(io.open(root .. "/Modules/Broker.lua", "rb"))
 local brokerSource = brokerFile:read("*a"); brokerFile:close()
 brokerSource = brokerSource:gsub("return Broker%s*$", "return function(value) dataObject = value end")
 local setDataObject = assert(load(brokerSource, "@production Broker audit", "t", env))("BetterFriendlist", BFL)
@@ -325,7 +325,7 @@ for _, value in ipairs({ true, false, true, false }) do
 end
 
 -- The Guild Broker has a separate throttle; verify both real settings paths.
-local guildBrokerFile = assert(io.open(root .. "/BetterFriendlist_Brokers/Modules/GuildBroker.lua", "rb"))
+local guildBrokerFile = assert(io.open(root .. "/Modules/GuildBroker.lua", "rb"))
 local guildBrokerSource = guildBrokerFile:read("*a"); guildBrokerFile:close()
 guildBrokerSource = guildBrokerSource:gsub("return GuildBroker%s*$", "return function(value) dataObject = value end")
 local setGuildObject = assert(load(guildBrokerSource, "@production GuildBroker audit", "t", env))("BetterFriendlist", BFL)

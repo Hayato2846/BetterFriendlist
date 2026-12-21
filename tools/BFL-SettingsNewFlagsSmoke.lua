@@ -257,7 +257,19 @@ check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[3].BFL_NewBad
 flags:MarkRead("enableRulesetGroups", review)
 check(not rulesets.BFL_NewBadgeShown and not review.navButtons[3].BFL_NewBadgeShown,
 	"reading the Forever option leaves the groups category marked")
+profile.settingsNewReadState.showTitleFriendAccountName = nil
+openRoute("rows")
+local titleAccount = checkNewRow("SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME", "showTitleFriendAccountName")
+check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[4].BFL_NewBadgeShown,
+	"The Forever title account option aggregates to the rows and appearance badges")
+function review:GetHoveredGuideRow() return titleAccount end
+flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+check(profile.settingsNewReadState.showTitleFriendAccountName == "3.2.6" and not titleAccount.BFL_NewBadgeShown,
+	"Clicking the title account option marks it read for 3.2.6")
 BFL.IsForever = false
+check(not flags:IsAvailable(flags.definitions.showTitleFriendAccountName, review),
+	"Clients without the Forever option do not show its badge")
 
 local selectable, tableActive = false, false
 modules.FriendsUI = {

@@ -1,4 +1,4 @@
-## Interface: 120107, 120105, 120100, 120007, 120005, 120001, 120000, 110207, 50504, 50503, 50500, 40402, 38002, 38000, 30405, 20506, 20505, 20504, 16001, 11509, 11508
+## Interface: 120200, 120107, 120105, 120100, 120007, 120005, 120001, 120000, 110207, 50504, 50503, 50500, 40402, 38002, 38000, 30405, 20506, 20505, 20504, 16002, 16001, 11509, 11508
 ## Title: BetterFriendlist Interactions
 ## Notes: Menus, dialogs and tooltip rendering for BetterFriendlist.
 ## Author: Hayato2846
@@ -22,6 +22,8 @@
 Namespace.lua
 Libs\BFL_QTip\BFL_QTip.xml
 Modules\Dialogs.lua
+Data\TimeZones.lua
+Modules\TimeZones.lua
 Modules\FriendTimeEditor.lua
 Modules\FeatureHints.lua
 Modules\NicknameHints.lua

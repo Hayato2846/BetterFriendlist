@@ -3,6 +3,7 @@ local modules, events, timers = {}, {}, {}
 local combat, reloads, registrations, releases = false, 0, 0, 0
 local BFL = { IsMainline = true, L = {}, UI = { CONSTANTS = {} } }
 function BFL:RegisterModule(name, module) modules[name] = module; return module end
+BFL.RegisterExternalSkin = BFL.RegisterModule
 function BFL:GetModule(name) return modules[name] end
 function BFL:IsSecret() return false end
 function BFL:GetThemeAccentColor() return 1, 1, 1 end
@@ -37,7 +38,7 @@ local function flush()
 	timers = {}
 	for _, callback in ipairs(pending) do callback() end
 end
-for _, path in ipairs({ "Modules/ThemeManager", "Modules/ThemePalette", "BetterFriendlist_MSUF/Modules/MSUFSkin", "Modules/Settings", "Data/SkinColors" }) do
+for _, path in ipairs({ "Modules/ThemeManager", "Modules/ThemePalette", "BetterFriendlist_ExternalSkins/Modules/MSUFSkin", "Modules/Settings", "Data/SkinColors" }) do
 	assert(loadfile(root .. "/" .. path .. ".lua"))(path:match("^(BetterFriendlist_%w+)/") or "BetterFriendlist", BFL)
 end
 BFL.BUILTIN_SKIN_ADDON = "BetterFriendlist_BuiltinSkin"

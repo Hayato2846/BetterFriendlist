@@ -22,7 +22,7 @@ BFL.THEMES = {
 
 local function IsElvUIAvailable()
 	-- The skin ships in a companion; without it the theme would apply with no skin code.
-	return BFL.IsElvUIAvailable and BFL:IsElvUIAvailable() and BFL:IsOnDemandAddOnAvailable(BFL.ELVUI_ADDON)
+	return BFL.IsElvUIAvailable and BFL:IsElvUIAvailable() and BFL:IsOnDemandAddOnAvailable(BFL.EXTERNAL_SKINS_ADDON)
 end
 
 -- EllesmereUI hands its skin API only to the registered skin, so the theme

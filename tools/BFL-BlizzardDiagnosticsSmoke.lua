@@ -101,6 +101,10 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 	local menuSource = lifecycle .. between(source, "function BetterFriendsFrame_ShowContactsMenu(button)", "-- Show Ignore List")
 	assert(load("local BFL, L, GetDB, AddContactsMenuDecoration = ...\n" .. menuSource,
 		"@production contacts menu", "t", env))(BFL, BFL.L, function() return DB end, function() end)
+	local broadcastAvailability = between(read("Utils/ClassicCompat.lua"), "function Compat.CanEditBattleNetBroadcast()",
+		"local IsReadableGameAccountInfo")
+	BFL.CanEditBattleNetBroadcast = assert(load("local BFL, Compat = ...\n" .. broadcastAvailability
+		.. "\nreturn Compat.CanEditBattleNetBroadcast", "@production broadcast availability", "t", env))(BFL, {})
 	env.BNFeaturesEnabled = function() return false end
 	local menuEntries, nativeOpens = {}, 0
 	local closeCalls = 0
@@ -132,6 +136,21 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 		native.callback()
 		equal(nativeOpens > 0, true, flavor .. " " .. style .. " accepted menu reaches native access")
 		settings:OnShowBlizzardOptionChanged(false)
+	end
+	env.BNFeaturesEnabled = function() return true end
+	env.BNConnected = function() return true end
+	env.BNSetCustomMessage = function() return false end
+	BFL.TOCVersion = BFL.IsForever and 16002 or (BFL.IsMainline and 120107 or 11509)
+	env.BetterFriendsFrame_ShowContactsMenu({})
+	local broadcast = assert(menuEntries[BFL.L.MENU_SET_BROADCAST], flavor .. " retains Broadcast")
+	local toggled = 0
+	BFL.EnsureBroadcastFrame = function() return { ToggleFrame = function() toggled = toggled + 1 end } end
+	broadcast.callback()
+	equal(toggled, 1, flavor .. " can open its Broadcast editor")
+	if flavor == "retail" then
+		BFL.TOCVersion = 120200
+		env.BetterFriendsFrame_ShowContactsMenu({})
+		equal(menuEntries[BFL.L.MENU_SET_BROADCAST], nil, "Retail 12.2 hides Broadcast with the legacy symbol still present")
 	end
 	-- Opening and closing menus outside combat must not retain old proxies.
 	for _ = 1, 50 do env.BetterFriendsFrame_ShowContactsMenu({}) end

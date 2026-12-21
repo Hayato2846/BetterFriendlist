@@ -1,4 +1,4 @@
--- lua tools/BFL-RulesetInviteUISmoke.lua <repo> <Forever UI source>
+-- lua tools/BFL-RulesetInviteUISmoke.lua <repo> <Forever live source> [Forever PTR source] [Retail PTR source]
 -- Production model/menu/row/hover/Broker callbacks with real compatibility and
 -- native invite-selection helpers. No live protected execution or server ACK.
 local repo, native = assert(arg[1]), assert(arg[2])
@@ -362,6 +362,46 @@ noAction(verifiedButton.callback, "The single-account recheck rejects hasRealmIn
 setAccounts({ blockedAccount })
 equal(currentFriend.canInvite, false, "PTR friend list blocks hasRealmInfo=false despite a positive realm ID")
 check(not FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "The single-account check preserves an explicit false")
+
+local function checkPTR(root, sourcePath, projectID, isForever)
+	BFL.IsMainline, BFL.IsClassic, BFL.IsRetail, BFL.IsForever = true, false, true, isForever
+	env.WOW_PROJECT_ID = projectID
+	env.ERR_PARTY_INVITE_INCOMPATIBLE_RULE_SET = BFL.L.INVITE_RESTRICTION_RULESET
+	execute(root, sourcePath .. "/FriendsListConstants.lua")
+	execute(root, sourcePath .. "/FriendsListUtil.lua")
+	playerRealm = "CAMWOW EU5 Realm 5 PvE"
+	local blocked, allowed = game(401, "PvE"), game(402, "PvP", "Player-18-B")
+	blocked.wowProjectID, allowed.wowProjectID = projectID, projectID
+	blocked.hasCompatibleRuleSetForParty, allowed.hasCompatibleRuleSetForParty = false, true
+	if not isForever then allowed.factionName = "Horde" end -- Native selection prefers the blocked Alliance account.
+	setAccounts({ blocked, allowed })
+	equal(currentFriend.numInvitableAccounts, 1, "The model counts only the compatible account")
+	equal(currentFriend.invitableAccounts[1].gameAccountID, 402, "Native true takes priority over a mismatch in realm text")
+	local buttons = menu()
+	equal(#buttons, 2, "Both accounts are shown")
+	equal(buttons[1].enabled, true, "The compatible account stays enabled")
+	equal(buttons[2].enabled, false, "Native false blocks the matching realm text")
+	local tooltipInfo, reason = BFL.GetBNetInviteTooltipInfo(1)
+	equal(reason, "", "The hover allows a compatible account when another is blocked")
+	equal(tooltipInfo.playerGUID, allowed.playerGuid, "The hover selects the same compatible account as the row")
+	equal(tooltipInfo.inviteType, isForever and "REQUEST_INVITE" or "REQUEST_INVITE_CROSS_FACTION",
+		"The hover preserves request and faction labels for the selected account")
+	noAction(buttons[2].callback, "A disabled account does not dispatch")
+	noAction(function() broker(blocked) end, "The Broker cannot dispatch to the incompatible account")
+	buttons[1].callback()
+	rowClick()
+	equal(#calls, 2, "The compatible menu and row each dispatch once")
+	equal(calls[1].id, 402, "The menu dispatches to the compatible account")
+	equal(calls[2].id, 402, "The row dispatches to the compatible account")
+	allowed.hasCompatibleRuleSetForParty = false
+	noAction(buttons[1].callback, "An open menu rechecks a changed ruleset before dispatch")
+	noAction(rowClick, "The row cannot dispatch when both accounts become incompatible")
+	equal(select(2, BFL.GetBNetInviteTooltipInfo(1)), BFL.L.INVITE_RESTRICTION_RULESET,
+		"The hover names the ruleset restriction when no account qualifies")
+end
+
+if arg[3] then checkPTR(arg[3], "Interface/AddOns/Blizzard_FriendsFrame/Mainline", 18, true) end
+if arg[4] then checkPTR(arg[4], "AddOns/Blizzard_FriendsFrame/Mainline", 1, false) end
 
 io.write(("Ruleset invite UI smoke: %d checks passed\n"):format(checks))
 ]=]

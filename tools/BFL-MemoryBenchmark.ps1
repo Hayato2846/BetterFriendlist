@@ -11,6 +11,7 @@ param(
     [ValidateRange(1, 30)][int]$StartupSettleSeconds = 30,
     [switch]$TocBreakdown,
     [switch]$SocialTabs,
+    [switch]$LodComparison,
     [string]$WowRoot,
     [string]$LuaLsExe = $env:LUA_LS_EXE
 )
@@ -132,6 +133,7 @@ if ($Action -eq 'RestorePerfy') {
 
 if ($Action -eq 'Prepare') {
     if (-not $BuildRoot) { throw '-BuildRoot is required for Prepare.' }
+    if ($LodComparison) { $SocialTabs = $true }
     if ($SocialTabs -and ($Mode -ne 'StartupWindow' -or $Scenario -ne 'Friends')) {
         throw '-SocialTabs requires the combined Friends window mode.'
     }
@@ -154,6 +156,20 @@ if ($Action -eq 'Prepare') {
     $main = Join-Path $payload 'BetterFriendlist'
     $toc = Join-Path $main 'BetterFriendlist.toc'
     $header = Get-Content -LiteralPath $toc -TotalCount 1
+    $familyCount = $addonFolders.Count
+    $brokerLayout = if (Test-Path -LiteralPath (Join-Path $payload 'BetterFriendlist_Brokers') -PathType Container) {
+        'companion'
+    } else { 'integrated' }
+    $brokerRoot = if ($brokerLayout -eq 'companion') { Join-Path $payload 'BetterFriendlist_Brokers' } else { $main }
+    $brokerToc = Get-Content -LiteralPath (Join-Path $brokerRoot "$(Split-Path -Leaf $brokerRoot).toc")
+    foreach ($module in 'Modules\Broker.lua', 'Modules\GuildBroker.lua') {
+        if ($module -notin $brokerToc -or -not (Test-Path -LiteralPath (Join-Path $brokerRoot $module) -PathType Leaf)) {
+            throw "Missing $brokerLayout broker module in measurement payload: $module"
+        }
+        if ($brokerLayout -eq 'companion' -and $module -in (Get-Content -LiteralPath $toc)) {
+            throw "Both integrated and separate broker modules are installed: $module"
+        }
+    }
     $probePath = Join-Path $payload $probe
     [void](New-Item -ItemType Directory -Path $probePath)
     Copy-Item -LiteralPath "$PSScriptRoot/BFL-MemoryProbe/Probe.lua" -Destination $probePath
@@ -163,13 +179,25 @@ if ($Action -eq 'Prepare') {
         $probeFiles += 'Views.lua'
     }
     $splitTabs = $false
+    $sharedTabs = $false
     if ($SocialTabs) {
         $splitCount = @('BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView' |
             Where-Object { Test-Path -LiteralPath (Join-Path $payload $_) -PathType Container }).Count
         if ($splitCount -ne 0 -and $splitCount -ne 3) { throw 'The social tab payload has missing companions.' }
         $splitTabs = $splitCount -eq 3
+        $sharedTabs = Test-Path -LiteralPath (Join-Path $payload 'BetterFriendlist_SocialViews/BetterFriendlist_SocialViews.toc') -PathType Leaf
+        if ($sharedTabs -and $splitTabs) { throw 'Both shared and separate social tabs are installed.' }
+        if ($LodComparison -and -not ($sharedTabs -or $splitTabs)) { throw 'Unknown social companion layout.' }
+        if ($LodComparison) {
+            $expected = if ($splitTabs) { 20 } elseif ($brokerLayout -eq 'companion') { 12 } else { 11 }
+            if ($familyCount -ne $expected) { throw "Expected $expected BetterFriendlist folders, found $familyCount." }
+        }
         Copy-Item -LiteralPath "$PSScriptRoot/BFL-MemoryProbe/SocialTabs.lua" -Destination $probePath
         $probeFiles += 'SocialTabs.lua'
+    }
+    if ($LodComparison) {
+        Copy-Item -LiteralPath "$PSScriptRoot/BFL-MemoryProbe/LodComparison.lua" -Destination $probePath
+        $probeFiles += 'LodComparison.lua'
     }
     Set-Content -LiteralPath (Join-Path $probePath "$probe.toc") -Encoding utf8NoBOM -Value ($probeFiles + 'Probe.lua')
     $tocText = [IO.File]::ReadAllText($toc) -creplace '(?m)^## OptionalDeps: ', "## OptionalDeps: $probe, "
@@ -197,7 +225,9 @@ if ($Action -eq 'Prepare') {
     }
     $luaTocMarks = ($tocMarks | ForEach-Object { "'$_'" }) -join ', '
     Set-Content -LiteralPath (Join-Path $probePath Config.lua) -Encoding utf8NoBOM -Value @(
-        'local _, ns = ...', "ns.run = { id = '$id', buildKey = '$BuildKey', mode = '$Mode', scenario = '$Scenario', startupRepeats = $StartupRepeats, startupSettleSeconds = $StartupSettleSeconds, socialTabs = $($SocialTabs.IsPresent.ToString().ToLowerInvariant()), socialTabsSeparated = $($splitTabs.ToString().ToLowerInvariant()), tocMarks = { $luaTocMarks } }"
+        'local _, ns = ...', "ns.run = { id = '$id', buildKey = '$BuildKey', mode = '$Mode', scenario = '$Scenario', startupRepeats = $StartupRepeats, startupSettleSeconds = $StartupSettleSeconds, socialTabs = $($SocialTabs.IsPresent.ToString().ToLowerInvariant()), socialTabsSeparated = $($splitTabs.ToString().ToLowerInvariant()), sharedTabs = $($sharedTabs.ToString().ToLowerInvariant()), lodComparison = $($LodComparison.IsPresent.ToString().ToLowerInvariant()), tocMarks = { $luaTocMarks } }"
+        "ns.run.brokerLayout = '$brokerLayout'"
+        "ns.run.familyCount = $familyCount"
     )
     if ($traceMode) {
         $perfyPath = Join-Path $payload '!!!Perfy'
@@ -231,7 +261,7 @@ if ($Action -eq 'Prepare') {
             }
         }
     }
-    [pscustomobject]@{ id=$id; buildKey=$BuildKey; mode=$Mode; scenario=$Scenario; trace=$traceMode; socialTabs=$SocialTabs.IsPresent; socialTabsSeparated=$splitTabs; startupRepeats=$StartupRepeats; startupSettleSeconds=$StartupSettleSeconds; tocMarks=$tocMarks } |
+    [pscustomobject]@{ id=$id; buildKey=$BuildKey; mode=$Mode; scenario=$Scenario; trace=$traceMode; socialTabs=$SocialTabs.IsPresent; socialTabsSeparated=$splitTabs; sharedTabs=$sharedTabs; lodComparison=$LodComparison.IsPresent; brokerLayout=$brokerLayout; familyCount=$familyCount; startupRepeats=$StartupRepeats; startupSettleSeconds=$StartupSettleSeconds; tocMarks=$tocMarks } |
         ConvertTo-Json | Set-Content -LiteralPath $runFile -Encoding utf8NoBOM
     Write-Host "[BFL Memory] Prepared $BuildKey $Scenario $Mode at $runDirectory"
     return
@@ -248,13 +278,16 @@ if ($Action -eq 'Install') {
         Copy-Addon $perfyTarget $perfyBackup
     }
     if (-not $run.trace -and (Test-Path -LiteralPath $perfyBackup)) { Copy-Addon $perfyBackup $perfyTarget }
-    foreach ($addon in Get-ChildItem -LiteralPath $payload -Directory) {
+    $stagedAddons = @(Get-ChildItem -LiteralPath $payload -Directory)
+    foreach ($addon in $stagedAddons) {
         if ($addon.Name -ne $probe -and $addon.Name -ne '!!!Perfy' -and
             $addon.Name -ne '!BetterFriendlist_MenuBridge' -and $addon.Name -notmatch '^BetterFriendlist(?:_[a-zA-Z0-9]+)?$') {
             throw "Unexpected folder in the measurement payload: $($addon.Name)"
         }
         Copy-Addon $addon.FullName (Join-Path $client.AddOnsRoot $addon.Name)
     }
+    # Keep the measured folder inventory identical to a CleanCopy upgrade.
+    Move-BFLRetiredCompanions -ClientInfo $client -InstalledCompanions $stagedAddons.Name
     if ($run.mode -eq 'StartupViews' -and -not (Test-Path -LiteralPath (Join-Path $payload 'BetterFriendlist_DeferredViews'))) {
         $deferredManifest = Join-Path $client.AddOnsRoot 'BetterFriendlist_DeferredViews/BetterFriendlist_DeferredViews.toc'
         if (Test-Path -LiteralPath $deferredManifest -PathType Leaf) {
@@ -262,7 +295,7 @@ if ($Action -eq 'Install') {
         }
     }
     [DateTime]::UtcNow.ToString('o') | Set-Content -LiteralPath $installFile
-    Write-Host '[BFL Memory] Installed. Keep the game open and use /reload.'
+    Write-Host '[BFL Memory] Installed. Restart Retail after folder changes. Use /reload for the measurement.'
     return
 }
 

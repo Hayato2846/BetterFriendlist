@@ -1478,6 +1478,36 @@ end]], "friend display identity")
 	menuHit.hooks.OnHyperlinkClick(menuHit, nil, nil, "LeftButton")
 	equal(nativeWhispers, beforeWhoMenu + 1, "Who menu Whisper opens Blizzard chat once")
 	menuElement.reset(menuButton)
+	function menuHit:IsVisible() return self:IsShown() and menuButton:IsVisible() end
+	for index = 1, 8 do
+		local name = "WhoResult" .. index .. "-Realm"
+		menuButton:Hide()
+		menuButton.height = 1
+		test:AddCharacterWhisperMenuItem(root, name, "Whisper")
+		menuElement.init(menuButton, menuElement, menu)
+		-- A pooled row can pass through the native 1x1 reference size while hidden.
+		menuHit:GetScript("OnSizeChanged")(menuHit, 1, 1)
+		menuButton.height = 20
+		menuButton:Show()
+		-- A hidden size change need not be reported again when the menu becomes visible.
+		local onShow = menuHit:GetScript("OnShow")
+		if onShow then onShow(menuHit) end
+		check(menuHit.font:GetLineHeight() > 10, "a reused Whisper link fills the visible row after the temporary size")
+		equal(menuHit.font.args[1], name, "the reused native hyperlink targets the current result")
+		equal(menuHit:GetScript("OnHyperlinkClick"), nativeClick, "the inherited hyperlink handler stays intact")
+		check(menuHit:IsVisible() and menuCatch.shown, "the native click layers are ready")
+		menuButton.height = 1
+		menuHit:GetScript("OnSizeChanged")(menuHit, 1, 1)
+		check(menuHit.font:GetLineHeight() > 10, "a temporary size does not shrink the active hyperlink")
+		menuButton.height = 24
+		menuHit:GetScript("OnSizeChanged")(menuHit, 148, 24)
+		equal(menuHit.font:GetLineHeight(), 24, "the native hyperlink still follows a real visible resize")
+		local before = nativeWhispers
+		menuHit.scripts.OnHyperlinkClick(menuHit, nil, nil, "LeftButton")
+		menuHit.hooks.OnHyperlinkClick(menuHit, nil, nil, "LeftButton")
+		equal(nativeWhispers, before + 1, "Whisper dispatches once through the native hyperlink")
+		menuElement.reset(menuButton)
+	end
 	test:AddFriendWhisperMenuItem(root, first, false, "Whisper")
 	menuElement.init(menuButton, menuElement, menu)
 	check(menuHit.shown and menuCatch.shown, "an explicit BFL friend-menu whisper works in combat with Streamer Mode")
@@ -1521,7 +1551,7 @@ end]], "friend display identity")
 	local function createGuildBroker(tooltip)
 		local factory = execute("return function(tooltip)\nlocal GuildBroker = {}\n"
 			.. "\nlocal viewState = { tooltip = tooltip }; BFL.QTip = LQT\n"
-			.. between(read(repo, "BetterFriendlist_Brokers/Modules/GuildBroker.lua"), "function GuildBroker:OpenMemberContextMenu(", "-- ElvUI Tooltip Skin Helpers")
+			.. between(read(repo, "Modules/GuildBroker.lua"), "function GuildBroker:OpenMemberContextMenu(", "function GuildBroker:SetPreviewData(")
 			.. "\nreturn GuildBroker end", "Guild Broker context menu handoff")
 		return factory(tooltip)
 	end

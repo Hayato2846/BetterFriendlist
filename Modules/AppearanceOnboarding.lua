@@ -1,6 +1,6 @@
 -- Modules/AppearanceOnboarding.lua
 -- One-time Retail 12.1 interface-style and theme onboarding.
--- Decides when onboarding is due; the dialog ships in BetterFriendlist_Onboarding.
+-- Decides when onboarding is due. The dialog template ships in BetterFriendlist_Tools.
 
 local _, BFL = ...
 local AppearanceOnboarding = BFL:RegisterModule("AppearanceOnboarding", {})
@@ -123,8 +123,8 @@ function AppearanceOnboarding:TryShow(reason)
 		return false
 	end
 	self.pendingShow = nil
-	-- The dialog loads only once onboarding is due, so finished profiles never load it.
-	if not BFL:GetWindow("AppearanceOnboarding") or not self.frame then
+	-- The editor or icon picker may have loaded the template before onboarding was due.
+	if not BFL:GetWindow("AppearanceOnboarding") or not self.EnsureFrame or not self:EnsureFrame() then
 		return false
 	end
 	return self:Begin(reason)
@@ -226,7 +226,7 @@ end
 
 -- DevTools registers module tests when it loads; these cover the dialog, so load it.
 function AppearanceOnboarding:RegisterTests()
-	if BFL.IsRetail and BFL:GetWindow("AppearanceOnboarding") then
+	if BFL.IsRetail and BFL:GetWindow("AppearanceOnboarding") and self.RegisterDialogTests then
 		self:RegisterDialogTests()
 	end
 end

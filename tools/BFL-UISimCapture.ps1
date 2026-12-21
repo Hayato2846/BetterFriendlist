@@ -118,7 +118,7 @@ Get-ChildItem -LiteralPath $source -File | Where-Object Extension -in '.lua', '.
 foreach ($folder in 'Data', 'Icons', 'Libs', 'Locales', 'Modules', 'Textures', 'UI', 'Utils') {
     Copy-CaptureTree (Join-Path $source $folder) (Join-Path $staging $folder)
 }
-$companionAddons = @('BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_Help', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+$companionAddons = @(Get-BFLCompanionAddonNames | Where-Object { $_ -ne '!BetterFriendlist_MenuBridge' })
 foreach ($companion in $companionAddons) {
     Copy-CaptureTree (Join-Path $source $companion) (Join-Path $addons $companion)
 }

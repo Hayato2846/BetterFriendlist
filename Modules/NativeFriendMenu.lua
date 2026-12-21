@@ -529,6 +529,18 @@ local function CreateMenuLink(button)
 	local state = CreateClickLayers(button, "BFLNativeWhisperCatchTemplate", "BFLNativeWhisperLinkTemplate")
 	if not state then return end
 	local hit, catch = state.hit, state.catch
+	local function LayoutVisibleMenuLink()
+		if not state.menu or not hit:IsVisible() then return end
+		local height = button:GetHeight()
+		-- Blizzard can give a pooled menu row a temporary 1x1 size during setup.
+		if height > 1 then LayoutLink(state, height) end
+	end
+	hit:SetScript("OnSizeChanged", LayoutVisibleMenuLink)
+	hit:SetScript("OnShow", function()
+		-- A reused row can finish at the same size without a visible resize event.
+		state.height = nil
+		LayoutVisibleMenuLink()
+	end)
 	-- Keep Blizzard's menu hover while the separate link owns the left click.
 	catch:SetScript("OnEnter", function()
 		if state.menu then RunRowScript(button, "OnEnter") end
@@ -580,8 +592,6 @@ local function AddWhisperMenuItem(self, root, label, bindLink, identity, friend,
 		if not state then return end
 		SetLinkIdentity(state, identity)
 		if not CanUseLink(state) then return end
-		-- Blizzard lays out the menu button after initialization.
-		LayoutLink(state, button:GetHeight())
 		local ok, bound = pcall(bindLink, state.text)
 		if not ok or not bound then return end
 		local level = button:GetFrameLevel()

@@ -2953,7 +2953,7 @@ local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 				if capturedEntry.isInvitable == false then
 					return
 				end
-				if not BFL.FriendActions.ResolveGameAccount(identity, gameAccountID, capturedEntry.playerGuid) then return end
+				if not BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountID, capturedEntry.playerGuid) then return end
 				if BFL.IsForever and not BFL.ValidateForeverInviteTarget(capturedEntry.raw or capturedEntry) then
 					return
 				end
@@ -3064,6 +3064,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 				and not BFL.IsBNetInviteRealmRestricted(gameAccountInfo, playerRealmID)
 				and gameAccountInfo.isInCurrentRegion
 				and gameAccountInfo.gameAccountID
+				and (BFL.IsForever or not BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo))
 
 			-- Cross-faction checks
 			if isValid and gameAccountInfo.factionName and playerFactionGroup
@@ -3108,7 +3109,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 
 		if #validGameAccounts == 1 then
 			-- Single valid account: Auto-Invite or Request Join
-			if BFL.FriendActions.ResolveGameAccount(identity, lastGameAccountID, lastGameAccountGUID) then
+			if BFL.FriendActions.ResolveInvitableGameAccount(identity, lastGameAccountID, lastGameAccountGUID) then
 				inviteOrRequest(lastGameAccountGUID, lastGameAccountID)
 			end
 		elseif #validGameAccounts > 1 then
@@ -3116,7 +3117,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 			-- Our existing picker uses the accounts validated against live data above.
 			ShowMultiAccountInvitePicker(validGameAccounts, self)
 		elseif fallbackIsUnambiguous and fallbackGameAccountID then
-			if BFL.FriendActions.ResolveGameAccount(identity, fallbackGameAccountID) then BFL.BNInviteFriend(fallbackGameAccountID) end
+			if BFL.FriendActions.ResolveInvitableGameAccount(identity, fallbackGameAccountID) then BFL.BNInviteFriend(fallbackGameAccountID) end
 		end
 		return
 	end
@@ -3127,7 +3128,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 		if #friendData.invitableAccounts == 1 then
 			-- Single invitable account: use Request-To-Join when appropriate
 			local singleAccount = friendData.invitableAccounts[1]
-			if not BFL.FriendActions.ResolveGameAccount(identity, singleAccount.gameAccountID, singleAccount.playerGuid) then return end
+			if not BFL.FriendActions.ResolveInvitableGameAccount(identity, singleAccount.gameAccountID, singleAccount.playerGuid) then return end
 			if BFL.IsForever and not BFL.ValidateForeverInviteTarget(singleAccount) then return end
 			local singleGuid = singleAccount.playerGuid
 			if singleGuid and GetDisplayedInviteType then
@@ -3155,7 +3156,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 			BFL.HasBNetInviteRealmInfo(gameAccountInfo)
 			and gameAccountInfo.clientProgram == BNET_CLIENT_WOW
 			and gameAccountInfo.isOnline
-			and BFL.FriendActions.ResolveGameAccount(identity, gameAccountInfo.gameAccountID, gameAccountInfo.playerGuid)
+			and BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountInfo.gameAccountID, gameAccountInfo.playerGuid)
 			and (not BFL.IsForever or BFL.ValidateForeverInviteTarget(gameAccountInfo))
 		then
 			BFL.BNInviteFriend(gameAccountInfo.gameAccountID)
@@ -3167,7 +3168,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 	local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(actualIndex, 1)
 	if BFL.HasBNetInviteRealmInfo(gameAccountInfo)
 		and (not BFL.IsForever or BFL.ValidateForeverInviteTarget(gameAccountInfo)) and gameAccountInfo.gameAccountID
-		and BFL.FriendActions.ResolveGameAccount(identity, gameAccountInfo.gameAccountID, gameAccountInfo.playerGuid)
+		and BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountInfo.gameAccountID, gameAccountInfo.playerGuid)
 	then
 		BFL.BNInviteFriend(gameAccountInfo.gameAccountID)
 	end
@@ -3456,7 +3457,7 @@ function BetterFriendsList_TravelPassButton_OnEnter(self)
 						restriction = BFL_INVITE_RESTRICTION_REGION
 					elseif not BFL.IsClassic and not CanInviteByGameMode(gameAccountInfo) then
 						restriction = BFL_INVITE_RESTRICTION_GAME_MODE
-					elseif BFL.GetForeverRulesetInviteRestriction(gameAccountInfo) then
+					elseif BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo) then
 						restriction = BFL.INVITE_RESTRICTION_RULESET
 					else
 						-- At least one valid WoW account that can be invited
@@ -3478,7 +3479,7 @@ function BetterFriendsList_TravelPassButton_OnEnter(self)
 					restriction = BFL_INVITE_RESTRICTION_REGION
 				elseif not BFL.IsClassic and not CanInviteByGameMode(gameAccountInfo) then
 					restriction = BFL_INVITE_RESTRICTION_GAME_MODE
-				elseif BFL.GetForeverRulesetInviteRestriction(gameAccountInfo) then
+				elseif BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo) then
 					restriction = BFL.INVITE_RESTRICTION_RULESET
 				else
 					-- Valid WoW account (no project ID check needed)
@@ -3931,9 +3932,7 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 
 		AddContactsMenuDecoration(rootDescription)
 
-		-- Broadcast option (only if BNet is connected)
-		local canUseBroadCastFrame = BNFeaturesEnabled() and BNConnected()
-		if canUseBroadCastFrame then
+		if BFL.CanEditBattleNetBroadcast() and BNFeaturesEnabled() and BNConnected() then
 			rootDescription:CreateButton(CONTACTS_MENU_BROADCAST_BUTTON_NAME or L.MENU_SET_BROADCAST, function()
 				local broadcastFrame = BFL:EnsureBroadcastFrame()
 				if broadcastFrame then

@@ -8,23 +8,14 @@ release-type: release
 move-folders:
   BetterFriendlist/!BetterFriendlist_MenuBridge: "!BetterFriendlist_MenuBridge"
   BetterFriendlist/BetterFriendlist_Settings: BetterFriendlist_Settings
-  BetterFriendlist/BetterFriendlist_Brokers: BetterFriendlist_Brokers
-  BetterFriendlist/BetterFriendlist_ElvUI: BetterFriendlist_ElvUI
-  BetterFriendlist/BetterFriendlist_EllesmereUI: BetterFriendlist_EllesmereUI
-  BetterFriendlist/BetterFriendlist_MSUF: BetterFriendlist_MSUF
-  BetterFriendlist/BetterFriendlist_Help: BetterFriendlist_Help
-  BetterFriendlist/BetterFriendlist_IconSelector: BetterFriendlist_IconSelector
-  BetterFriendlist/BetterFriendlist_TagEditor: BetterFriendlist_TagEditor
+  BetterFriendlist/BetterFriendlist_ExternalSkins: BetterFriendlist_ExternalSkins
+  BetterFriendlist/BetterFriendlist_Tools: BetterFriendlist_Tools
   BetterFriendlist/BetterFriendlist_Interactions: BetterFriendlist_Interactions
   BetterFriendlist/BetterFriendlist_BuiltinSkin: BetterFriendlist_BuiltinSkin
   BetterFriendlist/BetterFriendlist_DeferredViews: BetterFriendlist_DeferredViews
   BetterFriendlist/BetterFriendlist_DirectoryViews: BetterFriendlist_DirectoryViews
   BetterFriendlist/BetterFriendlist_TableView: BetterFriendlist_TableView
-  BetterFriendlist/BetterFriendlist_TimeZones: BetterFriendlist_TimeZones
-  BetterFriendlist/BetterFriendlist_RAFView: BetterFriendlist_RAFView
-  BetterFriendlist/BetterFriendlist_RaidView: BetterFriendlist_RaidView
-  BetterFriendlist/BetterFriendlist_QuickJoinView: BetterFriendlist_QuickJoinView
-  BetterFriendlist/BetterFriendlist_Onboarding: BetterFriendlist_Onboarding
+  BetterFriendlist/BetterFriendlist_SocialViews: BetterFriendlist_SocialViews
 
 # External libraries
 # externals:

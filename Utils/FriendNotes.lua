@@ -30,6 +30,10 @@ local function IsTitleGroupToken(format, token)
 	return (#token == TITLE_GROUP_TOKEN_LENGTH or #token == 14) and not token:find("[^0-9ABCDEFGHJKMNPQRSTVWXYZ]")
 end
 
+function FriendNotes.IsTitleFriendToken(token)
+	return FriendNotes.IsReadableString(token) and IsTitleGroupToken(#token == 16 and "G" or "", token)
+end
+
 function FriendNotes.SplitTitleGroupNote(note)
 	if not FriendNotes.IsReadableString(note) then return nil, nil, "unavailable" end
 	local start = note:find(TITLE_GROUP_MARKER)

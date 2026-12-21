@@ -115,11 +115,7 @@ function Clock:SetEntry(key, entry)
 end
 
 function Clock:GetTimeZones()
-	local zones = BFL:GetModule("TimeZones")
-	if not zones and BFL:LoadOnDemandAddOn("BetterFriendlist_TimeZones") then
-		zones = BFL:GetModule("TimeZones")
-	end
-	return zones
+	return BFL:GetInteractionModule("TimeZones")
 end
 
 function Clock:ResolveOffset(entry, timestamp)

@@ -54,15 +54,33 @@ function Resolve-BFLClients {
 
 # Companion AddOns live in repository subfolders and deploy as sibling AddOn folders.
 function Get-BFLCompanionAddonNames {
-    return @('!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_Help', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+    return @(
+        '!BetterFriendlist_MenuBridge', 'BetterFriendlist_DevTools',
+        'BetterFriendlist_Settings', 'BetterFriendlist_BuiltinSkin',
+        'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews',
+        'BetterFriendlist_TableView', 'BetterFriendlist_SocialViews', 'BetterFriendlist_Tools',
+        'BetterFriendlist_ExternalSkins'
+    )
 }
 
-# Older packages can still contain these manifests. Current builds put the
-# same entry points in the indicated companion.
+# Keep old package layouts installable. Archive a superseded folder only when
+# its replacement actually ships the corresponding entry point.
 function Get-BFLRetiredCompanions {
     return @(
-        [PSCustomObject]@{ Name = 'BetterFriendlist_NoteCleanup'; Replacement = 'BetterFriendlist_Help'; Entry = 'Modules\NoteCleanupWizard.lua' }
-        [PSCustomObject]@{ Name = 'BetterFriendlist_RaidTools'; Replacement = 'BetterFriendlist_RaidView'; Entry = 'Modules\RaidTools.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_Brokers'; Replacement = 'BetterFriendlist'; Entry = @('Modules\Broker.lua', 'Modules\GuildBroker.lua') }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_NoteCleanup'; Replacement = 'BetterFriendlist_Settings'; Entry = 'Modules\NoteCleanupWizard.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_RaidTools'; Replacement = 'BetterFriendlist_SocialViews'; Entry = 'Modules\RaidTools.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_Help'; Replacement = 'BetterFriendlist_DeferredViews'; Entry = 'Modules\HelpFrame.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_TimeZones'; Replacement = 'BetterFriendlist_Interactions'; Entry = 'Modules\TimeZones.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_RAFView'; Replacement = 'BetterFriendlist_SocialViews'; Entry = 'RAF.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_RaidView'; Replacement = 'BetterFriendlist_SocialViews'; Entry = 'RaidFrameRenderer.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_QuickJoinView'; Replacement = 'BetterFriendlist_SocialViews'; Entry = 'QuickJoinRenderer.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_ElvUI'; Replacement = 'BetterFriendlist_ExternalSkins'; Entry = 'Modules\ElvUISkin.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_EllesmereUI'; Replacement = 'BetterFriendlist_ExternalSkins'; Entry = 'Modules\EllesmereUISkin.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_MSUF'; Replacement = 'BetterFriendlist_ExternalSkins'; Entry = 'Modules\MSUFSkin.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_IconSelector'; Replacement = 'BetterFriendlist_Tools'; Entry = 'Modules\IconSelector.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_TagEditor'; Replacement = 'BetterFriendlist_Tools'; Entry = 'Modules\FriendTagEditor.lua' }
+        [PSCustomObject]@{ Name = 'BetterFriendlist_Onboarding'; Replacement = 'BetterFriendlist_Tools'; Entry = 'Modules\AppearanceOnboardingDialog.lua' }
     )
 }
 
@@ -156,4 +174,54 @@ function Test-BFLPathUnder {
     $fullRoot = [System.IO.Path]::GetFullPath($Root).TrimEnd('\')
     return $fullPath.Equals($fullRoot, [System.StringComparison]::OrdinalIgnoreCase) -or
         $fullPath.StartsWith($fullRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Move-BFLRetiredCompanions {
+    param([object]$ClientInfo, [string[]]$InstalledCompanions)
+
+    $addOnsRoot = [IO.Path]::GetFullPath($ClientInfo.AddOnsRoot)
+    foreach ($retired in Get-BFLRetiredCompanions) {
+        if ($retired.Name -in $InstalledCompanions -or
+            ($retired.Replacement -ne 'BetterFriendlist' -and $retired.Replacement -notin $InstalledCompanions)) {
+            continue
+        }
+
+        $oldPath = Join-Path $addOnsRoot $retired.Name
+        if (-not (Test-Path -LiteralPath $oldPath)) { continue }
+        $replacement = Join-Path $addOnsRoot $retired.Replacement
+        $toc = Join-Path $replacement "$($retired.Replacement).toc"
+        $entries = (Get-Content -LiteralPath $toc) -replace '\s+\[AllowLoad[^\]]+\]\s*$', ''
+        $complete = $true
+        foreach ($entry in $retired.Entry) {
+            if ($entries -notcontains $entry -or
+                -not (Test-Path -LiteralPath (Join-Path $replacement $entry) -PathType Leaf)) {
+                $complete = $false
+                break
+            }
+        }
+        if (-not $complete) { continue }
+
+        $old = Get-Item -LiteralPath $oldPath -Force
+        if (-not $old.PSIsContainer -or $old.FullName -ne $oldPath -or
+            $old.Parent.FullName -ne $addOnsRoot -or
+            (Test-Path -LiteralPath (Join-Path $oldPath '.git')) -or
+            -not (Test-Path -LiteralPath (Join-Path $oldPath "$($retired.Name).toc") -PathType Leaf)) {
+            throw "Unexpected retired companion: $oldPath"
+        }
+
+        $interfaceRoot = Split-Path -Parent $addOnsRoot
+        foreach ($path in @($interfaceRoot, $addOnsRoot)) {
+            if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Cannot archive a retired companion through a linked parent: $path"
+            }
+        }
+        $archiveRoot = Join-Path $interfaceRoot 'BetterFriendlist-RetiredAddOns'
+        Ensure-BFLDirectory $archiveRoot
+        if ((Get-Item -LiteralPath $archiveRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Retired companion archive is a link: $archiveRoot"
+        }
+        $archive = Join-Path $archiveRoot ("$($retired.Name)-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        Move-Item -LiteralPath $oldPath -Destination $archive
+        Write-Host "Archived $($retired.Name) outside AddOns: $archive"
+    }
 }

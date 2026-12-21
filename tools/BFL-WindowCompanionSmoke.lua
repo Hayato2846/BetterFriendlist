@@ -128,9 +128,9 @@ end
 
 -- Core loader: the window's companion loads on first open, catches up on lifecycle hooks, then notifies.
 local order = {}
-local addons = { BetterFriendlist_RaidView = "demand" }
+local addons = { BetterFriendlist_SocialViews = "demand" }
 local BFL, loads = NewCore(addons, {
-	BetterFriendlist_RaidView = function(B)
+	BetterFriendlist_SocialViews = function(B)
 		B:RegisterModule("RaidTools", {
 			Initialize = function() order[#order + 1] = "init" end,
 			OnPlayerLogin = function() order[#order + 1] = "login" end,
@@ -147,7 +147,7 @@ check(BFL:IsWindowAvailable("RaidTools") and #loads == 0, "availability is check
 check(BFL:GetModule("RaidTools") == nil, "window module is absent until opened")
 local raidTools = BFL:GetWindow("RaidTools")
 check(raidTools and raidTools == BFL:GetModule("RaidTools"), "GetWindow returns the companion's module")
-check(table.concat(order, ",") == "init,login,loaded:BetterFriendlist_RaidView",
+check(table.concat(order, ",") == "init,login,loaded:BetterFriendlist_SocialViews",
 	"late window gets Initialize and OnPlayerLogin before skins are notified")
 check(BFL:GetWindow("RaidTools") == raidTools and #loads == 1 and #order == 3, "an open window does not load or notify again")
 
@@ -155,69 +155,81 @@ BFL.WINDOW_ADDONS.LegacyWindow = "BetterFriendlist_Legacy"
 addons.BetterFriendlist_Legacy = "demand"
 check(BFL:GetWindow("LegacyWindow").legacy, "windows stored on BFL instead of the module registry are found")
 
-addons = { BetterFriendlist_RaidView = "DISABLED" }
+addons = { BetterFriendlist_SocialViews = "DISABLED" }
 BFL, loads = NewCore(addons)
 check(not BFL:IsWindowAvailable("RaidTools") and BFL:GetWindow("RaidTools") == nil, "a disabled window companion is unavailable")
 
--- Help and Note Cleanup are available from either entry without opening the other window.
+-- Help and cleanup belong to different hosts. Loading either one must
+-- keep the other cold, even if the second window is opened in the same session.
 for _, first in ipairs({ "HelpFrame", "NoteCleanupWizard" }) do
 	local env
-	local shared, requests, coreEnv = NewCore({ BetterFriendlist_Help = "demand" }, {
-		BetterFriendlist_Help = function(B)
+	local hosts = { HelpFrame = "BetterFriendlist_DeferredViews", NoteCleanupWizard = "BetterFriendlist_Settings" }
+	local addons, loaders = {}, {}
+	for name, host in pairs(hosts) do
+		addons[host] = "demand"
+		loaders[host] = function(B)
 			env.BetterFriendlist = B
 			local namespace = {}
-			for _, file in ipairs({ "Namespace.lua", "Modules/HelpFrame.lua", "Modules/NoteCleanupWizard.lua" }) do
-				assert(load(read("BetterFriendlist_Help/" .. file), "@" .. file, "t", env))("BetterFriendlist_Help", namespace)
+			local path = "Modules/" .. name .. ".lua"
+			check(read(host .. "/" .. host .. ".toc"):find(path:gsub("/", "\\"), 1, true), name .. " is in its host TOC")
+			for _, file in ipairs({ "Namespace.lua", path }) do
+				assert(load(read(host .. "/" .. file), "@" .. file, "t", env))(host, namespace)
 			end
-		end,
-	})
+		end
+	end
+	local shared, requests, coreEnv = NewCore(addons, loaders)
 	env = coreEnv
-	env.CreateFrame = function() error("Utility frame created while loading the shared addon") end
+	env.CreateFrame = function() error("Utility frame created while loading a companion") end
 	check(shared:IsWindowAvailable("HelpFrame") and shared:IsWindowAvailable("NoteCleanupWizard") and #requests == 0,
-		"Both utility windows can be discovered while their companion remains unloaded")
-	check(shared:GetWindow(first) == shared[first], first .. " can load the shared companion first")
+		"Both utility windows can be discovered while their companions remain unloaded")
+	local other = first == "HelpFrame" and "NoteCleanupWizard" or "HelpFrame"
+	check(shared:GetWindow(first) and shared[first] and not shared[other] and #requests == 1 and requests[1] == hosts[first],
+		first .. " can load without loading " .. other)
 	check(type(shared:GetWindow("HelpFrame").CreateFrame) == "function"
 		and type(shared:GetWindow("NoteCleanupWizard").CreateWizardFrame) == "function"
 		and type(shared:GetWindow("NoteCleanupWizard").CreateBackupViewerFrame) == "function"
-		and #requests == 1, "Help, Note Cleanup, and the backup viewer all come from one lazy load")
+		and #requests == 2, "Both hosts load once and only once")
 end
 
 -- Losing the separate Raid Tools TOC must leave the tool window and its event work lazy.
 do
-	local B, requested, env = NewCore({ BetterFriendlist_RaidView = "demand" })
+	local B, requested, env = NewCore({ BetterFriendlist_SocialViews = "demand" })
 	B.L = {}
 	function B:RegisterEventCallback()
 		error("Raid Tools registered an event before its window was created")
 	end
 	env.GetInspectSpecialization = function() end
 	env.CreateFrame = function() error("Raid Tools created a frame while loading Raid View") end
-	assert(load(read("BetterFriendlist_RaidView/Modules/RaidTools.lua"), "@production Raid Tools", "t", env))("BetterFriendlist_RaidView", B)
+	assert(load(read("BetterFriendlist_SocialViews/Modules/RaidTools.lua"), "@production Raid Tools", "t", env))("BetterFriendlist_SocialViews", B)
 	local tools = B:GetModule("RaidTools")
 	tools:Initialize()
 	tools:Hide()
 	check(not tools:IsShown() and #requested == 0, "Raid Tools stays inactive when only its module loads")
-	local create = Method(read("BetterFriendlist_RaidView/Modules/RaidTools.lua"), "RaidTools", "CreateFrame")
+	local create = Method(read("BetterFriendlist_SocialViews/Modules/RaidTools.lua"), "RaidTools", "CreateFrame")
 	check(create:find("RegisterRaidToolEvents()", 1, true), "Raid Tools creates its event listeners with its window")
 end
 
 -- Settings and the tag editor call the icon picker through core, which loads it on first use.
 local shown
-addons = { BetterFriendlist_IconSelector = "demand" }
+addons = { BetterFriendlist_Tools = "demand" }
 BFL = NewCore(addons, {
-	BetterFriendlist_IconSelector = function(B)
+	BetterFriendlist_Tools = function(B)
 		B:RegisterModule("IconSelector", { Show = function(_, ...) shown = { ... } end })
 	end,
 })
 BFL.ShowIconSelector("owner", "icon", "callback")
 check(shown and shown[1] == "owner" and shown[3] == "callback", "BFL.ShowIconSelector opens the picker from its companion")
-addons.BetterFriendlist_IconSelector = "DISABLED"
+addons.BetterFriendlist_Tools = "DISABLED"
 check(NewCore(addons).ShowIconSelector("owner") == nil, "BFL.ShowIconSelector does nothing when the picker is disabled")
-check(not read("BetterFriendlist_IconSelector/Modules/IconSelector.lua"):find("function BFL%."), "the picker defines no BFL functions that core callers need before it loads")
+check(not read("BetterFriendlist_Tools/Modules/IconSelector.lua"):find("function BFL%."), "the picker defines no BFL functions that core callers need before it loads")
 
 -- Packaging: every registered window is a LoadOnDemand companion that core no longer loads.
 local mainToc = read("BetterFriendlist.toc")
 local pkgmeta = read(".pkgmeta")
-local toolLists = { read("tools/BFL-Paths.ps1"), read("tools/BFL-PackageCheck.ps1"), read("tools/BFL-UISimCapture.ps1") }
+local inventory = between(read("tools/BFL-Paths.ps1"), "function Get-BFLCompanionAddonNames", "function Get-BFLRetiredCompanions")
+for _, path in ipairs({ "tools/BFL-PackageCheck.ps1", "tools/BFL-UISimCapture.ps1" }) do
+	check(read(path):find("Get-BFLCompanionAddonNames", 1, true), path .. " uses the deployment inventory")
+end
 local windowCount = 0
 for window, addon in pairs(NewCore({}).WINDOW_ADDONS) do
 	windowCount = windowCount + 1
@@ -239,139 +251,269 @@ for window, addon in pairs(NewCore({}).WINDOW_ADDONS) do
 		check(not mainToc:find(files[i]:gsub("/", "\\"), 1, true), window .. ": main TOC does not load " .. files[i])
 		if files[i]:find("%.lua$") then
 			-- `...` names the companion here, not BetterFriendlist.
-			check(not read(path):find("ADDON_NAME", 1, true), window .. ": " .. files[i] .. " does not rely on the addon name")
+			local body = read(path):gsub("local ADDON_NAME, BFL = %.%.%.", "")
+			check(not body:find("ADDON_NAME", 1, true), window .. ": " .. files[i] .. " does not rely on the addon name")
 		end
 	end
 	check(pkgmeta:find("\n  BetterFriendlist/" .. addon .. ": " .. addon .. "\n", 1, true), window .. ": packaged as its own folder")
-	for _, list in ipairs(toolLists) do
-		check(list:find("'" .. addon .. "'", 1, true), window .. ": known to the deploy and package tools")
-	end
+	check(inventory:find("'" .. addon .. "'", 1, true), window .. ": known to the deploy and package tools")
 end
 check(windowCount > 0, "window registry is not empty")
-for _, retired in ipairs({ "BetterFriendlist_NoteCleanup", "BetterFriendlist_RaidTools" }) do
-	check(not exists(retired .. "/" .. retired .. ".toc") and not pkgmeta:find(retired, 1, true),
-		retired .. " is absent from the source and release package")
+for _, retired in ipairs({ "BetterFriendlist_NoteCleanup", "BetterFriendlist_RaidTools", "BetterFriendlist_Brokers" }) do
+	check(not exists(retired .. "/" .. retired .. ".toc") and not pkgmeta:find(retired, 1, true)
+		and not inventory:find("'" .. retired .. "'", 1, true), retired .. " is absent from the source and release package")
 end
 
+-- Broker models are part of the main addon. Only their tooltip renderers load on demand.
 do
-	local brokerAddon = "BetterFriendlist_Brokers"
-	local brokerToc = read(brokerAddon .. "/" .. brokerAddon .. ".toc")
-	for _, module in ipairs({ "Broker", "GuildBroker" }) do
-		local entry = "Modules\\" .. module .. ".lua"
-		check(brokerToc:find(entry, 1, true) and not mainToc:find(entry, 1, true),
-			module .. " is owned by the shared broker companion")
+	local interactionAddon = "BetterFriendlist_Interactions"
+	local review = read("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua")
+	for _, source in ipairs({ core, review }) do
+		check(not source:find("BetterFriendlist_Brokers", 1, true) and not source:find("BROKERS_ADDON", 1, true),
+			"neither startup nor Settings asks for a detached broker addon")
+	end
+	local helpers = assert(mainToc:find("Utils\\BrokerUtils.lua", 1, true))
+	for _, name in ipairs({ "Broker", "GuildBroker" }) do
+		local entry = "Modules\\" .. name .. ".lua"
+		local start = mainToc:find(entry, 1, true)
+		check(start and start > helpers and exists("Modules/" .. name .. ".lua"),
+			name .. " loads from the main addon after the broker helpers")
+		check(not mainToc:find(name .. "Tooltip.lua", 1, true), name .. " leaves tooltip code deferred")
 	end
 
-	local startup = between(core, "\t\t\tif BetterFriendlistDB and (BetterFriendlistDB.brokerEnabled", "-- Initialize all modules")
-	local preview = between(read("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua"),
-		"local function GetBrokerPreviewModule", "function Review:RenderBrokerSample")
-	for _, flags in ipairs({ { false, false }, { true, false }, { false, true }, { true, true } }) do
-		local owner, requests, env
-		local published, events = {}, {}
-		owner, requests, env = NewCore({ [brokerAddon] = "demand" }, {
-			[brokerAddon] = function(B)
-				for _, moduleName in ipairs({ "Broker", "GuildBroker" }) do
-					local module = B:RegisterModule(moduleName, {})
-					env[moduleName] = module
-					LoadMethods(brokerAddon .. "/Modules/" .. moduleName .. ".lua", moduleName, { "Initialize" }, env)
-					function module:RegisterEvents() events[moduleName] = true end
-					function module:UpdateBrokerText() end
-				end
-			end,
-		})
-		env.BetterFriendlistDB = { brokerEnabled = flags[1], guildBrokerEnabled = flags[2] }
-		function owner:AreInteractionsAvailable() return true end
-		env.GetDB = function() return env.BetterFriendlistDB end
-		env.SafeIsInGuild = function() return false end
-		env.L = function(key) return key end
-		env.LDB = { NewDataObject = function(_, name, object) published[name] = object; return object end }
-		assert(load(startup, "@Core.lua broker startup", "t", env))()
-		for _, module in pairs(owner.Modules) do module:Initialize() end
-		owner.modulesInitialized = true
-		check(#requests == ((flags[1] or flags[2]) and 1 or 0), "only an enabled broker requires the companion at startup")
-		check((published.BetterFriendlist ~= nil) == flags[1] and (events.Broker == true) == flags[1],
-			"only the enabled friends broker is published and registers events")
-		check((published["BetterFriendlist - Guild"] ~= nil) == flags[2] and (events.GuildBroker == true) == flags[2],
-			"only the enabled guild broker is published and registers events")
-		if not flags[1] and not flags[2] then
-			local getPreview = assert(load(preview .. "return GetBrokerPreviewModule", "@Settings broker preview", "t", env))()
-			-- A settings change before opening the preview must still require a reload.
-			env.BetterFriendlistDB.brokerEnabled = true
-			env.BetterFriendlistDB.guildBrokerEnabled = true
-			check(getPreview(false) == owner:GetModule("Broker") and owner:GetModule("Broker"),
-				"the friends sample loads without an active broker")
-			check(getPreview(true) == owner:GetModule("GuildBroker") and owner:GetModule("GuildBroker") and #requests == 1,
-				"the guild sample shares the already loaded companion")
-			check(not next(published) and not next(events), "the preview publishes no live broker or live events")
+	local startup = between(core, "-- Initialize all modules", "-- Best Practice: Register LibSharedMedia callbacks")
+	local events = between(core, "local eventFrame = CreateFrame(\"Frame\")", "-- Normalize a WoW friend identity.")
+	local preview = between(review, "local function GetBrokerPreviewModule", "function Review:RenderBrokerSample")
+	local function noop() end
+	local function Upvalue(callback, key)
+		local index = 1
+		while true do
+			local name, value = debug.getupvalue(callback, index)
+			if not name then error("Missing broker dependency: " .. key) end
+			if name == key then return value end
+			index = index + 1
 		end
 	end
-	local _, _, unavailable = NewCore({ [brokerAddon] = "DISABLED" })
-	local getPreview = assert(load(preview .. "return GetBrokerPreviewModule", "@Settings broker preview", "t", unavailable))()
-	check(getPreview(false) == nil, "settings can skip rendering when the broker companion cannot load")
-end
 
--- Both brokers publish at login, then share a single interaction load on first use.
-do
-	local owner, requests, env
-	local brokerAddon, interactionAddon = "BetterFriendlist_Brokers", "BetterFriendlist_Interactions"
-	local objects, rendered = {}, {}
-	local function Run(path, addon, namespace)
-		return assert(load(read(path), "@" .. path, "t", env))(addon, namespace)
+	-- Track actual closures across startup. Dropping a method from the module is
+	-- insufficient if an event handler or the deferred renderer still retains it.
+	local function WatchBroker(module)
+		return setmetatable({
+			init = module.Initialize,
+			register = module.RegisterEvents,
+			click = module.OnClick,
+			update = module.UpdateBrokerText,
+			counts = module.CollectGuildRoster or Upvalue(module.UpdateBrokerText, "GetFilteredFriendCounts"),
+		}, { __mode = "v" })
 	end
-	owner, requests, env = NewCore({ [brokerAddon] = "demand", [interactionAddon] = "demand" }, {
-		[brokerAddon] = function(B)
-			for _, name in ipairs({ "Broker", "GuildBroker" }) do
-				local module = Run(brokerAddon .. "/Modules/" .. name .. ".lua", brokerAddon, B)
-				function module:RegisterEvents() end
-				function module:UpdateBrokerText() self.updated = true end
-				function module:RequestApplicantCountUpdate() end
+	local function CheckBrokerLifetime(name, watched, object)
+		check(not watched.init and not watched.register, name .. " releases one-shot startup code")
+		if not object then
+			check(not watched.click and not watched.update, name .. " releases unused live handlers")
+			check(not watched.counts, name .. " previews no longer retain the live data source")
+		end
+	end
+
+	local function Start(friends, guild, interactions, missingLibrary)
+		local owner, requests, env
+		local objects, now, online = {}, 10, 2
+		local function Run(path, addon, namespace)
+			return assert(load(read(path), "@" .. path, "t", env))(addon, namespace)
+		end
+		owner, requests, env = NewCore({ [interactionAddon] = interactions or "demand" }, {
+			[interactionAddon] = function(B)
+				B.QTip = {}
+				local namespace = {}
+				Run(interactionAddon .. "/Namespace.lua", interactionAddon, namespace)
+				for _, name in ipairs({ "Broker", "GuildBroker" }) do
+					local path = interactionAddon .. "/Modules/" .. name .. "Tooltip.lua"
+					-- Keep the real installers, menu handlers and sample formatters. Replace just the QTip drawing.
+					local handler = name == "Broker" and "OnFriendLineClick" or "SORT_COMPARATORS"
+					local updated, count = read(path):gsub("local function CreateLibQTipTooltip%(anchorFrame, sample%)",
+						"%0\n\t\tif anchorFrame.Record then return anchorFrame:Record(sample, " .. handler .. ") end", 1)
+					check(count == 1, name .. " has a tooltip renderer entry point")
+					assert(load(updated, "@" .. path, "t", env))(interactionAddon, namespace)
+				end
+				B.NativeMenuActions = {}
+				B:RegisterModule("Dialogs", {})
+				Run(interactionAddon .. "/Modules/FriendTooltip.lua", interactionAddon, namespace)
+				Run(interactionAddon .. "/Ready.lua", interactionAddon, namespace)
+			end,
+		})
+		env.BetterFriendlist = owner
+		env.BetterFriendlistDB = { brokerEnabled = friends, guildBrokerEnabled = guild,
+			brokerShowLabel = false, guildBrokerShowLabel = false, guildBrokerShowApplicants = false }
+		env.GetTime = function() return now end
+		env.IsInGuild = function() return true end
+		env.GetNumGuildMembers = function() return 7, online end
+		owner.GetNumWoWFriends = function() return 4 end
+		owner.GetNumOnlineWoWFriends = function() return online end
+		env.CreateFrame = function()
+			return { RegisterEvent = noop, Hide = noop, SetSize = noop, EnableMouse = noop, SetFrameStrata = noop,
+				ClearAllPoints = noop, SetPoint = noop, Show = noop }
+		end
+		local ldb = {}
+		function ldb:NewDataObject(name, data)
+			check(not objects[name], name .. " publishes exactly once")
+			objects[name] = data
+			return data
+		end
+		local lookups = 0
+		env.LibStub = { GetLibrary = function(_, name, silent)
+			check(name == "LibDataBroker-1.1" and silent, "the optional library is queried silently")
+			lookups = lookups + 1
+			if not missingLibrary then return ldb end
+		end }
+		owner.L, owner.EventCallbacks = {}, {}
+		assert(load(events, "@Core.lua event callbacks", "t", env))()
+		owner:RegisterModule("DB", {})
+		for _, path in ipairs({ "Utils/BrokerUtils.lua", "Modules/Interactions.lua", "Modules/Broker.lua", "Modules/GuildBroker.lua" }) do
+			Run(path, "BetterFriendlist", owner)
+		end
+		check(not next(objects) and not next(owner.EventCallbacks) and lookups == 0, "loading broker code alone has no live side effects")
+		local friendCode = WatchBroker(owner:GetModule("Broker"))
+		local guildCode = WatchBroker(owner:GetModule("GuildBroker"))
+		assert(load(startup, "@Core.lua module initialization", "t", env))()
+		collectgarbage("collect")
+		CheckBrokerLifetime("Broker", friendCode, objects.BetterFriendlist)
+		CheckBrokerLifetime("GuildBroker", guildCode, objects["BetterFriendlist - Guild"])
+		check(friends or guild or lookups == 0, "disabled brokers never query LibDataBroker")
+		check(#requests == 0 and not owner.QTip and not owner.InteractionsReady, "startup keeps interactions cold")
+		for name, data in pairs(objects) do
+			check(data.type == "data source" and data.icon and data.label and data.OnClick
+				and data.text == (name == "BetterFriendlist" and "2/4" or "2/7"), name .. " publishes its initial count and actions")
+		end
+		now, online = now + 1, 3
+		owner:FireEventCallbacks("FRIENDLIST_UPDATE")
+		owner:FireEventCallbacks("GUILD_ROSTER_UPDATE")
+		return owner, requests, env, objects
+	end
+
+	local function CheckSample(owner)
+		local broker, guildBroker = owner:GetModule("Broker"), owner:GetModule("GuildBroker")
+		local surface = { Record = function(_, sample) return sample end }
+		local sample = {
+			friends = { { type = "wow", connected = true }, { type = "wow", connected = false } },
+			members = { { online = true } },
+			guildName = "Sample",
+		}
+		guildBroker:SetPreviewData(sample)
+		check(guildBroker:CollectGuildRoster() == sample.members, "preview members remain available without live guild data")
+		guildBroker:SetPreviewData(nil)
+		local friendTip, friendText = broker:RenderSettingsSample(surface, sample)
+		local guildTip, guildText = guildBroker:RenderSettingsSample(surface, sample)
+		check(friendTip == sample and friendText == "1/2" and guildTip == sample and guildText == "1/1",
+			"both Settings previews count sample data independently of live broker availability")
+	end
+
+	for _, flags in ipairs({ { false, false }, { true, false }, { false, true }, { true, true } }) do
+		local owner, requests, env, objects = Start(flags[1], flags[2])
+		local friends, guild = objects.BetterFriendlist, objects["BetterFriendlist - Guild"]
+		local callbacks = owner.EventCallbacks
+		check((friends ~= nil) == flags[1] and (callbacks.FRIENDLIST_UPDATE ~= nil) == flags[1],
+			"only an enabled friends broker publishes and listens to the friends list")
+		check((guild ~= nil) == flags[2] and (callbacks.GUILD_ROSTER_UPDATE ~= nil) == flags[2],
+			"only an enabled guild broker publishes and listens to the guild roster")
+		check(not friends or friends.text == "3/4", "friends events refresh the live friends count")
+		check(not guild or guild.text == "3/7", "guild events refresh the live guild count")
+		check(#requests == 0, "data updates alone keep interactions cold")
+
+		local getPreview = assert(load(preview .. "return GetBrokerPreviewModule", "@Settings broker preview", "t", env))()
+		local broker, guildBroker = getPreview(false), getPreview(true)
+		check(broker and broker == owner:GetModule("Broker") and guildBroker and guildBroker == owner:GetModule("GuildBroker"),
+			"both preview providers exist regardless of live broker settings")
+		local db = env.BetterFriendlistDB
+		check(broker:RenderSettingsDisplaySample(db) == "5/13" and guildBroker:RenderSettingsDisplaySample(db, "Sample") == "4/7"
+			and #requests == 0, "sample labels alone need no interaction code")
+		local friendReads, guildReads = 0, 0
+		owner.GetNumOnlineWoWFriends = function() friendReads = friendReads + 1 return 1 end
+		env.GetNumGuildMembers = function() guildReads = guildReads + 1 return 7, 1 end
+		broker:OnPrivacyChanged()
+		broker:ScheduleBrokerTextUpdate(true)
+		broker:ScheduleObservedTooltipRefresh(true)
+		broker:RefreshTooltip()
+		guildBroker:InvalidateCache()
+		guildBroker:UpdateBrokerText(true)
+		guildBroker:RefreshTooltip()
+		check(guildBroker:RefreshApplicantCount(false) == 0, "applicant settings remain callable without a live broker")
+		check(friends and friends.text == "1/4" or not friends and friendReads == 0,
+			"scheduled friend updates read live counts only for a published source")
+		check(guild and guild.text == "1/7" or not guild and guildReads == 0,
+			"guild updates read live counts only for a published source")
+		check(#requests == 0, "privacy and filter updates do not load hidden tooltips")
+		local friendEvents = callbacks.FRIENDLIST_UPDATE and #callbacks.FRIENDLIST_UPDATE
+		local guildEvents = callbacks.GUILD_ROSTER_UPDATE and #callbacks.GUILD_ROSTER_UPDATE
+		if not friends and not guild then
+			check(not next(objects) and not next(callbacks), "disabled brokers publish nothing and register no callbacks")
+			-- Changes are saved for reload. Previewing a newly enabled broker must not activate it in this session.
+			broker:ToggleEnabled()
+			guildBroker:ToggleEnabled()
+			check(db.brokerEnabled and db.guildBrokerEnabled, "both toggles save their next startup state")
+		elseif friends and guild then
+			local anchor = {}
+			function anchor:Record(_, handler)
+				self.rendered = true
+				self.handler = handler
+				return self
 			end
-		end,
-		[interactionAddon] = function(B)
-			B.QTip = {}
-			for _, name in ipairs({ "Broker", "GuildBroker" }) do
-				local path = interactionAddon .. "/Modules/" .. name .. "Tooltip.lua"
-				local src = read(path)
-				-- Exercise the real installers and the registration routes. The separate
-				-- tooltip smoke covers QTip's render calls with native widgets mocked.
-				local updated, count = src:gsub("return CreateLibQTipTooltip[^\n]*", "return function(anchor) anchor:Record() end", 1)
-				check(count == 1, name .. " has a tooltip renderer entry point")
-				assert(load(updated, "@" .. path, "t", env))(interactionAddon, { BFL = B })
-			end
-			B.NativeMenuActions = {}
-			B:RegisterModule("Dialogs", {})
-			local namespace = {}
-			Run(interactionAddon .. "/Namespace.lua", interactionAddon, namespace)
-			Run(interactionAddon .. "/Modules/FriendTooltip.lua", interactionAddon, namespace)
-			Run(interactionAddon .. "/Ready.lua", interactionAddon, { BFL = B })
-		end,
-	})
-	env.BetterFriendlist = owner
-	owner.BrokerUtils = {}
-	owner.L = {}
-	env.BetterFriendlistDB = { brokerEnabled = true, guildBrokerEnabled = true }
-	env.LibStub = { GetLibrary = function() return {
-		NewDataObject = function(_, name, data) objects[name] = data; return data end,
-	} end }
-	env.CreateFrame = function()
-		local function noop() end
-		return { Hide = noop, SetSize = noop, EnableMouse = noop, SetFrameStrata = noop }
+			friends.OnEnter(anchor)
+			check(anchor.rendered and #requests == 1 and requests[1] == interactionAddon and owner.InteractionsReady,
+				"the first hover loads interactions and reaches the friends renderer")
+			env.UIParent = { GetEffectiveScale = function() return 1 end }
+			env.GetCursorPosition = function() return 20, 50 end
+			env.IsAltKeyDown, env.IsShiftKeyDown = noop, noop
+			local subject, menu = {}, nil
+			function owner:OpenFriendMenuFallback(frame, data, atCursor) menu = { frame, data, atCursor } end
+			anchor.handler(nil, subject, "RightButton")
+			check(menu and menu[1] and menu[2] == subject and menu[3], "a broker row opens the selected friend's context menu")
+			anchor.rendered = false
+			guild.OnEnter(anchor)
+			check(anchor.rendered and #requests == 1, "the guild hover reuses interactions")
+			check(anchor.handler.rank({ online = true, rankIndex = 1 }, { online = true, rankIndex = 2 }),
+				"the guild tooltip receives working comparators on first use")
+			owner:RegisterModule("GuildActions", { ShowMemberMenu = function(_, frame, data)
+				return frame == env.UIParent and data == subject
+			end })
+			anchor.Hide = function(self) self.hidden = true end
+			check(guildBroker:OpenMemberContextMenu(subject) and anchor.hidden, "guild menu ownership survives tooltip dismissal")
+		end
+		CheckSample(owner)
+		broker:Initialize()
+		guildBroker:Initialize()
+		check(#requests == 1 and requests[1] == interactionAddon, "previews and hovers share one interaction load")
+		check(objects.BetterFriendlist == friends and objects["BetterFriendlist - Guild"] == guild
+			and (callbacks.FRIENDLIST_UPDATE and #callbacks.FRIENDLIST_UPDATE) == friendEvents
+			and (callbacks.GUILD_ROSTER_UPDATE and #callbacks.GUILD_ROSTER_UPDATE) == guildEvents,
+			"late initialization after preview leaves published sources and subscriptions unchanged")
+		check((not friends or friends.text == "1/4") and (not guild or guild.text == "1/7"),
+			"preview labels never replace live counts")
+		if not friends and not guild then
+			check(not next(objects) and not next(callbacks), "late previews and toggles cannot activate disabled brokers")
+		end
 	end
-	Run("Modules/Interactions.lua", "BetterFriendlist", owner)
-	owner:RegisterModule("DB", {})
-	check(owner:LoadOnDemandAddOn(brokerAddon), "the broker model loads")
-	for _, name in ipairs({ "Broker", "GuildBroker" }) do
-		owner:GetModule(name):Initialize()
-		check(owner:GetModule(name).updated, name .. " publishes its text before hover")
+
+	-- Another feature can load QTip before either renderer has been installed.
+	local owner, requests, env, objects = Start(true, true)
+	check(owner:LoadInteractions(), "an unrelated interaction can load QTip first")
+	env.InCombatLockdown = noop
+	owner.ForceRefreshFriendsList = noop
+	owner:RegisterModule("FilterSortRegistry", { GetVisibleQuickFilters = function() return { { id = "all" }, { id = "online" } } end })
+	objects.BetterFriendlist.OnClick({}, "MiddleButton")
+	objects["BetterFriendlist - Guild"].OnClick({}, "MiddleButton")
+	check(env.BetterFriendlistDB.quickFilter == "online" and env.BetterFriendlistDB.guildBrokerFilter == "all" and #requests == 1,
+		"middle clicks before first hover cycle both filters safely")
+
+	owner, requests, env, objects = Start(true, true, "DISABLED")
+	check(objects.BetterFriendlist and objects["BetterFriendlist - Guild"], "both sources publish without interactions")
+	for name, object in pairs(objects) do
+		local lines = 0
+		object.OnTooltipShow({ AddLine = function() lines = lines + 1 end, AddDoubleLine = noop })
+		check(lines > 0 and not object.OnEnter and #requests == 0, name .. " retains a basic tooltip without interactions")
 	end
-	owner.modulesInitialized = true
-	check(#requests == 1 and not owner.QTip and not owner.InteractionsReady, "login leaves QTip and interaction code cold")
-	for _, name in ipairs({ "BetterFriendlist", "BetterFriendlist - Guild" }) do
-		objects[name].OnEnter({ Record = function() rendered[name] = true end })
-	end
-	check(rendered.BetterFriendlist and rendered["BetterFriendlist - Guild"], "both first hovers reach their renderers")
-	check(#requests == 2 and requests[2] == interactionAddon and owner.InteractionsReady,
-		"the first hover loads interactions once and the other broker reuses it")
+	owner, requests, env, objects = Start(true, true, nil, true)
+	check(not next(objects) and not next(owner.EventCallbacks), "no live broker callbacks without LibDataBroker")
+	CheckSample(owner)
+	check(not next(objects) and not next(owner.EventCallbacks), "previews never require LibDataBroker")
 end
 
 local settingsToc = read("BetterFriendlist_Settings/BetterFriendlist_Settings.toc")
@@ -459,8 +601,8 @@ do
 		{ "Initialize", "WrapModuleMethod", "InstallNoteCleanupWizardHooks", "InstallWindowHooks" }, env)
 	DarkTheme:Initialize()
 	modules.RaidTools = { CreateFrame = function() return "raidFrame" end }
-	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
-	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
+	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_SocialViews") end
+	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_SocialViews") end
 	modules.RaidTools:CreateFrame()
 	check(#skinned == 1 and skinned[1] == "raidFrame", "DarkTheme skins a window loaded after its hooks, once")
 	fakeBFL.HelpFrame = { CreateFrame = function() return "helpFrame" end }
@@ -469,7 +611,7 @@ do
 		CreateBackupViewerFrame = function() return "backupFrame" end,
 	}
 	for _ = 1, 2 do
-		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_Help") end
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_DeferredViews") end
 	end
 	check(fakeBFL.HelpFrame:CreateFrame() == "helpFrame" and #skinned == 2 and skinned[2] == "help",
 		"DarkTheme skins the help window loaded after its hooks, once")
@@ -498,7 +640,7 @@ do
 	env.CreateFrame = function()
 		return { RegisterEvent = function() end, SetScript = function() end }
 	end
-	local path = "BetterFriendlist_ElvUI/Modules/ElvUISkin.lua"
+	local path = "BetterFriendlist_ExternalSkins/Modules/ElvUISkin.lua"
 	LoadMethods(path, "ElvUISkin", { "Initialize", "InstallWindowHooks", "SkinHelpFrame", "SkinNoteCleanupWizard", "SkinBackupViewer" }, env)
 	ElvUISkin:Initialize()
 	modules.RaidTools = { CreateFrame = function() end }
@@ -508,7 +650,7 @@ do
 		CreateBackupViewerFrame = function() end, ShowBackupViewer = function() end,
 	}
 	for _ = 1, 2 do
-		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_SocialViews") end
 	end
 	modules.RaidTools:CreateFrame()
 	check(#skinned == 1, "ElvUI skins a window loaded after its first pass")
@@ -534,12 +676,12 @@ do
 	function EllesmereUISkin:RegisterWithEllesmereUI() end
 	function EllesmereUISkin:ScheduleApply(reason) applied[#applied + 1] = reason end
 	local env = setmetatable({ BFL = fakeBFL, EllesmereUISkin = EllesmereUISkin, hooksecurefunc = hooksecurefunc }, { __index = _G })
-	local path = "BetterFriendlist_EllesmereUI/Modules/EllesmereUISkin.lua"
+	local path = "BetterFriendlist_ExternalSkins/Modules/EllesmereUISkin.lua"
 	LoadMethods(path, "EllesmereUISkin", { "Initialize", "InstallWindowHooks" }, env)
 	EllesmereUISkin:Initialize()
 	modules.RaidTools = { CreateFrame = function() end }
 	for _ = 1, 2 do
-		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_RaidView") end
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_SocialViews") end
 	end
 	modules.RaidTools:CreateFrame()
 	check(#applied == 1 and applied[1] == "RaidTools:CreateFrame", "EllesmereUI skins a window loaded after its hooks, once")
@@ -563,7 +705,7 @@ for _, path in ipairs({ "Modules/Compat_EnhanceQoL.lua", "Modules/Compat_GlobalI
 	check(Method(read(path), "Compat", "Setup"):find("self:HookHelpFrameModule()", 1, true), path .. ": setup hooks the help window")
 	fakeBFL.HelpFrame = { Show = function() end, Toggle = function() end, Hide = function() end }
 	for _ = 1, 2 do
-		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_Help") end
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_DeferredViews") end
 	end
 	fakeBFL.HelpFrame:Toggle()
 	fakeBFL.HelpFrame:Hide()
@@ -584,7 +726,10 @@ local function NewOnboarding(state)
 		assert(name == "AppearanceOnboarding", name)
 		loads = loads + 1
 		local module = modules.AppearanceOnboarding
-		module.frame = module.frame or {}
+		function module:EnsureFrame()
+			self.frame = self.frame or {}
+			return self.frame
+		end
 		module.Begin = function(self) self.active = true; return true end
 		module.RefreshStep = function() end
 		module.RegisterDialogTests = function() state.testsRegistered = true end
@@ -632,9 +777,7 @@ do
 	local addon = "BetterFriendlist_DeferredViews"
 	local tableAddon = "BetterFriendlist_TableView"
 	local directoryAddon = "BetterFriendlist_DirectoryViews"
-	local raidAddon = "BetterFriendlist_RaidView"
-	local rafAddon = "BetterFriendlist_RAFView"
-	local quickJoinAddon = "BetterFriendlist_QuickJoinView"
+	local socialAddon = "BetterFriendlist_SocialViews"
 	local function TestViews(gameType, omitRenderer, savedTable, skinBeforeViews)
 		local owner, requests, env
 		local mainline = gameType == "mainline"
@@ -658,10 +801,9 @@ do
 			end
 		end
 		owner, requests, env = NewCore({
-			[addon] = "demand", [tableAddon] = "demand", [directoryAddon] = "demand", [raidAddon] = "demand", [rafAddon] = "demand", [quickJoinAddon] = "demand",
+			[addon] = "demand", [tableAddon] = "demand", [directoryAddon] = "demand", [socialAddon] = "demand",
 		}, {
-			[addon] = Loader(addon), [tableAddon] = Loader(tableAddon), [directoryAddon] = Loader(directoryAddon), [raidAddon] = Loader(raidAddon),
-			[rafAddon] = Loader(rafAddon), [quickJoinAddon] = Loader(quickJoinAddon),
+			[addon] = Loader(addon), [tableAddon] = Loader(tableAddon), [directoryAddon] = Loader(directoryAddon), [socialAddon] = Loader(socialAddon),
 		})
 		env.BetterFriendlist, env.Enum, env.StaticPopupDialogs, env.SlashCmdList = owner, {}, {}, {}
 		env.CreateFrame = function()
@@ -776,28 +918,34 @@ do
 		local priorRequests = #requests
 		local raid = owner:EnsureDeferredView(frame, "RaidFrame")
 		if omitRenderer then
-			check(#errors == 1 and not raid and not owner.SocialViewsReady.RaidFrame and created == 0,
+			check(#errors == 0 and not raid and not owner.SocialViewsReady.RaidFrame and created == 0,
 				"a missing Raid renderer prevents frame construction")
+			if mainline then
+				check(owner:EnsureDeferredView(frame, "QuickJoinFrame") and created == 1 and #requests == priorRequests + 1,
+					"an incomplete Raid view leaves Quick Join usable in the same companion")
+			end
 			return
 		end
 		check(#errors == 0, errors[1] or "deferred views load without Lua errors")
-		check(raid and namespaces[raidAddon] ~= owner and namespaces[raidAddon].BFL == owner
+		check(raid and namespaces[socialAddon] ~= owner and namespaces[socialAddon].BFL == owner
 			and owner.SocialViewsReady.RaidFrame and #requests == priorRequests + 1,
-			"opening Raid loads only its companion")
+			"opening Raid loads the shared Social Views companion")
 		check(not owner:GetModule("TableView"), "direct Raid opening leaves Table unloaded")
 		check(raid == owner:EnsureDeferredView(frame, "RaidFrame") and created == 1 and #requests == priorRequests + 1,
 			"the second visit reuses the already initialized view")
 		if mainline then
 			check(owner:EnsureDeferredView(frame, "QuickJoinFrame") and owner.SocialViewsReady.QuickJoinFrame
-				and not owner:GetModule("RAF") and #requests == priorRequests + 2, "Quick Join leaves RAF cold")
+				and owner:GetModule("RAF") and not frame.RecruitAFriendFrame and created == 2
+				and #requests == priorRequests + 1, "Quick Join reuses Social Views and leaves the RAF pane uncreated")
 			check(owner:EnsureDeferredView(frame, "RecruitAFriendFrame") and owner.SocialViewsReady.RecruitAFriendFrame
-				and created == 3 and #requests == priorRequests + 3, "RAF loads only on its own first visit")
+				and created == 3 and #requests == priorRequests + 1, "RAF creates only its pane on first visit")
 			local model = owner:LoadTableView()
-			check(model and model == owner:LoadTableView() and #requests == priorRequests + 4
+			check(model and model == owner:LoadTableView() and #requests == priorRequests + 2
 				and not owner:GetModule("TableSettings"), "Table loads once after the explicit request and leaves the editor out")
 		else
 			check(not owner:EnsureDeferredView(frame, "QuickJoinFrame")
-				and not owner:EnsureDeferredView(frame, "RecruitAFriendFrame"), "Classic has no RAF or Quick Join view")
+				and not owner:EnsureDeferredView(frame, "RecruitAFriendFrame") and not owner:GetModule("RAF")
+				and not owner.SocialViewsReady.QuickJoinFrame, "Classic has no RAF or Quick Join view")
 			check(not owner:LoadTableView() and #requests == priorRequests + 1, "Classic leaves the Mainline Table companion unloaded")
 		end
 		check(not owner:GetModule("WhoFrame").CreateSearchBuilder and not owner:GetModule("GuildFrame").UpdateMemberButton,

@@ -20,10 +20,18 @@ BetterFriendlist uses less memory when you log in.
 
 #### Improved
 
-- **Friends list** - Opening Modern builds navigation for available tabs. Legacy navigation and the Battle.net broadcast editor load on first use. Friend Tags and details for multiple connected accounts reuse their display controls as you scroll.
+- **Friends list** - Opening Modern builds navigation for available tabs. Legacy navigation and the Battle.net broadcast editor load on first use where available. Friend Tags and details for multiple connected accounts reuse their display controls as you scroll.
 
 #### Added
 - **Table** - Right-click a column header to hide or show its label. You can still sort, move, and resize the column.
+
+#### Fixed
+- **Battle.net party invites** - Ruleset compatibility is checked for each WoW game account, so an eligible character can still be invited when another character on the same Battle.net account has an incompatible ruleset.
+
+### WoW Retail
+
+#### Changed
+- **Contacts** - The Battle.net broadcast editor is hidden in WoW 12.2, where it is no longer available.
 
 ### All WoW Versions
 
@@ -32,10 +40,10 @@ BetterFriendlist uses less memory when you log in.
 - **Friend Local Time** - Find a city in the friend menu to see its current time and follow local clock changes automatically. You can also set the time manually or share it with a friend.
 
 #### Improved
-- **Startup** - BetterFriendlist loads your game language at login. The Settings window, release notes, and skins for other addons load when needed. The friends window applies your saved style and builds its secondary panels when you open them. Who, Guild, Friend Requests, Recruit A Friend, Raid and Quick Join prepare their views when you open the relevant tabs. Opening Recruit A Friend, Raid or Quick Join directly leaves the first friends list scan until you switch to Friends. The Table renderer loads when you use Table or open its editor. The Friends and Guild brokers load at login when either is enabled.
-- **AddOn list** - Help and Note Cleanup share one entry. Raid Tools comes with Raid View.
+- **Startup** - BetterFriendlist loads your game language at login. The Settings window, release notes, and skins for other addons load when needed. The friends window applies your saved style and builds its secondary panels when you open them. Who, Guild, Friend Requests, Recruit A Friend, Raid and Quick Join prepare their views when you open the relevant tabs. Opening Recruit A Friend, Raid or Quick Join directly leaves the first friends list scan until you switch to Friends. The Table renderer loads when you use Table or open its editor.
+- **AddOn list** - Raid, Quick Join and Recruit A Friend share one entry. The tag editor, icon picker and first-time setup share another. Skins for other addons are grouped together. The Friends and Guild brokers are part of BetterFriendlist. You can still enable each one separately in Settings.
 - **Settings** - Switching between sections reuses their controls and reduces memory growth while browsing Settings.
-- **Friends List** - The friends window releases its display data and older roster records when you close it. During a longer closure, it also discards cached tag displays and the previous Table comparison. Reopening shortly afterward can reuse a current roster, even when Battle.net sends updates for unchanged friends or reorders its list. Battle.net friends keep a smaller set of game-account data, with extra details loaded for tooltips and menus. Table also frees spare records after a refresh confirms the list is unchanged. Reordering groups refreshes the display using the current friends list.
+- **Friends List** - Large friends lists release older records after a short pause between updates, even while the window stays open. Closing the window frees display data. During a longer closure, it also discards cached tag displays and the previous Table comparison. Reopening shortly afterward can reuse the list when Battle.net reports unchanged friends or reorders them. If a refresh is needed, it also handles any pending status updates in the same pass. Battle.net friends keep a smaller set of game-account data, with extra details loaded for tooltips and menus. Table also frees spare records after a refresh confirms the list is unchanged. Reordering groups refreshes the display using the current friends list.
 - **Guild** - The Guild tab frees its display data when you close it or switch tabs. The Guild broker releases its copy of the guild list when its tooltip closes.
 - **Recent Allies** - The tab frees its displayed list when you leave it and rebuilds it when you return.
 
@@ -51,6 +59,32 @@ BetterFriendlist uses less memory when you log in.
 
 #### Fixed
 - **Friend Tooltip** - Friends playing WoW Forever show their localized Skyborne race name when you hover over them.
+
+## [3.2.8]        - 2026-12-21
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+
+- **Who** - Fixed a bug where Whisper could stop opening chat after you picked a few different players.
+
+## [3.2.7]        - 2026-12-19
+
+### All WoW Versions
+
+#### Fixed
+
+- **Friends** - Fixed a bug that could leave your whole friends list empty if Battle.net couldn't load one friend. Your other friends now show up after a short wait.
+
+## [3.2.6]        - 2026-12-18
+
+Keep track of the characters your Title Friends play in WoW Forever.
+
+### WoW Forever
+
+#### Added
+- **Known Characters** - Turn on Observe friends' characters to remember WoW characters you see your Title Friends play, as well as those of your Battle.net friends. Title Friends need a working BetterFriendlist friend link.
+- **Title Friends** - Turn on Show Title Friend account names to display the name you originally added, using the same display format as Battle.net friends. The option starts off.
 
 ## [3.2.5]        - 2026-12-16
 
@@ -218,64 +252,6 @@ Add a third sort criterion, customize friend colors, or move Settings independen
 - **Escape** - Escape closes BetterFriendlist alongside Blizzard windows when Respect UI Hierarchy is enabled. In combat, Escape also closes the friends list when WoW allows the window to be hidden.
 - **Gray Out Other Rulesets** - The setting also dims Retail friends and applies the same gray color to nicknames in custom names and the broker.
 - **Title Friend Notes** - BetterFriendlist does less work in the background while your friends list is closed or you're in combat.
-
----
-
-## [3.1.8]        - 2026-11-23
-
-### All WoW Versions
-
-#### Added
-- **Nickname Sorting** - Sort by nickname first or use it to break ties in the friends list and detailed broker tooltip.
-- **Broker Friend Tags** - The detailed tooltip can show a Tags column and the same tag groups as your friends list. Use the filter menu to pick or search for tags. Right-click a friend to manage their tags or a tag group to edit it.
-- **Dynamic Tag Groups** - You can limit tag groups to online friends playing your version of WoW or using only the Battle.net app. Your other friends keep their tags and still appear in the friends list.
-
-#### Fixed
-- **Nicknames** - Editing a nickname stays with the friend you picked, even if two friends have the same display name. Changes made in CustomNames show up in the friends list and broker tooltip, including for BattleTags with no linked characters.
-- **Drag and Drop** - Letting go over a friend row no longer moves the friend you were dragging.
-- **Friends List** - Fixed cases where a list update could make you whisper, invite, favorite, or remove the wrong friend.
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **CustomNames** - The CustomNames option shows up in the right-click menu for Battle.net friends when Menu Bridge is enabled.
-
-### WoW Forever
-
-#### Added
-- **Gray Out Other Rulesets** - Dim online friends playing on a different Forever ruleset in the friends list and detailed broker tooltip.
-- **Ruleset Sorting** - Sort by Forever ruleset first or use it to break ties in the friends list and detailed broker tooltip.
-
-#### Fixed
-- **Title Friend Groups** - Fixed a bug that could leave you stuck with the "link isn't ready" message when trying to put a Title Friend in a group.
-- **Title Friend Notes** - You can edit short notes you already had on Title Friends without reloading.
-
----
-
-## [3.1.7]        - 2026-11-22
-
-### All WoW Versions
-
-#### Improved
-- **Ruleset Search** - Find Forever friends by ruleset using names such as RP, Roleplay, RP-PvP, or Roleplay PvP. Searching for PvP also finds friends on RP-PvP.
-- **Quick Filters** - WoW Forever Only is now called Forever Only.
-
-#### Fixed
-- **Forever Ruleset Display** - Battle.net friends show Normal, PvP, RP, or RP-PvP when their game status identifies the ruleset, including when realm information is unavailable. The ruleset also appears for additional game accounts. Unfamiliar ruleset labels are shown as supplied by Battle.net.
-
-### WoW Forever
-
-#### Added
-- **My Ruleset Only** - This quick filter shows online friends playing on your own Forever ruleset.
-
----
-
-## [3.1.6]        - 2026-11-21
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Battle.net Party Invites** - The invite button works when WoW provides realm information without a numeric realm ID.
 
 ---
 

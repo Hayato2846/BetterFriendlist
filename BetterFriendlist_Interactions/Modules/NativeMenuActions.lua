@@ -630,7 +630,7 @@ local function BFL_ReplaceInviteButton(owner, rootDescription, contextData)
 				for _, entry in ipairs(entries) do
 					local displayText = FormatEntryText(entry)
 					elementDescription:CreateButton(displayText, function()
-						if not BFL.FriendActions.ResolveGameAccount(contextData.bflFriendAction,
+						if not BFL.FriendActions.ResolveInvitableGameAccount(contextData.bflFriendAction,
 							entry.gameAccountID, entry.playerGuid) then return end
 						local didInvite = BFL_InvokeBNetInviteOrRequest(entry)
 						if didInvite and friendUID and entry.gameAccountID then
@@ -1235,7 +1235,7 @@ local function BFL_AddInviteButton(rootDescription, contextData, isBNet, isOffli
 
 			local function InviteEntry(entry)
 				if not IsEnabled(entry) then return end
-				if not BFL.FriendActions.ResolveGameAccount(contextData.bflFriendAction,
+				if not BFL.FriendActions.ResolveInvitableGameAccount(contextData.bflFriendAction,
 					entry.gameAccountID, entry.playerGuid) then return end
 				local didInvite, reason
 				if useVerifiedInvite then
@@ -2230,7 +2230,7 @@ local function BFL_AddNativeFriendMenu(root, tag, row, friend, isBNet, nativeCon
 		local nativeGUID = friends:GetReadableInviteField(gameAccount, "playerGuid")
 		if invite and invite.SetCanSelect then
 			invite:SetCanSelect(function()
-				return BFL.FriendActions.ResolveGameAccount(context.bflFriendAction, nativeAccountID, nativeGUID) ~= nil
+				return BFL.FriendActions.ResolveInvitableGameAccount(context.bflFriendAction, nativeAccountID, nativeGUID) ~= nil
 			end)
 		end
 		BFL_AddInviteButton(root, context, isBNet, context.isOffline, invite, friend, nativeAccountID)

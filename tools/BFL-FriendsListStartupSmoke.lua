@@ -10,14 +10,17 @@ local source = read("Modules/FriendsList.lua")
 if arg[2] == "--reproduce" then
 	-- Restore only the old guard in memory, never in the working tree.
 	local replacements
-	source, replacements = source:gsub("if IsBNetFriendIdentityReady%(firstInfo%) then",
-		"if firstInfo and firstInfo.battleTag and firstInfo.battleTag ~= \"\" then", 1)
+	source, replacements = source:gsub("if not IsBNetFriendIdentityReady%(accountInfo%) then",
+		"if not accountInfo.battleTag or accountInfo.battleTag == \"\" then", 1)
 	assert(replacements == 1, "production readiness guard anchor missing")
 end
 local coreSource = read("Core.lua")
 local eventStart = assert(coreSource:find("function BFL:FireEventCallbacks(", 1, true))
 local eventEnd = assert(coreSource:find("-- Normalize a WoW friend identity.", eventStart, true))
 local eventSource = coreSource:sub(eventStart, eventEnd - 1)
+local forceStart = assert(coreSource:find("function BFL:ForceRefreshFriendsList(", 1, true))
+local forceEnd = assert(coreSource:find("function BFL:ScheduleFriendsListRefresh(", forceStart, true))
+local forceSource = coreSource:sub(forceStart, forceEnd - 1)
 local mainSource = read("BetterFriendlist.lua")
 local uidStart = assert(mainSource:find("function GetFriendUID(", 1, true))
 local uidEnd = assert(mainSource:find("-- DISPLAY MANAGEMENT", uidStart, true))
@@ -301,7 +304,7 @@ do
 	check(not roster[1]._bflFriendTagsCacheKeys.row, "Display-only tag cache key is released")
 	equal(cache.friendCacheEntries, 4, "Removed cache entries are accounted for")
 end
-local brokerSource = read("BetterFriendlist_Brokers/Modules/Broker.lua"):gsub("return Broker%s*$", "")
+local brokerSource = read("Modules/Broker.lua"):gsub("return Broker%s*$", "")
 local function LoadBroker(context, testEntry)
 	context.BFL.BrokerUtils = {}
 	context.env.CreateFrame = function()
@@ -864,6 +867,44 @@ for _, modern in ipairs({ false, true }) do
 end
 for _, modern in ipairs({ false, true }) do
 	local account = title()
+	account.accountName = "Original Friend"
+	local context = setup({ account }, { modern = modern })
+	local bfl, db, list = context.BFL, context.BFL.modules.DB, context.list
+	function bfl:GetSafeAccountName(name, tag)
+		return not self:IsSecret(name) and name or tag or "Unknown"
+	end
+	list:UpdateFriendsList()
+	local friend = list.friendsList[1]
+	local brokerName = LoadBrokerTooltipFunctions(context, "GetFriendDisplayName")
+	local function plainBrokerName()
+		return (brokerName(friend):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+	end
+	local function setOption(active)
+		db:Set("showTitleFriendAccountName", active)
+		context.env.BetterFriendlistDB.showTitleFriendAccountName = active
+		list:InvalidateSettingsCache()
+		list:UpdateSettingsCache()
+	end
+	equal(list:GetDisplayName(friend), "Ada Lovelace", "Title Friends keep their compact default")
+	equal(plainBrokerName(), "Ada Lovelace", "The Broker keeps its compact default")
+	setOption(true)
+	equal(list:GetDisplayName(friend), "Original Friend (Ada Lovelace)", "Toggling on invalidates the title name cache")
+	equal(list:GetTableNameText(friend, true), "Original Friend", "Table Name uses the account when Character has its own column")
+	equal(list:GetTableCharacterText(friend), "Ada Lovelace", "Table Character keeps the active character")
+	equal(plainBrokerName(), "Original Friend (Ada Lovelace)", "The Broker uses the normal Battle.net name format")
+	bfl.StreamerMode = { IsActive = function() return true end }
+	check(not list:GetDisplayName(friend):find("Original Friend", 1, true), "Streamer Mode masks the opted-in name in the list")
+	check(not brokerName(friend):find("Original Friend", 1, true), "Streamer Mode masks the opted-in name in the Broker")
+	bfl.StreamerMode = nil
+	friend.accountName = protectedAccount
+	equal(list:GetDisplayName(friend), "Ada Lovelace", "A secret account name falls back to the compact list title")
+	equal(plainBrokerName(), "Ada Lovelace", "A secret account name falls back to the compact Broker title")
+	friend.accountName = account.accountName
+	setOption(false)
+	equal(list:GetDisplayName(friend), "Ada Lovelace", "Toggling off restores the compact title")
+end
+for _, modern in ipairs({ false, true }) do
+	local account = title()
 	local context = setup({ account }, { modern = modern, showFactionIcons = true })
 	local seasonIcon = "|TTimerunningIcon:12:12|t"
 	context.env.TimerunningUtil = { AddSmallIcon = function(name) return seasonIcon .. name end }
@@ -1009,6 +1050,83 @@ equal(missing.paints(), 0, "Missing account records do not publish a partial sna
 missing.accounts[2] = normal("Other#1234")
 missing.list:UpdateFriendsList()
 equal(visibleCount(missing), 2, "Missing account records recover once available")
+
+for _, missingIndex in ipairs({ 1, 17 }) do
+	local accounts = {}
+	for index = 1, 33 do
+		accounts[index] = normal("Friend" .. index .. "#1234")
+		accounts[index].bnetAccountID = index
+	end
+	local missingAccount = accounts[missingIndex]
+	if missingIndex == 17 then accounts[missingIndex] = protectedAccount else accounts[missingIndex] = nil end
+	local context = setup(accounts, { count = 33, modern = missingIndex == 17 })
+	context.env.BNConnected = function() return true end
+	context.env.GetTime = function() return 100 end
+	local list = context.list
+	local groupKeyRefreshes = 0
+	context.BFL.modules.DB.RefreshTitleFriendGroupKeys = function(_, roster)
+		equal(roster[missingIndex], missingAccount, "Group keys only receive a complete Battle.net roster")
+		groupKeyRefreshes = groupKeyRefreshes + 1
+	end
+
+	local function runRetries()
+		for _ = 1, 3 do
+			local timer = list.scheduledRefreshTimer
+			check(timer and timer.delay == 0.2, "An incomplete roster schedules a short retry")
+			timer.callback()
+		end
+		equal(list.scheduledRefreshTimer, nil, "The roster stops scheduling retries at the limit")
+	end
+
+	list:UpdateFriendsList()
+	equal(context.paints(), 0, "Startup waits for a temporarily missing account")
+	runRetries()
+	if missingIndex == 17 then
+		equal(context.paints(), 0, "A protected account does not allow an incomplete roster to be published")
+		accounts[missingIndex] = nil
+		list:UpdateFriendsList()
+	end
+	equal(visibleCount(context), 32, "A persistent gap still shows all 32 available friends")
+	equal(list.bnetFriendsByIndex[missingIndex], nil, "The missing index has no friend row")
+	equal(list.bnetFriendsByIndex[33].bnetAccountID, 33, "The final friend retains its original Blizzard index")
+	equal(list.bnetFriendTagSnapshotComplete, false, "A partial roster cannot establish complete tag data")
+	equal(groupKeyRefreshes, 0, "A partial roster cannot refresh verified group keys")
+	equal(list.reopenRoster.completedAt, nil, "A partial roster is ineligible for cached reopen verification")
+
+	local getAccount = context.env.C_BattleNet.GetFriendAccountInfo
+	context.env.C_BattleNet.GetFriendAccountInfo = function() return nil end
+	list:UpdateFriendsList()
+	equal(visibleCount(context), 32, "Losing all records preserves the available roster")
+	context.env.C_BattleNet.GetFriendAccountInfo = getAccount
+
+	accounts[33].note = "New note"
+	context.events.BN_FRIEND_INFO_CHANGED(33)
+	list.updateTimer.callback()
+	equal(list.bnetFriendsByIndex[33].rawNote, "New note", "Available friends still refresh during the gap")
+
+	accounts[missingIndex] = missingAccount
+	context.events.BN_FRIEND_INFO_CHANGED(missingIndex)
+	list.updateTimer.callback()
+	equal(visibleCount(context), 33, "The friend-list event restores the missing row")
+	equal(list.bnetIncompleteRetryAttempts, 0, "A complete roster resets the retry budget")
+	equal(groupKeyRefreshes, 1, "Group keys refresh once the whole roster is available")
+	check(list.bnetFriendTagSnapshotComplete, "A complete roster restores the tag snapshot")
+
+	local completeTagMasks = list.bnetFriendTagMasksByAccount
+	accounts[missingIndex] = nil
+	list:UpdateFriendsList()
+	runRetries()
+	equal(visibleCount(context), 33, "The last complete roster survives a later persistent gap")
+	equal(list.bnetFriendTagMasksByAccount, completeTagMasks, "The complete tag data is preserved")
+	equal(groupKeyRefreshes, 1, "A later gap cannot rebuild verified group keys")
+
+	list:ReleaseIdleRosterProjection()
+	equal(#list.backgroundRoster, 33, "The complete roster is retained while its display is released")
+	context.hooks.OnShow()
+	equal(visibleCount(context), 32, "Reopening after a release can show the available friends")
+	equal(list.bnetFriendTagMasksByAccount, completeTagMasks, "Reopening with a gap preserves verified tag data")
+end
+
 local nilTag = title()
 nilTag.battleTag = nil
 local nilTagContext = setup({ nilTag })
@@ -1051,9 +1169,7 @@ for _, view in ipairs({
 		reads = reads + 1
 		return getAccount(index)
 	end
-	local forceStart = assert(coreSource:find("function BFL:ForceRefreshFriendsList(", 1, true))
-	local forceEnd = assert(coreSource:find("function BFL:ScheduleFriendsListRefresh(", forceStart, true))
-	context.execute(coreSource:sub(forceStart, forceEnd - 1), "Core force refresh")
+	context.execute(forceSource, "Core force refresh")
 	local renderStart = assert(mainSource:find("UpdateFriendsDisplay = function()", 1, true))
 	local renderEnd = assert(mainSource:find("local function IsBetterFriendsFrameVisible()", renderStart, true))
 	local render = context.execute("local _, BFL = ...; local function GetFriendsList() return BFL.FriendsList end; local UpdateFriendsDisplay;\n"
@@ -1102,9 +1218,7 @@ do
 		reads = reads + 1
 		return getAccount(index)
 	end
-	local forceStart = assert(coreSource:find("function BFL:ForceRefreshFriendsList(", 1, true))
-	local forceEnd = assert(coreSource:find("function BFL:ScheduleFriendsListRefresh(", forceStart, true))
-	context.execute(coreSource:sub(forceStart, forceEnd - 1), "Core force refresh")
+	context.execute(forceSource, "Core force refresh")
 	check(not list:CanReuseRosterOnOpen(), "First opening needs a complete scan")
 	list:UpdateFriendsList()
 	local published, scannedReads = list.friendsList, reads
@@ -1162,10 +1276,11 @@ do
 	BFL:FireEventCallbacks("FRIENDLIST_UPDATE")
 	check(BFL.pendingUpdateTicker and not list:CanReuseRosterOnOpen(), "WoW changes block reuse before their debounced callback")
 	BFL.pendingUpdateTicker.callback()
-	list:UpdateFriendsList()
+	local pendingStatus = assert(list.updateTimer)
 	check(not list:CanReuseRosterOnOpen(), "An outstanding update timer blocks reuse")
-	list.updateTimer.callback()
-	check(list:CanReuseRosterOnOpen(), "Completing the queued scan restores reuse")
+	list:UpdateFriendsList()
+	check(pendingStatus.cancelled and not list.updateTimer, "A complete synchronous scan covers the pending status update")
+	check(list:CanReuseRosterOnOpen(), "Completing the scan restores reuse")
 
 	connected = false
 	check(not list:CanReuseRosterOnOpen(), "A disconnected session cannot reuse the roster")
@@ -1328,6 +1443,19 @@ local classic = setup({ normal("Classic#1234") }, { classic = true })
 classic.env.WOW_PROJECT_ID, classic.accounts[1].gameAccountInfo.wowProjectID = 2, 2
 classic.list:UpdateFriendsList()
 equal(visibleCount(classic), 1, "Classic normal-friend startup remains supported")
+do
+	local context = setup({}, { classic = true })
+	local list, BFL = context.list, context.BFL
+	context.env.C_BattleNet, context.env.BNGetNumFriends = nil, nil
+	BFL.GetNumWoWFriends = function() return 1 end
+	BFL.GetWoWFriendInfoByIndex = function() return { name = "Local", area = "Elwynn" } end
+	list:UpdateFriendsList()
+	list:OnFriendListUpdate()
+	local queued = assert(list.updateTimer)
+	list:UpdateFriendsList()
+	check(queued.cancelled and not list.updateTimer, "A Classic character-only scan consumes its old timer")
+	equal(visibleCount(context), 1, "Classic character friends remain visible without the Battle.net API")
+end
 local empty = setup({})
 empty.list:UpdateFriendsList()
 check(not empty.list.bnetDataReady, "Initial zero counts still allow server data to arrive")
@@ -1574,6 +1702,7 @@ for _, count in ipairs({ 100, 101, 301 }) do
 	equal(list.chunkedFriendsListUpdate ~= nil, count > 100, "Only lists above 100 friends chunk")
 	drain()
 	equal(#list.friendsList, count, "First refresh publishes a complete roster")
+	equal(list.rosterReserveTimer, nil, "The first publication has no previous roster to retire")
 	if count > 100 then
 		local previous, previousProvider = list.friendsList, context.rows()
 		local spare = previous[1]
@@ -1597,6 +1726,7 @@ for _, count in ipairs({ 100, 101, 301 }) do
 		end
 
 		local published, index = list.friendsList, list.bnetFriendsByIndex
+		equal(list.rosterReserveTimer, nil, "Closing during or after a scan leaves no delayed reserve release")
 		equal(list.chunkedFriendsListBuffer, nil, "The spare roster array is released")
 		check(next(spare) ~= nil, "Previous records still referenced by another reader remain intact")
 		equal(list.chunkedBNetIndexBuffer, nil, "The inactive lookup is released")
@@ -1609,7 +1739,179 @@ for _, count in ipairs({ 100, 101, 301 }) do
 		local reused = false
 		for _, record in ipairs(list.friendsList) do if record == spare then reused = true end end
 		check(not reused, "Reopening does not mutate any previous records")
+		local expiry = assert(list.rosterReserveTimer, "A second published roster starts the reserve grace period")
+		equal(expiry.delay, 2, "Back-to-back scans get two seconds to reuse the spare roster")
+		equal(list.chunkedFriendsListBuffer, published, "The grace period retains the previous roster")
+		equal(list.chunkedBNetIndexBuffer, index, "The grace period retains the old index with its roster")
+		local current, lookup, rows = list.friendsList, list.bnetFriendsByIndex, context.rows()
+		local version = context.BFL.FriendsListVersion
+		expiry.callback()
+		equal(list.chunkedFriendsListBuffer, nil, "An open window releases the previous roster after a quiet period")
+		equal(list.chunkedBNetIndexBuffer, nil, "The previous index expires with the roster")
+		equal(list.rosterReserveTimer, nil, "A completed release leaves no timer")
+		check(current == list.friendsList and lookup == list.bnetFriendsByIndex and rows == context.rows(),
+			"Expiry keeps the current roster, index and visible provider")
+		equal(context.BFL.FriendsListVersion, version, "Expiry does not publish a new roster")
+		equal(index[1].rawNote, "Changed while open", "An external reader keeps its intact previous record")
+	else
+		list:UpdateFriendsList()
+		drain()
+		equal(list.rosterReserveTimer, nil, "Synchronous refreshes never schedule reserve cleanup")
 	end
+end
+-- Reopening supersedes the queued status refresh, even if Table reuses its snapshot.
+for _, view in ipairs({ "Modern", "Table", "Classic", "Small" }) do
+	local count = view == "Small" and 1 or 136
+	local accounts = {}
+	for i = 1, count do accounts[i] = title(i) end
+	local context = setup(accounts, { modern = view ~= "Classic", classic = view == "Classic" })
+	local list, BFL, env = context.list, context.BFL, context.env
+	context.execute(forceSource, "Core force refresh")
+	env.GetTime = function() return 10 end
+	env.BNConnected = function() return true end
+	if view == "Table" then
+		BFL.modules.TableView = {
+			IsActive = function() return true end, DeferOpeningRender = function() return false end,
+			EntryHeight = function() return 24 end, Sort = function() end,
+			ReuseFriendRow = function() return true end, ReleaseWindowMeasurements = function() end,
+		}
+	end
+	if list.scrollBox then list.scrollBox.ForEachFrame = function() end end
+	local reads, cursor = 0, 1
+	env.C_BattleNet.GetFriendAccountInfo = function(index)
+		reads = reads + 1
+		-- A later note change cannot mutate an already returned record.
+		local copy = {}
+		for key, value in pairs(accounts[index]) do copy[key] = value end
+		return copy
+	end
+	local function drain(firstSliceOnly)
+		local start = cursor
+		while cursor <= #context.timers do
+			local timer = context.timers[cursor]
+			cursor = cursor + 1
+			assert(cursor - start < 150, "Bounded worker slices")
+			if not timer.cancelled and timer.delay == 0 then
+				timer.callback()
+				if firstSliceOnly then return end
+			end
+		end
+	end
+	list:UpdateFriendsList()
+	drain()
+	reads = 0
+	list:OnFriendListUpdate()
+	local old = assert(list.updateTimer)
+	context.setShown(false)
+	context.hooks.OnHide()
+	context.setShown(true)
+	context.hooks.OnShow()
+	BFL:ForceRefreshFriendsList(true)
+	if count > 100 then
+		check(list.chunkedFriendsListUpdate and list.updateTimer == old and not old.cancelled,
+			view .. " queuing a worker is not yet a full scan")
+	end
+	drain()
+	if not old.cancelled then old.callback(); drain() end
+	equal(reads, count, view .. " fast reopen reads each account once despite the old status timer")
+	check(old.cancelled and not list.updateTimer, view .. " full scan consumes the old timer")
+	if count > 100 then
+		list:OnFriendListUpdate()
+		local beforeScan = assert(list.updateTimer)
+		BFL:ForceRefreshFriendsList()
+		drain(true)
+		check(reads > count and list.chunkedFriendsListUpdate, "The worker has read the first account")
+		accounts[1].note = "Changed during collection"
+		context.events.BN_FRIEND_INFO_CHANGED(1)
+		local late = assert(list.updateTimer)
+		check(beforeScan.cancelled and beforeScan ~= late and not late.cancelled, "A late event gets a fresh timer")
+		late.callback()
+		drain()
+		assert(list.scheduledRefreshTimer).callback()
+		drain()
+		equal(reads, count * 3, view .. " an event after the first read retains exactly one follow-up")
+		equal(list.bnetFriendsByIndex[1].rawNote, accounts[1].note, view .. " the late change is published")
+	end
+end
+-- Refresh bursts must keep reusing the reserve until the last worker settles.
+do
+	local accounts = {}
+	for index = 1, 136 do accounts[index] = title(index) end
+	local context = setup(accounts, { modern = true })
+	local list, timers, cursor = context.list, context.timers, 1
+	list.scrollBox.ForEachFrame = function() end
+	local function drainWorker()
+		local start = cursor
+		while cursor <= #timers do
+			local timer = timers[cursor]
+			cursor = cursor + 1
+			check(cursor - start < 100, "Reserve test worker settles")
+			if not timer.cancelled and timer.delay == 0 then timer.callback() end
+		end
+		equal(list.chunkedFriendsListUpdate, nil, "The worker finished before checking the reserve")
+	end
+	local function refresh(note)
+		accounts[1].note = note
+		list:UpdateFriendsList()
+		drainWorker()
+	end
+	-- A group toggle can retain contacts through both temporary row arrays.
+	refresh("Before group changes")
+	for _, action in ipairs({ "collapse", "expand", "missing" }) do
+		local held = setmetatable({ list.bnetFriendsByIndex[1] }, { __mode = "v" })
+		if action == "missing" then
+			check(not list:OptimizedGroupToggle("missing", false), "A missing header rejects the toggle")
+		else
+			check(list:OptimizedGroupToggle("nogroup", false), "The available group collapses")
+			if action == "expand" then
+				check(list:OptimizedGroupToggle("nogroup", true, list.friendsList), "The collapsed group expands")
+			end
+		end
+		equal(visibleCount(context), action == "collapse" and 0 or #accounts, "The provider owns its rows after " .. action)
+		refresh("After " .. action)
+		assert(list.rosterReserveTimer).callback()
+		collectgarbage("collect")
+		equal(held[1], nil, "The previous contact is collectible after " .. action)
+	end
+	local first = list.friendsList
+	refresh("Second")
+	local old = assert(list.rosterReserveTimer)
+	local previous, entries = list.friendsList, list.activeProviderDisplayList
+	accounts[1].note = "Third"
+	list:OnFriendListUpdate()
+	local pending = assert(list.updateTimer)
+	old.callback()
+	equal(list.chunkedFriendsListBuffer, first, "A pending refresh keeps the spare available")
+	pending.callback()
+	local retry = assert(list.rosterReserveTimer, "A pending refresh defers cleanup")
+	retry.callback()
+	equal(list.chunkedFriendsListBuffer, first, "A queued worker cannot lose its candidate")
+	drainWorker()
+	local quiet = assert(list.rosterReserveTimer)
+	check(quiet ~= old and quiet ~= retry, "The latest publication owns a fresh grace period")
+	equal(list.friendsList, first, "A quick follow-up reused the spare array")
+	equal(list.chunkedFriendsListBuffer, previous, "The most recent old roster becomes the reserve")
+	equal(list.inactiveDisplayBuildList, entries, "A provider rebuild retained the previous display rows")
+	old.callback()
+	retry.callback()
+	equal(list.rosterReserveTimer, quiet, "Stale callbacks cannot retire the new timer")
+	equal(list.chunkedFriendsListBuffer, previous, "Stale callbacks cannot retire the new reserve")
+	local active, cache = list.activeProviderDisplayList, list.cachedDisplayList
+	quiet.callback()
+	equal(list.inactiveDisplayBuildList, nil, "Unowned display rows no longer retain the previous contacts")
+	check(list.activeProviderDisplayList == active and list.cachedDisplayList == cache and #active > 0,
+		"Retiring the old display keeps live rows intact")
+	check(entries[1] and previous[1], "An external reader retains the detached data")
+	equal(list.bnetFriendsByIndex[1].rawNote, "Third", "Expiry retains the most recent note")
+	refresh("After expiry")
+	check(list.friendsList ~= previous, "A later refresh cannot overwrite the detached roster")
+	equal(list.bnetFriendsByIndex[1].rawNote, "After expiry", "A later refresh publishes new data")
+	local closing = assert(list.rosterReserveTimer)
+	context.setShown(false)
+	context.hooks.OnHide()
+	check(closing.cancelled and not list.rosterReserveTimer, "Closing cancels the grace period")
+	closing.callback()
+	equal(list.rosterReserveTimer, nil, "A late callback cannot restart cleanup after closing")
 end
 do
 	local accounts = {}
@@ -1681,6 +1983,7 @@ do
 	equal(reused, #accounts, "The normal Table row reuse path handles an unchanged snapshot")
 	equal(list.chunkedFriendsListBuffer, nil, "An unchanged Table scan releases the reserve with the window open")
 	equal(list.chunkedBNetIndexBuffer, nil, "The inactive index is released along with the reserve")
+	equal(list.rosterReserveTimer, nil, "An unchanged Table scan needs no delayed cleanup")
 
 	scansBefore = scans
 	list:UpdateFriendsList()
@@ -1708,6 +2011,27 @@ do
 	equal(list.bnetFriendsByIndex[1].gameAccountInfo.areaName, nil, "The removed field is dropped")
 	check(not list:AreTableSnapshotRecordsEqual({ nested = protectedAccount }, { nested = protectedAccount }, 0),
 		"Restricted values cannot make a snapshot eligible for reuse")
+
+	-- A smart Table update can put the current cache in the inactive build slot.
+	local provider = list.scrollBox:GetDataProvider()
+	function provider:GetSize() return #self.rows end
+	for _, row in ipairs(provider.rows) do row._bflCalculatedHeight = 24 end
+	list.scrollBox.ForEachFrame = function() end
+	accounts[1].note = "New note, same layout"
+	list:UpdateFriendsList()
+	drain()
+	local display, snapshot = list.cachedDisplayList, list.chunkedTableSnapshot
+	equal(list.scrollBox:GetDataProvider(), provider, "The smart update keeps its provider")
+	check(display == list.inactiveDisplayBuildList and display == list.tableRenderedDisplay.list,
+		"The inactive slot is also the current Table render cache")
+	local expiry = assert(list.rosterReserveTimer, "Changed Table data has a grace period")
+	expiry.callback()
+	equal(list.chunkedFriendsListBuffer, nil, "Changed Table data retires its previous roster")
+	check(list.inactiveDisplayBuildList == display and list.cachedDisplayList == display and #display > 0,
+		"The current Table display is protected from cleanup")
+	check(list.chunkedTableSnapshot == snapshot and snapshot.roster == list.friendsList,
+		"The published comparison snapshot remains usable after expiry")
+	equal(list.bnetFriendsByIndex[1].rawNote, "New note, same layout", "Table shows the current note")
 end
 do
 	local context = setup({})
@@ -2112,6 +2436,89 @@ for _, classic in ipairs({ false, true }) do
 	local entries = context.BFL.modules.KnownCharacters:GetEntries(context.list.friendsList[1])
 	equal(#entries, 1, "The actual Retail/Classic collection path passes its native account snapshot to KnownCharacters")
 	equal(entries[1].source, "observed", "Production collection stores an observed, not guessed, association")
+end
+do
+	local account = title()
+	account.isFriend, account.note = true, ""
+	local context = setup({ account }, {
+		knownCharacters = { enabled = true, observeBattleNet = true, maxTooltipCharacters = 3, contacts = {} },
+	})
+	local BFL, env, list = context.BFL, context.env, context.list
+	env.C_BattleNet.AreTitleFriendsEnabled = function() return true end
+	env.BetterFriendlistDB.titleFriendNotes = { enabled = true, notes = {}, originals = {}, backups = {}, active = {} }
+	context.execute(read("Modules/Database.lua"), "Database")
+	context.execute(read("Modules/TitleFriendNotes.lua"), "TitleFriendNotes")
+	local known, db, notes = BFL.KnownCharacters, BFL.DB, BFL.FriendNotes
+	local token = "ABCD2345"
+	local marker = notes.AppendTitleGroupToken("", token)
+	local groupKey = "t:forever:18:3:" .. token
+	local function scan()
+		list:UpdateFriendsList()
+		return list.friendsList[1]
+	end
+	local function history(friend)
+		return known:GetEntries(friend)
+	end
+	local row = scan()
+	equal(#history(row), 0, "A session ID without a verified Title marker stores no observation")
+	check(known:AddManual(row, "Old Manual"), "An unlinked Title Friend still supports manual links")
+	check(known:SetMain(row, "Old Manual"), "An existing manual Title group can hold a selected main")
+	account.note = marker
+	local alt = game(true)
+	alt.characterName, alt.gameAccountID = "Alt Lovelace", 321
+	env.C_BattleNet.GetFriendNumGameAccounts = function() return 2 end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(_, k)
+		return k == 1 and account.gameAccountInfo or alt
+	end
+	row = scan()
+	equal(db:GetVerifiedTitleFriendToken("bnet_42", false, true), token, "Known Characters shares the roster's verified group token")
+	equal(#history(row), 3, "The focused and indexed characters share a history with existing manual links")
+	check(history(row)[1].isMain and history(row)[1].source == "manual", "Migrating a manual Title group retains its main and source")
+	check(env.BetterFriendlistDB.knownCharacters.contacts[groupKey], "The saved history is keyed by scope and token")
+	account.bnetAccountID, account.gameAccountInfo = 77, game(false)
+	account.gameAccountInfo.characterName = nil
+	db:InvalidateTitleFriendGroupKeys()
+	known:Sanitize(known:GetStore(false))
+	row = scan()
+	equal(#history(row), 3, "Saved Title history survives a new session ID and an offline row without a character name")
+	equal(#history({ type = "bnet", accountInfo = account }), 3, "The broker can read verified Title history through its account snapshot")
+
+	account.gameAccountInfo = game(true)
+	account.gameAccountInfo.characterName = "Third Lovelace"
+	account.appearOffline = true
+	row = scan()
+	equal(#history(row), 3, "Appearing offline never records the current Title character")
+	account.appearOffline = false
+	known:SetSetting("observeBattleNet", false)
+	row = scan()
+	equal(#history(row), 3, "Disabling observation leaves saved Title history available")
+	known:SetSetting("observeBattleNet", true)
+	row = scan()
+	equal(#history(row), 4, "A later character is added to the same verified contact")
+	equal(#known:GetTooltipEntries(row), 3, "The tooltip shows the other known characters without repeating the current one")
+	local matchingCharacter = { type = "wow", name = "Alt Lovelace" }
+	equal(#history(matchingCharacter), 4, "Exact reverse lookup still finds manually linked and observed Title history")
+
+	local duplicate = title(99)
+	duplicate.note, duplicate.isFriend = marker, true
+	context.accounts[2] = duplicate
+	db:RefreshTitleFriendGroupKeys(context.accounts)
+	equal(#history(row), 0, "A duplicated marker cannot resolve a saved Title history")
+	equal(#history(matchingCharacter), 0, "A duplicated marker cannot reveal Title history through a reverse match")
+	check(not known:BeginIndexedObservation(account, 1), "A duplicated marker cannot authorize indexed observation")
+	known:ObserveAccount(account)
+	context.accounts[2] = nil
+	db:RefreshTitleFriendGroupKeys(context.accounts)
+	equal(#history(row), 4, "Title history is visible again after the marker verifies")
+
+	local complete = known:BeginIndexedObservation(account, 1)
+	check(complete, "A verified Title Friend opens an indexed observation batch")
+	account.note = notes.AppendTitleGroupToken("", "BCDE2345")
+	check(not complete({ alt }), "A changed Title marker invalidates the batch even when its session ID is unchanged")
+	account.note = marker
+	known:ClearContact(row)
+	row = scan()
+	equal(#history(row), 0, "Forgetting a Title contact blocks future sightings")
 end
 -- These are the same fixture situations used by the settings comparisons.
 for _, classic in ipairs({ false, true }) do

@@ -2,10 +2,10 @@ local _, BFL = ...
 local addon = "BetterFriendlist_DeferredViews"
 local tableAddon = "BetterFriendlist_TableView"
 local directoryAddon = "BetterFriendlist_DirectoryViews"
-local socialViewAddons = {
-	RecruitAFriendFrame = "BetterFriendlist_RAFView",
-	RaidFrame = "BetterFriendlist_RaidView",
-	QuickJoinFrame = "BetterFriendlist_QuickJoinView",
+local socialViews = {
+	RecruitAFriendFrame = true,
+	RaidFrame = true,
+	QuickJoinFrame = true,
 }
 BFL.SocialViewsReady = {}
 
@@ -16,10 +16,9 @@ else
 end
 
 function BFL:LoadSocialView(key)
-	local name = socialViewAddons[key]
-	if not name then return false end
+	if not socialViews[key] then return false end
 	if not self.IsMainline and key ~= "RaidFrame" then return false end
-	local loaded, reason = self:LoadOnDemandAddOn(name)
+	local loaded, reason = self:LoadOnDemandAddOn("BetterFriendlist_SocialViews")
 	if not loaded then return false, reason end
 	if not self.SocialViewsReady[key] then return false, "DEFERRED_VIEW_INCOMPLETE" end
 	return true
@@ -98,6 +97,7 @@ function BFL:EnsureFriendsWindow()
 end
 
 function BFL:EnsureBroadcastFrame()
+	if not self.CanEditBattleNetBroadcast() then return end
 	local frame = BetterFriendsFrame
 	local header = frame and frame.FriendsTabHeader
 	local account = header and header.BattlenetFrame
@@ -121,7 +121,7 @@ function BFL:EnsureBroadcastFrame()
 end
 
 local function LoadViewCompanion(self, key)
-	if socialViewAddons[key] then
+	if socialViews[key] then
 		return self:LoadSocialView(key)
 	elseif key == "GuildFrame" then
 		return self:LoadDirectoryViews()

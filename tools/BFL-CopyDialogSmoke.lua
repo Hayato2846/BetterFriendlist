@@ -157,13 +157,19 @@ local validators = dbSource:sub(validatorStart)
 assert(load(validators, "production friend time migration", "t", env))()
 modules.DB:ApplyFriendTimeMigration(profile)
 check(profile.friendTimeOffsets == nil and profile.friendTimeZones.sample.minutes == 330, "The old UTC offset is migrated exactly once")
-local loads = 0
+local loads, zoneData = 0
+env.BetterFriendlist = BFL
+loadProduction("Modules/Interactions.lua")
 function BFL:LoadOnDemandAddOn(addon)
-	check(addon == "BetterFriendlist_TimeZones", "Unexpected on-demand addon")
+	check(addon == "BetterFriendlist_Interactions", "Unexpected on-demand addon")
 	loads = loads + 1
-	local namespace = { BFL = self }
-	loadProduction("BetterFriendlist_TimeZones/Data/TimeZones.lua", namespace)
-	loadProduction("BetterFriendlist_TimeZones/Modules/TimeZones.lua", namespace)
+	local namespace = {}
+	loadProduction("BetterFriendlist_Interactions/Namespace.lua", namespace)
+	loadProduction("BetterFriendlist_Interactions/Data/TimeZones.lua", namespace)
+	zoneData = rawget(namespace, "timeZoneData")
+	loadProduction("BetterFriendlist_Interactions/Modules/TimeZones.lua", namespace)
+	check(zoneData and not self.timeZoneData and not namespace.timeZoneData, "The zone payload stays private")
+	self.InteractionsReady = true
 	return true
 end
 modules.Settings = { UpdateLegacySettingsScrollbar = function() end }
@@ -239,8 +245,13 @@ editor.manualInput.scripts.OnEscapePressed()
 check(not editor:IsShown() and ticker.cancelled and clock:GetEntry("sample").minutes == -165, "Escape discards the draft")
 check(loads == 0, "Editing and reading fixed clocks does not load IANA data")
 
+check(clock:GetTimeZones() == modules.TimeZones and loads == 1, "The clock resolves the Interactions provider on demand")
+check(clock:ParseTimestamp("2026-07-12T12:00:00+05:45").minutes == 345 and clock:GetTooltipText("sample")
+	and not zoneData.ids and zoneData.packedRules, "Interactions and fixed clocks leave IANA tables packed")
 dialogs:ShowFriendLocalTime("another")
-check(loads == 1 and editor.state.view == "city", "A new entry defaults to the city browser and loads data once")
+check(loads == 1 and editor.state.view == "city" and zoneData.ids and not zoneData.packedRules,
+	"A new entry opens the city browser and expands the IANA tables once")
+check(type(zoneData.rules[zoneData.ids["Pacific/Auckland"]]) == "string", "Unused city rules stay encoded")
 local allCities = #editor.state.results
 check(allCities > 300 and editor.resultCount:GetText() == L.FRIEND_TIME_ALL_CITIES:format(allCities),
 	"The initial view exposes the complete city catalogue")
@@ -360,5 +371,7 @@ check(clock:GetOffsetFromDifference("-26:00", 840) == -720 and clock:GetOffsetFr
 	"Relative entry handles opposite ends of the UTC offset range")
 check(clock:FormatFriendTime(1783854000, 840, -720):find("%("), "The date line gives a day label")
 check(Offset("Europe/Berlin", zones.last) == nil, "Expired rules do not silently extrapolate")
+check(Offset("Etc/UTC", zones.first - 1) == nil and Offset("Etc/UTC", zones.first) == 0
+	and Offset("Etc/UTC", zones.last - 1) == 0, "A constant rule honors the full half-open data range")
 check(loads == 1, "The zone data loads at most once")
 io.write(string.format("PASS: copy and clock dialogs, IANA time changes and timestamp import (%d checks)\n", checks))

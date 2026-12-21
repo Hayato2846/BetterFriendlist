@@ -1882,35 +1882,39 @@ end
 
 BFL.DEVTOOLS_ADDON = "BetterFriendlist_DevTools"
 BFL.OPTIONS_ADDON = "BetterFriendlist_Settings"
-BFL.BROKERS_ADDON = "BetterFriendlist_Brokers"
 BFL.BUILTIN_SKIN_ADDON = "BetterFriendlist_BuiltinSkin"
-BFL.ELVUI_ADDON = "BetterFriendlist_ElvUI"
-BFL.ELLESMEREUI_ADDON = "BetterFriendlist_EllesmereUI"
-BFL.MSUF_ADDON = "BetterFriendlist_MSUF"
+BFL.EXTERNAL_SKINS_ADDON = "BetterFriendlist_ExternalSkins"
 
--- Third-party skins ship as LoadOnDemand companions so users without the host
--- addon never load them. Hosts are detected rather than declared as TOC
--- dependencies: ElvUI is found by its engine, whatever its folder is called.
-local skinCompanions = {
-	{
-		addon = BFL.ELVUI_ADDON,
+-- The first host loads the shared package. Keep the other skins out of the
+-- module lifecycle until their hosts appear, even if that's after login.
+local pendingSkins = {
+	ElvUISkin = {
 		isHostLoaded = function()
 			return BFL:IsElvUIAvailable()
 		end,
 	},
-	{
-		addon = BFL.ELLESMEREUI_ADDON,
+	EllesmereUISkin = {
 		isHostLoaded = function()
-			return type(_G.EllesmereUI) == "table"
+			local eui = _G.EllesmereUI
+			return type(eui) == "table" and type(eui.RegisterSkin) == "function"
 		end,
 	},
-	{
-		addon = BFL.MSUF_ADDON,
+	MSUFSkin = {
 		isHostLoaded = function()
 			return BFL.IsMainline and C_AddOns.IsAddOnLoaded("MSUF_Suite_Skin")
 		end,
 	},
 }
+
+function BFL:RegisterExternalSkin(name, module)
+	local skin = pendingSkins[name]
+	if skin.isHostLoaded() then
+		pendingSkins[name] = nil
+		return self:RegisterModule(name, module)
+	end
+	skin.module = module
+	return module
+end
 
 -- Whether a companion is loaded or can still be loaded, without loading it.
 function BFL:IsOnDemandAddOnAvailable(name)
@@ -1919,6 +1923,19 @@ function BFL:IsOnDemandAddOnAvailable(name)
 	end
 	local loadable, reason = C_AddOns.IsAddOnLoadable(name, nil, true)
 	return loadable or reason == "DEMAND_LOADED"
+end
+
+local function InitializeLateModules(self)
+	-- Take this addon's registrations before calling their lifecycle hooks.
+	-- A hook can load a different companion and register more modules.
+	local modules = self.lateModules
+	self.lateModules = nil
+	if modules then
+		for _, module in ipairs(modules) do
+			if module.Initialize then module:Initialize() end
+			if self.playerLoggedIn and module.OnPlayerLogin then module:OnPlayerLogin() end
+		end
+	end
 end
 
 -- Load a LoadOnDemand companion and run the lifecycle hooks its modules missed.
@@ -1930,16 +1947,7 @@ function BFL:LoadOnDemandAddOn(name)
 	if not loaded then
 		return false, reason
 	end
-	-- Take this addon's registrations before calling their lifecycle hooks.
-	-- A hook can load a different companion and register more modules.
-	local modules = self.lateModules
-	self.lateModules = nil
-	if modules then
-		for _, module in ipairs(modules) do
-			if module.Initialize then module:Initialize() end
-			if self.playerLoggedIn and module.OnPlayerLogin then module:OnPlayerLogin() end
-		end
-	end
+	InitializeLateModules(self)
 	for _, callback in ipairs(self.onDemandLoadCallbacks) do
 		callback(name)
 	end
@@ -1955,12 +1963,12 @@ end
 
 -- Windows that only open on request ship as LoadOnDemand companions.
 BFL.WINDOW_ADDONS = {
-	AppearanceOnboarding = "BetterFriendlist_Onboarding",
-	FriendTagEditor = "BetterFriendlist_TagEditor",
-	HelpFrame = "BetterFriendlist_Help",
-	IconSelector = "BetterFriendlist_IconSelector",
-	NoteCleanupWizard = "BetterFriendlist_Help",
-	RaidTools = "BetterFriendlist_RaidView",
+	AppearanceOnboarding = "BetterFriendlist_Tools",
+	FriendTagEditor = "BetterFriendlist_Tools",
+	HelpFrame = "BetterFriendlist_DeferredViews",
+	IconSelector = "BetterFriendlist_Tools",
+	NoteCleanupWizard = "BetterFriendlist_Settings",
+	RaidTools = "BetterFriendlist_SocialViews",
 }
 
 -- Loads the window's companion and returns its module, or nil when the companion is disabled.
@@ -1983,12 +1991,19 @@ function BFL.ShowIconSelector(owner, initialIcon, callback, options)
 	end
 end
 
--- Each companion is tried once, so a disabled one is not retried on every ADDON_LOADED.
 function BFL:LoadSkinCompanions()
-	for _, companion in ipairs(skinCompanions) do
-		if not companion.attempted and companion.isHostLoaded() then
-			companion.attempted = true
-			self:LoadOnDemandAddOn(companion.addon)
+	for name, skin in pairs(pendingSkins) do
+		if skin.isHostLoaded() then
+			if not skin.module then
+				-- The package registers all currently detected hosts in TOC order.
+				if not self:LoadOnDemandAddOn(self.EXTERNAL_SKINS_ADDON) then
+					pendingSkins = {} -- Don't retry a disabled package on every ADDON_LOADED.
+				end
+				return
+			end
+			pendingSkins[name] = nil
+			self:RegisterModule(name, skin.module)
+			InitializeLateModules(self)
 		end
 	end
 end
@@ -2599,9 +2614,6 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			-- Hosts that loaded first get their skin before init, so it initializes with the other modules.
 			BFL:LoadSkinCompanions()
 			BFL:LoadBuiltinSkin()
-			if BetterFriendlistDB and (BetterFriendlistDB.brokerEnabled or BetterFriendlistDB.guildBrokerEnabled) then
-				BFL:LoadOnDemandAddOn(BFL.BROKERS_ADDON)
-			end
 
 			-- Initialize all modules
 			for name, module in pairs(BFL.Modules) do

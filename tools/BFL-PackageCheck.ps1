@@ -24,7 +24,7 @@ $compatAllowedPathPatterns = @(
 )
 
 $compatViolations = @()
-$luaFiles = & git ls-files '*.lua' | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+$luaFiles = & git ls-files --cached --others --exclude-standard '*.lua' | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
 
 Write-Host ''
 Write-Host '[BFL] Blizzard global ownership guard'
@@ -123,7 +123,7 @@ Write-Host '[OK] Atlas compatibility APIs are centralized.'
 $classicXmlAtlasFiles = @(
     'BetterFriendlist_Classic.xml',
     'BetterFriendlist_DirectoryViews/Views_Classic.xml',
-    'BetterFriendlist_RaidView/Raid_Classic.xml',
+    'BetterFriendlist_SocialViews/Raid_Classic.xml',
     'BetterFriendlist_InviteTemplates.xml',
     'BetterFriendlist_Settings/BetterFriendlist_Settings_Classic.xml'
 )
@@ -311,6 +311,13 @@ if ($mainTocText -notmatch '(?m)^## OptionalDeps:.*!BetterFriendlist_MenuBridge'
 if ($mainTocText -notmatch '(?m)^Modules\\MenuBridge\.lua\s*$') {
     throw 'BetterFriendlist.toc must load Modules\MenuBridge.lua.'
 }
+foreach ($broker in 'Broker', 'GuildBroker') {
+    $entry = "Modules\$broker.lua"
+    if (-not (Test-Path -LiteralPath $entry -PathType Leaf) -or
+        [regex]::Matches($mainTocText, ('(?m)^' + [regex]::Escape($entry) + '\r?$')).Count -ne 1) {
+        throw "BetterFriendlist.toc must load $entry exactly once on all clients."
+    }
+}
 
 $menuBridgeRoot = Join-Path (Get-Location) '!BetterFriendlist_MenuBridge'
 $menuBridgeTocPath = Join-Path $menuBridgeRoot '!BetterFriendlist_MenuBridge.toc'
@@ -335,7 +342,16 @@ if ($menuBridgeLuaText -notmatch 'BetterFriendlist_MenuBridgeCaptures') {
     throw 'Companion Lua must publish BetterFriendlist_MenuBridgeCaptures for BetterFriendlist import.'
 }
 
-$onDemandCompanions = @('BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'BetterFriendlist_Brokers', 'BetterFriendlist_BuiltinSkin', 'BetterFriendlist_Interactions', 'BetterFriendlist_DeferredViews', 'BetterFriendlist_DirectoryViews', 'BetterFriendlist_TableView', 'BetterFriendlist_TimeZones', 'BetterFriendlist_RAFView', 'BetterFriendlist_RaidView', 'BetterFriendlist_QuickJoinView', 'BetterFriendlist_ElvUI', 'BetterFriendlist_EllesmereUI', 'BetterFriendlist_MSUF', 'BetterFriendlist_Help', 'BetterFriendlist_IconSelector', 'BetterFriendlist_TagEditor', 'BetterFriendlist_Onboarding')
+. "$PSScriptRoot/BFL-Paths.ps1"
+$onDemandCompanions = @(Get-BFLCompanionAddonNames | Where-Object { $_ -ne '!BetterFriendlist_MenuBridge' })
+$shipped = @($onDemandCompanions | Where-Object { $_ -ne 'BetterFriendlist_DevTools' })
+$moved = @([regex]::Matches($pkgmetaText, '(?m)^\s*BetterFriendlist/(BetterFriendlist_\w+):') | ForEach-Object { $_.Groups[1].Value })
+if (Compare-Object $shipped $moved) { throw 'Release companion inventory differs from the deployment manifest.' }
+foreach ($retired in Get-BFLRetiredCompanions) {
+    if (Test-Path -LiteralPath "$($retired.Name)/$($retired.Name).toc") {
+        throw "Retired companion TOC still present: $($retired.Name)"
+    }
+}
 foreach ($companion in $onDemandCompanions) {
     $companionTocPath = Join-Path (Join-Path (Get-Location) $companion) "$companion.toc"
     if (-not (Test-Path -LiteralPath $companionTocPath -PathType Leaf)) {
@@ -351,7 +367,14 @@ foreach ($companion in $onDemandCompanions) {
     if ($companionTocText -match '(?m)^##\s*SavedVariables') {
         throw "$companion must not define SavedVariables."
     }
-    if ($companionTocText -notmatch '(?m)^Namespace\.lua\s*$') {
+    $entries = @(Get-Content -LiteralPath $companionTocPath | Where-Object { $_ -match '^\s*[^#\s]' })
+    foreach ($line in $entries) {
+        $entry = $line.Trim() -replace '\s+\[AllowLoad[^\]]+\]$', ''
+        if (-not (Test-Path -LiteralPath (Join-Path $companion $entry) -PathType Leaf)) {
+            throw "Missing companion file: $companion/$entry"
+        }
+    }
+    if ($entries.Count -eq 0 -or $entries[0].Trim() -ne 'Namespace.lua') {
         throw "$companion must load Namespace.lua first to share the BetterFriendlist namespace."
     }
     if ($mainTocText -match "(?m)^$([regex]::Escape($companion))\\") {
