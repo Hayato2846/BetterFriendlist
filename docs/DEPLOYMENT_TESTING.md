@@ -101,6 +101,11 @@ APIs. The client test below checks whether the route keeps Whisper taint-free.
   to open a whisper. Verify that changing the double-click action to Invite
   still invites. Check Ctrl-click column search, Alt-click in the Search
   Builder, and Whisper from the right-click menu.
+- On Retail and Forever, right-click eight Who results in succession and
+  choose Whisper. Include a result you already clicked earlier. The menu
+  should close and the chat field should target the current player every
+  time. Try both leaving the field open and pressing Escape between
+  players. No message needs to be sent.
 - In the guild window, right-click an online guild member and choose Whisper.
   In Guild Broker, test a left-click and Whisper from the right-click menu.
   Verify the recipient after selecting a different member, including one on
