@@ -231,9 +231,9 @@ end
 -- Resolve a font name (e.g. "Friz Quadrata TT") to a file path.
 -- Uses LibSharedMedia if available; falls back to STANDARD_TEXT_FONT
 -- which is locale-aware (e.g. 2002.TTF on Korean, FRIZQT___CYR.TTF on Russian).
-function FontManager:ResolveFontPath(fontName)
+function FontManager:ResolveFontPath(fontName, fallbackPath)
 	if not fontName then
-		return STANDARD_TEXT_FONT
+		return fallbackPath or STANDARD_TEXT_FONT
 	end
 	-- Already a file path
 	if fontName:find("\\") or fontName:find("/") then
@@ -242,7 +242,7 @@ function FontManager:ResolveFontPath(fontName)
 	-- Try LibSharedMedia (may be provided by another addon)
 	local media = LibStub and LibStub("LibSharedMedia-3.0", true)
 	if media then
-		local path = media:Fetch("font", fontName)
+		local path = media:Fetch("font", fontName, fallbackPath ~= nil)
 		if path then
 			return path
 		end
@@ -251,8 +251,13 @@ function FontManager:ResolveFontPath(fontName)
 	if fontName == "Arial Narrow" then return "Fonts\\ARIALN.TTF" end
 	if fontName == "Skurri" then return "Fonts\\skurri.ttf" end
 	if fontName == "Morpheus" then return "Fonts\\MORPHEUS.ttf" end
-	-- Unresolvable name: use locale-appropriate default
-	return STANDARD_TEXT_FONT
+	-- Keep the role font when an optional media override is missing.
+	return fallbackPath or STANDARD_TEXT_FONT
+end
+
+function FontManager:GetFontNames()
+	local media = LibStub and LibStub("LibSharedMedia-3.0", true)
+	return media and media:List("font") or { "Friz Quadrata TT", "Arial Narrow" }
 end
 
 -- ========================================

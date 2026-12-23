@@ -4260,6 +4260,7 @@ local function RefreshRowTravelPassButton(engine, row, button, buttonKey, shownK
 end
 
 function SkinEngine:SkinRow(row)
+	if row and row.bflSelfContainer then row = row.selfRow end
 	if not self:IsActive() or not row or IsForbidden(row) then
 		return
 	end
@@ -4271,7 +4272,7 @@ function SkinEngine:SkinRow(row)
 			backdrop:SetFrameLevel(row:GetFrameLevel() or 1)
 		end
 		self:InstallRowHooks(row)
-		if row.BFL_DarkRowOver == nil then
+		if not row.bflSelfRow and row.BFL_DarkRowOver == nil then
 			row.BFL_DarkRowOver = BFL:IsRegionMouseOver(row) or nil
 		end
 	end
@@ -4306,8 +4307,10 @@ function SkinEngine:SkinRow(row)
 
 	self:ApplyRowState(row, row.BFL_DarkRowOver and "hover" or nil)
 
-	RefreshRowTravelPassButton(self, row, row.travelPassButton, TRAVEL_PASS_ROW_BUTTON_KEY, TRAVEL_PASS_ROW_SHOWN_KEY, TRAVEL_PASS_ROW_ENABLED_KEY)
-	RefreshRowTravelPassButton(self, row, row.PartyButton, PARTY_ROW_BUTTON_KEY, PARTY_ROW_SHOWN_KEY, PARTY_ROW_ENABLED_KEY)
+	if not row.bflSelfRow then
+		RefreshRowTravelPassButton(self, row, row.travelPassButton, TRAVEL_PASS_ROW_BUTTON_KEY, TRAVEL_PASS_ROW_SHOWN_KEY, TRAVEL_PASS_ROW_ENABLED_KEY)
+		RefreshRowTravelPassButton(self, row, row.PartyButton, PARTY_ROW_BUTTON_KEY, PARTY_ROW_SHOWN_KEY, PARTY_ROW_ENABLED_KEY)
+	end
 end
 
 function SkinEngine:RefreshRowRenderer(row)
@@ -4315,6 +4318,7 @@ function SkinEngine:RefreshRowRenderer(row)
 end
 
 function SkinEngine:RefreshRow(row)
+	if row and row.bflSelfContainer then row = row.selfRow end
 	if not self:IsActive() or not row or IsForbidden(row) then
 		return
 	end
@@ -4342,8 +4346,10 @@ function SkinEngine:RefreshRow(row)
 
 	self:ApplyRowState(row, row.BFL_DarkRowOver and "hover" or nil)
 
-	RefreshRowTravelPassButton(self, row, row.travelPassButton, TRAVEL_PASS_ROW_BUTTON_KEY, TRAVEL_PASS_ROW_SHOWN_KEY, TRAVEL_PASS_ROW_ENABLED_KEY)
-	RefreshRowTravelPassButton(self, row, row.PartyButton, PARTY_ROW_BUTTON_KEY, PARTY_ROW_SHOWN_KEY, PARTY_ROW_ENABLED_KEY)
+	if not row.bflSelfRow then
+		RefreshRowTravelPassButton(self, row, row.travelPassButton, TRAVEL_PASS_ROW_BUTTON_KEY, TRAVEL_PASS_ROW_SHOWN_KEY, TRAVEL_PASS_ROW_ENABLED_KEY)
+		RefreshRowTravelPassButton(self, row, row.PartyButton, PARTY_ROW_BUTTON_KEY, PARTY_ROW_SHOWN_KEY, PARTY_ROW_ENABLED_KEY)
+	end
 end
 
 function SkinEngine:ApplyRowState(row, interactionState)
@@ -4351,7 +4357,7 @@ function SkinEngine:ApplyRowState(row, interactionState)
 		return
 	end
 
-	if row.BFL_SuppressSettingHover and interactionState == "hover" then interactionState = nil end
+	if row.bflSelfRow or (row.BFL_SuppressSettingHover and interactionState == "hover") then interactionState = nil end
 	local noRowHighlight = row.BFL_DarkNoRowHighlight
 	if noRowHighlight == nil then
 		noRowHighlight = IsGroupHeaderRow(row) == true
@@ -4403,7 +4409,7 @@ function SkinEngine:ApplyRowState(row, interactionState)
 end
 
 function SkinEngine:InstallRowHooks(row)
-	if not row or row.BFL_DarkRowHooked or not row.HookScript then
+	if not row or row.bflSelfRow or row.BFL_DarkRowHooked or not row.HookScript then
 		return
 	end
 

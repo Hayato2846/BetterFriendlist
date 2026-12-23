@@ -1071,7 +1071,8 @@ Settings.internals = {
 function Settings:LoadReview()
 	local review = BFL:GetModule("LegacySettingsReview")
 	if not (review and review.Open) then
-		BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON)
+		local loaded, reason = BFL:LoadOnDemandAddOn(BFL.OPTIONS_ADDON, true)
+		if not loaded then return nil, reason end
 		review = BFL:GetModule("LegacySettingsReview")
 	end
 	if review and review.Open then return review end

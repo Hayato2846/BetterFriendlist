@@ -84,6 +84,18 @@ local needsRefreshOnShow = false
 local updateTimer = nil
 local RELATIONSHIP_CACHE_TTL = 0.5
 
+local function IsReadableTable(value)
+	return not BFL:IsSecret(value) and type(value) == "table"
+		and not (issecrettable and issecrettable(value))
+		and (not canaccesstable or canaccesstable(value))
+end
+
+local function ShouldMaskAccount(account)
+	local privacy = BFL.StreamerMode
+	if privacy and privacy.ShouldMaskFriend then return privacy:ShouldMaskFriend(account.friendLevel) end
+	return privacy and privacy:IsActive()
+end
+
 local function GetOpaqueIdCachePart(id)
 	if id == nil then
 		return ""
@@ -270,31 +282,30 @@ function BetterFriendlist_GetRelationshipInfo(guid, missingNameFallback, clubId)
 
 	-- 2. Check BattleNet friend (like Blizzard)
 	local accountInfo = C_BattleNet.GetAccountInfoByGUID(guid)
-	if accountInfo then
+	if IsReadableTable(accountInfo) then
 		-- [STREAMER MODE CHECK]
-		if BFL.StreamerMode and BFL.StreamerMode:IsActive() then
+		if ShouldMaskAccount(accountInfo) then
 			local FL = BFL:GetModule("FriendsList")
+			local safeName = L.UNKNOWN or UNKNOWN or "Unknown"
 			if FL then
 				local friendObj = {
 					type = "bnet",
+					friendLevel = accountInfo.friendLevel,
 					name = accountInfo.accountName,
 					accountName = accountInfo.accountName,
 					battleTag = accountInfo.battleTag,
 					note = BFL.FriendNotes.GetBNetDisplayNote(accountInfo),
 					uid = guid,
 				}
-				local safeName = FL:GetDisplayName(friendObj)
-				-- Return masked name, default color, type, and NO LINK (to prevent leaking real ID in link)
-				return CacheAndReturnRelationship(
-					guid,
-					missingNameFallback,
-					clubId,
-					safeName,
-					FRIENDS_BNET_NAME_COLOR_CODE,
-					"bnfriend",
-					nil
-				)
+				local displayName = FL:GetDisplayName(friendObj)
+				if not BFL:IsSecret(displayName) and type(displayName) == "string" and displayName ~= "" then
+					safeName = displayName
+				end
 			end
+			-- A player link can reveal the unmasked account name.
+			return CacheAndReturnRelationship(
+				guid, missingNameFallback, clubId, safeName, FRIENDS_BNET_NAME_COLOR_CODE, "bnfriend", nil
+			)
 		end
 
 		local accountName = BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag)
@@ -604,7 +615,7 @@ local function PopulateGroupMemberDetails(info)
 								-- 12.0.0+: clubInfo.name may be a secret value.
 								-- Secret strings forbid #, strsub, comparisons, AND concatenation (..).
 								-- Skip the entire block when the name is secret.
-								if clubInfo and type(clubInfo.name) == "string" and not BFL:IsSecret(clubInfo.name) then
+								if IsReadableTable(clubInfo) and not BFL:IsSecret(clubInfo.name) and type(clubInfo.name) == "string" then
 									local clubName = clubInfo.name
 									if #clubName > 25 then
 										clubName = strsub(clubName, 1, 23) .. ".."
@@ -1014,6 +1025,15 @@ function QuickJoin:CleanupCache()
 	end
 end
 
+function QuickJoin:OnNameMaskingChanged()
+	-- A policy change must take effect before either of the normal cache TTLs.
+	wipe(self.relationshipCache)
+	wipe(self.groupCache)
+	self.entriesCache = nil
+	self.entriesCacheVersion = nil
+	self:Update(true)
+end
+
 -- Update available groups list
 function QuickJoin:Update(forceUpdate)
 	local frameShown = BetterFriendsFrame and BetterFriendsFrame:IsShown()
@@ -1217,6 +1237,40 @@ function QuickJoin:Update(forceUpdate)
 	end
 end
 
+local function ReadListingField(info, value)
+	if BFL:IsSecret(value) then
+		if info then info._hasSecretValues = true end
+		return nil
+	end
+	return value
+end
+
+-- Also used by the on-demand tooltip when it refreshes a listing.
+local function GetPrimaryActivityID(queueData, result, info)
+	local id = queueData and ReadListingField(info, queueData.activityID)
+	if type(id) == "number" then return id end
+	if not result then return nil end
+	id = ReadListingField(info, result.activityID)
+	if type(id) == "number" then return id end
+
+	local ids = ReadListingField(info, result.activityIDs)
+	if not ids then return nil end
+	if not IsReadableTable(ids) then
+		if info then info._hasSecretValues = true end
+		return nil
+	end
+	local first = ReadListingField(info, ids[1])
+	if type(first) == "number" then return first end
+	for key, value in pairs(ids) do
+		if not BFL:IsSecret(value) then
+			if type(value) == "number" then return value end
+			if not BFL:IsSecret(key) and type(key) == "number" then return key end
+		elseif info then
+			info._hasSecretValues = true
+		end
+	end
+end
+
 -- Get information about a specific group
 function QuickJoin:GetGroupInfo(groupGUID)
 	if not groupGUID then
@@ -1237,9 +1291,11 @@ function QuickJoin:GetGroupInfo(groupGUID)
 		return mockGroup
 	end
 
-	-- Try to get cached info first
+	-- The sort and render passes can share one restricted read in this frame.
+	-- Recheck partial data on the next refresh instead of waiting for the normal TTL.
+	local now = GetTime()
 	local cached = self.groupCache[groupGUID]
-	if cached and (GetTime() - cached.timestamp < 2.0) then
+	if cached and (cached.timestamp == now or (not cached.info._hasSecretValues and now - cached.timestamp < 2.0)) then
 		return cached.info
 	end
 
@@ -1316,70 +1372,40 @@ function QuickJoin:GetGroupInfo(groupGUID)
 					and C_LFGList.GetSearchResultInfo
 					and C_LFGList.GetSearchResultInfo(queueData.lfgListID)
 
-				-- 12.0.0+: C_LFGList.GetSearchResultInfo returns secret field values during
-				-- combat lockdown (SecretInChatMessagingLockdown). Secret values can be
-				-- stored, concatenated, and passed to SetText/string.format, but CANNOT be
-				-- compared, iterated (pairs/next), indexed, or used in arithmetic.
-				-- We detect this and use a passthrough path that preserves display data.
-				local hasSecretValues = searchResultInfo and BFL:IsSecret(searchResultInfo.searchResultID)
-				local isCensored = searchResultInfo and not hasSecretValues and searchResultInfo.censored == true
-
-				if searchResultInfo then
-					if hasSecretValues then
+				-- Chat lockdown can restrict the entire table or individual fields.
+				-- Never copy a restricted value into the sortable, cached group model.
+				if not IsReadableTable(searchResultInfo) then
+					if BFL:IsSecret(searchResultInfo) or type(searchResultInfo) == "table" then
 						info._hasSecretValues = true
-					elseif isCensored then
+					end
+					searchResultInfo = nil
+				end
+				if searchResultInfo then
+					local censored = searchResultInfo.censored
+					if BFL:IsSecret(searchResultInfo.searchResultID) or BFL:IsSecret(censored) then
+						info._hasSecretValues = true
+						info.groupTitle = GetCensoredLFGGroupName()
+					elseif censored then
 						info.lfgListCensored = true
 						info.lfgListID = queueData.lfgListID
 						info.canRevealCensoredLFG = CanRevealCensoredLFGSearchResult(queueData.lfgListID)
-					end
-
-					-- Detailed SearchResult Dump (skip when secret - pairs() crashes on secret values)
-					if not hasSecretValues then
-						for k, v in pairs(searchResultInfo) do
-							-- BFL:DebugPrint(string.format("    searchResultInfo.%s = %s", tostring(k), tostring(v)))
-						end
-					end
-
-					-- Protected strings are safe to use directly, but 12.1 censored entries
-					-- should not expose their original group title until Blizzard reveals them.
-					if isCensored then
-						if info.canRevealCensoredLFG then
-							info.groupTitle = GetCensoredLFGGroupRevealText()
-						else
-							info.groupTitle = GetCensoredLFGGroupName()
-						end
+						info.groupTitle = info.canRevealCensoredLFG and GetCensoredLFGGroupRevealText() or GetCensoredLFGGroupName()
 					else
-						info.groupTitle = searchResultInfo.name
+						info.groupTitle = ReadListingField(info, searchResultInfo.name) or "LFG Group"
 					end
 
-					-- IMPORTANT: Use numMembers from searchResultInfo, NOT from members array!
-					-- members array only contains visible members (usually just leader)
-					-- 12.0.0+: truthiness test on secret values is forbidden; short-circuit
-					-- with hasSecretValues so the field is never evaluated when secret.
-					if hasSecretValues or searchResultInfo.numMembers then
-						info.numMembers = searchResultInfo.numMembers
-					end
-
-					-- IMPORTANT: Use leaderName and leaderFactionGroup from searchResultInfo!
-					if hasSecretValues or searchResultInfo.leaderName then
-						-- Only overwrite if NOT a BNet friend (User Request: Prioritize BNet Name)
-						local isBNetFriend = false
-						if
-							info.leaderGUID
-							and C_BattleNet
-							and C_BattleNet.GetAccountInfoByGUID
+					-- The social queue may only contain the leader. Preserve its readable
+					-- data if the more complete listing details are restricted.
+					info.numMembers = ReadListingField(info, searchResultInfo.numMembers) or info.numMembers
+					local leaderName = ReadListingField(info, searchResultInfo.leaderName)
+					if leaderName then
+						local account = info.leaderGUID and C_BattleNet and C_BattleNet.GetAccountInfoByGUID
 							and C_BattleNet.GetAccountInfoByGUID(info.leaderGUID)
-						then
-							isBNetFriend = true
-						end
-
-						if not isBNetFriend then
-							info.leaderName = searchResultInfo.leaderName
+						if not BFL:IsSecret(account) and not account then
+							info.leaderName = leaderName
 						end
 					end
-					if hasSecretValues or searchResultInfo.leaderFactionGroup then
-						info.leaderFactionGroup = searchResultInfo.leaderFactionGroup
-					end
+					info.leaderFactionGroup = ReadListingField(info, searchResultInfo.leaderFactionGroup)
 
 					-- Get role distribution using C_LFGList.GetSearchResultMemberCounts
 					-- Try even during secret mode (pcall) - the API might still work.
@@ -1389,17 +1415,18 @@ function QuickJoin:GetGroupInfo(groupGUID)
 					if C_LFGList and C_LFGList.GetSearchResultMemberCounts then
 						ok, memberCounts = pcall(C_LFGList.GetSearchResultMemberCounts, queueData.lfgListID)
 					end
-					if ok and memberCounts then
-						local t = memberCounts.TANK
-						local h = memberCounts.HEALER
-						local d = memberCounts.DAMAGER
-						-- Verify we got real numbers (not secret userdata)
+					if ok and IsReadableTable(memberCounts) then
+						local t = ReadListingField(info, memberCounts.TANK)
+						local h = ReadListingField(info, memberCounts.HEALER)
+						local d = ReadListingField(info, memberCounts.DAMAGER)
 						if type(t) == "number" and type(h) == "number" and type(d) == "number" then
 							info.numTanks = t
 							info.numHealers = h
 							info.numDPS = d
 							gotRoleCounts = true
 						end
+					elseif ok and (BFL:IsSecret(memberCounts) or type(memberCounts) == "table") then
+						info._hasSecretValues = true
 					end
 
 					-- Fallback: Reuse role counts from a previous non-secret cache
@@ -1415,52 +1442,7 @@ function QuickJoin:GetGroupInfo(groupGUID)
 						info.numDPS = 0
 					end
 
-					-- Activity name & Icon
-					local activityID
-
-					-- 1. Try queueData (Always Safe, works for Secret and Normal)
-					-- queueData comes from C_SocialQueue.GetGroupQueues which is allowed in restricted environments
-					if queueData.activityID then
-						activityID = queueData.activityID
-					end
-
-					-- 2. Try searchResultInfo (Riskier if secret, but necessary for primary LFG data)
-					if not activityID and searchResultInfo then
-						-- If secret, we cannot access fields of searchResultInfo userdata directly without care
-						-- But we already handled 'hasSecretValues' check earlier for unsafe fields.
-						-- activityID field access is generally safe unless it triggers a comparison metamethod.
-
-						if searchResultInfo.activityID and type(searchResultInfo.activityID) == "number" then
-							activityID = searchResultInfo.activityID
-						end
-
-						-- CRITICAL FIX: Handle activityIDs table (plural) which Blizzard uses now (11.0+)
-						-- In secret mode, activityIDs is a secret value that throws errors when
-						-- indexed or iterated. Skip entirely when secret - the previousInfo cache
-						-- and activityInfoCache fallbacks will provide the activity data.
-						if not activityID and not hasSecretValues and searchResultInfo.activityIDs then
-							local ok, result = pcall(function()
-								-- Try array index first
-								if searchResultInfo.activityIDs[1] then
-									return searchResultInfo.activityIDs[1]
-								end
-								-- Try pairs iteration as fallback
-								for k, v in pairs(searchResultInfo.activityIDs) do
-									if type(v) == "number" then
-										return v
-									end
-									if type(k) == "number" then
-										return k
-									end
-								end
-								return nil
-							end)
-
-							if ok and result and type(result) == "number" then
-								activityID = result
-							end
-						end
-					end
+					local activityID = GetPrimaryActivityID(queueData, searchResultInfo, info)
 
 					-- BFL:DebugPrint("  Resolved ActivityID:", activityID)
 
@@ -1664,13 +1646,8 @@ function QuickJoin:GetGroupInfo(groupGUID)
 						end
 					end
 
-					-- Playstyle für Tooltip
-					if not hasSecretValues and searchResultInfo.playstyle then
-						info.playstyle = searchResultInfo.playstyle
-					end
-
-					-- Auto-Accept (Blizzard's isAutoAccept for auto-join groups)
-					if not hasSecretValues and searchResultInfo.autoAccept then
+					info.playstyle = ReadListingField(info, searchResultInfo.playstyle)
+					if ReadListingField(info, searchResultInfo.autoAccept) then
 						info.isAutoAccept = true
 					end
 				else
@@ -1679,7 +1656,7 @@ function QuickJoin:GetGroupInfo(groupGUID)
 					info.groupTitle = "LFG Group"
 
 					-- Try to get activity name from queueData if available
-					if queueData.activityID then
+					if not BFL:IsSecret(queueData.activityID) and queueData.activityID then
 						-- BFL:DebugPrint("      Fallback: Using queueData.activityID="..tostring(queueData.activityID))
 						local activityInfo = C_LFGList.GetActivityInfoTable(queueData.activityID)
 						if activityInfo then
@@ -1737,11 +1714,7 @@ function QuickJoin:GetGroupInfo(groupGUID)
 		-- Add other overrides here if needed
 	end
 
-	-- Secret mode fallback: If we're in secret mode, reuse resolved activity data
-	-- from previous cache or persistent activity cache. IMPORTANT: Secret kStrings
-	-- (groupTitle, numMembers, leaderName) must NOT be compared with == / ~=.
-	-- activityName and activityIcon are always normal Lua values (resolved from
-	-- C_LFGList.GetActivityInfoTable) so they're safe to compare.
+	-- Preserve known activity data while the listing is restricted.
 	if info._hasSecretValues and (info.activityName == nil or info.activityName == "") then
 		-- Fallback 1: previousInfo (works regardless of whether it was also secret,
 		-- because activityName is a normal Lua string, not a secret value)
@@ -1788,7 +1761,7 @@ function QuickJoin:GetGroupInfo(groupGUID)
 	-- Cache the info
 	self.groupCache[groupGUID] = {
 		info = info,
-		timestamp = GetTime(),
+		timestamp = now,
 	}
 
 	return info
@@ -2229,8 +2202,9 @@ function QuickJoin:InstallToastSelectionBridge()
 	end
 	hooksecurefunc(QuickJoinToastMixin, "OnClick", function(toast)
 		local displayedToast = toast and toast.displayedToast
-		local guid = displayedToast and displayedToast.guid
-		if not guid then
+		if not IsReadableTable(displayedToast) then return end
+		local guid = displayedToast.guid
+		if BFL:IsSecret(guid) or not guid then
 			return
 		end
 		-- ToggleQuickJoinPanel is redirected to BetterFriendlist. Blizzard 12.1
@@ -2402,7 +2376,10 @@ function QuickJoin:GetGroupDisplayName(groupGUID)
 
 	-- Try to determine relationship for color
 	local accountInfo = C_BattleNet and C_BattleNet.GetAccountInfoByGUID and C_BattleNet.GetAccountInfoByGUID(members[1].guid)
-	if accountInfo then
+	if IsReadableTable(accountInfo) then
+		if ShouldMaskAccount(accountInfo) then
+			leaderName = BetterFriendlist_GetRelationshipInfo(members[1].guid) or UNKNOWN or "Unknown"
+		end
 		color = FRIENDS_BNET_NAME_COLOR_CODE or "|cff82c5ff" -- BNet blue
 	else
 		local friendInfo = GetFriendInfoByGUID(members[1].guid)
@@ -2629,7 +2606,7 @@ end
 BFL.DeferredViewsSources.QuickJoinPresentation = function()
 	return FormatQuickJoinLevel, GetCensoredLFGGroupName, GetSafePlayerInfoByGUID, GetScaledQuickJoinValue, IsModernSocialUIActive,
 		L, MAX_NUM_DISPLAYED_QUEUES, QUICK_JOIN_ENTRY_NAME_SEPARATION, QUICK_JOIN_ENTRY_VERTICAL_PADDING, QUICK_JOIN_ROLE_ATLASES_BORDERLESS,
-		QuickJoinEntry
+		QuickJoinEntry, IsReadableTable, GetPrimaryActivityID
 end
 
 BFL.DeferredViewsSources = BFL.DeferredViewsSources or {}

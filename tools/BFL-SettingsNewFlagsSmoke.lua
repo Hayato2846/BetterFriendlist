@@ -220,12 +220,32 @@ end
 
 openRoute("headers")
 profile.settingsNewReadState.groupHeaderBackgrounds = nil
-local background = checkNewRow("SETTINGS_GROUP_HEADER_BACKGROUND", "groupHeaderBackgrounds")
-function review:GetHoveredGuideRow() return background end
+local function groupRow(index, slot)
+	local group = region(nil, "Button")
+	group.orderIndex, group.BFL_SettingsExactSlots = index, true
+	group.BFL_SettingGuide = { { "Name", "", "SETTINGS_GROUP_COLOR" },
+		[slot] = { "Background", "", "SETTINGS_GROUP_HEADER_BACKGROUND" } }
+	function group:LayoutGroupOrderBadge(width) self.badgeWidth = width end
+	review.controlRows[#review.controlRows + 1] = group
+	flags:BindRow(review, group, "SETTINGS_GROUP_ORDER")
+	return group
+end
+local background, tag = groupRow(1, 5), groupRow(2, 2)
+flags:RefreshNavigation(review)
+check(background.BFL_NewBadgeShown and background.badgeWidth > 0 and not tag.BFL_NewBadgeShown
+	and tag.badgeWidth == 0 and review.subButtons[1].BFL_NewBadgeShown, "show a single group background badge")
+check(background.BFL_NewSettingIDs[5] == "groupHeaderBackgrounds" and tag.BFL_NewSettingIDs[2] == "groupHeaderBackgrounds",
+	"regular and tag swatches must share the same background option")
+function review:GetHoveredGuideRow() return tag end
 flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
 flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
-check(profile.settingsNewReadState.groupHeaderBackgrounds == "3.3.0" and not background.BFL_NewBadgeShown,
-	"the central group background is marked read in Classic without Table")
+check(background.BFL_NewBadgeShown, "an unrelated group action marked the background read")
+function review:GetGuideSlot() return 2 end
+flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+check(profile.settingsNewReadState.groupHeaderBackgrounds == "3.3.0" and not background.BFL_NewBadgeShown
+	and background.badgeWidth == 0, "a tag background click clears the shared badge in Classic without Table")
+function review:GetGuideSlot() return 1 end
 local priority = checkNewRow("SETTINGS_HIGHEST_GROUP_ONLY", "highestGroupOnly")
 local rulesets = row("SETTINGS_RULESET_GROUPS")
 check(not rulesets.BFL_NewBadgeShown, "Ruleset Groups is badged in Classic")
@@ -391,4 +411,38 @@ local beforeFrames=frameCreations;description.initialize(menuButton)
 check(frameCreations==beforeFrames,"menu badge allocates persistent child frames")
 check(pooled.scale==1 and pooled.mouse==false and not pooled.BFL_DarkManagedSubtree,"menu badge changes the compositor coordinate space or leaves skin state")
 check(pooled.points[1][2]==menuButton.fontString,"menu badge is detached from its item text")
+do
+	local tableActive, column = true, { id = "note" }
+	modules.FriendsUI = { IsTableActive = function() return tableActive end, IsTableStyleSelectable = function() return true end }
+	modules.TableView = { editorView = "friends", EditorColumn = function() return column end,
+		HasView = function() return true end, CanStyleColumn = function(_, value) return value.id ~= "status" end,
+		CanWrap = function(_, value) return value.id ~= "status" end }
+	BFL.IsMainline = true
+	profile = { settingsNewReadState = {} }
+	for id, definition in pairs(flags.definitions) do
+		profile.settingsNewReadState[id] = definition.revision or "3.1.2"
+	end
+	profile.settingsNewReadState.showSelfInFriendsList = nil
+	openRoute("rows")
+	checkNewRow("SETTINGS_SHOW_SELF", "showSelfInFriendsList")
+	for _, option in ipairs({
+		{ "table.font", "TABLE_COLUMN_FONT" }, { "table.fontSize", "TABLE_COLUMN_FONT_SIZE" },
+		{ "table.fontFlags", "SETTINGS_FONT_FLAGS" }, { "table.fontColor", "SETTINGS_FONT_COLOR" },
+	}) do
+		profile.settingsNewReadState[option[1]] = nil
+		openRoute("table")
+		local control = checkNewRow(option[2], option[1])
+		function review:GetHoveredGuideRow() return control end
+		flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+		flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+		check(not control.BFL_NewBadgeShown and profile.settingsNewReadState[option[1]] == "3.3.0",
+			"clicking a font control records its own read revision")
+	end
+	profile.settingsNewReadState["table.font"] = nil
+	column = { id = "status" }
+	check(not flags:IsAvailable(flags.definitions["table.font"], review), "an icon-only column has no font badge")
+	check(flags:RouteUnread("table", review), "table navigation retains the badge while other columns can be styled")
+	tableActive = false
+	check(not flags:RouteUnread("table", review), "font badges require the active table")
+end
 io.write(string.format("PASS: per-setting New flags, click reading and category aggregation (%d checks)\n",checks))

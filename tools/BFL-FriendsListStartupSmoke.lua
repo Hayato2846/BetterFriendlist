@@ -143,7 +143,7 @@ local function setup(accounts, options)
 	end
 	local list = BFL.FriendsList
 	if not options.closedAtStartup then BFL:LoadDeferredViews() end
-	local paints = 0
+	local paints, renderClassic = 0, list.RenderClassicButtons
 	list.RenderClassicButtons = function() paints = paints + 1 end -- Painting only; real rows are in classicDisplayList.
 	if options.modern then
 		local provider
@@ -158,7 +158,7 @@ local function setup(accounts, options)
 	end
 	list:Initialize()
 	return { list = list, BFL = BFL, accounts = accounts, env = env, hooks = hooks, events = eventCallbacks, timers = timers, execute = execute,
-		setShown = function(value) shown = value end, paints = function() return paints end,
+		setShown = function(value) shown = value end, paints = function() return paints end, renderClassic = renderClassic,
 		rows = function() return options.modern and list.scrollBox:GetDataProvider().rows or list.classicDisplayList end,
 	}
 end
@@ -843,6 +843,7 @@ for _, modern in ipairs({ false, true }) do
 		equal(visibleCount(context), #fixtures, "Production sorting/group/filter/render reaches the visible rows")
 		check(context.list.bnetDataReady, "A complete Title-first snapshot is ready immediately")
 		equal(context.list.bnetIncompleteRetryAttempts, 0, "Complete identities do not enter the retry loop")
+		equal(context.list.bnetIdentityRetries, nil, "Title friends do not trigger BattleTag retries")
 		check(context.paints() > 0, "The UI backend receives the completed rows")
 	end
 end
@@ -1044,6 +1045,37 @@ check(not delayed.list.bnetDataReady and delayed.list.bnetIncompleteRetryAttempt
 delayed.accounts[1].battleTag = "Other#1234"
 delayed.events.FRIENDLIST_UPDATE()
 equal(visibleCount(delayed), 1, "The real friend-list event recovers after normal data arrives")
+do
+	local first, second = normal("First#1234"), normal("")
+	first.bnetAccountID, first.gameAccountInfo.gameAccountID = 42, 122
+	first.gameAccountInfo.wowProjectID, second.gameAccountInfo.wowProjectID = 1, 1
+	local context = setup({ first, second }, { modern = true })
+	context.BFL.IsForever, context.env.WOW_PROJECT_ID = false, 1
+	local list = context.list
+	context.setShown(false)
+	list:UpdateFriendsList(true)
+	equal(list.bnetIdentityRetries, nil, "A hidden refresh does not spend the visible retry budget")
+	context.setShown(true)
+	list:UpdateFriendsList()
+	equal(visibleCount(context), 2, "A late BattleTag does not hide other friends")
+	check(list.bnetFriendsByIndex[1].canInvite, "Other friends can still be invited")
+	local pending = list.bnetFriendsByIndex[2]
+	check(pending.bflFriendAction == false and not pending.canInvite, "Missing identity cannot enable an invite")
+	local row = {}
+	list:BindFriendRowActions(row, pending, pending.uid)
+	context.accounts[2].battleTag = "Other#1234"
+	assert(list.scheduledRefreshTimer, "A missing BattleTag schedules a roster refresh").callback()
+	local ready = list.bnetFriendsByIndex[2]
+	check(ready.canInvite and ready.bflFriendAction.tag == "Other#1234", "A fresh roster restores the invite target")
+	equal(row.bflFriendAction, false, "Recovery cannot redirect a previously captured action")
+	equal(list.scheduledRefreshTimer, nil, "No retries remain once the BattleTag loads")
+	context.accounts[2].battleTag = ""
+	list:UpdateFriendsList()
+	for _ = 1, 3 do
+		assert(list.scheduledRefreshTimer, "Retry budget resets after recovery").callback()
+	end
+	equal(list.scheduledRefreshTimer, nil, "Persistent empty BattleTags cannot cause an endless scan")
+end
 local missing = setup({ title(), nil }, { count = 2 })
 missing.list:UpdateFriendsList()
 equal(missing.paints(), 0, "Missing account records do not publish a partial snapshot")
@@ -2982,5 +3014,162 @@ do
 	result=compare(context.list,entry,tags,options)
 	equal(#result,2,"All Contacts comparison preserves both matching tags")
 	equal(result[1].onlineCount,0,"unfiltered comparison has correct offline totals")
+end
+do
+	for _, modern in ipairs({ false, true }) do
+		local context = setup({}, { classic = not modern, modern = modern })
+		local list, env, bfl = context.list, context.env, context.BFL
+		local db = bfl:GetModule("DB")
+		local inviteCount = 0
+		env.BNGetNumFriendInvites = function() return inviteCount end
+		env.RegionalUniqueNamesEnabled = function() return false end
+		env.UnitFullName = function() return "Liora" end
+		local function SelfEntry()
+			local found
+			for _, entry in ipairs(context.rows()) do
+				if entry.buttonType == 7 then
+					check(not found and not entry.friend and not entry.uid and not entry.groupId, "One passive provider entry")
+					found = entry
+				end
+			end
+			return found
+		end
+		if modern then
+			list.scrollBox.ForEachFrame = function() end
+			list.scrollBox.IsVisible = function() return true end
+		end
+		list:RenderDisplayRows(false, false, false)
+		check(not SelfEntry(), "Self row is off by default")
+		db:Set("showSelfInFriendsList", true)
+		list:RenderDisplayRows(false, false, false)
+		local selfEntry = assert(SelfEntry(), "self row missing from an empty roster")
+		equal(context.rows()[1], selfEntry, "Self precedes groups")
+		equal(#list.friendsList, 0, "Self does not add a roster record")
+		check(not list:GetGamepadRowKind(selfEntry), "Gamepad skips the self entry")
+		env.UnitLevel = function() return 42 end
+		env.UnitClass = function() return "Mage", "MAGE", 8 end
+		env.GetRealZoneText = function() return "Stormwind" end
+		list.nameMeasure = {
+			SetFont = function() return true end, SetWidth = function() end,
+			SetHeight = function() end, SetText = function() end, GetHeight = function() return 14 end,
+		}
+		local function Font()
+			return { SetText = function(self, value) self.text = value end, SetJustifyH = function() end }
+		end
+		local function Widget()
+			return {
+				Hide = function(self) self.shown = false end, Show = function(self) self.shown = true end,
+				ClearAllPoints = function() end,
+				SetPoint = function(self, point, _, _, _, y) if point == "TOPLEFT" then self.y = y end end,
+				SetHeight = function(self, height) self.height = height end, GetHeight = function(self) return self.height or 80 end,
+				GetWidth = function() return 180 end,
+				SetAllPoints = function(self, owner) self.owner = owner end,
+				SetScript = function() end, EnableMouse = function(self, value) self.mouse = value end,
+			}
+		end
+		local row = Widget()
+		local child, childCreates, containerCreates = Widget(), 0, 0
+		child.Name, child.Info, child.travelPassButton = Font(), Font(), Widget()
+		env.CreateFrame = function(kind, _, _, template)
+			if kind == "Frame" then
+				equal(template, "BFLSelfRowTemplate", "Classic allocates a passive self frame")
+				containerCreates = containerCreates + 1
+				return row
+			end
+			equal(template, modern and "BFLModernFriendCardTemplate" or "BetterFriendsListButtonTemplate",
+				"Self uses the regular friend-row template")
+			childCreates = childCreates + 1
+			return child
+		end
+		list.windowRenderer.UpdateFriendButton = function(self, button, display)
+			local record = display.friend
+			check(button.bflSelfRow and button.mouse == false and button.travelPassButton.mouse == false,
+				"The nested friend button and its invite control have no mouse input")
+			check(record.bflSelf and record.type == "bnet" and not self:GetFriendUID(record),
+				"The renderer receives display data without a contact identity")
+			button.Name.text, button.Info.text = self:GetFormattedButtonText(record)
+			button.displayLevel, button.displayClass = record.level, record.classFile
+		end
+		list:CreateElementFactory()(function(template, initialize)
+			equal(template, "BFLSelfRowTemplate", "Self binds a passive Frame template")
+			initialize(row, selfEntry)
+		end, selfEntry)
+		check(child.Name.text:find("Liora", 1, true) and child.Name.text:find(bfl.L.FRIENDS_SELF_LABEL, 1, true),
+			"The normal name line shows both the player and the You label")
+		check(child.Info.text:find("Stormwind", 1, true) and child.Info.text:find("Home", 1, true)
+			and child.displayLevel == 42 and child.displayClass == "MAGE", "The normal row receives zone, realm, level and class")
+		check(not row.friendData and not child.friendData and not selfEntry.friend, "The row is not a selectable contact")
+		env.BetterFriendlistDB.streamerModeActive = true
+		list:UpdateSelfRow(row, selfEntry)
+		equal(child.Name.text, bfl.L.FRIENDS_SELF_LABEL, "Streamer Mode keeps the You label")
+		equal(child.Info.text, "", "Streamer Mode clears identifying text")
+		env.BetterFriendlistDB.streamerModeActive = false
+		env.UnitFullName = function() return protectedAccount end
+		list:UpdateSelfRow(row, selfEntry)
+		equal(child.Name.text, bfl.L.FRIENDS_SELF_LABEL, "Secret identity is discarded before rendering")
+		env.UnitFullName = function() return "Fern" end
+		if modern then
+			list.scrollBox.ForEachFrame = function(_, visit) visit(row, selfEntry) end
+			list:RenderDisplayRows(false, true, true)
+			check(child.Name.text:find("Fern", 1, true), "Warm reopening refreshes local identity with stable provider structure")
+			list.scrollBox.ForEachFrame = function() end
+		end
+		local single, wrapped = Font(), Font()
+		single.text, single.tableValue, wrapped.text, wrapped.tableValue = "Fern", "Fern", "Fern", "Fern"
+		child.tableCells = { { singleLineText = single, wrappedText = wrapped, text = single } }
+		list.ReleaseRowData(row)
+		check(not row.elementData and child.Name.text == "" and child.Info.text == "", "Released frame clears identity")
+		check(single.text == "" and wrapped.text == "" and not single.tableValue and not wrapped.tableValue,
+			"Releasing Table cells clears hidden text and allows identical values to be painted on reopening")
+		if not modern then
+			local offset = 0
+			local last = Widget()
+			list.classicScrollFrame = { FauxScrollFrame = {}, ContentFrame = {}, GetHeight = function() return 68 end }
+			list.classicButtonPool, list.classicHeaderPool = { Widget(), Widget() }, {}
+			list.classicDividerPool = { Widget(), last }
+			list.classicDisplayList = { selfEntry, { buttonType = 5 }, { buttonType = 5 } }
+			env.FauxScrollFrame_GetOffset = function() return offset end
+			env.FauxScrollFrame_Update = function(_, items, visible)
+				check(items == 3 and visible == 2, "Classic includes one self entry in its scroll range")
+			end
+			context.renderClassic(list)
+			local nameSize, infoSize = list.fontCache.nameSize, list.fontCache.infoSize
+			local expectedHeight = list:CalculateFriendRowHeightForLayout(false, false,
+				nameSize, infoSize, list.settingsCache.infoDisabled, false)
+			check(row.shown and row.height == expectedHeight and list.classicDividerPool[1].y == -row.height,
+				"Classic stacks the next row after a normal-height self row")
+			offset = 1
+			context.renderClassic(list)
+			check(not row.shown and last.shown and last.y == -8, "Classic hides self and reaches the last entry as it scrolls")
+			offset = 0
+			context.renderClassic(list)
+			check(row.shown and containerCreates == 1 and childCreates == 1, "Classic reuses its single normal-height self row")
+			list.classicScrollFrame, list.classicDividerPool, list.classicButtonPool = nil, nil, nil
+		end
+		inviteCount = 1
+		list:RenderDisplayRows(false, false, false)
+		equal(context.rows()[4], SelfEntry(), "Self follows the request header, request and divider")
+		list.searchText = "does not exist"
+		list:RenderDisplayRows(false, false, false)
+		check(not SelfEntry(), "Text searches hide the passive row")
+		list.searchText, list.filterMode = "", "online"
+		list:RenderDisplayRows(false, false, false)
+		check(SelfEntry(), "A quick filter keeps the self row after clearing the search")
+	end
+
+	local context = setup({}, {})
+	local env, compat = context.env, context.BFL.Compat
+	env.RegionalUniqueNamesEnabled = function() return true end
+	env.UnitNameUnmodified = function() return "Liora", "Haven" end
+	env.GetRealmName = function() return "CAMWOW EU1 Realm2 RP" end
+	local name, realm, ruleset = compat.GetLocalCharacterDisplay("RP")
+	check(name:find("Liora", 1, true) and name:find("Haven", 1, true), "Regional surname remains part of the name")
+	check(realm == nil and ruleset == context.BFL.L.RULESET_TYPE_RP, "The localized ruleset replaces the internal shard")
+	env.GetRealmName = function() return "Silvermoon (RP)" end
+	name, realm, ruleset = compat.GetLocalCharacterDisplay("RP")
+	check(realm == "Silvermoon" and ruleset == context.BFL.L.RULESET_TYPE_RP, "The distinct realm is retained without its duplicate suffix")
+	env.GetRealmName = function() return "CAMWOW EU1 Realm2" end
+	name, realm, ruleset = compat.GetLocalCharacterDisplay()
+	check(not realm and not ruleset, "An unknown ruleset and internal shard are omitted")
 end
 io.write("[OK] FriendsList startup smoke: " .. assertions .. " assertions (complete production module; mocked C APIs/widgets)\n")

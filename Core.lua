@@ -925,6 +925,12 @@ function BFL:InstallLocalEscapeHandler(frame)
 	end)
 	frame:HookScript("OnKeyDown", function(owner, key)
 		if key ~= "ESCAPE" or not CanHandleLocalEscape(owner) then return end
+		if owner == BetterFriendsFrame and BFL.ConsumeFriendSelectionEscape and BFL.ConsumeFriendSelectionEscape() then
+			SetLocalEscapeKeyboardPropagation(owner, false)
+			owner.BFL_LocalEscapePropagationPending = true
+			RunNextFrame(function() RestoreLocalEscapeHandlerFrame(owner) end)
+			return
+		end
 		local managed = BFL:IsManagedFriendsPanel(owner)
 
 		-- Keyboard propagation itself cannot be changed in combat.
@@ -1938,13 +1944,29 @@ local function InitializeLateModules(self)
 	end
 end
 
--- Load a LoadOnDemand companion and run the lifecycle hooks its modules missed.
-function BFL:LoadOnDemandAddOn(name)
+-- Match Blizzard's AddOnUtil labels, including clients without a label for
+-- the new load limit. Several handlers can request the same view in one click.
+local lastFailureName, lastFailureTime
+local function ReportCompanionFailure(name, reason)
+	if not (DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage) then return end
+	local now = GetTime and GetTime()
+	if lastFailureTime == now and lastFailureName == name and now then return end
+	lastFailureName, lastFailureTime = name, now
+	local detail = reason and _G["ADDON_" .. reason]
+	if not detail and reason and reason:upper():gsub("_", "") == "LOADLIMITEXCEEDED" then
+		detail = BFL.L.CORE_ADDON_LIMIT
+	end
+	DEFAULT_CHAT_FRAME:AddMessage(string.format(ADDON_LOAD_FAILED, name, detail or BFL.L.UNKNOWN_ERROR))
+end
+
+-- Only explicit opens request feedback. Background probes, skins and hover stay silent.
+function BFL:LoadOnDemandAddOn(name, notify)
 	if C_AddOns.IsAddOnLoaded(name) then
 		return true
 	end
 	local loaded, reason = C_AddOns.LoadAddOn(name)
 	if not loaded then
+		if notify then ReportCompanionFailure(name, reason) end
 		return false, reason
 	end
 	InitializeLateModules(self)
@@ -1973,9 +1995,8 @@ BFL.WINDOW_ADDONS = {
 
 -- Loads the window's companion and returns its module, or nil when the companion is disabled.
 function BFL:GetWindow(name)
-	if not self:LoadOnDemandAddOn(self.WINDOW_ADDONS[name]) then
-		return nil
-	end
+	local loaded, reason = self:LoadOnDemandAddOn(self.WINDOW_ADDONS[name], name ~= "AppearanceOnboarding")
+	if not loaded then return nil, reason end
 	-- HelpFrame and NoteCleanupWizard predate the module registry and live on BFL.
 	return self.Modules[name] or self[name]
 end
@@ -2729,6 +2750,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			BFL:InstallBetterFriendsFrameEscapeHandler()
 		end
 		BFL:RestoreLocalEscapeHandlersAfterCombat()
+		if BFL.pendingFriendSelectionRouting then
+			BFL:GetModule("FriendsList"):UpdateSelectionRouting()
+		end
 		if BFL.pendingBlizzardFriendsFrameHide then
 			BFL:HideBlizzardFriendsFrameForRedirect()
 		end

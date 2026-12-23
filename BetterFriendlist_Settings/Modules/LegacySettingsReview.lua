@@ -887,6 +887,10 @@ function Review:RenderSample()
 		end
 	end
 	local tableView = GetTableSampleView(data)
+	local selfGuide = self.guideEntry and self.guideEntry[4] and self.guideEntry[4].selfExample
+	if self.route == "rows" and (selfGuide or db:Get("showSelfInFriendsList", false)) then
+		table.insert(data, 1, { selfExample = true })
+	end
 	local note = filterNote
 	if hiddenEmpty then
 		note = L.SETTINGS_LEGACY_SAMPLE_EMPTY_HIDDEN:format(hiddenEmpty)
@@ -926,7 +930,7 @@ function Review:RenderSample()
 		end
 	end
 	local first = single and selection or 1
-	if single and self.route == "rows" and self.favoriteHovered then first = 1 end
+	if single and self.route == "rows" and (self.favoriteHovered or selfGuide) then first = 1 end
 	local last = single and math.min(first, #data) or #data
 	local sceneHeight = single and (entryHeights[first] or 0) or totalHeight
 	local rowWidth = sceneHeight > heightLimit and math.max(1, width - 20) or width
@@ -2286,8 +2290,8 @@ function Review:UpdateComparisonHighlight()
 		for _, candidate in ipairs(self.sampleWidgets) do
 			local data = candidate.BFL_SettingsSampleData
 			if candidate:IsVisible() and data then
-				if (guide.group and (guide.group == true and data.groupId or guide.group == data.groupId))
-					or (not guide.group and data.uid == "bfl_settings_example_" .. (guide.friend or 1)) then
+				if (guide.selfExample and data.selfExample) or (guide.group and (guide.group == true and data.groupId or guide.group == data.groupId))
+					or (not guide.selfExample and not guide.group and data.uid == "bfl_settings_example_" .. (guide.friend or 1)) then
 					widget = candidate
 					break
 				end

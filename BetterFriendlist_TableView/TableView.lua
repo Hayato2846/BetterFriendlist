@@ -14,6 +14,31 @@ local FAVORITE_ICON = "Interface\\AddOns\\BetterFriendlist\\Icons\\star"
 local FAVORITE_ICON_SIZE, FAVORITE_ICON_GAP = 12, 4
 local CENTERED_COLUMNS = { status = true, game = true, class = true, faction = true, favorite = true, accountdetails = true }
 local ALIGNMENTS = { LEFT = true, CENTER = true, RIGHT = true }
+local ICON_ONLY = { status = true, class = true, faction = true, favorite = true }
+local MIN_FONT_SIZE, MAX_FONT_SIZE = 8, 24
+
+function TableView:CanStyleColumn(column)
+	return column ~= nil and not ICON_ONLY[column.id]
+end
+
+function TableView:HasSelfIdentityColumn()
+	local name = self:FindReadColumn("friends", "name")
+	local character = self:FindReadColumn("friends", "character")
+	return (name and name.visible) or (character and character.visible) or false
+end
+
+function TableView:HasView(view)
+	return view == "friends" or (view == "recent_allies" and BFL.HasRecentAllies == true)
+end
+
+function TableView:FontSizeChoices()
+	local options, order = { default = BFL.L.TABLE_COLUMN_FONT_DEFAULT }, { "default" }
+	for size = MIN_FONT_SIZE, MAX_FONT_SIZE do
+		options[size] = tostring(size)
+		order[#order + 1] = size
+	end
+	return options, order
+end
 
 function TableView:GetAlignment(column)
 	return column.alignment or (CENTERED_COLUMNS[column.id] and "CENTER" or "LEFT")
@@ -57,7 +82,8 @@ function TableView:FieldOrder(view)
 end
 
 local function Safe(value, kind)
-	if BFL:IsSecret(value) or (type(value) == "table" and issecrettable and issecrettable(value)) then return nil end
+	if BFL:IsSecret(value) or (type(value) == "table" and ((canaccesstable and not canaccesstable(value))
+		or (issecrettable and issecrettable(value)))) then return nil end
 	if type(value) ~= kind then return nil end
 	if kind == "number" and (value ~= value or value == math.huge or value == -math.huge) then return nil end
 	return value
@@ -82,6 +108,36 @@ local function LimitText(value, limit)
 		limit = limit - 1
 	end
 	return text:sub(1, limit)
+end
+
+local function NormalizeFontColor(color)
+	local r, g, b = Read(color, "r", "number"), Read(color, "g", "number"), Read(color, "b", "number")
+	if not (r and g and b) then return nil end
+	local a = color.a
+	if BFL:IsSecret(a) or (a ~= nil and not Safe(a, "number")) then return nil end
+	return { r = math.max(0, math.min(1, r)), g = math.max(0, math.min(1, g)),
+		b = math.max(0, math.min(1, b)), a = math.max(0, math.min(1, a or 1)) }
+end
+
+local function CopyColumnFont(target, source)
+	if not TableView:CanStyleColumn(target) then return end
+	local font, size = Read(source, "font"), Read(source, "fontSize", "number")
+	if font and #font <= 512 and font:match("%S") and not font:find("[%c]") then target.font = font end
+	if size then target.fontSize = math.max(MIN_FONT_SIZE, math.min(MAX_FONT_SIZE, math.floor(size))) end
+	local flags = Read(source, "fontFlags")
+	if flags == "NONE" then
+		target.fontFlags = flags
+	elseif flags and #flags <= 128 and BFL.FontManager then
+		local normalized = BFL.FontManager:NormalizeFontFlags(flags)
+		if normalized ~= "" then target.fontFlags = normalized end
+	end
+	target.fontColor = NormalizeFontColor(Read(source, "fontColor", "table"))
+end
+
+function TableView:SameColumnFont(left, right)
+	if left.font ~= right.font or left.fontSize ~= right.fontSize or left.fontFlags ~= right.fontFlags then return false end
+	local a, b = left.fontColor, right.fontColor
+	return a == b or (a and b and a.r == b.r and a.g == b.g and a.b == b.b and a.a == b.a) or false
 end
 
 function TableView:Label(id)
@@ -126,6 +182,7 @@ function TableView:NormalizeLayout(view, value)
 				copy.sortField = (sortField == "none" or allowed[sortField]) and sortField or "text"
 				layout.nextID = math.max(layout.nextID, tonumber(custom) + 1)
 			end
+			CopyColumnFont(copy, column)
 			seen[id] = true
 			layout.columns[#layout.columns + 1] = copy
 		end
@@ -148,10 +205,27 @@ function TableView:NormalizeLayout(view, value)
 	return layout
 end
 
-local function GetSavedLayout(view)
+local function GetStoredLayouts()
 	local db = BFL:GetModule("DB")
-	local saved = db and Safe(db:Get("tableLayouts"), "table")
-	return saved and Safe(saved[view], "table")
+	return db and Safe(db:Get("tableLayouts"), "table")
+end
+
+local function GetSavedLayout(view)
+	return Read(GetStoredLayouts(), view, "table")
+end
+
+function TableView:SyncDraftSource()
+	local stored = GetStoredLayouts()
+	if self.draftLayoutsSource ~= stored or self.draftProfile ~= BetterFriendlistDB then
+		self.drafts = {}
+		self.draftLayoutsSource, self.draftProfile = stored, BetterFriendlistDB
+	end
+end
+
+local function SetStoredLayouts(db, saved)
+	TableView:SyncDraftSource()
+	db:Set("tableLayouts", saved)
+	TableView.draftLayoutsSource = GetStoredLayouts()
 end
 
 -- Renderers, Settings, and open menus read the same snapshot. Writes use GetLayout or Draft.
@@ -191,7 +265,7 @@ function TableView:SaveLayout(view, layout, refreshMode, sortOnly)
 	for key, value in pairs(Safe(db:Get("tableLayouts"), "table") or {}) do saved[key] = value end
 	saved.version = 1
 	saved[view] = self:NormalizeLayout(view, layout)
-	db:Set("tableLayouts", saved)
+	SetStoredLayouts(db, saved)
 	self.heightGeometryCache = nil
 	self:Refresh(view, refreshMode)
 	local editor = not sortOnly and BFL:GetModule("TableSettings")
@@ -227,7 +301,7 @@ function TableView:SaveNamedView(view, name, previous)
 	if previous then named[previous] = nil end
 	named[name] = self:NormalizeLayout(view, old or self:GetLayout(view))
 	layouts.namedViews[view] = named
-	db:Set("tableLayouts", layouts)
+	SetStoredLayouts(db, layouts)
 	return true
 end
 
@@ -236,7 +310,7 @@ function TableView:DeleteNamedView(view, name)
 	local db = BFL:GetModule("DB")
 	local layouts = CopyTable(db:Get("tableLayouts"))
 	layouts.namedViews[view][name] = nil
-	db:Set("tableLayouts", layouts)
+	SetStoredLayouts(db, layouts)
 	return true
 end
 
@@ -244,6 +318,7 @@ function TableView:LoadNamedView(view, name)
 	local layout = orders[view] and Read(GetNamedViews(view), name, "table")
 	if not layout then return false end
 
+	self:SyncDraftSource()
 	-- Column IDs are local to a layout. Clear drafts for the tab being replaced.
 	if self.editorView == view then self.editorID = nil end
 	local prefix = view .. ":"
@@ -422,6 +497,7 @@ local function AccountSummary(record, primary, showDetails, includeGames, includ
 					subIcon = Read(account, "subIcon", "number"), playerGuid = Read(account, "playerGuid"),
 					_previewTitleIcon = Read(account, "_previewTitleIcon", "number") or Read(account, "_previewTitleIcon"),
 					realmName = Read(account, "realmName"), realmDisplayName = Read(account, "realmDisplayName"), realmID = Read(account, "realmID", "number"),
+					ruleSetDisplayName = Read(account, "ruleSetDisplayName"),
 					isInCurrentRegion = Read(account, "isInCurrentRegion", "boolean"),
 					bflIsInvitable = Read(account, "bflIsInvitable", "boolean"), bflRestriction = Read(account, "bflRestriction"),
 				}
@@ -439,7 +515,7 @@ local function AccountSummary(record, primary, showDetails, includeGames, includ
 end
 
 local function WithoutTextColor(value)
-	return Text(value):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	return Text(value):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
 end
 
 local function Needs(requested, field)
@@ -547,8 +623,9 @@ local function FillGameFields(record, account, friends, db, connected, isBattleN
 	end
 end
 
-local function FriendNameText(friends, record, separateCharacter)
-	return friends and (friends.GetTableNameText and friends:GetTableNameText(record, separateCharacter) or friends:GetDisplayName(record)) or ""
+local function FriendNameText(friends, record, separateCharacter, formattedSortKey)
+	return friends and (friends.GetTableNameText and friends:GetTableNameText(record, separateCharacter, formattedSortKey)
+		or friends:GetDisplayName(record)) or ""
 end
 
 local function FillFriendContext(self, record, groupId, friends, projection, result, numeric, visual)
@@ -567,7 +644,8 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 			local _, visible = self:GetReadLayout("friends")
 			separateCharacter = visible
 		end
-		result.name = FriendNameText(friends, record, separateCharacter)
+		local formattedSortKey = projection and projection.forSort and streamer and (streamer.maskBattleTag or streamer.maskRealID)
+		result.name = FriendNameText(friends, record, separateCharacter, formattedSortKey)
 	end
 	if Needs(requested, "character") then
 		local characterName = Read(record, "characterName")
@@ -575,6 +653,10 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		result.character = characterName or ""
 		if result.character ~= "" and friends and friends.GetTableCharacterText then
 			result.character = friends:GetTableCharacterText(record)
+		end
+		if Read(record, "bflSelf", "boolean") and not self:FindReadColumn("friends", "name").visible then
+			local label = BFL.L.FRIENDS_SELF_LABEL
+			result.character = result.character ~= "" and label .. " · " .. result.character or label
 		end
 	end
 	if Needs(requested, "level") then
@@ -593,20 +675,25 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 			visual.classFile = classUtils:GetClassFileForFriend(record) or (account and classUtils:GetClassFileForFriend(account))
 		end
 	end
-	if Needs(requested, "zone") then
-		result.zone = (connected and BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account))
-			or Read(record, "areaName") or Read(record, "area") or Read(account, "areaName")
-			or Read(account, "richPresence") or Read(record, "gameName") or ""
+	local needsZone, needsRealm, needsRuleset = Needs(requested, "zone"), Needs(requested, "realm"), Needs(requested, "ruleset")
+	local presenceArea
+	if BFL.GetWoWAccountLocation and (needsRealm or needsRuleset or (needsZone and Read(account, "ruleSetDisplayName"))) then
+		local location, kind, _, area, _, _, nativeLabel = BFL.GetWoWAccountLocation(
+			account or record, Read(record, "realmName"), projection and projection.forSort)
+		if needsRuleset then result.ruleset = kind == "ruleset" and location or "" end
+		if needsRealm then result.realm = not BFL.IsForever and (kind == "realm" or nativeLabel) and location or "" end
+		if nativeLabel and needsZone then
+			-- An empty validated area prevents a fallback to stale raw status.
+			presenceArea = area or BFL.GetGameAccountRichPresence(account or record) or ""
+		end
+	elseif needsRealm then
+		result.realm = not BFL.IsForever and (Read(record, "realmName") or Read(account, "realmName")) or ""
 	end
-	if Needs(requested, "realm") or Needs(requested, "ruleset") then
-		if Needs(requested, "realm") then
-			result.realm = not BFL.IsForever and (Read(record, "realmName") or Read(account, "realmName")) or ""
-		end
-		if BFL.GetWoWAccountLocation then
-			local location, kind = BFL.GetWoWAccountLocation(account or record, Read(record, "realmName"))
-			if Needs(requested, "ruleset") then result.ruleset = kind == "ruleset" and location or "" end
-			if Needs(requested, "realm") then result.realm = not BFL.IsForever and kind == "realm" and location or "" end
-		end
+	if needsZone then
+		local zone = (connected and BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account))
+			or Read(record, "areaName") or Read(record, "area") or Read(account, "areaName")
+		if presenceArea and (not zone or zone == "") then zone = presenceArea end
+		result.zone = zone or Read(account, "richPresence") or Read(record, "gameName") or ""
 	end
 	if Needs(requested, "faction") then
 		result.faction = Read(record, "factionName")
@@ -643,6 +730,9 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 	end
 	if Needs(requested, "battletag") then
 		local tag = Read(record, "battleTag") or ""
+		if not (projection and projection.forSort) and streamer and streamer.IsBattleTagMasked and streamer:IsBattleTagMasked() then
+			tag = streamer:MaskAccountName(tag)
+		end
 		result.battletag = private and (tag:match("^[^#]+") or "") or tag
 	end
 	if Needs(requested, "nickname") and not private then
@@ -656,7 +746,7 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		FillGameFields(record, account, friends, db, connected, isBattleNet, projection, result, numeric, visual)
 	end
 	if Needs(requested, "tags") then
-		local tagChips = BFL:GetModule("TagChips")
+		local tagChips = not Read(record, "bflSelf", "boolean") and BFL:GetModule("TagChips")
 		local names = {}
 		if tagChips then
 			local renderer = friends
@@ -709,6 +799,7 @@ function TableView:Sort(view, records, groupId, normalizedRecent, friendSortKeys
 		requested[sortField] = true
 	end
 	local projection = {
+		forSort = true,
 		fields = requested,
 		numericOnly = numericOnly,
 		normalizedRecent = normalizedRecent,
@@ -754,18 +845,71 @@ function TableView:RowHeight(db)
 		(db and db:Get("fontSizeFriendInfo", 10) or 10) + 8)
 end
 
-local function ApplyCellFont(text, cache, role)
-	local path = cache and cache[role .. "Path"]
-	if not path or not BFL.FontManager then return end
-	local size, outline, shadow = cache[role .. "Size"], cache[role .. "Outline"], cache[role .. "Shadow"]
-	if text.tableFontPath == path and text.tableFontSize == size and text.tableFontOutline == outline and text.tableFontShadow == shadow then return end
-	BFL.FontManager:ApplyFont(text, path, size, outline ~= "NONE" and outline or "", shadow)
-	text.tableFontPath, text.tableFontSize, text.tableFontOutline, text.tableFontShadow = path, size, outline, shadow
+local function ResolveGeometryFonts(geometry, renderer)
+	local cache = renderer and renderer.fontCache
+	local version = renderer and renderer.fontCacheVersion
+	local chipVersion = BFL.FriendTagsVersion
+	if geometry.fontsResolved and geometry.fontCache == cache and geometry.fontVersion == version
+		and geometry.chipVersion == chipVersion then return end
+	geometry.fontsResolved, geometry.fontCache, geometry.fontVersion, geometry.chipVersion = true, cache, version, chipVersion
+	local manager, tagChips = BFL.FontManager, BFL:GetModule("TagChips")
+	local signatures, maxSize = {}, 0
+	geometry.hasFavoriteColumn, geometry.hasWrappedCells, geometry.hasSizedTags = false, false, false
+	for _, entry in ipairs(geometry) do
+		local column = entry.column
+		local role = column.id == "name" and "name" or "info"
+		local inheritedPath = cache and cache[role .. "Path"]
+		local eligible = TableView:CanStyleColumn(column)
+		local path, size, flags, shadow = inheritedPath, cache and cache[role .. "Size"],
+			cache and cache[role .. "Outline"], cache and cache[role .. "Shadow"]
+		local styled = eligible and (column.font or column.fontSize or column.fontFlags)
+		if styled and column.id ~= "tags" then
+			path = (column.font and manager and manager:ResolveFontPath(column.font, inheritedPath or STANDARD_TEXT_FONT))
+				or inheritedPath or STANDARD_TEXT_FONT
+			size, flags = column.fontSize or size or (role == "name" and 12 or 10), column.fontFlags or flags
+		end
+		local chipStyle, chipFontKey
+		if column.id == "tags" and (styled or column.fontColor) then
+			chipStyle = { font = column.font, size = column.fontSize, flags = column.fontFlags, color = column.fontColor }
+		end
+		entry.font = { path = path, size = size, flags = flags, shadow = shadow }
+		entry.chipStyle, entry.chipHeight = chipStyle, 16
+		if column.id == "tags" and tagChips and tagChips.GetTableChipGeometry and (column.wrap or styled) then
+			entry.chipHeight, chipFontKey = tagChips:GetTableChipGeometry(chipStyle)
+		end
+		if eligible and column.id ~= "tags" and column.fontSize then maxSize = math.max(maxSize, size) end
+		geometry.hasFavoriteColumn = geometry.hasFavoriteColumn or column.id == "favorite"
+		geometry.hasWrappedCells = geometry.hasWrappedCells or column.wrap == true
+		geometry.hasSizedTags = geometry.hasSizedTags or (chipStyle and chipStyle.size ~= nil) or false
+		if column.wrap or styled then
+			signatures[#signatures + 1] = table.concat({ column.id, tostring(entry.width), tostring(path),
+				tostring(size), tostring(flags), tostring(chipFontKey), tostring(entry.chipHeight) }, "\001")
+		end
+	end
+	table.sort(signatures)
+	geometry.fontSignature = table.concat(signatures, "\002")
+	geometry.minimumFontHeight = maxSize > 0 and maxSize + 8 or 0
+end
+
+local function ApplyCellFont(text, font)
+	local path, size, flags, shadow = font.path, font.size, font.flags, font.shadow
+	if not path then
+		if text.tableFontPath then
+			text:SetFontObject("BetterFriendlistFriendsFontNormal")
+			text.tableFontPath = nil
+		end
+		return
+	end
+	if text.tableFontPath == path and text.tableFontSize == size and text.tableFontOutline == flags
+		and text.tableFontShadow == shadow then return end
+	if BFL.FontManager then
+		BFL.FontManager:ApplyFont(text, path, size, flags ~= "NONE" and flags or "", shadow)
+	end
+	text.tableFontPath, text.tableFontSize, text.tableFontOutline, text.tableFontShadow = path, size, flags, shadow
 end
 
 function TableView:GetRowHeight(view, record, available, geometry, context, groupId, visual, renderer)
 	renderer = renderer or BFL:GetModule("FriendsList")
-	local cache = renderer and renderer.fontCache
 	if not geometry then
 		self.heightGeometryCache = self.heightGeometryCache or {}
 		local cached = self.heightGeometryCache[view]
@@ -775,10 +919,36 @@ function TableView:GetRowHeight(view, record, available, geometry, context, grou
 		end
 		geometry = cached.geometry
 	end
-	local wrapped = false
-	for _, entry in ipairs(geometry) do wrapped = wrapped or entry.column.wrap end
-	local height = self:RowHeight(renderer and renderer.settingsSampleDB)
-	if not wrapped then return height end
+	ResolveGeometryFonts(geometry, renderer)
+	local height = math.max(self:RowHeight(renderer and renderer.settingsSampleDB), geometry.minimumFontHeight)
+	if not geometry.hasWrappedCells and not geometry.hasSizedTags then return height end
+	if not context then
+		local numeric
+		context, numeric, visual = self:Context(view, record, groupId, renderer)
+	end
+	local tagChips = BFL:GetModule("TagChips")
+	local parts, wrapText = { geometry.fontSignature }, {}
+	for _, entry in ipairs(geometry) do
+		local column = entry.column
+		if column.id == "tags" and tagChips and (column.wrap or (entry.chipStyle and entry.chipStyle.size)) then
+			height = math.max(height, tagChips:LayoutCellTags(visual and visual.tags, entry.width - 10,
+				column.wrap, nil, nil, nil, nil, nil, entry.chipStyle) + 8)
+		elseif column.wrap then
+			local value = self:Cell(column, context)
+			if column.fontColor then value = WithoutTextColor(value) end
+			local width = entry.width - GetFavoriteNameInset(column.id, entry.width, visual, geometry.hasFavoriteColumn)
+			wrapText[#wrapText + 1] = { width = width, text = value, font = entry.font }
+			parts[#parts + 1] = tostring(width)
+			parts[#parts + 1] = value
+		end
+	end
+	if #wrapText == 0 then return height end
+	parts[#parts + 1] = tostring(height)
+	local signature = table.concat(parts, "\001")
+	self.heightCache = self.heightCache or setmetatable({}, { __mode = "k" })
+	local cacheRecord = Safe(record, "table") and record
+	local cached = cacheRecord and self.heightCache[cacheRecord]
+	if cached and cached.signature == signature then return cached.height end
 	if not self.measureText then
 		self.measureFrame = CreateFrame("Frame", nil, UIParent)
 		self.measureFrame:Hide()
@@ -786,42 +956,8 @@ function TableView:GetRowHeight(view, record, available, geometry, context, grou
 		self.measureText:SetWordWrap(true); self.measureText:SetNonSpaceWrap(true); self.measureText:SetMaxLines(0)
 	end
 	local measure = self.measureText
-	local font, size, flags = measure:GetFont()
-	if not context then
-		local numeric
-		context, numeric, visual = self:Context(view, record, groupId, renderer)
-	end
-	local tagChips = BFL:GetModule("TagChips")
-	local hasFavoriteColumn = false
-	for _, entry in ipairs(geometry) do hasFavoriteColumn = hasFavoriteColumn or entry.column.id == "favorite" end
-	local parts = { tostring(height), tostring(font), tostring(size), tostring(flags) }
-	if cache then
-		for _, key in ipairs({ "namePath", "nameSize", "nameOutline", "infoPath", "infoSize", "infoOutline" }) do
-			parts[#parts + 1] = tostring(cache[key])
-		end
-	end
-	local wrapText = {}
-	for _, entry in ipairs(geometry) do
-		if entry.column.wrap then
-			if entry.column.id == "tags" and tagChips then
-				height = math.max(height, tagChips:LayoutCellTags(visual and visual.tags, entry.width - 10, true) + 8)
-			else
-				local value = self:Cell(entry.column, context)
-				local width = entry.width - GetFavoriteNameInset(entry.column.id, entry.width, visual, hasFavoriteColumn)
-				wrapText[#wrapText + 1] = { width = width, text = value, role = entry.column.id == "name" and "name" or "info" }
-				parts[#parts + 1] = tostring(width)
-				parts[#parts + 1] = value
-			end
-		end
-	end
-	parts[1] = tostring(height)
-	local signature = table.concat(parts, "\001")
-	self.heightCache = self.heightCache or setmetatable({}, { __mode = "k" })
-	local cacheRecord = Safe(record, "table") and record
-	local cached = cacheRecord and self.heightCache[cacheRecord]
-	if cached and cached.signature == signature then return cached.height end
 	for _, entry in ipairs(wrapText) do
-		ApplyCellFont(measure, cache, entry.role)
+		ApplyCellFont(measure, entry.font)
 		measure:SetWidth(math.max(1, entry.width - 10))
 		measure:SetText(entry.text)
 		height = math.max(height, math.ceil(measure:GetStringHeight()) + 8)
@@ -890,14 +1026,25 @@ function TableView:Refresh(view, refreshMode)
 		if recent and frame and frame:IsShown() then recent:Refresh(frame, ScrollBoxConstants.RetainScrollPosition) end
 	end
 	for _, host in pairs(hosts) do if host.view == view then self:LayoutHost(host) end end
+	if view == "friends" and geometryOnly then
+		local friends = BFL:GetModule("FriendsList")
+		if friends and friends.RefreshVisibleSelfRow then friends:RefreshVisibleSelfRow() end
+	end
 	local ui = BFL:GetModule("FriendsUI")
 	if not geometryOnly and ui and ui.RefreshSortButtonText then ui:RefreshSortButtonText() end
 end
 
-function TableView:OpenSettings(view)
+function TableView:OpenSettings(view, columnID)
+	if not self:IsActive() or not self:HasView(view) then return end
+	if self.editorView ~= view then self.editorID = nil end
 	self.editorView = view
+	if columnID and self:CanStyleColumn(self:FindReadColumn(view, columnID)) then
+		self.editorID, self.editorFocus = columnID, "table.font"
+	end
 	local settings = BFL:GetModule("Settings")
 	if settings then settings:ShowLegacyReview("table") end
+	local editor = BFL:GetModule("TableSettings")
+	if editor then editor:RequestRefresh(view) end
 end
 
 function TableView:OnStyleChanged()
@@ -926,8 +1073,8 @@ function TableView:EditorColumn()
 end
 
 function TableView:Draft()
+	self:SyncDraftSource()
 	local view, column = self.editorView or "friends", self:EditorColumn()
-	self.drafts = self.drafts or {}
 	local key = view .. ":" .. column.id
 	if not self.drafts[key] then self.drafts[key] = CopyTable(column) end
 	self.drafts[key].visible, self.drafts[key].width = column.visible, column.width
@@ -945,7 +1092,9 @@ function TableView:ApplyDraft()
 			layout.columns[index] = copy
 			-- Alignment changes only need to relayout the existing cells.
 			if column.wrap == draft.wrap and column.format == draft.format
-				and column.title == draft.title and column.sortField == draft.sortField then mode = "layout" end
+				and column.title == draft.title and column.sortField == draft.sortField
+				and column.font == draft.font and column.fontSize == draft.fontSize
+				and column.fontFlags == draft.fontFlags then mode = "layout" end
 			break
 		end
 	end
@@ -960,6 +1109,7 @@ function TableView:CreateColumn(duplicate)
 	local column = { id = "custom:" .. layout.nextID, title = source and self:Title(source) or BFL.L.TABLE_NEW_COLUMN,
 		format = source and (source.format or ("%" .. source.id .. "%")) or "%name%", sortField = source and (source.sortField or source.id) or "text", visible = true, wrap = source and source.wrap == true or false,
 		alignment = source and self:GetAlignment(source) or nil, hideHeader = source and source.hideHeader }
+	if source then CopyColumnFont(column, source) end
 	layout.nextID = layout.nextID + 1
 	layout.columns[#layout.columns + 1] = column
 	self.editorID = column.id
@@ -998,7 +1148,7 @@ function TableView:PreviewRecords(view)
 		return {
 			{ _isMock = true, characterData = { name = longName, fullName = longName .. "-" .. realm, realmName = realm, classID = 8, level = 39 },
 				stateData = { isOnline = true, currentLocation = zone, pinExpirationDate = now + 86400 },
-				interactionData = { note = L.TABLE_PREVIEW, interactions = {{ description = DUNGEONS or L.TABLE_INTERACTION, timestamp = now - 300 }} } },
+				interactionData = { note = L.TABLE_PREVIEW_NOTE or L.TABLE_PREVIEW, interactions = {{ description = DUNGEONS or L.TABLE_INTERACTION, timestamp = now - 300 }} } },
 			{ _isMock = true, characterData = { name = offline, fullName = offline .. "-" .. realm, realmName = realm, classID = 11, level = 36 },
 				stateData = { isOnline = false, friendRequestSentThisSession = true },
 				interactionData = { interactions = {{ description = QUESTS_LABEL or L.TABLE_INTERACTION, timestamp = now - 3600 }} } },
@@ -1015,7 +1165,7 @@ function TableView:PreviewRecords(view)
 		{ uid = "bnet_TablePreview", type = "bnet", _isMock = true, connected = true, isFavorite = true,
 			name = online, accountName = online, battleTag = online .. "#1234", characterName = longName, level = 39,
 			className = mage and mage.className, classFile = "MAGE", classID = 8, factionName = "Alliance",
-			areaName = zone, realmName = realm, note = L.TABLE_PREVIEW, gameAccountInfo = main, gameAccounts = { main, alt }, numGameAccounts = 2,
+			areaName = zone, realmName = realm, note = L.TABLE_PREVIEW_NOTE or L.TABLE_PREVIEW, gameAccountInfo = main, gameAccounts = { main, alt }, numGameAccounts = 2,
 			_previewTitleIcon = "Interface\\ChatFrame\\UI-ChatIcon-WoW", settingsTagDefinitions = examples and { examples[1], examples[2], examples[3] } },
 		{ uid = "bnet_TablePreviewOffline", type = "bnet", _isMock = true, connected = false,
 			name = offline, accountName = offline, battleTag = offline .. "#1234", lastOnlineTime = now - 86400 },
@@ -1081,7 +1231,17 @@ function TableView:RenderPreview(parent)
 			selected = { column = draft, x = total, width = draft.width or 130 }
 			geometry[#geometry + 1] = selected
 		end
-		host.geometry, host.offset = geometry, math.max(0, selected.x + selected.width - available)
+		local offset = math.max(0, selected.x + selected.width - available)
+		if draft.id ~= "name" and self:CanStyleColumn(draft) and offset > 0 then
+			local name = self:FindReadColumn(view, "name")
+			local nameWidth = math.min(150, math.floor(available * 0.4))
+			geometry = {
+				{ column = name, x = 0, width = nameWidth },
+				{ column = draft, x = nameWidth, width = math.min(selected.width, available - nameWidth) },
+			}
+			offset = 0
+		end
+		host.geometry, host.offset = geometry, offset
 		LayoutPassiveHeaders(clip, headers, geometry, host.offset)
 		local top = 49
 		for _, row in ipairs(rows) do
@@ -1234,6 +1394,9 @@ function TableView:HeaderMenu(owner, view, gamepadWidth)
 		root:CreateButton(BFL.L.TABLE_RESET_WIDTHS, function() self:ResetColumnWidths(view) end)
 		if owner.column then
 			local id = owner.column.id
+			if self:CanStyleColumn(owner.column) then
+				root:CreateButton(BFL.L.TABLE_COLUMN_FONT, function() self:OpenSettings(view, id) end)
+			end
 			root:CreateCheckbox(BFL.L.TABLE_SHOW_COLUMN_HEADER, function()
 				local current = self:FindReadColumn(view, id)
 				return current ~= nil and not current.hideHeader
@@ -1684,22 +1847,20 @@ function TableView:LayoutHost(host, resizingID, resizingWidth)
 	local nameChanged = host.separateCharacter ~= nil and host.separateCharacter ~= separateCharacter
 	host.separateCharacter = separateCharacter
 	local geometry, total = self:Geometry(host.view, available, resizingID, resizingWidth, layout)
-	local signature, wrappedName, wrappedNameFormat, favoriteColumn = {}, false, false, false
+	local renderer = BFL:GetModule("FriendsList")
+	ResolveGeometryFonts(geometry, renderer)
+	local wrappedName, wrappedNameFormat, favoriteColumn = false, false, geometry.hasFavoriteColumn
 	local showsLastOnline
 	for _, entry in ipairs(geometry) do
 		local id, format = entry.column.id, entry.column.format
 		showsLastOnline = showsLastOnline or id == "lastonline" or (format and format:lower():find("%lastonline%", 1, true))
 		if entry.column.wrap then
-			signature[#signature + 1] = id .. ":" .. tostring(entry.width)
 			wrappedName = wrappedName or id == "name"
 			wrappedNameFormat = wrappedNameFormat or FormatUsesName(entry.column)
 		end
-		favoriteColumn = favoriteColumn or id == "favorite"
 	end
-	if wrappedName and favoriteColumn then signature[#signature + 1] = "favorite" end
-	-- Row extents depend on each wrapped column's width.
-	if #signature > 1 then table.sort(signature) end
-	signature = table.concat(signature, ";")
+	-- Offsets do not change extents. Font metrics, column widths and the star inset do.
+	local signature = geometry.fontSignature .. (wrappedName and favoriteColumn and ";favorite" or "")
 	local changed = (host.wrapGeometrySignature and host.wrapGeometrySignature ~= signature)
 		or (nameChanged and (wrappedName or wrappedNameFormat))
 	host.geometry, host.resizing = geometry, resizingID ~= nil
@@ -1930,6 +2091,7 @@ local function GetPickerAccounts(row)
 end
 
 local function GetAccountPicker(cell, row, friends)
+	if row.bflSelfRow then return end
 	if not (friends and friends.ShowGameAccountPicker and GetPickerAccounts(row)) then return nil end
 	local picker = cell.accountPicker
 	if not picker then
@@ -2010,7 +2172,7 @@ local function LayoutAccountControls(cell, row, friends, db, palette, width, lef
 	end
 end
 
-local function LayoutMultiAccountCell(cell, row, friends, palette, width, left, available, alignment)
+local function LayoutMultiAccountCell(cell, row, friends, palette, width, left, available, alignment, color)
 	local accounts = row.tableVisual and row.tableVisual.accounts
 	if not accounts or #accounts < 2 then return end
 	local picker = GetAccountPicker(cell, row, friends)
@@ -2018,7 +2180,8 @@ local function LayoutMultiAccountCell(cell, row, friends, palette, width, left, 
 
 	local accent = palette and palette.accent or { 1, 0.82, 0 }
 	cell.text:SetText("+" .. (#accounts - 1))
-	cell.text:SetTextColor(accent[1], accent[2], accent[3], 1)
+	cell.text:SetTextColor(color and color.r or accent[1], color and color.g or accent[2],
+		color and color.b or accent[3], color and color.a or 1)
 	if picker then
 		local hitWidth = math.min(width, 40)
 		picker:ClearAllPoints()
@@ -2052,7 +2215,6 @@ function TableView:LayoutRow(row, host)
 	local context, visual = row.tableContext, row.tableVisual
 	local ui, friends = BFL:GetModule("FriendsUI"), host.renderer or BFL:GetModule("FriendsList")
 	local db = friends and friends.settingsSampleDB or BFL:GetModule("DB")
-	local fonts = friends and friends.fontCache
 	local tagChips = BFL:GetModule("TagChips")
 	local palette = ui and ui.GetModernThemeColors and ui:GetModernThemeColors()
 	local baseColor = palette and palette.text or { 0.9, 0.9, 0.9, 1 }
@@ -2119,17 +2281,17 @@ function TableView:LayoutRow(row, host)
 			local value, text
 			if showText then
 				text = GetCellText(cell, wrap)
-				ApplyCellFont(text, fonts, id == "name" and "name" or "info")
+				ApplyCellFont(text, entry.font)
 				local textWidth, textHeight = math.max(1, width - 10 - markerInset), wrap and 0 or height
 				if text.tableWidth ~= textWidth then text:SetWidth(textWidth); text.tableWidth = textWidth end
 				-- Wrapped text uses its natural height, even if the cell is clipped.
 				if text.tableHeight ~= textHeight then text:SetHeight(textHeight); text.tableHeight = textHeight end
 				if text.tableAlignment ~= alignment then text:SetJustifyH(alignment); text.tableAlignment = alignment end
 				value = id == "accountdetails" and "" or self:Cell(column, context)
-				if row.tableConnected == false then value = WithoutTextColor(value) end
+				if row.tableConnected == false or column.fontColor then value = WithoutTextColor(value) end
 				if text.tableValue ~= value then text:SetText(value); text.tableValue = value end
-				local color = row.tableConnected == false and disabledColor or id == "name" and nameColor or infoColor
-				text:SetTextColor(color[1], color[2], color[3], color[4] or 1)
+				local color = row.tableConnected == false and disabledColor or column.fontColor or (id == "name" and nameColor or infoColor)
+				text:SetTextColor(color.r or color[1], color.g or color[2], color.b or color[3], color.a or color[4] or 1)
 				text:Show()
 			elseif cell.text then
 				cell.text:Hide()
@@ -2172,12 +2334,18 @@ function TableView:LayoutRow(row, host)
 			elseif id == "game" and text then
 				LayoutAccountControls(cell, row, friends, db, palette, width, left, available, alignment)
 			elseif id == "accountdetails" and text then
-				LayoutMultiAccountCell(cell, row, friends, palette, width, left, available, alignment)
+				local color = row.tableConnected ~= false and column.fontColor or nil
+				if row.tableConnected == false then
+					color = { r = disabledColor[1], g = disabledColor[2], b = disabledColor[3], a = disabledColor[4] }
+				end
+				LayoutMultiAccountCell(cell, row, friends, palette, width, left, available, alignment, color)
 				-- The account control owns the text while it is present.
 				text.tableValue = nil
 			elseif id == "tags" and tagChips then
-				local chipTop = wrap and 4 or math.max(4, (height - 16) / 2)
-				tagChips:LayoutCellTags(visual.tags, width - 10, wrap, cell, 5, chipTop, nil, alignment)
+				local chipStyle = entry.chipStyle
+				local chipTop = wrap and 4 or math.max(4, (height - entry.chipHeight) / 2)
+				tagChips:LayoutCellTags(visual.tags, width - 10, wrap, cell, 5, chipTop, nil, alignment,
+					chipStyle, row.tableConnected == false and disabledColor or nil)
 			end
 			cell:Show()
 		end
@@ -2235,9 +2403,9 @@ function TableView:RenderSettingsSampleRow(renderer, row, data)
 	local friend = data.friend
 	row.tablePreview, row.tableRecord = true, friend
 	row.tableConnected = Read(friend, "connected", "boolean") == true
-	row.friendData = friend
+	row.friendData = not friend.bflSelf and friend or nil
 	local context, _, visual = self:Context("friends", friend, data.groupId, renderer)
-	BFL:GetModule("FriendsUI"):StyleFriendCard(row, renderer.settingsCache)
+	BFL:GetModule("FriendsUI"):StyleFriendCard(row, renderer.settingsCache, friend.bflSelf and friend or nil)
 	self:InitializeRow(row, renderer.sampleTableHost, context, visual)
 end
 
@@ -2301,7 +2469,8 @@ function TableView:ReuseFriendRow(friends, row, data)
 	if not currentHeight or not laidOutHeight or math.abs(currentHeight - laidOutHeight) > 0.001 then
 		return false
 	end
-	local selected = friends.selectedFriend == friend or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == row.tableRenderedUID)
+	local selected = friends.selectedFriend == friend or (friends.IsFriendSelected and friends:IsFriendSelected(row.tableRenderedUID))
+		or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == row.tableRenderedUID)
 	if row.bflSelected ~= selected then return false end
 	local host = hosts[friends.scrollBox]
 	if not host then return false end
@@ -2326,32 +2495,39 @@ function TableView:UpdateFriendRow(friends, row, data)
 	local friend = data.friend
 	if not Safe(friend, "table") then row:Hide(); return end
 	local connected = Read(friend, "connected", "boolean") == true
-	row.friendData, row.friendIndex, row.groupId, row.elementData = friend, Read(friend, "index", "number"), data.groupId, data
+	local isSelf = Read(friend, "bflSelf", "boolean") == true
+	row.friendData, row.friendIndex, row.groupId = not isSelf and friend or nil, Read(friend, "index", "number"), data.groupId
+	row.elementData = not isSelf and data or nil
 	row.tableConnected, row.tableRecord = connected, friend
 	row.tableRosterVersion, row.tableRenderedUID = BFL.FriendsListVersion, Read(friend, "uid")
-	local uid = friends:GetFriendUID(friend)
-	friends:BindFriendRowActions(row, friend, uid)
+	local uid
+	if not isSelf then
+		uid = friends:GetFriendUID(friend)
+		friends:BindFriendRowActions(row, friend, uid)
+	end
 	for _, key in ipairs({ "Name", "Info", "status", "gameIcon" }) do if row[key] then row[key]:Hide() end end
 	local context, _, visual = self:Context("friends", friend, data.groupId)
-	if not row.dragOverlay then
+	if not isSelf and not row.dragOverlay then
 		row.dragOverlay = row:CreateTexture(nil, "OVERLAY"); row.dragOverlay:SetAllPoints(); row.dragOverlay:SetColorTexture(1, 0.82, 0, 0.25); row.dragOverlay:Hide()
 	end
-	local selected = friends.selectedFriend == friend or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == Read(friend, "uid"))
+	local selected = not isSelf and (friends.selectedFriend == friend or (friends.IsFriendSelected and friends:IsFriendSelected(uid))
+		or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == uid))
 	friends:SetButtonSelectionVisual(row, selected)
-	if selected then friends.selectedButton = row end
+	if selected and friends.selectedFriendUID then friends.selectedButton = row end
 	local ui = BFL:GetModule("FriendsUI")
 	row.bflControlRowHeight = self:RowHeight()
-	ui:StyleFriendCard(row)
+	ui:StyleFriendCard(row, nil, isSelf and friend or nil)
 	if row.travelPassButton then
 		row.travelPassButton.bflFriendAction = row.bflFriendAction
 		row.travelPassButton:ClearAllPoints(); row.travelPassButton:SetPoint("RIGHT", -4, 0)
 	end
 	-- Set the cell geometry after styling the card and invitation action.
 	self:InitializeRow(row, host, context, visual)
-	self:InstallCellTooltip(row, host)
-
-	local menu = BFL:GetModule("NativeFriendMenu")
-	if menu and not friends.settingsSample then menu:UpdateRow(friends, row, friend) end
+	if not isSelf then
+		self:InstallCellTooltip(row, host)
+		local menu = BFL:GetModule("NativeFriendMenu")
+		if menu and not friends.settingsSample then menu:UpdateRow(friends, row, friend) end
+	end
 	row:Show()
 end
 

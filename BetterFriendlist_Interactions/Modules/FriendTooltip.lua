@@ -410,6 +410,10 @@ local function GetSafeDisplayName(friendData)
 		local friends = BFL:GetModule("FriendsList")
 		return friends and friends:GetDisplayName(friendData) or UNKNOWN or "Unknown"
 	end
+	local privacy = BFL.StreamerMode
+	if privacy and privacy.GetDisplayAccountName then
+		return privacy:GetDisplayAccountName(friendData.accountName, friendData.battleTag, friendData.friendLevel)
+	end
 	if BFL.GetSafeAccountName then
 		return BFL:GetSafeAccountName(SafeString(friendData.accountName, nil), SafeString(friendData.battleTag, nil))
 	end
@@ -652,7 +656,8 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 	local text
 	local numGameAccounts = 0
 	local private = BFL.StreamerMode and BFL.StreamerMode:IsActive()
-	local battleTag = not private and SafeString(friendData.battleTag, nil) or nil
+	local tagMasked = BFL.StreamerMode and BFL.StreamerMode.IsBattleTagMasked and BFL.StreamerMode:IsBattleTagMasked()
+	local battleTag = not private and not tagMasked and SafeString(friendData.battleTag, nil) or nil
 	local primarySnapshot = GetPrimaryGameAccount(friendData)
 	local list = BFL:GetModule("FriendsList")
 	local connected = SafeBool(friendData.connected, false)
@@ -723,23 +728,25 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 		HideTooltipLine(FriendsTooltipNoteText)
 	end
 
-	local customMessage = not private and SafeString(friendData.customMessage, "") or ""
+	-- Retail 12.2 removed both broadcast widgets, even when the account still has a status.
+	local broadcastIcon, broadcastText = FriendsTooltipBroadcastIcon, FriendsTooltipBroadcastText
+	local customMessage = broadcastIcon and broadcastText and not private and SafeString(friendData.customMessage, "") or ""
 	if customMessage ~= "" then
-		FriendsTooltipBroadcastIcon:Show()
+		broadcastIcon:Show()
 		local customMessageTime = SafeNumber(friendData.customMessageTime, 0) or 0
-		if customMessageTime ~= 0 and (not HasTimePassed or not HasTimePassed(customMessageTime, SECONDS_PER_YEAR)) then
-			local lastOnlineText = FriendsFrame_GetLastOnline and FriendsFrame_GetLastOnline(customMessageTime) or ""
+		if customMessageTime ~= 0 and BNET_BROADCAST_SENT_TIME and FriendsFrame_GetLastOnline
+			and (not HasTimePassed or not HasTimePassed(customMessageTime, SECONDS_PER_YEAR)) then
+			local lastOnlineText = FriendsFrame_GetLastOnline(customMessageTime) or ""
 			customMessage = customMessage
 				.. "|n"
 				.. (FRIENDS_BROADCAST_TIME_COLOR_CODE or "")
 				.. string.format(BNET_BROADCAST_SENT_TIME, lastOnlineText .. (FONT_COLOR_CODE_CLOSE or ""))
 		end
-		anchor = SetTooltipLine(FriendsTooltipBroadcastText, anchor, customMessage, -8)
-		FriendsTooltip.hasBroadcast = true
+		anchor = SetTooltipLine(broadcastText, anchor, customMessage, -8)
+		tooltip.hasBroadcast = true
 	else
-		FriendsTooltipBroadcastIcon:Hide()
-		HideTooltipLine(FriendsTooltipBroadcastText)
-		FriendsTooltip.hasBroadcast = nil
+		if broadcastIcon then broadcastIcon:Hide() end
+		HideTooltipLine(broadcastText)
 	end
 
 	if SafeBool(GetGameAccountField(gameAccountInfo, "isOnline", nil), SafeBool(friendData.connected, false)) then
@@ -1481,9 +1488,8 @@ function BFL.ShowFriendRowTooltip(self)
 			resolvedIndex = friendData.index
 		else
 			resolvedIndex = FriendsList
-					and FriendsList.ResolveWoWFriendIndex
-					and FriendsList:ResolveWoWFriendIndex(friendData.name)
-				or friendData.index
+				and FriendsList.ResolveWoWFriendIndex
+				and FriendsList:ResolveWoWFriendIndex(friendData.name)
 		end
 	end
 
@@ -1609,6 +1615,17 @@ function BFL.ShowFriendRowTooltip(self)
 			end
 		end
 		RaiseNativeFriendsTooltipLayer()
+	end
+end
+
+-- A mask change can happen without an OnLeave. Only dismiss our own hover.
+function BFL:HideMaskedFriendTooltip()
+	if BFL_Tooltip and BFL_Tooltip.bflFriendTooltipPreviousWidth ~= nil then
+		BFL_Tooltip:Hide()
+	end
+	if proxyButton and FriendsTooltip and FriendsTooltip.button == proxyButton then
+		FriendsTooltip.button = nil
+		FriendsTooltip:Hide()
 	end
 end
 

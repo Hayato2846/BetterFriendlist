@@ -262,7 +262,10 @@ function FriendsUI:InitializeRequestCard(button, elementData)
 	button.inviteIndex = elementData.inviteIndex
 	button.inviteID = elementData.inviteID
 	button.accountName = elementData.accountName
-	button.Name:SetText(elementData.accountName or UNKNOWN)
+	local privacy = BFL.StreamerMode
+	local label = elementData.accountName
+	if privacy and privacy.GetRequestDisplayName then label = privacy:GetRequestDisplayName(label, elementData.friendLevel) end
+	button.Name:SetText(label or UNKNOWN)
 	button.FriendType:SetText(self:GetFriendLevelLabel(elementData.friendLevel))
 	local age
 	if elementData.creationTimestamp and SecondsToTime then
@@ -291,7 +294,7 @@ function FriendsUI:InitializeRequestCard(button, elementData)
 end
 
 function FriendsUI:InitializeRequestsScrollBox()
-	if not self.requestsInitialized and self.root and BFL.HasModernScrollBox and BFL:LoadInteractions() then
+	if not self.requestsInitialized and self.root and BFL.HasModernScrollBox and BFL:LoadInteractions(self.selectingSection) then
 		self:CreateRequestsView()
 	end
 end

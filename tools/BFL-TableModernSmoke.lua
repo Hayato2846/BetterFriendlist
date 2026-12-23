@@ -94,6 +94,26 @@ check(tableView:Context("friends", friend).ruleset == BFL.L.RULESET_TYPE_PVP, "R
 friend.gameAccountInfo.realmID, friend.gameAccountInfo.realmName, friend.gameAccountInfo.realmDisplayName = 0, "", ""
 friend.gameAccountInfo.richPresence = "Forever · PvP · Ashenvale"
 equal(tableView:Context("friends", friend).ruleset, BFL.L.RULESET_TYPE_PVP, "Ruleset column reads presence when Forever hides realm metadata")
+friend.gameAccountInfo.ruleSetDisplayName = "Trial Season"
+friend.gameAccountInfo.gameAccountID = 123
+friend.gameAccounts = { friend.gameAccountInfo }
+local native, _, visual = tableView:Context("friends", friend)
+equal(native.ruleset, "Trial Season", "Forever Table uses the new display field")
+equal(tableView:Context("friends", friend, nil, nil, { forSort = true, fields = { ruleset = true } }).ruleset,
+	"PvP", "Forever Table still sorts by the established ruleset label")
+equal(native.zone, "Ashenvale", "Table keeps a structured zone separate from the native ruleset")
+equal(visual.accounts[1].ruleSetDisplayName, "Trial Season", "Table's account picker retains the native ruleset label")
+friend.gameAccounts, friend.gameAccountInfo.gameAccountID = nil, nil
+friend.gameAccountInfo.areaName = ""
+equal(tableView:Context("friends", friend, nil, nil, { fields = { zone = true } }).zone,
+	"Ashenvale", "A zone-only projection can recover the area when the API's area is blank")
+friend.gameAccountInfo.areaName = nil
+BFL.IsForever = false
+equal(tableView:Context("friends", friend).realm, "Trial Season", "Retail Table displays the native label in its existing location column")
+friend.gameAccountInfo.wowProjectID = 1
+equal(tableView:Context("friends", friend).zone, "", "After a project switch Table discards stale Forever status text")
+friend.gameAccountInfo.wowProjectID = 18
+BFL.IsForever, friend.gameAccountInfo.ruleSetDisplayName = true, nil
 equal(tableView:Context("friends", friend).game, "World of Warcraft", "Table uses the same World of Warcraft label as format fields")
 for _, view in ipairs({ "friends", "recent_allies" }) do
 	local found = false

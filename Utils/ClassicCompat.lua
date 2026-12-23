@@ -546,6 +546,7 @@ local function ApplySimpleMenuItemTooltip(element, item)
 		return
 	end
 	element:SetTooltip(function(menuTooltip)
+		if item.mixed then tooltip = ResolveSimpleMenuTooltip(item) or tooltip end
 		menuTooltip:SetText(item.tooltipTitle or item.text or "", 1, 1, 1)
 		local color = item.tooltipIsWarning == false and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
 		if color then
@@ -650,7 +651,7 @@ local function ApplySimpleMenuItemIcon(element, item)
 		local texture = button:AttachTexture()
 		texture:SetSize(16, 16)
 		if button.leftTexture1 then
-			texture:SetPoint("LEFT", button.leftTexture1, "RIGHT", 2, 0)
+			texture:SetPoint("LEFT", button.leftTexture1, "RIGHT", 5, 0)
 		else
 			texture:SetPoint("LEFT", button, "LEFT", 4, 0)
 		end
@@ -683,6 +684,32 @@ local function RunSimpleMenuItem(item, value)
 	end
 end
 
+-- Native checkbox initializers capture their original label. Refresh both the
+-- description and the actual font string whenever the menu is reinitialized.
+local function AddMixedCheckboxInitializer(element, item)
+	if not (item.mixed and element and element.AddInitializer) then return end
+	element:AddInitializer(function(button, description)
+		local text = item.text or ""
+		if MenuUtil and MenuUtil.SetElementText then MenuUtil.SetElementText(description, text) end
+		if button.fontString then button.fontString:SetTextToFit(text) end
+		if item.mixed() and button.leftTexture1 and button.AttachTexture then
+			-- The compositor releases this texture on refresh and before reuse.
+			local dash = button:AttachTexture()
+			dash:SetDrawLayer("OVERLAY")
+			dash:SetColorTexture(1, 0.82, 0, 1)
+			dash:SetSize(9, 2)
+			dash:SetPoint("CENTER", button.leftTexture1)
+		end
+	end)
+end
+
+-- UIDropDownMenu toggles its check before running the action. Render all
+-- three states in the label instead, without decorating the shared button.
+local function ClassicMixedCheckboxText(item)
+	local mark = item.mixed() and "[-]" or (IsSimpleMenuItemChecked(item, item.value) and "[x]" or "[ ]")
+	return "|cffffd100" .. mark .. "|r " .. (item.text or "")
+end
+
 function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 	if not (rootDescription and rootDescription.CreateButton) then
 		return false
@@ -709,9 +736,16 @@ function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 				end
 			elseif GetSimpleMenuChildren(item) then
 				local element = rootDescription:CreateButton(item.text or "")
+				if item.dynamicLabel and element.AddInitializer then
+					element:AddInitializer(function(button, description)
+						if MenuUtil and MenuUtil.SetElementText then MenuUtil.SetElementText(description, item.text) end
+						if button.fontString then button.fontString:SetTextToFit(item.text) end
+					end)
+				end
 				ApplySimpleMenuItemIcon(element, item)
 				ApplySimpleMenuItemTooltip(element, item)
 				Compat.PopulateSimpleMenu(element, GetSimpleMenuChildren(item))
+				if item.scrollHeight then Compat.SetScrollableMenu(rootDescription, element, item.scrollHeight) end
 				if item.disabled ~= nil or item.enabled ~= nil then
 					local enabled = item.enabled
 					if enabled == nil then
@@ -741,6 +775,7 @@ function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 					return RunSimpleMenuItem(item, item.value)
 				end)
 				Compat.StyleSimpleMenuCheckbox(element)
+				AddMixedCheckboxInitializer(element, item)
 				ApplySimpleMenuItemIcon(element, item)
 				ApplySimpleMenuItemTooltip(element, item)
 				if item.disabled ~= nil or item.enabled ~= nil then
@@ -756,6 +791,9 @@ function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 				local element = createButton(rootDescription, item.text or "", function()
 					return RunSimpleMenuItem(item, item.value)
 				end)
+				if item.dynamicEnabled then
+					item.setEnabled = function(enabled) SetSimpleMenuElementEnabled(element, enabled) end
+				end
 				ApplySimpleMenuItemIcon(element, item)
 				ApplySimpleMenuItemTooltip(element, item)
 				if item.disabled ~= nil or item.enabled ~= nil then
@@ -778,10 +816,10 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 	end
 
 	if MenuUtil and MenuUtil.CreateContextMenu then
-		Compat.CreateContextMenu(owner or UIParent, function(_, rootDescription)
+		local menu = Compat.CreateContextMenu(owner or UIParent, function(_, rootDescription)
 			Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 		end)
-		return true
+		return true, menu
 	end
 
 	if not (UIDropDownMenu_Initialize and ToggleDropDownMenu) then
@@ -812,6 +850,14 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 					info.notCheckable = true
 					info.hasArrow = true
 					info.menuList = children
+				elseif itemType == "checkbox" and item.mixed then
+					info.notCheckable = true
+					info.keepShownOnClick = item.keepShownOnClick == true
+					info.text = ClassicMixedCheckboxText(item)
+					info.func = function(button)
+						RunSimpleMenuItem(item, item.value)
+						if button and button.func == info.func then button:SetText(ClassicMixedCheckboxText(item)) end
+					end
 				elseif itemType == "radio" or itemType == "checkbox" then
 					info.notCheckable = false
 					info.isNotRadio = itemType == "checkbox"
@@ -833,7 +879,7 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 					info.tooltipWhileDisabled = true
 					info.tooltipOnButton = true
 				end
-				if itemType ~= "title" and not children then
+				if itemType ~= "title" and not children and not info.func then
 					info.func = function()
 						RunSimpleMenuItem(item, item.value)
 					end
@@ -1716,16 +1762,8 @@ end
 -- Revalidate the index and ID when a menu action runs: request indices can
 -- move while the menu is open, and cached metadata must not authorize a block.
 function Compat.CanBlockBNetFriendInviteByIndex(inviteIndex, expectedInviteID)
-	if (BFL.IsSecret and (BFL:IsSecret(inviteIndex) or BFL:IsSecret(expectedInviteID)))
-		or not inviteIndex or not expectedInviteID
-	then
-		return false
-	end
-	local ok, info = pcall(Compat.GetBNetFriendInviteInfo, inviteIndex)
-	if not ok or not info or (BFL.IsSecret and BFL:IsSecret(info.inviteID)) then
-		return false
-	end
-	return info.inviteID == expectedInviteID and Compat.CanBlockBNetFriendInvite(info.friendLevel)
+	local info = Compat.ResolveBNetFriendInvite(inviteIndex, expectedInviteID)
+	return info ~= nil and Compat.CanBlockBNetFriendInvite(info.friendLevel)
 end
 
 function Compat.IsAgeVerificationRestricted()
@@ -1778,6 +1816,7 @@ IsReadableGameAccountInfo = function(info)
 	if (BFL.IsSecret and BFL:IsSecret(info)) or type(info) ~= "table" then
 		return false
 	end
+	if canaccesstable and not canaccesstable(info) then return false end
 	if type(issecrettable) == "function" then
 		local ok, secret = pcall(issecrettable, info)
 		if not ok or (BFL.IsSecret and BFL:IsSecret(secret)) or secret then
@@ -1987,10 +2026,17 @@ local function GetStructuredForeverPresence(presence)
 	return token, area
 end
 
-local function GetForeverDisplayPresence(presence)
+local function GetForeverDisplayPresence(presence, nativeLabel)
 	if not IsSafeNameValue(presence) or #presence > 2048 or presence:find("[%c]") then return nil end
 	local token, area, rawLabel = GetStructuredForeverPresence(presence)
 	if area then return token, nil, area, rawLabel end
+	if nativeLabel and presence:sub(-#nativeLabel) == nativeLabel then
+		-- A reduced status can already contain the complete native label.
+		if presence == nativeLabel then return nil, nil, "" end
+		local prefix = presence:sub(1, -#nativeLabel - 1)
+		area = prefix:match("^(.-)%s+%-%s+$") or prefix:match("^(.-)%s*·%s*$")
+		if area then return nil, nil, area end
+	end
 
 	local start = presence:upper():find(" %- CAMWOW.+$")
 	if start then
@@ -2015,10 +2061,19 @@ local function IsForeverDisplayAccount(gameAccountInfo, projectID, client)
 	return projectID == nil and BFL.IsForever == true
 end
 
+-- Use the same optional value for presentation, compact snapshots and comparisons.
+function Compat.NormalizeRulesetDisplayName(value)
+	if IsSafeNameValue(value) then return value:match("^%s*(%S.-)%s*$") end
+end
+
 function Compat.IsWoWAccountRulesetLocation(gameAccountInfo)
 	if not IsReadableGameAccountInfo(gameAccountInfo) then return BFL.IsForever == true end
 	local projectID, client = gameAccountInfo.wowProjectID, gameAccountInfo.clientProgram
 	if BFL.IsSecret and (BFL:IsSecret(projectID) or BFL:IsSecret(client)) then return BFL.IsForever == true end
+	if client == (BNET_CLIENT_WOW or "WoW") or (client == nil and projectID == FOREVER_PROJECT_ID) then
+		local label = Compat.NormalizeRulesetDisplayName(gameAccountInfo.ruleSetDisplayName)
+		if label then return true, label end
+	end
 	return IsForeverDisplayAccount(gameAccountInfo, projectID, client)
 end
 
@@ -2050,9 +2105,10 @@ function Compat.GetBNetWoWAreaAndRealm(gameAccountInfo)
 
 	local presence = Compat.GetGameAccountRichPresence(gameAccountInfo)
 	if not presence then return area, realm end
-	if Compat.IsWoWAccountRulesetLocation(gameAccountInfo) then
+	local isRuleset, nativeLabel = Compat.IsWoWAccountRulesetLocation(gameAccountInfo)
+	if isRuleset then
 		-- A Forever status supplies display text. Preserve the realm from the API.
-		local _, _, presenceArea = GetForeverDisplayPresence(presence)
+		local _, _, presenceArea = GetForeverDisplayPresence(presence, nativeLabel)
 		return presenceArea or presence:match("^%s*(.-)%s*$"), realm
 	end
 
@@ -2067,25 +2123,33 @@ function Compat.GetBNetWoWAreaAndRealm(gameAccountInfo)
 	return presence:match("^%s*(.-)%s*$"), realm
 end
 
-local function GetForeverRulesetLabel(gameAccountInfo)
-	local presenceToken, presenceRealm, presenceArea, rawLabel = GetForeverDisplayPresence(gameAccountInfo.richPresence)
+local function GetForeverRulesetLabel(gameAccountInfo, nativeLabel)
+	-- A native label can also belong to a different project. Its old Forever
+	-- status and shard may still be cached for one or more updates.
+	local project = gameAccountInfo.wowProjectID
+	local otherProject = project and project ~= 0 and project ~= FOREVER_PROJECT_ID
+	local presence = gameAccountInfo.richPresence
+	if otherProject then presence = Compat.GetGameAccountRichPresence(gameAccountInfo) end
+	local presenceToken, presenceRealm, presenceArea, rawLabel = GetForeverDisplayPresence(presence, nativeLabel)
 	-- An explicit ruleset from the current status takes precedence over cached realm metadata.
 	local token, realm = presenceToken, presenceRealm
-	if not token or realm then
+	if not otherProject and (not token or realm) then
 		local shard = gameAccountInfo.realmName
 		local shardToken = GetForeverDisplayShardRuleset(shard)
 		if shardToken then token, realm = shardToken, shard end
 	end
-	if not token then
+	if not otherProject and not token then
 		realm = gameAccountInfo.realmName
 		token = GetForeverDisplayRuleset(realm) or GetForeverRealmRuleset(realm)
 	end
-	if not token then
+	if not otherProject and not token then
 		realm = gameAccountInfo.realmDisplayName
 		token = GetForeverDisplayShardRuleset(realm) or GetForeverDisplayRuleset(realm) or GetForeverRealmRuleset(realm)
 	end
 	-- RealmList's native labels belong to GlueXML and are not guaranteed in
 	-- the in-game addon environment. Use BFL's always-loaded locale catalog.
+	if not token then realm = nil end
+	if nativeLabel then token = GetForeverDisplayRuleset(nativeLabel) or token end
 	local key = token and FOREVER_RULESET_LABEL_KEYS[token]
 	local label = key and BFL.L and BFL.L[key]
 	if IsSafeNameValue(label) then return label, realm, presenceArea, key, token end
@@ -2184,6 +2248,49 @@ function Compat.GetPlayerForeverSocialRuleset()
 	if pvp == nil or rp == nil or ReadForeverGameRule("HardcoreRuleset") ~= false then return nil end
 	if pvp then return rp and "RPPVP" or "PVP" end
 	return rp and "RP" or "PVE"
+end
+
+function Compat.GetLocalCharacterDisplay(ruleset)
+	local name, realm
+	if Compat.AreRegionalUniqueNamesEnabled() then
+		name = Compat.GetPlayerNameWithoutRealm(Compat.GetUnmodifiedUnitFullName("player"))
+	elseif UnitFullName then
+		name, realm = UnitFullName("player")
+	end
+	if not IsSafeNameValue(name) or name == UNKNOWN or name == UNKNOWNOBJECT then name = nil end
+	-- UnitFullName may omit the local realm or return its normalized form.
+	local displayRealm = GetRealmName and GetRealmName()
+	if IsSafeNameValue(displayRealm) then realm = displayRealm end
+	if not IsSafeNameValue(realm) or realm == UNKNOWN then realm = nil end
+
+	if BFL.IsForever then
+		if not IsSafeNameValue(ruleset) then ruleset = nil end
+		local key = ruleset and FOREVER_RULESET_LABEL_KEYS[ruleset]
+		local label = key and BFL.L and BFL.L[key]
+		if not IsSafeNameValue(label) then label = nil end
+		if realm then
+			if realm:upper():match("^%s*CAMWOW%s*[A-Z]+%d+%s*REALM%s*%d+")
+				or GetForeverDisplayRuleset(realm) then
+				realm = nil
+			else
+				local title, suffix = realm:match("^(.-)%s*%(([^()]+)%)%s*$")
+				if not suffix then title, suffix = realm:match("^(.-)%s+%-%s+(.+)$") end
+				if not suffix then title, suffix = realm:match("^(.-)%s+·%s+(.+)$") end
+				if ruleset and suffix and GetForeverDisplayRuleset(suffix) == ruleset then
+					realm = IsSafeNameValue(title) and title or nil
+				elseif ruleset then
+					for at in realm:gmatch("%s+()") do
+						if GetForeverDisplayRuleset(realm:sub(at)) == ruleset then
+							realm = realm:sub(1, at - 1):gsub("%s+$", "")
+							break
+						end
+					end
+				end
+			end
+		end
+		return name, realm, label
+	end
+	return name, realm
 end
 
 local function GetNativeRulesetCompatibility(gameAccountInfo)
@@ -2300,14 +2407,17 @@ function Compat.ValidateForeverInviteTarget(gameAccountInfo)
 end
 
 -- Display only: never substitute this result for a realm in character names,
--- contact keys, invites or account identity. Forever publishes no target
--- ruleset field; use that account's realm or structured presence. The optional
+-- contact keys, invites or account identity. Prefer Blizzard's ruleset label,
+-- falling back to the account's realm or structured presence. The optional
 -- third result is raw realm evidence. The fourth is a parsed area, which can
 -- be empty when a structured presence names the ruleset but has no zone.
 -- The fifth result is the locale key used for stored character locations.
 -- The sixth result is the recognized ruleset token used by search and filters.
-function Compat.GetWoWAccountLocation(gameAccountInfo, fallbackRealm)
-	local kind = Compat.IsWoWAccountRulesetLocation(gameAccountInfo) and "ruleset" or "realm"
+-- The seventh is the native label, for views that normally show only realms.
+-- Sorters retain the existing localized order when a canonical name is known.
+function Compat.GetWoWAccountLocation(gameAccountInfo, fallbackRealm, forSort)
+	local isRuleset, nativeLabel = Compat.IsWoWAccountRulesetLocation(gameAccountInfo)
+	local kind = isRuleset and "ruleset" or "realm"
 	if BFL.IsSecret and BFL:IsSecret(gameAccountInfo) then
 		return "", kind
 	end
@@ -2325,8 +2435,9 @@ function Compat.GetWoWAccountLocation(gameAccountInfo, fallbackRealm)
 	end
 	if kind == "ruleset" then
 		local label, realm, area, key, token
-		if gameAccountInfo then label, realm, area, key, token = GetForeverRulesetLabel(gameAccountInfo) end
-		return label or "", kind, realm, area, key, token
+		if gameAccountInfo then label, realm, area, key, token = GetForeverRulesetLabel(gameAccountInfo, nativeLabel) end
+		local display = forSort and label ~= "" and label or nativeLabel or label or ""
+		return display, kind, realm, area, key, token, nativeLabel
 	end
 	if gameAccountInfo then
 		if IsSafeNameValue(gameAccountInfo.realmDisplayName) then
@@ -2584,12 +2695,15 @@ function Compat.AreBattleNetFriendTagsEnabled()
 end
 
 function Compat.GetBNetFriendInviteInfo(inviteIndex)
+	if not IsReadableAccountID(inviteIndex) then return nil end
 	if C_BattleNet and C_BattleNet.GetFriendInviteInfo then
-		return C_BattleNet.GetFriendInviteInfo(inviteIndex)
+		local info = C_BattleNet.GetFriendInviteInfo(inviteIndex)
+		if IsReadableGameAccountInfo(info) and IsReadableAccountID(info.inviteID) then return info end
+		return nil
 	end
 	if BNGetFriendInviteInfo then
 		local inviteID, accountName = BNGetFriendInviteInfo(inviteIndex)
-		if inviteID then
+		if IsReadableAccountID(inviteID) then
 			return {
 				inviteID = inviteID,
 				accountName = accountName,
@@ -2597,6 +2711,40 @@ function Compat.GetBNetFriendInviteInfo(inviteIndex)
 		end
 	end
 	return nil
+end
+
+-- A pending request can move while a row or its menu is visible. Only the
+-- sender captured when the menu opened may authorize an action.
+function Compat.ResolveBNetFriendInvite(inviteIndex, expectedInviteID)
+	if not IsReadableAccountID(inviteIndex) or not IsReadableAccountID(expectedInviteID)
+		or (BFL.MockFriendInvites and BFL.MockFriendInvites.enabled) then return nil end
+	local function Match(index)
+		local ok, info = pcall(Compat.GetBNetFriendInviteInfo, index)
+		if ok and info and info.inviteID == expectedInviteID then return info end
+	end
+	local info = Match(inviteIndex)
+	if info then return info end
+	if not BNGetNumFriendInvites then return nil end
+	local ok, count = pcall(BNGetNumFriendInvites)
+	if not ok or not IsReadableAccountID(count) then return nil end
+	for index = 1, count do
+		if index ~= inviteIndex then
+			info = Match(index)
+			if info then return info end
+		end
+	end
+	return nil
+end
+
+function Compat.ReportBNetFriendInvite(inviteIndex, inviteID)
+	local info = Compat.ResolveBNetFriendInvite(inviteIndex, inviteID)
+	if not info or not IsSafeNameValue(info.accountName) then return end
+	if PlayerLocation and PlayerLocation.CreateFromBattleNetID and ReportInfo and ReportInfo.CreateReportInfoFromType
+		and ReportFrame and ReportFrame.InitiateReport and Enum and Enum.ReportType and Enum.ReportType.Friend then
+		local location = PlayerLocation:CreateFromBattleNetID(inviteID)
+		local report = ReportInfo:CreateReportInfoFromType(Enum.ReportType.Friend)
+		ReportFrame:InitiateReport(report, info.accountName, location, true)
+	end
 end
 
 ------------------------------------------------------------

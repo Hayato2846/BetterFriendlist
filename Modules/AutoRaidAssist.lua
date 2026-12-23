@@ -90,9 +90,22 @@ local function IsTitleFriendRow(friend)
 		and (BFL.IsTitleFriend(friend) or (IsReadableTable(friend.accountInfo) and BFL.IsTitleFriend(friend.accountInfo)))
 end
 
+local function IsCurrentRegion(game)
+	local current = game.isInCurrentRegion
+	if IsSecret(current) then return false end
+	if current ~= nil then return current == true end
+	-- Older data may expose only the region ID, or neither field.
+	local region = game.regionID
+	if IsSecret(region) then return false end
+	if region == nil or not GetCurrentRegion then return true end
+	local localRegion = GetCurrentRegion()
+	return not IsSecret(localRegion) and region == localRegion
+end
+
 local function GetTitleCharacterName(identity, friend)
 	if not IsTitleFriendRow(friend) then return nil end
 	local game = IsReadableTable(friend.gameAccountInfo) and friend.gameAccountInfo or nil
+	if not IsCurrentRegion(game or friend) then return nil end
 	local project = game and game.wowProjectID
 	if IsSecret(project) or (project ~= nil and WOW_PROJECT_ID and project ~= WOW_PROJECT_ID) then return nil end
 	local name = identity:FirstCleanString(game and game.characterName, friend.characterName)
@@ -891,6 +904,54 @@ function AutoRaidAssist:PruneDemotedTargetsForCurrentRaid(reason)
 	return removed
 end
 
+local function RaidUnitGUID(unit)
+	if not UnitGUID then return nil end
+	local ok, guid = pcall(UnitGUID, unit)
+	if ok and not IsSecret(guid) and type(guid) == "string" and guid ~= "" then return guid end
+end
+
+local function ResolveGameAccountKey(assist, identity, game, guid)
+	local name = identity:CleanString(game.characterName)
+	if not name then return nil end
+	if UsesRegionalNames() then
+		-- In Forever the second part is a surname, not a realm.
+		return identity:GetContactKeyFromPlayerName(name)
+	end
+	local realm = identity:CleanString(game.realmName)
+	local character, embeddedRealm = name:match("^([^%-]+)%-(.+)$")
+	if character then
+		if realm and realm:gsub("%s+", ""):lower() ~= embeddedRealm:gsub("%s+", ""):lower() then return nil end
+		return identity:GetContactKeyFromPlayerName(name)
+	end
+	if realm then return identity:GetContactKeyFromPlayerName(name, realm) end
+
+	-- The generic name normalizer assumes our realm for bare names. Battle.net
+	-- can omit the realm for a remote player, so require a matching raid GUID.
+	if not guid or not GetNumGroupMembers then return nil end
+	local count = GetNumGroupMembers()
+	if IsSecret(count) or type(count) ~= "number" then return nil end
+	for index = 1, count do
+		local unit = "raid" .. index
+		if RaidUnitGUID(unit) == guid then
+			local unitName, unitRealm = assist:GetUnitNameParts(unit)
+			if unitName and unitRealm and unitName:lower() == name:lower() then
+				return identity:GetContactKeyFromPlayerName(unitName, unitRealm)
+			end
+			return nil
+		end
+	end
+end
+
+local function MatchesTarget(target, unit)
+	-- A direct character selection authorizes the exact name independently.
+	-- Battle.net records without GUIDs may only supply a fully qualified name.
+	if target == true then return true end
+	if not target then return false end
+	if not next(target) then return true end
+	local guid = RaidUnitGUID(unit)
+	return guid ~= nil and target[guid] == true
+end
+
 function AutoRaidAssist:AddGameAccountKey(gameAccountInfo, keySet)
 	if not IsReadableTable(gameAccountInfo) then return end
 	if not IsWoWGameAccount(gameAccountInfo) then
@@ -908,13 +969,17 @@ function AutoRaidAssist:AddGameAccountKey(gameAccountInfo, keySet)
 		DebugLog("AddGameAccountKey skipped reason=missingIdentity")
 		return
 	end
-	local name = ContactIdentity:CleanString(gameAccountInfo.characterName)
-	local realm = not UsesRegionalNames() and ContactIdentity:CleanString(gameAccountInfo.realmName) or nil
-	local key = ContactIdentity:GetContactKeyFromPlayerName(name, realm)
+	if not IsCurrentRegion(gameAccountInfo) or IsSecret(gameAccountInfo.playerGuid) then return end
+	local guid = ContactIdentity:CleanString(gameAccountInfo.playerGuid)
+	local key = ResolveGameAccountKey(self, ContactIdentity, gameAccountInfo, guid)
 	if key then
 		local lookupKey = ContactIdentity:NormalizeLookupKey(key)
 		if lookupKey then
-			keySet[lookupKey] = true
+			if keySet[lookupKey] ~= true then
+				local guids = keySet[lookupKey] or {}
+				if guid then guids[guid] = true end
+				keySet[lookupKey] = guids
+			end
 			DebugLog(
 				"AddGameAccountKey added key=%s lookup=%s character=%s realm=%s",
 				DebugValue(key),
@@ -965,9 +1030,12 @@ function AutoRaidAssist:AddBNetTargetGameKeys(target, keySet)
 		return battleTag ~= nil and battleTag:lower() == wanted
 	end
 
-	local FriendsList = GetFriendsList()
-	if FriendsList and FriendsList:GetFriendsForBackground() then
-		for _, friend in ipairs(FriendsList:GetFriendsForBackground()) do
+	-- Never merge a previous character from the list cache into live account data.
+	if not (BNGetNumFriends and BFL.GetBNetFriendInfo) then
+		local FriendsList = GetFriendsList()
+		local friends = FriendsList and FriendsList:GetFriendsForBackground()
+		if not IsReadableTable(friends) then return end
+		for _, friend in ipairs(friends) do
 			if Matches(friend) then
 				if not numericTitle and IsReadableTable(friend.gameAccounts) then
 					for _, gameAccountInfo in ipairs(friend.gameAccounts) do
@@ -977,12 +1045,9 @@ function AutoRaidAssist:AddBNetTargetGameKeys(target, keySet)
 				self:AddGameAccountKey(friend.gameAccountInfo, keySet)
 			end
 		end
-	end
-
-	if not (BNGetNumFriends and BFL.GetBNetFriendInfo) then
 		return
 	end
-	local numBNet = BNGetNumFriends() or 0
+	local numBNet = BNGetNumFriends()
 	if IsSecret(numBNet) or type(numBNet) ~= "number" then return end
 	for friendIndex = 1, numBNet do
 		local accountInfo = BFL.GetBNetFriendInfo(friendIndex)
@@ -990,7 +1055,7 @@ function AutoRaidAssist:AddBNetTargetGameKeys(target, keySet)
 			self:AddGameAccountKey(accountInfo.gameAccountInfo, keySet)
 			local numGameAccounts = 0
 			if not numericTitle and C_BattleNet and C_BattleNet.GetFriendNumGameAccounts then
-				numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(friendIndex) or 0
+				numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(friendIndex)
 			end
 			if IsSecret(numGameAccounts) or type(numGameAccounts) ~= "number" then numGameAccounts = 0 end
 			for gameIndex = 1, numGameAccounts do
@@ -1285,7 +1350,7 @@ function AutoRaidAssist:CollectPromotionCandidates(targetKeys, ContactIdentity, 
 		local lookupKey = ContactIdentity:NormalizeLookupKey(unitKey)
 		local notPromotableReason = GetNotPromotableReason(unit, name, rank)
 		if notPromotableReason then
-			if lookupKey and targetKeys[lookupKey] and notPromotableReason == "alreadyAssistant" then
+			if notPromotableReason == "alreadyAssistant" and MatchesTarget(targetKeys[lookupKey], unit) then
 				self:ResetPromotionAttemptCount(lookupKey)
 				self:CancelPromotionRetryTimer(lookupKey)
 			end
@@ -1298,7 +1363,8 @@ function AutoRaidAssist:CollectPromotionCandidates(targetKeys, ContactIdentity, 
 				notPromotableReason
 			)
 		else
-			if lookupKey and targetKeys[lookupKey] and self:IsDemotedLookupKey(lookupKey) then
+			local matches = MatchesTarget(targetKeys[lookupKey], unit)
+			if matches and self:IsDemotedLookupKey(lookupKey) then
 				DebugLog(
 					"CandidateCheck unit=%s name=%s key=%s lookup=%s result=skip reason=manuallyDemoted",
 					unit,
@@ -1306,7 +1372,7 @@ function AutoRaidAssist:CollectPromotionCandidates(targetKeys, ContactIdentity, 
 					DebugValue(unitKey),
 					DebugValue(lookupKey)
 				)
-			elseif lookupKey and targetKeys[lookupKey] and self:GetPromotionAttemptCount(lookupKey, now) >= PROMOTION_MAX_ATTEMPTS then
+			elseif matches and self:GetPromotionAttemptCount(lookupKey, now) >= PROMOTION_MAX_ATTEMPTS then
 				DebugLog(
 					"CandidateCheck unit=%s name=%s key=%s lookup=%s result=skip reason=maxAttempts attempts=%d",
 					unit,
@@ -1315,7 +1381,7 @@ function AutoRaidAssist:CollectPromotionCandidates(targetKeys, ContactIdentity, 
 					DebugValue(lookupKey),
 					self:GetPromotionAttemptCount(lookupKey, now)
 				)
-			elseif lookupKey and targetKeys[lookupKey] and not seen[lookupKey] then
+			elseif matches and not seen[lookupKey] then
 				local lastAttempt = self.lastPromotionAttempt[lookupKey] or 0
 				local cooldownRemaining = PROMOTION_COOLDOWN - (now - lastAttempt)
 				if cooldownRemaining <= 0 then
@@ -1339,7 +1405,7 @@ function AutoRaidAssist:CollectPromotionCandidates(targetKeys, ContactIdentity, 
 					)
 					self:SchedulePromotionRetry(lookupKey, cooldownRemaining + PROMOTION_RETRY_GRACE, "candidate-cooldown")
 				end
-			elseif lookupKey and targetKeys[lookupKey] and seen[lookupKey] then
+			elseif matches and seen[lookupKey] then
 				DebugLog(
 					"CandidateCheck unit=%s name=%s key=%s lookup=%s result=skip reason=alreadyQueuedOrSeen",
 					unit,
@@ -1613,7 +1679,7 @@ function AutoRaidAssist:ProcessPromotionQueue()
 				DebugLog("ProcessPromotionQueue skipped lookup=%s reason=manuallyDemoted", DebugValue(lookupKey))
 			else
 				local unit, promotionName = self:FindPromotableUnitForLookupKey(lookupKey, ContactIdentity)
-				if unit and promotionName then
+				if unit and promotionName and MatchesTarget(targetKeys[lookupKey], unit) then
 					local lastAttempt = self.lastPromotionAttempt[lookupKey] or 0
 					local cooldownRemaining = PROMOTION_COOLDOWN - (now - lastAttempt)
 					if cooldownRemaining <= 0 then

@@ -18,6 +18,8 @@ end
 -- ========================================
 -- COLOR PICKER (Label Left, Button Right - Grid Aligned)
 -- ========================================
+local BindColorSwatch
+
 function Components:CreateColorPicker(parent, labelText, initialColor, callback, opts)
 	opts = opts or {}
 	local holder = BuildFrame("CreateColorPicker.holder", "Frame", nil, parent)
@@ -46,7 +48,6 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 		colorButton = BuildFrame("CreateColorPicker.colorButton", "Button", nil, holder)
 		colorButton:SetSize(COLOR_SWATCH_BUTTON_SIZE, COLOR_SWATCH_BUTTON_SIZE)
 	end
-	colorButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	local resetButton
 	if opts.resetText then
 		resetButton = self:CreateButton(holder, opts.resetText, function() opts.resetCallback(holder) end)
@@ -76,9 +77,24 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 		holder:GetScript("OnSizeChanged")(holder, holder:GetWidth(), holder:GetHeight())
 	end
 
+	BindColorSwatch(holder, colorButton, initialColor, callback, opts, resetButton, AnchorLabel)
+	holder.colorButton = colorButton
+	return holder
+end
+
+-- A group row uses the same picker directly on its button, without a separate label or reset button.
+function BindColorSwatch(holder, colorButton, initialColor, callback, opts, resetButton, anchorLabel)
+	colorButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	local colorBorder = BuildRegion("CreateColorPicker.colorBorder", colorButton, "Texture", nil, "BACKGROUND")
-	colorBorder:SetAllPoints(colorButton)
-	colorBorder:SetColorTexture(0, 0, 0, 0)
+	if holder == colorButton then
+		-- Keep fully transparent backgrounds visible as a target.
+		colorBorder:SetPoint("TOPLEFT", 2, -2)
+		colorBorder:SetPoint("BOTTOMRIGHT", -2, 2)
+		colorBorder:SetColorTexture(1, 1, 1, 0.18)
+	else
+		colorBorder:SetAllPoints(colorButton)
+		colorBorder:SetColorTexture(0, 0, 0, 0)
+	end
 
 	local colorSwatch = BuildRegion("CreateColorPicker.colorSwatch", colorButton, "Texture", nil, "ARTWORK")
 	if opts.actionText then
@@ -90,7 +106,7 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 	end
 
 	local automaticMark
-	if resetButton then
+	if resetButton or opts.automaticText then
 		automaticMark = BuildRegion("CreateColorPicker.automaticMark", colorButton, "Texture", nil, "OVERLAY")
 		automaticMark:SetSize(10, 2)
 		automaticMark:SetPoint("CENTER", colorSwatch, "CENTER")
@@ -108,7 +124,7 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 		BFL_Tooltip:AddLine(opts.tooltipDesc or L.TOOLTIP_GROUP_COLOR_DESC or "Click to change color", 1, 1, 1, true)
 		if holder.currentColor == nil and opts.automaticText then
 			BFL_Tooltip:AddLine(opts.automaticText)
-		elseif opts.resetCallback then
+		elseif opts.resetCallback and (opts.resetTooltip or not opts.automaticText) then
 			BFL_Tooltip:AddLine(opts.resetTooltip or "Right-click to reset", 0.75, 0.75, 0.75, true)
 		end
 		BFL_Tooltip:Show()
@@ -118,25 +134,27 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 	end)
 
 	function holder:SetColor(r, g, b, a)
-		if r == nil and resetButton then
+		if r == nil and automaticMark then
 			holder.currentColor = nil
 			colorSwatch:SetColorTexture(0.12, 0.12, 0.12, 1)
 			automaticMark:Show()
-			resetButton:Disable()
-			if opts.actionText then resetButton:Hide() end
+			if resetButton then
+				resetButton:Disable()
+				if opts.actionText then resetButton:Hide() end
+			end
 		else
 			holder.currentColor = { r = r, g = g, b = b, a = a or 1 }
 			colorSwatch:SetColorTexture(r, g, b, a or 1)
+			if automaticMark then automaticMark:Hide() end
 			if resetButton then
-				automaticMark:Hide()
 				resetButton:Enable()
 				resetButton:Show()
 			end
 		end
-		AnchorLabel()
+		if anchorLabel then anchorLabel() end
 	end
 
-	if not initialColor and resetButton then
+	if not initialColor and automaticMark then
 		holder:SetColor()
 	else
 		holder:SetColor(
@@ -161,7 +179,7 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 			local pickerAlpha = a
 			if opts.opaque then pickerAlpha = nil end
 			if opts.captureCallbacks then
-				local changed, restore = opts.captureCallbacks(r, g, b)
+				local changed, restore = opts.captureCallbacks(r, g, b, a)
 				-- Blizzard can fire the swatch callback while setting the opening color.
 				local opening = true
 				BFL.ShowColorPicker(r, g, b, pickerAlpha, function(...)
@@ -183,10 +201,6 @@ function Components:CreateColorPicker(parent, labelText, initialColor, callback,
 			end)
 		end
 	end)
-
-	holder.colorButton = colorButton
-
-	return holder
 end
 
 -- ========================================
@@ -656,7 +670,17 @@ function Components:CreateListItem(
 		end)
 	end
 
-	-- Arrow Color Button (New)
+	if orderOptions and orderOptions.backgroundPicker then
+		local button = BuildFrame("CreateListItem.backgroundColorButton", "Button", nil, holder)
+		button.BFL_DarkNoButtonChrome = true
+		button:SetSize(28, 28)
+		button:SetPoint("RIGHT", rightOffset, 0)
+		rightOffset = rightOffset - 35
+		BindColorSwatch(button, button, initialColors.background, nil, orderOptions.backgroundPicker)
+		holder.backgroundColorButton = button
+	end
+
+	-- Arrow Color Button
 	if onArrowColor then
 		holder.arrowColorButton = BuildFrame("CreateListItem.holder.arrowColorButton", "Button", nil, holder)
 		holder.arrowColorButton.BFL_DarkNoButtonChrome = true
@@ -888,7 +912,7 @@ function Components:CreateListItem(
 	if orderOptions then
 		holder:DisableDrawLayer("HIGHLIGHT")
 		for _, button in pairs({ dragControl, holder.colorButton, holder.countColorButton,
-			holder.arrowColorButton, holder.renameButton, holder.deleteButton }) do
+			holder.arrowColorButton, holder.backgroundColorButton, holder.renameButton, holder.deleteButton }) do
 			button.BFL_SuppressSettingHover = true
 			button:DisableDrawLayer("HIGHLIGHT")
 		end
@@ -929,14 +953,20 @@ function Components:CreateListItem(
 						and BFL.ApplyIconProfile(icon, profile) == true)
 				end
 			end
-			holder.nameText:SetPoint("LEFT", holder.orderText, "RIGHT", 29, 0)
+			-- Give the name and group type the full space before the four swatches.
+			holder.nameText:SetPoint("LEFT", holder.orderText, "RIGHT", 29, 6)
 			local typeLabel = BuildRegion("CreateListItem.typeLabel", holder, "FontString", nil, "OVERLAY", "BetterFriendlistFontDisableSmall")
-			typeLabel:SetPoint("RIGHT", holder, "RIGHT", -182, 0)
-			typeLabel:SetWidth(90)
-			typeLabel:SetJustifyH("RIGHT")
+			typeLabel:SetPoint("TOPLEFT", holder.nameText, "BOTTOMLEFT", 0, -1)
+			typeLabel:SetPoint("TOPRIGHT", holder.nameText, "BOTTOMRIGHT", 0, -1)
+			typeLabel:SetJustifyH("LEFT")
 			typeLabel:SetWordWrap(false)
 			typeLabel:SetText(orderOptions.typeLabel)
-			holder.nameText:SetPoint("RIGHT", typeLabel, "LEFT", -8, 0)
+			function holder:LayoutGroupOrderBadge(width)
+				local first = self.colorButton or self.backgroundColorButton
+				if width > 0 then self.BFL_NewBadge:SetPoint("RIGHT", first, "LEFT", -3, 0) end
+				self.nameText:SetPoint("RIGHT", first, "LEFT", -8 - width, 6)
+			end
+			holder:LayoutGroupOrderBadge(0)
 		end
 	elseif modernReview then
 		local rightControl = holder.colorButton or holder.renameButton

@@ -89,6 +89,9 @@ Modules\NativeFriendsSearch.lua [AllowLoadGameType mainline]
 Modules\Groups.lua
 Modules\RecentlyAdded.lua
 Modules\FriendsList.lua
+Modules\FriendSelection.lua
+Modules\FriendSelectionActions.lua
+Modules\FriendSelectionMenu.lua
 Modules\ClassIconPacks.lua [AllowLoadGameType mainline]
 Modules\WhoSearches.lua
 Modules\WhoFrame.lua

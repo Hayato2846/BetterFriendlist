@@ -177,13 +177,13 @@ function QuickJoin:ScrollToGroup(guid)
 end
 
 function QuickJoin:UpdateButtonSelection(guid, selected)
-	if self.selectedButtons[guid] then
-		local button = self.selectedButtons[guid]
-		if button.Selected then
-			button.Selected:SetShown(selected)
-		end
-		-- Don't manipulate Highlight here - it's controlled by OnEnter/OnLeave
+	local button = self.selectedButtons[guid]
+	if not button then return end
+	if button.guid ~= guid or not button.entry or BFL:IsSecret(button.entry.guid) or button.entry.guid ~= guid then
+		self.selectedButtons[guid] = nil
+		return
 	end
+	if button.Selected then button.Selected:SetShown(selected) end
 end
 
 function QuickJoin:UpdateJoinButtonState()

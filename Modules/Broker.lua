@@ -876,6 +876,10 @@ function Broker:OnPrivacyChanged()
 	if not dataObject then return end
 	InvalidateFriendCountsCache()
 	self:ScheduleBrokerTextUpdate()
+	if viewState.detailTooltip then
+		BFL.BrokerUtils.HideBrokerDetailTooltip(viewState.detailTooltip)
+		viewState.detailTooltip = nil
+	end
 	if BFL.QTip and viewState.tooltip then
 		BFL.QTip:ReleaseTooltip(viewState.tooltip)
 		viewState.tooltip = nil

@@ -20,8 +20,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	local RenderBasicQTipTooltip
 	local tagCellProvider
 
-	local function GetDisplayLocation(friend)
-		return BFL.GetWoWAccountLocation(friend.gameAccountInfo or friend, friend.realmName)
+	local function GetDisplayLocation(friend, forSort)
+		return BFL.GetWoWAccountLocation(friend.gameAccountInfo or friend, friend.realmName, forSort)
 	end
 
 	local function IsWoWRosterFilter(id)
@@ -357,7 +357,10 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 							and ("bnet_" .. accountInfo.battleTag)
 						or ("bnet_" .. tostring(accountInfo.bnetAccountID))
 					local gameInfo = accountInfo.gameAccountInfo
-					local name = not private and BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag)
+					local privacy = BFL.StreamerMode
+					local name = not private and (privacy and privacy.GetDisplayAccountName
+						and privacy:GetDisplayAccountName(accountInfo.accountName, accountInfo.battleTag, accountInfo.friendLevel)
+						or BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag))
 					table.insert(friends, {
 						id = friendUID,
 						type = "bnet",
@@ -567,6 +570,10 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local name = "Unknown"
 		local battletag = friend.battleTag
 		if BFL:IsSecret(battletag) then battletag = nil end
+		local privacy = BFL.StreamerMode
+		if privacy and privacy.IsBattleTagMasked and privacy:IsBattleTagMasked() then
+			battletag = privacy:MaskAccountName(battletag)
+		end
 		battletag = battletag or ""
 		local note = friend.note or ""
 		if BFL:IsSecret(note) then note = "" end
@@ -590,7 +597,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				if BFL:IsSecret(alias) or type(alias) ~= "string" or alias == "" then alias = nil end
 				local titleAccountName = BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
 					and BFL.GetTitleFriendAccountName(friend)
-				name = titleAccountName or alias or BFL:GetSafeAccountName(friend.accountName, friend.battleTag)
+				name = titleAccountName or alias
+					or (privacy and privacy.GetDisplayAccountName and privacy:GetDisplayAccountName(friend.accountName, friend.battleTag, friend.friendLevel))
+					or BFL:GetSafeAccountName(friend.accountName, friend.battleTag)
 				if not titleAccountName and characterName ~= "" and BFL.IsTitleFriend(friend) then
 					format = BFL.GetTitleFriendNameFormat(format, characterName, alias, nickname, battletag)
 				end
@@ -704,7 +713,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			result = ReplaceTokenCaseInsensitive(result, "character", decoratedChar)
 		end
 
-		result = ReplaceTokenCaseInsensitive(result, "realm", realmName)
+		local explicitRuleset = locationKind == "ruleset" and HasTokenCaseInsensitive(format, "ruleset")
+		result = ReplaceTokenCaseInsensitive(result, "realm", explicitRuleset and "" or realmName)
 		result = ReplaceTokenCaseInsensitive(result, "ruleset", locationKind == "ruleset" and realmName or "")
 		-- Phase 22b: Unified tokens - info tokens in name format
 		result = ReplaceTokenCaseInsensitive(result, "level", friend.level and tostring(friend.level) or "")
@@ -717,6 +727,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		-- 3. Cleanup
 		result = result:gsub("%(%)", "")
 		result = result:gsub("%[%]", "")
+		if explicitRuleset then
+			result = result:gsub(",%s*,", ","):gsub("^%s*,%s*", ""):gsub("%s*,%s*$", "")
+		end
 		result = result:match("^%s*(.-)%s*$")
 
 		-- 4. Fallback
@@ -1317,7 +1330,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 								bnetAccountID = accountInfo.bnetAccountID,
 								battleTag = accountInfo.battleTag,
 								type = "bnet",
-								accountName = BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag),
+								accountName = accountInfo.accountName,
 								titleCustomName = GetTitleFriendCustomName(accountInfo),
 								isAFK = accountInfo.isAFK or (gameInfo.isAFK or gameInfo.isGameAFK),
 								isDND = accountInfo.isDND or (gameInfo.isDND or gameInfo.isGameBusy),
@@ -1555,8 +1568,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 							return classA < classB
 						end
 					elseif mode == "realm" then
-						local realmA = GetDisplayLocation(a)
-						local realmB = GetDisplayLocation(b)
+						local realmA = GetDisplayLocation(a, true)
+						local realmB = GetDisplayLocation(b, true)
 						if realmA ~= realmB then
 							return realmA < realmB
 						end
@@ -2022,7 +2035,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		if private then
 			displayName = GetFriendDisplayName(data)
 		else
+			local privacy = BFL.StreamerMode
 			displayName = data.characterName and data.characterName ~= "" and data.characterName
+				or (privacy and privacy.GetDisplayAccountName and privacy:GetDisplayAccountName(data.accountName, data.battleTag, data.friendLevel))
 				or BFL:GetSafeAccountName(data.accountName, data.battleTag)
 				or "Unknown"
 		end

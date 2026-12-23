@@ -127,6 +127,13 @@
 		</HighlightTexture>
 	</Button>
 	
+	<Frame name="BFLSelfRowTemplate" virtual="true" enableMouse="false">
+		<KeyValues>
+			<KeyValue key="bflSelfContainer" value="true" type="boolean"/>
+			<KeyValue key="BFL_DarkManagedSubtree" value="true" type="boolean"/>
+		</KeyValues>
+	</Frame>
+
 	<!-- Simple Divider Line -->
 	<Frame name="BetterFriendsDividerTemplate" virtual="true">
 		<Size x="375" y="8"/>

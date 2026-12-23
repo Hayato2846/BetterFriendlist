@@ -28,10 +28,15 @@ Run applicable checks directly. Reuse successful results only for the same relev
 | Code that can add warning signatures | `tools/BFL-PreCommitDelta.ps1`; baseline updates only when intentional |
 | User-facing locale keys/values | Localization check above, in addition to runtime checks |
 | Visual layout/themes/fonts/scrolling | Visual reference: before/after simulator captures and image review |
-| Implemented runtime features/fixes for QA | Fresh `CleanCopy`; deployment reference defines clients/exceptions |
-| PR readiness, explicit QA, release-near, broad/risky or substantial runtime handoff | `tools/BFL-ReadyForQA.ps1`; `-DeployClient retail`/`all` only when needed |
+| Implemented runtime features/fixes for QA | Fresh `CleanCopy` to the confirmed in-game client |
+| PR readiness, explicit QA, release-near, broad/risky or substantial runtime handoff | `tools/BFL-ReadyForQA.ps1`; set `-DeployClient` only for a confirmed target |
 
 Use `tools/BFL-ReviewCheck.ps1` for focused diagnostics when full QA is unwarranted. Keep `.pkgmeta` excluding internal files (`.agents`, docs, tools, logs, backups, workspace metadata). Report blocked checks/deploys with exact command/reason; distinguish static/simulator evidence from live in-game, taint and controller results.
+
+### In-game QA deployment
+
+- The maintainer tests in the installed WoW client. If the current request lacks a clear deployment target, ask which installed WoW client or clients to use before preparing a QA build or deployment. An explicitly named deployment target in the current request is sufficient. Verify each selected installation and its actual `Interface/AddOns` destination. If a target is missing, invalid, or in use for a conflicting test, ask the maintainer which valid client to use.
+- Deploy the validated `CleanCopy` to the confirmed client's actual `Interface/AddOns` installation and verify the installed payload. Use `all` only when the maintainer requests it. This rule takes precedence over default clients in deployment examples or skills. A separate QA directory, staging-only copy, or ZIP-only QA handoff requires an explicit request.
 
 ## Releases
 

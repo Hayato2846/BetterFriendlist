@@ -123,6 +123,7 @@ local defaults = {
 	groupHeaderAlign = "LEFT", -- Alignment of group header text: "LEFT", "CENTER", "RIGHT" (default: LEFT)
 	showGroupArrow = true, -- Show the collapse/expand arrow on group headers (default: ON)
 	groupArrowAlign = "LEFT", -- Alignment of group header arrow: "LEFT", "CENTER", "RIGHT" (default: LEFT)
+	showSelfInFriendsList = false,
 	showFactionIcons = false, -- Show faction icons next to character names (default: OFF)
 	showRealmName = false, -- Show realm name for cross-realm friends (default: OFF)
 	showTitleFriendAccountName = false,
@@ -1443,9 +1444,9 @@ function DB:ToggleFriendInGroup(friendUID, groupId, expectedKey)
 end
 
 -- Remove friend from group
-function DB:RemoveFriendFromGroup(friendUID, groupId, storedKey)
+function DB:RemoveFriendFromGroup(friendUID, groupId, storedKey, expectedKey)
 	local key = friendUID
-	if not storedKey then key = GetGroupMutationKey(friendUID, true) end
+	if not storedKey then key = GetGroupMutationKey(friendUID, true, expectedKey) end
 	local groups = BetterFriendlistDB.friendGroups[key]
 	if not groups then
 		return false

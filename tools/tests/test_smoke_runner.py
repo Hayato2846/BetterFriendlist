@@ -57,6 +57,48 @@ class SmokeRunnerTests(unittest.TestCase):
         report = json.loads(self.report.read_text(encoding="utf-8"))
         self.assertEqual([test["status"] for test in report["results"]], ["PASS", "PASS"])
 
+    def test_ptr_mode_selects_retail_tests_and_both_invite_references(self):
+        self.add_test("BFL-TestLiveSmoke.lua", "", ["{repo}", "{live}", "{forever}"])
+        self.add_test("BFL-RulesetInviteUISmoke.lua", "", ["{repo}", "{forever}"])
+        result = self.run_check("--mode", "PTR", "--list")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BFL-TestLiveSmoke.lua: {repo} {ptr2} {forever}", result.stdout)
+        self.assertIn("BFL-RulesetInviteUISmoke.lua: {repo} {forever} {forever-ptr} {ptr2}", result.stdout)
+        self.assertNotIn("BFL-FirstSmoke.lua", result.stdout)
+        full = self.run_check("--mode", "Full", "--list")
+        self.assertEqual(full.returncode, 0, full.stdout + full.stderr)
+        self.assertIn("BFL-TestLiveSmoke.lua: {repo} {live} {forever}", full.stdout)
+        self.assertNotIn("{ptr2}", full.stdout)
+
+    def test_ptr_mode_requires_ptr_source_instead_of_live(self):
+        self.add_test("BFL-TestLiveSmoke.lua", "", ["{repo}", "{live}"])
+        result = self.run_check("--mode", "PTR", "--reference-root", str(self.repo))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Missing ptr2 WoW source", result.stderr)
+
+    def test_ptr_mode_includes_copy_allies_and_ruleset_displays(self):
+        self.add_test("BFL-CopyDialogSmoke.lua", "")
+        self.add_test("BFL-TableModernSmoke.lua", "")
+        self.add_test("BFL-PTRForeverSmoke.lua", "", ["{repo}"])
+        self.add_test("BFL-RulesetLocationSmoke.lua", "", ["{repo}", "{forever}"])
+        self.add_test("BFL-ForeverLocationDisplaySmoke.lua", "", ["{repo}", "{live}", "{forever}"])
+        result = self.run_check("--mode", "PTR", "--list")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BFL-CopyDialogSmoke.lua:", result.stdout)
+        self.assertIn("BFL-TableModernSmoke.lua:", result.stdout)
+        self.assertIn("BFL-PTRForeverSmoke.lua: {repo} {ptr2}", result.stdout)
+        self.assertIn("BFL-RulesetLocationSmoke.lua: {repo} {forever-ptr}", result.stdout)
+        self.assertIn("BFL-ForeverLocationDisplaySmoke.lua: {repo} {ptr2} {forever-ptr}", result.stdout)
+
+    def test_ptr_mode_reports_unrelated_tests_as_excluded(self):
+        self.add_test("BFL-NameMaskingSmoke.lua", "")
+        self.add_test("BFL-SocialRestrictionSmoke.lua", "")
+        result = self.run_check("--mode", "PTR")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(self.report.read_text(encoding="utf-8"))
+        self.assertEqual(report["excluded"], ["BFL-FirstSmoke.lua", "BFL-SecondSmoke.lua"])
+        self.assertEqual([test["status"] for test in report["results"]], ["PASS", "PASS"])
+
     def test_error_overrides_success_text_and_remaining_tests_still_run(self):
         (self.tools / "BFL-FirstSmoke.lua").write_text(
             'io.write("[OK] misleading success\\n"); error("deliberate failure")', encoding="utf-8")

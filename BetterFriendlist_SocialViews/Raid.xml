@@ -173,9 +173,7 @@
 				end
 			</OnDragStart>
 			<OnDragStop>
-				if not InCombatLockdown() then
 				BetterRaidMemberButton_OnDragStop(self);
-				end
 			</OnDragStop>
 		</Scripts>
 		<HighlightTexture parentKey="Highlight" alphaMode="ADD"

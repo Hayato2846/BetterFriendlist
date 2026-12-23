@@ -824,12 +824,13 @@ function ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, re
 	if not rootDescription or not rootDescription.CreateButton or not self:IsEnabled() or not contactKey then
 		return false
 	end
-	self:UpsertContact("context-menu", { key = contactKey, displayName = displayName })
-
+	-- The friend menu already recorded the contact. Its dialog label can be masked.
 	local L = BFL.L or {}
 	local contact = self:GetContact(contactKey, false)
 	rootDescription:CreateButton(L.CONTACT_MEMORY_EDIT_NOTE or "Edit Private Note", function()
-		self:ShowNoteDialog(contactKey, displayName, refreshCallback)
+		local label = displayName
+		if type(label) == "function" then label = label() or L.UNKNOWN end
+		self:ShowNoteDialog(contactKey, label, refreshCallback)
 	end)
 
 	if contact and contact.privateNote then

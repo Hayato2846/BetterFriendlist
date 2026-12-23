@@ -27,7 +27,7 @@ return function(roots)
 		for _, family in pairs(families) do for _, name in ipairs(family) do
 			if not loaded[name] then
 				local file = name .. (name == "CreatureInfo" and "Documentation.lua" or "APIDocumentation.lua")
-				assert(loadfile(root .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated/" .. file, "t", env))()
+				assert(loadfile(root .. "/Blizzard_APIDocumentationGenerated/" .. file, "t", env))()
 				loaded[name] = true
 			end
 		end end
@@ -48,6 +48,9 @@ return function(roots)
 		if kind == "bool" then return type(value) == "boolean" end
 		if kind == "luaFunction" or kind == "LuaFunctionReference" then return type(value) == "function" end
 		if kind == "ScriptTypeName" then return scripts[value] == true end
+		if kind == "FileAsset" or kind == "FontAsset" then return type(value) == "string" or Number(value) end
+		if kind == "uiFontHeight" then return Number(value) and value > 0 end
+		if kind == "TBFFlags" then return type(value) == "string" end
 		if kind == "TextureAsset" then return type(value) == "string" or Number(value) or type(value) == "table" and value.kind == "Texture" end
 		if kind == "SimpleFont" then return type(value) == "string" end
 		if kind == "SimpleFrame" then return Frame(value) end

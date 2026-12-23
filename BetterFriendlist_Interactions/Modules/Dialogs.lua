@@ -23,6 +23,7 @@ local INPUT_DIALOGS = {
 	BFL_FRIEND_TAG_EDITOR_CREATE_SECTION = true,
 	BFL_FRIEND_TAG_EDITOR_CREATE_CUSTOM = true,
 	BFL_FRIEND_TAGS_CREATE_CUSTOM_TAG = true,
+	BFL_FRIEND_TAGS_CREATE_SELECTION = true,
 	BFL_GAMEPAD_FRIEND_NOTE = true,
 	BFL_SET_TITLE_FRIEND_NOTE = true,
 	BFL_COPY_TEXT = true,
@@ -300,11 +301,22 @@ function Dialogs:ShowCopy(value, title, width)
 			editBox:SetNumeric(false)
 			editBox:SetMaxLetters(0)
 			editBox:SetText(data.value)
+			-- Both the private dialog and Blizzard's popup can be reused for input.
+			if editBox.SetReadOnly and not (editBox.IsReadOnly and editBox:IsReadOnly()) then
+				editBox:SetReadOnly(true)
+				data.restoreEditable = true
+			end
 			editBox:SetFocus()
 			editBox:HighlightText()
 		end,
-		OnHide = function(_, data)
-			if data then data.value = nil end
+		OnHide = function(dialog, data)
+			if not data then return end
+			if data.restoreEditable then
+				local editBox = dialog.EditBox or dialog.editBox
+				editBox:SetReadOnly(false)
+				data.restoreEditable = nil
+			end
+			data.value = nil
 		end,
 		EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
 		EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
@@ -427,13 +439,13 @@ end
 local function CreateGroupFromDialog(editBox, friendUID)
 	local groups = BFL:GetModule("Groups")
 	local friends = BFL:GetModule("FriendsList")
-	local expectedGroupKey
+	local expectedGroupKey, selection
 	if type(friendUID) == "table" then
-		expectedGroupKey = friendUID.groupKey
-		friendUID = friendUID.uid
+		expectedGroupKey, selection, friendUID = friendUID.groupKey, friendUID.selection, friendUID.uid
 	end
 	local name = editBox:GetText()
 	if groups and friends and groups:ValidateGroupName(name) then
+		if selection then return friends:CommitSelectionGroup(name, selection) end
 		return friends:CreateGroup(name, friendUID, expectedGroupKey)
 	end
 end

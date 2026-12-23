@@ -32,12 +32,17 @@ Flags.definitions = {
 	["rows.classIcons"] = { route="rows", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles, readKey="table.classIcons" },
 	["table.wrap"] = { route="table", key="TABLE_TEXT_DISPLAY", revision="3.2.0", column="wrap" },
 	["table.showHeader"] = { route="table", key="TABLE_SHOW_COLUMN_HEADER", revision="3.3.0" },
+	["table.font"] = { route="table", key="TABLE_COLUMN_FONT", revision="3.3.0", column="font" },
+	["table.fontSize"] = { route="table", key="TABLE_COLUMN_FONT_SIZE", revision="3.3.0", column="font" },
+	["table.fontFlags"] = { route="table", key="SETTINGS_FONT_FLAGS", revision="3.3.0", column="font" },
+	["table.fontColor"] = { route="table", key="SETTINGS_FONT_COLOR", revision="3.3.0", column="font" },
 	["table.alignment"] = { route="table", key="TABLE_COLUMN_ALIGNMENT", revision="3.2.0" },
 	["table.tagsWrap"] = { route="table", key="TABLE_TAG_LAYOUT", revision="3.2.0", column="tags" },
 	["table.title"] = { route="table", key="TABLE_HEADING", revision="3.2.0", column="custom" },
 	["table.format"] = { route="table", key="TABLE_FORMAT", revision="3.2.0", column="custom" },
 	["table.sortfield"] = { route="table", key="TABLE_SORT_FIELD", revision="3.2.0", column="custom" },
 	friendFormatColors = { route="rows", key="SETTINGS_FORMAT_FIELD_COLOR", revision="3.1.9", customFormat=true },
+	showSelfInFriendsList = { route="rows", key="SETTINGS_SHOW_SELF", revision="3.3.0" },
 	showTitleFriendAccountName = { route="rows", key="SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME", revision="3.2.6", forever=true },
 	useLegacyFriendTooltip = { route="rows", key="SETTINGS_LEGACY_FRIEND_TOOLTIP", revision="3.2.0", available=function()
 		return BFL.CanUseModernFriendTooltip and BFL:CanUseModernFriendTooltip()
@@ -58,7 +63,7 @@ Flags.definitions = {
 }
 local REVISION = "3.1.2"
 
-function Flags:IsAvailable(definition, review)
+function Flags:IsAvailable(definition, review, navigation)
 	if definition.mainline and not BFL.IsMainline then return false end
 	if definition.forever and not BFL.IsForever then return false end
 	if definition.available and not definition.available() then return false end
@@ -67,11 +72,15 @@ function Flags:IsAvailable(definition, review)
 		if not (ui and ui:IsTableActive()) then return false end
 		if definition.column then
 			local tableView = BFL:GetModule("TableView")
-			if not tableView then return false end
+			if not tableView or (tableView.HasView and not tableView:HasView(tableView.editorView)) then return false end
 			local column = tableView:EditorColumn()
 			if definition.column == "custom" and column.format == nil then return false end
 			if definition.column == "wrap" and (column.id == "tags" or not tableView:CanWrap(column)) then return false end
 			if definition.column == "tags" and column.id ~= "tags" then return false end
+			if definition.column == "font" then
+				if not tableView.CanStyleColumn then return false end
+				if not navigation and not tableView:CanStyleColumn(column) then return false end
+			end
 		end
 	end
 	if definition.customFormat then
@@ -97,7 +106,7 @@ end
 
 function Flags:RouteUnread(route, review)
 	for id, definition in pairs(self.definitions) do
-		if definition.route == route and self:IsAvailable(definition, review) and self:IsUnread(id) then return true end
+		if definition.route == route and self:IsAvailable(definition, review, true) and self:IsUnread(id) then return true end
 	end
 	return false
 end
@@ -181,6 +190,11 @@ function Flags:RefreshRow(row)
 	local unread = false
 	for _, id in pairs(row.BFL_NewSettingIDs or {}) do
 		unread = unread or self:IsUnread(id)
+	end
+	if row.LayoutGroupOrderBadge then
+		-- All groups share one option. Keep every swatch clickable, but show NEW only once.
+		row:LayoutGroupOrderBadge(self:SetBadge(row, unread and row.orderIndex == 1))
+		return
 	end
 	self:SetBadge(row, unread)
 	-- Reserve one common form column on pages with new options. Controls stay

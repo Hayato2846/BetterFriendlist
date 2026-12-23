@@ -16,7 +16,7 @@ GetServerTime = function() return 10000 end
 SecondsToTime = function(value) return tostring(value) end
 FRIENDS_LIST_ONLINE, FRIENDS_LIST_OFFLINE, AFK, DND = "Online", "Offline", "Away", "Busy"
 SlashCmdList = {}
-local BFL = { L = {} }
+local BFL = { L = {}, HasRecentAllies = true }
 function BFL:IsSecret(value) return value == secret end
 function BFL:RegisterModule(name, module) modules[name] = module; return module end
 function BFL:GetModule(name) return modules[name] end
@@ -50,6 +50,39 @@ do
 	account.classID, account.areaName = 8, "Dornogal"
 	Check(model:Context("friends", contact, nil, modules.FriendsList).zone == "Dornogal",
 		"returning to regular Retail restores the location label")
+end
+do
+	local before = saved.tableLayouts
+	local fontLayout = { columns = {
+		{ id = "note", font = "Unavailable media", fontSize = 99, fontFlags = "NONE",
+			fontColor = { r = 1.5, g = 0.3, b = -0.5, a = 0 } },
+		{ id = "name", font = "", fontSize = 0 / 0, fontFlags = secret, fontColor = { r = 1, g = 1, b = 1, a = math.huge } },
+		{ id = "status", font = "Unused", fontSize = 24 },
+	} }
+	model:SaveLayout("friends", fontLayout)
+	model:SaveLayout("recent_allies", { columns = { { id = "note", fontSize = 9 } } })
+	local note = model:FindReadColumn("friends", "note")
+	Check(note.font == "Unavailable media" and note.fontSize == 24 and note.fontFlags == "NONE",
+		"normalization retains unknown media and explicit None, and bounds the size")
+	Check(note.fontColor.r == 1 and note.fontColor.b == 0 and note.fontColor.a == 0,
+		"normalization bounds color channels and preserves transparent alpha")
+	local name = model:FindReadColumn("friends", "name")
+	Check(not name.font and not name.fontSize and not name.fontFlags and not name.fontColor, "malformed overrides inherit safely")
+	Check(not model:FindReadColumn("friends", "status").fontSize, "icon-only columns discard text overrides")
+	model:SaveNamedView("friends", "Typography")
+	model.editorView, model.editorID = "recent_allies", "note"
+	local otherDraft = model:Draft()
+	otherDraft.fontSize = 14
+	model:ResetColumnWidths("friends")
+	model:SetVisible("friends", "note", false)
+	model:MoveColumn("friends", "note", "name", true)
+	Check(model:FindReadColumn("friends", "note").fontSize == 24, "header operations preserve font settings")
+	Check(model:LoadNamedView("friends", "Typography") and model:FindReadColumn("friends", "note").fontFlags == "NONE",
+		"named layouts retain independent font settings")
+	Check(model:Draft() == otherDraft and otherDraft.fontSize == 14 and model:FindReadColumn("recent_allies", "note").fontSize == 9,
+		"loading a friends layout preserves the other view and its pending changes")
+	model.editorView, model.editorID = "friends", nil
+	saved.tableLayouts = before
 end
 local friends, recent = model:GetLayout("friends"), model:GetLayout("recent_allies")
 Check(#friends.columns == 15 and #recent.columns == 12, "context-specific catalogs include optional friend-only favorites and account details")

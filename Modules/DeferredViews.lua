@@ -15,36 +15,38 @@ else
 	BFL.HasRAF = BFL.IsRetail and C_RecruitAFriend ~= nil
 end
 
-function BFL:LoadSocialView(key)
+function BFL:LoadSocialView(key, notify)
 	if not socialViews[key] then return false end
 	if not self.IsMainline and key ~= "RaidFrame" then return false end
-	local loaded, reason = self:LoadOnDemandAddOn("BetterFriendlist_SocialViews")
+	local loaded, reason = self:LoadOnDemandAddOn("BetterFriendlist_SocialViews", notify)
 	if not loaded then return false, reason end
 	if not self.SocialViewsReady[key] then return false, "DEFERRED_VIEW_INCOMPLETE" end
 	return true
 end
 
-function BFL:LoadDeferredViews()
-	local loaded, reason = self:LoadOnDemandAddOn(addon)
+function BFL:LoadDeferredViews(notify)
+	local loaded, reason = self:LoadOnDemandAddOn(addon, notify)
 	if not loaded then return false, reason end
 	if not self.DeferredViewsReady then return false, "DEFERRED_VIEWS_INCOMPLETE" end
 	return true
 end
 
-function BFL:LoadDirectoryViews()
+function BFL:LoadDirectoryViews(notify)
 	if self.DirectoryViewsReady then return true end
-	local loaded, reason = self:LoadDeferredViews()
+	local loaded, reason = self:LoadDeferredViews(notify)
 	if not loaded then return false, reason end
-	loaded, reason = self:LoadOnDemandAddOn(directoryAddon)
+	loaded, reason = self:LoadOnDemandAddOn(directoryAddon, notify)
 	if not loaded then return false, reason end
 	if not self.DirectoryViewsReady then return false, "DIRECTORY_VIEWS_INCOMPLETE" end
 	return true
 end
 
-function BFL:LoadTableView()
+function BFL:LoadTableView(notify)
 	if not (self.IsMainline and self.HasModernScrollBox) then return end
 	if not self.TableViewReady then
-		if not self:LoadOnDemandAddOn(tableAddon) or not self.TableViewReady then return end
+		local loaded, reason = self:LoadOnDemandAddOn(tableAddon, notify)
+		if not loaded then return nil, reason end
+		if not self.TableViewReady then return nil, "TABLE_VIEW_INCOMPLETE" end
 	end
 	return self:GetModule("TableView")
 end
@@ -63,9 +65,9 @@ local function AttachFriendsWindowIntegrations(self, frame)
 end
 
 local function CreateFriendsWindow(self)
-	if not self:LoadDeferredViews() then return end
+	if not self:LoadDeferredViews(true) then return end
 	local friendsUI = self:GetModule("FriendsUI")
-	if friendsUI:IsTableActive() then self:LoadTableView() end
+	if friendsUI:IsTableActive() then self:LoadTableView(true) end
 	local frame = CreateFrame("Frame", "BetterFriendsFrame", UIParent, "BFLFriendsWindowTemplate")
 	self.MainFrame = frame
 	if not friendsUI:IsModernActive() then
@@ -122,11 +124,11 @@ end
 
 local function LoadViewCompanion(self, key)
 	if socialViews[key] then
-		return self:LoadSocialView(key)
+		return self:LoadSocialView(key, true)
 	elseif key == "GuildFrame" then
-		return self:LoadDirectoryViews()
+		return self:LoadDirectoryViews(true)
 	end
-	return self:LoadDeferredViews()
+	return self:LoadDeferredViews(true)
 end
 
 function BFL:EnsureDeferredView(owner, key)
@@ -140,7 +142,8 @@ function BFL:EnsureDeferredView(owner, key)
 		owner.BFL_RetryRaidViewAfterCombat = true
 		return
 	end
-	if not LoadViewCompanion(self, key) then return end
+	local loaded, reason = LoadViewCompanion(self, key)
+	if not loaded then return nil, reason end
 	local view = CreateFrame("Frame", nil, owner, "BFLDeferred" .. key .. "Template")
 	if key == "RaidFrame" then
 		local raid = self:GetModule("RaidFrame")

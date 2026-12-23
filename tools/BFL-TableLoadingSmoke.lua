@@ -39,8 +39,11 @@ for child, base in pairs({ BFLTableFriendRowTemplate = "BFLModernFriendCardTempl
 end
 -- Check actual Mainline startup providers in both source trees, including the
 -- Settings controls and native hyperlink layer reached indirectly by Table.
+local resolveAddOns = assert(loadfile(repo .. "/tools/BFL-SmokeAddOns.lua"))
+local roots = {}
 for index = 2, #arg do
-	local source = arg[index] .. "/Interface/AddOns/"
+	roots[#roots + 1] = resolveAddOns(arg[index])
+	local source = roots[#roots] .. "/"
 	local providers = {
 		{ "Blizzard_SharedXML", "Blizzard_SharedXML.toc", "Backdrop.xml", "BackdropTemplate" },
 		{ "Blizzard_SharedXML", "Blizzard_SharedXML.toc", "Shared/Scroll/MinimalScrollBar.xml", "MinimalScrollBar" },
@@ -57,7 +60,14 @@ for index = 2, #arg do
 		if file then file:close() else tocPath = source .. provider[1] .. "/" .. provider[1] .. ".toc" end
 		local manifest = Read(tocPath)
 		Check(not manifest:match("##%s*LoadOnDemand:%s*1"), provider[1] .. " is available at startup")
-		local xml = Read(source .. provider[1] .. "/" .. provider[3])
+		local xmlPath = provider[3]
+		if provider[4] == "SettingsCheckboxTemplate" then
+			-- 12.2 splits the checkbox into a separate XML file.
+			local files = manifest:gsub("\\", "/")
+			if files:find("Parts/Checkbox.xml", 1, true) then xmlPath = "Parts/Checkbox.xml" end
+			Check(files:find(xmlPath, 1, true), "Settings checkbox XML is loaded by " .. tocPath)
+		end
+		local xml = Read(source .. provider[1] .. "/" .. xmlPath)
 		Check(xml:find('name="' .. provider[4] .. '"', 1, true), provider[4] .. " is defined in " .. arg[index])
 	end
 	local menuUtil = "MenuUtil"
@@ -114,10 +124,18 @@ function Node:GetHeight() return self.height end
 function Node:GetSize() return self.width, self.height end
 function Node:GetFrameLevel() return self.frameLevel or 5 end
 function Node:SetFrameLevel(level) self.frameLevel = level end
-function Node:GetFont() return "TestFont", 12, "" end
+function Node:GetFont() return self.fontPath or "TestFont", self.fontSize or 12, self.fontFlags or "" end
+function Node:SetFontObject()
+	self.fontPath, self.fontSize, self.fontFlags = nil, nil, nil
+end
+function Node:SetFont(path, size, flags)
+	self.fontPath, self.fontSize, self.fontFlags = path, size, flags
+	return true
+end
 function Node:GetJustifyH() return self.justifyH or "CENTER" end
 function Node:GetStringHeight()
-	return self.wordWrap and math.max(1, math.ceil(#(self.text or "") * 6 / math.max(1, self.width))) * 12 or 12
+	local _, size = self:GetFont()
+	return self.wordWrap and math.max(1, math.ceil(#(self.text or "") * size / 2 / math.max(1, self.width))) * size or size
 end
 function Node:GetEffectiveScale() return 1 end
 function Node:GetLeft() return 0 end
@@ -258,10 +276,39 @@ end
 function components:CreateButton(parent) return New(parent, "Button") end
 function components:CreateHeader(parent) return New(parent) end
 function components:CreateLabel(parent) return New(parent) end
+function components:CreateColorPicker(parent, _, color, _, options)
+	local row = New(parent)
+	row.currentColor, row.options = color, options
+	function row:SetColor(r, g, b, a)
+		self.currentColor = r and { r = r, g = g, b = b, a = a } or nil
+	end
+	return row
+end
+modules.Settings = { internals = { CreateFontFlagsDropdown = function(parent, db, key, refresh)
+	local row = New(parent)
+	function row:RefreshFontFlagSelection() self.flags = db:Get(key) end
+	function row:ChooseFlags(flags) db:Set(key, flags); refresh() end
+	return row
+end } }
+env.STANDARD_TEXT_FONT = "TestFont"
+BFL.FontManager = {
+	ApplyFont = function(_, text, path, size, flags) text:SetFont(path, size, flags) end,
+	RefreshWindowFonts = function() end,
+	GetFontNames = function() return { "Other Font" } end,
+	ResolveFontPath = function(_, name, fallback) return name == "Other Font" and "Other.ttf" or fallback end,
+	NormalizeFontFlags = function(_, flags) return flags == "OUTLINE" and flags or "" end,
+}
 BFL.SettingsComponents = components
-local roots = {}; for index = 2, #arg do roots[#roots + 1] = arg[index] end
 assert(#roots == 2, "Table API validation requires Retail and Forever source roots")
 local contracts = assert(loadfile(repo .. "/tools/BFL-TableWidgetContracts.lua"))()(roots)
+do
+	local texture = { kind = "Texture" }
+	contracts:Validate(texture, "SetTexture", 134400)
+	contracts:Validate(texture, "SetTexture", "Interface/Icons/INV_Misc_QuestionMark")
+	contracts:Validate(texture, "SetTexture", nil)
+	Check(not pcall(contracts.Validate, contracts, texture, "SetTexture", texture), "A texture widget is not a file asset")
+	Check(not pcall(contracts.Validate, contracts, texture, "SetTexture", false), "A boolean is not a file asset")
+end
 local contractErrors = {}
 for name, method in pairs(Node) do
 	if type(method) == "function" then Node[name] = function(widget, ...)
@@ -502,6 +549,16 @@ for _, view in ipairs({ "friends", "recent_allies" }) do
 		row.travelPassButton, modules.FriendsUI.GetFriendCardGroupState = nil, nil
 		friends.scrollBox = scrollBox
 
+		local ownRow = New(nil, "Button")
+		ownRow.bflSelfRow = true
+		local ownData = { friend = { type = "bnet", bflSelf = true, connected = true, characterName = "Liora",
+			areaName = "Stormwind", className = "Mage", level = 42 } }
+		model:UpdateFriendRow(friends, ownRow, ownData)
+		Check(ownRow.tableContext.character == "Liora" and ownRow.tableContext.zone == "Stormwind"
+			and ownRow.tableContext.level ~= "", "Self paints the character, zone and level through normal Table cells")
+		Check(linkCalls == 3 and not ownRow.friendData and not ownRow.bflFriendAction and not ownRow.tableHoverWatcher,
+			"Self skips native menus, action binding and cell tooltips")
+
 		host.reopening = true
 		model:LayoutHost(host)
 		local stablePasses = passes
@@ -631,7 +688,7 @@ BFL.CreateContextMenu = function(owner, generator)
 	}
 	generator(owner, root)
 end
-modules.Settings = { ShowLegacyReview = function() end }
+modules.Settings.ShowLegacyReview = function() end
 modules.LegacySettingsReview = { Navigate = function(_, route) assert(route == "table") end, QueueSample = function() end }
 modules.FriendsUI.GetModernThemeColors = function()
 	return { accent = { 0.3, 0.7, 1 }, disabledText = { 0.5, 0.5, 0.5 }, control = { 0.04, 0.06, 0.1 }, text = { 0.9, 0.9, 0.9, 1 } }, true
@@ -1684,6 +1741,78 @@ do
 	friends.ScheduleStyleRefresh = nil
 	env.BetterFriendsFrame, model.Configure, env.C_Timer.After = priorFrame, configure, after
 	modules.FriendsUI = stubUI
+end
+
+do
+	local previous, view = saved.tableLayouts, "friends"
+	local friends = modules.FriendsList
+	local oldFontCache, oldFontVersion = friends.fontCache, friends.fontCacheVersion
+	friends.fontCache = { namePath = "TestFont", infoPath = "TestFont", nameSize = 18, infoSize = 18, infoOutline = "OUTLINE" }
+	friends.fontCacheVersion = 910
+	local sample = model:PreviewRecords(view)[1]
+	local function Layout(size, wrap)
+		model:SaveLayout(view, { columns = {
+			{ id = "name", width = 160 },
+			{ id = "character", width = 132 },
+			{ id = "note", width = 150, wrap = wrap, fontSize = size },
+		} })
+	end
+	Layout(18, true)
+	local tall = model:GetRowHeight(view, sample, 440)
+	Layout(10, true)
+	local small = model:GetRowHeight(view, sample, 440)
+	Check(tall > small and small >= model:RowHeight(), "a size-only edit shrinks the same wrapped note without crossing the base row height")
+	Layout(24, false)
+	Check(model:GetRowHeight(view, sample, 440) == 32, "an unwrapped size 24 column expands the row")
+	model:SetVisible(view, "note", false)
+	Check(model:GetRowHeight(view, sample, 440) == model:RowHeight(), "a hidden column does not set the row height")
+	model:SetVisible(view, "note", true)
+	model.editorView, model.editorID = view, "note"
+	editor:Build(parent, {}, function() end)
+	Check(editor.focusRows["table.fontSize"] ~= nil, "the table editor has a font size dropdown")
+	editor.focusRows["table.fontSize"].choose(10)
+	Check(model:Draft().fontSize == 10 and model:FindReadColumn(view, "note").fontSize == 24,
+		"size-only changes remain in the draft before Apply")
+	editor.focusRows["table.fontFlags"]:ChooseFlags("NONE")
+	local swatch = editor.focusRows["table.fontColor"]
+	local change, cancel = swatch.options.captureCallbacks()
+	change(0.1, 0.3, 0.6, 0.8)
+	local noteDraft = model:Draft()
+	model.editorID = "name"
+	local nameDraft = model:Draft()
+	cancel()
+	Check(not noteDraft.fontColor and not nameDraft.fontColor, "cancel after switching columns restores the original draft only")
+	model.editorID = "note"
+	swatch.options.captureCallbacks()(0.2, 0.4, 0.6, 0.8)
+	Check(model:ApplyDraft(), "font-only changes apply")
+	local note = model:FindReadColumn(view, "note")
+	Check(note.fontSize == 10 and note.fontFlags == "NONE" and note.fontColor.a == 0.8,
+		"the current layout stores independent size, flags and alpha")
+	model:CreateColumn(true)
+	local duplicate = model:EditorColumn()
+	Check(duplicate.fontSize == note.fontSize and duplicate.fontColor ~= note.fontColor
+		and duplicate.fontColor.a == note.fontColor.a, "a duplicate owns its own copy of the color")
+	model.editorID = "note"
+	local geometry = model:Geometry(view, 650)
+	model:GetRowHeight(view, sample, 650, geometry)
+	Check(geometry[1].font.size == 18 and geometry[2].font.size == 18 and geometry[3].font.size == 10
+		and geometry[3].font.flags == "NONE", "the effective fonts are identical for geometry and cell drawing")
+	model:SetVisible(view, duplicate.id, false)
+	model:SetVisible(view, "note", true)
+	editor:Build(parent, {}, function() end)
+	swatch.options.resetCallback(swatch)
+	Check(not model:Draft().fontColor, "right-click restores automatic color")
+	local oldEdit = model:Draft()
+	local lateChange = swatch.options.captureCallbacks()
+	saved.tableLayouts = { version = 1 }
+	lateChange(1, 0, 0, 1)
+	Check(model:Draft() ~= oldEdit and not model:Draft().fontColor, "a late picker callback cannot write a replacement profile's draft")
+	friends.fontCache = nil
+	Layout(nil, true)
+	model:GetRowHeight(view, sample, 440)
+	Check(model.measureText.fontPath == nil, "the measuring FontString restores its native font when no role font is available")
+	saved.tableLayouts = previous
+	friends.fontCache, friends.fontCacheVersion = oldFontCache, oldFontVersion
 end
 
 Check(#contractErrors == 0, "no invalid native calls are hidden by pcall: " .. table.concat(contractErrors, "\n"))

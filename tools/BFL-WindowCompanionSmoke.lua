@@ -87,6 +87,65 @@ local function NewCore(addons, onLoad)
 	return BFL, loads, env
 end
 
+-- Opening a missing companion should explain the failure. Loading for hover,
+-- layout or hints must stay silent. Retrying must still run late hooks once.
+do
+	local states = { BetterFriendlist_Interactions = "DISABLED", BetterFriendlist_TableView = "MISSING",
+		BetterFriendlist_SocialViews = "LoadLimitExceeded", BetterFriendlist_Settings = "OTHER" }
+	local initialized, messages = 0, {}
+	local owner, _, env = NewCore(states, {
+		BetterFriendlist_Interactions = function(bfl)
+			bfl.InteractionsReady = true
+			bfl.OpenBetterFriendlistContextMenu = function() return "opened" end
+		end,
+	})
+	owner.IsMainline, owner.HasModernScrollBox = true, true
+	owner.L = { UNKNOWN_ERROR = "unknown", CORE_ADDON_LIMIT = "limit" }
+	env.ADDON_LOAD_FAILED, env.ADDON_DISABLED, env.ADDON_MISSING = "%s - %s", "disabled", "missing"
+	env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) messages[#messages + 1] = text end }
+	owner:OnDemandAddOnLoaded(function() initialized = initialized + 1 end)
+	for _, file in ipairs({ "Modules/Interactions.lua", "Modules/DeferredViews.lua", "Modules/Settings.lua" }) do
+		assert(load(read(file), "@" .. file, "t", env))("BetterFriendlist", owner)
+	end
+	env.BetterFriendsList_Button_OnEnter({})
+	owner:GetInteractionModule("FeatureHints")
+	owner:LoadTableView()
+	owner:LoadSocialView("RaidFrame")
+	check(#messages == 0, "Hover, hints and background loading don't announce unavailable companions")
+	env.GetTime = function() return 1 end
+	owner:OpenBetterFriendlistContextMenu()
+	owner:OpenFriendMenuFallback()
+	check(#messages == 1 and messages[1]:find("BetterFriendlist_Interactions - disabled", 1, true),
+		"An intentional menu open explains a disabled companion once")
+	env.GetTime = nil
+	local view, reason = owner:LoadTableView(true)
+	check(not view and reason == "MISSING" and #messages == 2 and messages[2]:find("BetterFriendlist_TableView - missing", 1, true),
+		"Explicit Table selection reports and returns the missing addon reason")
+	local window, failure = owner:GetWindow("RaidTools")
+	check(not window and failure == "LoadLimitExceeded" and #messages == 3 and messages[3]:find("BetterFriendlist_SocialViews - limit", 1, true),
+		"The addon limit has a localized fallback even without a Blizzard label")
+	owner:GetModule("Settings"):ShowLegacy()
+	check(#messages == 4 and messages[4]:find("BetterFriendlist_Settings - unknown", 1, true),
+		"A Settings load failure with an unknown reason still gives feedback")
+	env.FriendsUI = { root = {} }
+	LoadMethods("BetterFriendlist_DeferredViews/FriendsUIWindow.lua", "FriendsUI", { "InitializeRequestsScrollBox" }, env)
+	env.FriendsUI:InitializeRequestsScrollBox()
+	check(#messages == 4, "An invite refresh cannot spam the load error")
+	env.FriendsUI.selectingSection = true
+	env.FriendsUI:InitializeRequestsScrollBox()
+	check(#messages == 5 and messages[5]:find("BetterFriendlist_Interactions - disabled", 1, true),
+		"Selecting friend requests explains the unavailable interactions addon")
+	env.GetRecentAllies = function() return {} end
+	assert(load(between(read("BetterFriendlist.lua"), "function BetterRecentAlliesFrame_OnShow(",
+		"-- Recent Allies Frame OnHide"), "@RecentAllies open", "t", env))()
+	env.BetterRecentAlliesFrame_OnShow({})
+	check(#messages == 6 and messages[6]:find("BetterFriendlist_Interactions - disabled", 1, true),
+		"Opening Recent Allies explains the unavailable interactions addon")
+	states.BetterFriendlist_Interactions = "demand"
+	check(owner:OpenBetterFriendlistContextMenu() == "opened" and owner:OpenBetterFriendlistContextMenu() == "opened"
+		and initialized == 1 and #messages == 6, "A later successful menu open recovers and initializes exactly once")
+end
+
 -- Blizzard can load this dialog before the BetterFriendlist window exists.
 do
 	local BFL, loads, env = NewCore({ BetterFriendlist_DeferredViews = "demand" })

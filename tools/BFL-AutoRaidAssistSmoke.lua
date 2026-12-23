@@ -294,6 +294,130 @@ for _, separator in ipairs({ "-", " " }) do
 	check(foundTitle, "Forever editor does not request a realm")
 end
 
+-- BattleTag expansion must not turn a missing realm into permission for a namesake.
+local function battleTagFixture(regional)
+	local assist, identity, BFL, env, state = fixture(regional)
+	state.rows[1].realm, state.rows[2].realm = "HomeRealm", "OtherRealm"
+	state.rows[1].guid, state.rows[2].guid = "Player-1-A", "Player-2-B"
+	env.UnitRealmRelationship = function(unit) return unit == "raid1" and 1 or 2 end
+	env.UnitGUID = function(unit) return state.rows[tonumber(unit:match("^raid(%d+)$"))].guid end
+	local game = {
+		isOnline = true, clientProgram = "WoW", wowProjectID = env.WOW_PROJECT_ID,
+		characterName = regional and "Ada-Byron" or "Ada", isInCurrentRegion = true,
+	}
+	local friend = { type = "bnet", battleTag = "Friend#123", gameAccountInfo = game }
+	state.friends[1] = friend
+	check(assist:AddTargetFromFriend(friend), "BattleTag selected")
+	return assist, identity, BFL, env, state, game
+end
+
+do
+	local assist, _, _, _, state, game = battleTagFixture(false)
+	game.playerGuid = "Player-3-C"
+	assist:Evaluate("unresolved")
+	equal(#state.promotions, 0, "A foreign GUID without a realm cannot authorize the local namesake")
+	game.playerGuid = nil
+	assist:Evaluate("no-identity")
+	equal(#state.promotions, 0, "A bare Battle.net name cannot imply the home realm")
+	game.playerGuid = state.rows[2].guid
+	assist:Evaluate("guid-only")
+	equal(#state.promotions, 1, "An exact GUID can resolve a missing realm")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "The matching GUID resolves the foreign member")
+end
+
+do
+	local assist, _, _, env, state, game = battleTagFixture(false)
+	game.playerGuid = state.rows[1].guid
+	state.rows[1].realm, state.rows[1].rosterName = nil, "Ada"
+	state.rows[2].realm = "HomeRealm"
+	env.UnitRealmRelationship = function(unit) return unit == "raid1" and 2 or 1 end
+	assist:Evaluate("unresolved-foreign-raid-realm")
+	equal(#state.promotions, 0, "A GUID identifies the unit, but cannot supply a missing destination realm")
+	equal(assist:GetUnitContactKey("raid1"), nil, "A bare foreign raid name cannot normalize to the home key")
+	equal(assist:GetUnitPromotionName("raid1"), nil, "Unresolved foreign unit has no promotion name")
+	game.realmName = "HomeRealm"
+	assist:Evaluate("explicit-home-key")
+	equal(#state.promotions, 0, "An explicit home key cannot bind the foreign GUID to the local player")
+	game.realmName, state.rows[1].rosterName = nil, "Ada-OtherRealm"
+	assist:Evaluate("resolved-foreign-raid-realm")
+	equal(#state.promotions, 1, "The complete raid name restores promotion")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "A resolved foreign GUID reaches only its own realm")
+	equal(state.promotions[1].exact, true, "Recovered foreign target uses exact matching")
+end
+
+do
+	local assist, _, _, _, state, game = battleTagFixture(false)
+	game.playerGuid = state.rows[1].guid
+	state.rows[1].realm, state.rows[1].rosterName = nil, "Ada"
+	assist:Evaluate("confirmed-home-raid-realm")
+	equal(#state.promotions, 1, "A positive same-realm relationship can recover the home realm")
+	equal(state.promotions[1].name, "Ada", "Confirmed local target reaches the native promotion API")
+	equal(state.promotions[1].exact, true, "Confirmed local target uses exact matching")
+end
+
+do
+	local assist, identity, _, _, state, game = battleTagFixture(false)
+	game.realmName, game.playerGuid = "HomeRealm", state.rows[2].guid
+	assist:Evaluate("guid-conflict")
+	equal(#state.promotions, 0, "An explicit realm cannot override a GUID conflict")
+	game.playerGuid = state.rows[1].guid
+	local candidates = assist:CollectPromotionCandidates(assist:BuildEffectiveTargetKeySet(), identity, state.now)
+	equal(#candidates, 1, "Confirmed identity is a candidate")
+	state.rows[1].guid = "Player-1-Replacement"
+	assist:EnqueuePromotionCandidates(candidates)
+	equal(#state.promotions, 0, "The queue checks the current GUID again before promotion")
+	state.rows[1].guid = state.secret
+	assist:Evaluate("restricted-unit")
+	equal(#state.promotions, 0, "A secret GUID cannot confirm a known Battle.net GUID")
+	check(assist:AddManualCharacterTarget("Ada-HomeRealm"), "Independent local target added")
+	assist:Evaluate("direct")
+	equal(#state.promotions, 1, "An independently selected character remains eligible")
+	equal(state.promotions[1].name, "Ada", "Manual home-realm target retains exact promotion")
+end
+
+do
+	local assist, _, _, env, state, game = battleTagFixture(false)
+	game.characterName, game.isInCurrentRegion = "Ada-OtherRealm", false
+	assist:Evaluate("wrong-region")
+	equal(#state.promotions, 0, "Cross-region names never grant assist")
+	game.isInCurrentRegion = state.secret
+	assist:Evaluate("restricted-region")
+	equal(#state.promotions, 0, "Restricted region status is not usable")
+	game.isInCurrentRegion, game.regionID = nil, 1
+	env.GetCurrentRegion = function() return 3 end
+	assist:Evaluate("region-id")
+	equal(#state.promotions, 0, "A foreign region ID is sufficient to block a legacy row")
+	game.regionID, env.UnitGUID = nil, nil
+	assist:Evaluate("legacy")
+	equal(#state.promotions, 1, "Already qualified names work without optional legacy fields")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "A qualified name keeps its own realm")
+end
+
+do
+	local assist, _, BFL, env, state, game = battleTagFixture(false)
+	game.realmName = "HomeRealm"
+	local native = { characterName = "Ada", playerGuid = "Player-3-C", clientProgram = "WoW", isOnline = true }
+	env.BNGetNumFriends = function() return 1 end
+	BFL.GetBNetFriendInfo = function() return { battleTag = "Friend#123", gameAccountInfo = native } end
+	assist:Evaluate("stale-cache")
+	equal(#state.promotions, 0, "The cached local key cannot supplement an unresolved live account")
+	native.playerGuid = state.rows[2].guid
+	assist:Evaluate("native-recovery")
+	equal(#state.promotions, 1, "The native account can recover on reevaluation")
+	equal(state.promotions[1].name, "Ada-OtherRealm", "Only the fresh game account authorizes a character")
+end
+
+do
+	local assist, _, _, _, state, game = battleTagFixture(true)
+	game.playerGuid = state.rows[1].guid
+	assist:Evaluate("regional-guid-conflict")
+	equal(#state.promotions, 0, "A regional surname cannot override a GUID conflict")
+	game.playerGuid = state.rows[2].guid
+	assist:Evaluate("regional-recovered")
+	equal(#state.promotions, 1, "A matching regional identity works without a realm")
+	equal(state.promotions[1].name, "Ada-Byron", "The regional surname is preserved")
+end
+
 local assist, identity, BFL, env, state = fixture(false)
 state.rows[1].realm = "HomeRealm"
 equal(assist:GetUnitPromotionName("raid1"), "Ada", "Traditional same-realm promotion keeps original behavior")

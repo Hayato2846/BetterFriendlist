@@ -2504,47 +2504,56 @@ local function HasPreviewBlizzardTagFixture(friend)
 		and type(friend.friendTags) == "table"
 end
 
-function FriendTags:GetNativeBlizzardTagIdSet(friend)
+local function ReadNativeTagSet(values)
 	local result = {}
-	local hasPreviewFixture = HasPreviewBlizzardTagFixture(friend)
-	if
-		type(friend) ~= "table"
-		or friend.type ~= "bnet"
-		or (not hasPreviewFixture and not self:AreBlizzardTagsEnabled())
-	then
-		return result
+	if IsSecret(values) or type(values) ~= "table" or (issecrettable and issecrettable(values)) then
+		return result, false
 	end
-
-	local nativeTags = friend.friendTags
-	if
-		not hasPreviewFixture
-		and type(nativeTags) ~= "table"
-		and friend.bnetAccountID
-		and C_BattleNet
-		and C_BattleNet.GetAccountInfoByID
-	then
-		local ok, accountInfo = pcall(C_BattleNet.GetAccountInfoByID, friend.bnetAccountID)
-		if ok and type(accountInfo) == "table" then
-			nativeTags = accountInfo.friendTags
+	local byEnum = GetEnumToTagIdMap()
+	local n, last, complete = 0, 0, true
+	for index, value in pairs(values) do
+		if IsSecret(index) or type(index) ~= "number" or index < 1 or index % 1 ~= 0
+			or IsSecret(value) or type(value) ~= "number" or not byEnum[value] then
+			complete = false
+		else
+			result[byEnum[value]] = true
+			n, last = n + 1, math.max(last, index)
 		end
 	end
-	if type(nativeTags) ~= "table" then
-		return result
-	end
+	return result, complete and last == n
+end
 
-	local enumToId = GetEnumToTagIdMap()
-	for _, enumValue in ipairs(nativeTags) do
-		local tagId = enumToId[enumValue]
-		if tagId then
-			result[tagId] = true
+function FriendTags:GetNativeBlizzardTagIdSet(friend)
+	if IsSecret(friend) or type(friend) ~= "table" or (issecrettable and issecrettable(friend))
+		or friend.type ~= "bnet" then return {}, false end
+	local preview = HasPreviewBlizzardTagFixture(friend)
+	if not preview and not self:AreBlizzardTagsEnabled() then return {}, false end
+	local values = friend.friendTags
+	if not preview and not IsSecret(values) and values == nil
+		and not IsSecret(friend.bnetAccountID) and friend.bnetAccountID
+		and C_BattleNet and C_BattleNet.GetAccountInfoByID then
+		local ok, account = pcall(C_BattleNet.GetAccountInfoByID, friend.bnetAccountID)
+		if ok and not IsSecret(account) and type(account) == "table" and not (issecrettable and issecrettable(account)) then
+			values = account.friendTags
 		end
 	end
-	return result
+	return ReadNativeTagSet(values)
+end
+
+-- Permanent assignments for Forever Title Friends belong to the verified
+-- note token. A numeric account ID can refer to someone else next session.
+local function LocalTagOwner(self, friend, explicitUID, fresh)
+	local uid = self:GetFriendUID(friend, explicitUID)
+	if not BFL.IsForever or not uid or not uid:match("^bnet_%d+$") then return uid end
+	local identity = BFL.FriendActions and BFL.FriendActions.Capture(friend)
+	local key = identity and identity.groupKey
+	local db = BFL:GetModule("DB")
+	if key and db and db:MatchesTitleFriendGroupActionKey(uid, key, fresh) then return key end
 end
 
 local function GetStoredBlizzardTagIdSet(self, friend, explicitUID)
 	local db = self:NormalizeDB()
-	local uid = self:GetFriendUID(friend, explicitUID)
+	local uid = LocalTagOwner(self, friend, explicitUID, false)
 	if not uid then
 		return EMPTY_TABLE
 	end
@@ -2553,6 +2562,44 @@ end
 
 function FriendTags:GetStoredBlizzardTagIdSet(friend, explicitUID)
 	return FilterSupportedBlizzardTagSet(GetStoredBlizzardTagIdSet(self, friend, explicitUID))
+end
+
+-- Battle.net replaces the entire list. An unavailable or partially understood
+-- snapshot must never become an empty assignment in either menu.
+local function CurrentNativeBlizzardSet(self, identity, owner, stored, fresh)
+	local account = BFL.FriendActions.Resolve(identity, fresh)
+	if not account then return end
+	local current, complete = ReadNativeTagSet(account.friendTags)
+	if not complete then return end
+
+	local pending = self.pendingBlizzardTagSets and self.pendingBlizzardTagSets[owner]
+	if pending then
+		local write = self.pendingBlizzardTagWrites and self.pendingBlizzardTagWrites[owner]
+		if not write or write.accountID ~= identity.id
+			or (write.identity and not BFL.FriendActions.Same(write.identity, identity)) then return end
+		-- Two clicks may arrive before the first acknowledgement. Trust only
+		-- our writes and the snapshot we actually saw, never an unrelated edit.
+		if not SameTagSet(current, pending)
+			and not (write.previous and SameTagSet(current, write.previous))
+			and not (write.superseded and SameTagSet(current, write.superseded)) then return end
+		return pending, current
+	end
+	local merged = CopySet(current)
+	for id, enabled in pairs(stored) do
+		if enabled then merged[id] = true end
+	end
+	return merged, current
+end
+
+local function MenuBlizzardSet(self, friend, explicitUID, native)
+	if not native then return GetStoredBlizzardTagIdSet(self, friend, explicitUID) end
+	local uid = self:GetFriendUID(friend, explicitUID)
+	local identity = BFL.FriendActions and BFL.FriendActions.Capture(friend)
+	if not identity or identity.kind ~= "bnet" or IsSecret(friend.bnetAccountID)
+		or friend.bnetAccountID ~= identity.id or uid ~= "bnet_" .. (identity.tag or identity.id) then return end
+	local owner = identity.groupKey or uid
+	local stored = not identity.title and self:NormalizeDB().friendBlizzardTags[owner] or EMPTY_TABLE
+	return CurrentNativeBlizzardSet(self, identity, owner, stored, true)
 end
 
 function FriendTags:TryHandoffLocalBlizzardTags(friend, nativeSet)
@@ -2573,14 +2620,11 @@ function FriendTags:TryHandoffLocalBlizzardTags(friend, nativeSet)
 		return false, nativeSet
 	end
 
-	local merged = CopySet(nativeSet)
-	for tagId, enabled in pairs(storedSet) do
-		if enabled and self:IsBlizzardTagSupported(tagId) then
-			merged[tagId] = true
-		end
-	end
-
-	local ok = self:SetBlizzardTagsForFriend(friend, merged, { suppressRefresh = true, userInitiated = true })
+	local merged, previous = MenuBlizzardSet(self, friend, uid, true)
+	if not merged then return false, nativeSet end
+	local ok = self:SetBlizzardTagsForFriend(friend, merged, {
+		suppressRefresh = true, userInitiated = true, selectionSnapshot = previous,
+	})
 	if ok then
 		return true, merged
 	end
@@ -2590,12 +2634,18 @@ function FriendTags:TryHandoffLocalBlizzardTags(friend, nativeSet)
 	return false, nativeSet
 end
 
-function FriendTags:TrackPendingBlizzardTags(uid, accountID, desired)
+function FriendTags:TrackPendingBlizzardTags(uid, accountID, desired, previous, identity)
 	self.pendingBlizzardTagSets = self.pendingBlizzardTagSets or {}
 	self.pendingBlizzardTagWrites = self.pendingBlizzardTagWrites or {}
-	self.pendingBlizzardTagSets[uid] = CopySet(desired)
 	-- Each write owns its expiry, so a late callback cannot undo a newer edit.
-	local write = {}
+	local write = { accountID = accountID, previous = previous, identity = identity }
+	local prior, sent = self.pendingBlizzardTagWrites[uid], self.pendingBlizzardTagSets[uid]
+	if previous and prior and sent and prior.accountID == accountID
+		and (not prior.identity or BFL.FriendActions.Same(prior.identity, identity))
+		and not SameTagSet(sent, previous) then
+		write.superseded = sent
+	end
+	self.pendingBlizzardTagSets[uid] = CopySet(desired)
 	self.pendingBlizzardTagWrites[uid] = write
 	if C_Timer and C_Timer.After then
 		C_Timer.After(10, function()
@@ -2611,8 +2661,10 @@ end
 
 function FriendTags:GetBlizzardTagIdSetForFriend(friend, explicitUID, runtimeCache)
 	local cache = runtimeCache or GetRuntimeCache(self)
+	local uid = self:GetFriendUID(friend, explicitUID)
+	local transient = BFL.IsForever and uid and uid:match("^bnet_%d+$")
 	local cacheKey = GetFriendCacheKey(self, friend, "blizzardSet", explicitUID)
-	if cache.blizzardTagSets[cacheKey] then
+	if not transient and cache.blizzardTagSets[cacheKey] then
 		return cache.blizzardTagSets[cacheKey]
 	end
 
@@ -2625,13 +2677,23 @@ function FriendTags:GetBlizzardTagIdSetForFriend(friend, explicitUID, runtimeCac
 		-- through to an account lookup for their synthetic Battle.net IDs.
 		result = self:GetNativeBlizzardTagIdSet(friend)
 	elseif self:AreBlizzardTagsEnabled(cache) then
-		local nativeSet = self:GetNativeBlizzardTagIdSet(friend)
-		local uid = self:GetFriendUID(friend, explicitUID)
+		local nativeSet, complete = self:GetNativeBlizzardTagIdSet(friend)
+		if transient then uid = LocalTagOwner(self, friend, explicitUID, false) or uid end
 		local pendingSet = uid and self.pendingBlizzardTagSets and self.pendingBlizzardTagSets[uid]
+		local write = pendingSet and self.pendingBlizzardTagWrites and self.pendingBlizzardTagWrites[uid]
+		if pendingSet and transient then
+			if not write or not BFL.FriendActions.Same(write.identity, BFL.FriendActions.Capture(friend)) then
+				pendingSet = nil
+			end
+		end
 		if pendingSet ~= nil then
-			-- An empty pending set is a real request to remove the final tag.
-			-- Only this account's matching snapshot acknowledges its latest write.
-			if SameTagSet(pendingSet, nativeSet) then
+			-- A rapid undo can match the pre-click snapshot before either
+			-- write arrived. Wait for the intermediate update or expiry.
+			if complete and write and write.superseded and SameTagSet(nativeSet, write.superseded) then
+				write.previous, write.superseded = write.superseded, nil
+			end
+			local stale = write and write.superseded and SameTagSet(pendingSet, write.previous)
+			if complete and not stale and SameTagSet(pendingSet, nativeSet) then
 				self.pendingBlizzardTagSets[uid] = nil
 				if self.pendingBlizzardTagWrites then self.pendingBlizzardTagWrites[uid] = nil end
 				result = nativeSet
@@ -2650,7 +2712,7 @@ function FriendTags:GetBlizzardTagIdSetForFriend(friend, explicitUID, runtimeCac
 	else
 		result = FilterSupportedBlizzardTagSet(GetStoredBlizzardTagIdSet(self, friend, explicitUID))
 	end
-	StoreFriendCacheValue(cache, cache.blizzardTagSets, cacheKey, result)
+	if not transient then StoreFriendCacheValue(cache, cache.blizzardTagSets, cacheKey, result) end
 	return result
 end
 
@@ -2662,11 +2724,16 @@ function FriendTags:SetBlizzardTagsForFriend(friend, tagIds, options)
 	local accountID = friend.bnetAccountID
 	if IsSecret(accountID) then return false, "restricted" end
 	local uid = self:GetFriendUID(friend)
+	local owner = uid
+	if BFL.IsForever then owner = LocalTagOwner(self, friend, nil, true) end
 	if not uid then
 		return false, "missingUID"
 	end
 
 	local desired, enumTags = self:BuildSupportedBlizzardTagPayload(tagIds)
+	if options.selectionSnapshot and (not SameTagSet(desired, tagIds) or #enumTags ~= CountSet(tagIds)) then
+		return false, "unsupported"
+	end
 
 	local db = self:NormalizeDB()
 	if self:AreBlizzardTagsEnabled() and accountID then
@@ -2678,8 +2745,11 @@ function FriendTags:SetBlizzardTagsForFriend(friend, tagIds, options)
 		end
 		local ok = pcall(C_BattleNet.SetFriendTags, accountID, enumTags)
 		if ok then
-			db.friendBlizzardTags[uid] = nil
-			self:TrackPendingBlizzardTags(uid, accountID, desired)
+			if owner then db.friendBlizzardTags[owner] = nil end
+			local identity = BFL.IsForever and BFL.FriendActions.Capture(friend)
+			if owner or identity then
+				self:TrackPendingBlizzardTags(owner or uid, accountID, desired, options.selectionSnapshot, identity)
+			end
 			if not options.suppressRefresh then
 				RefreshFriendAssignment(options.refreshCallback, friend, uid)
 			else
@@ -2689,11 +2759,18 @@ function FriendTags:SetBlizzardTagsForFriend(friend, tagIds, options)
 		end
 	end
 
-	db.friendBlizzardTags[uid] = HasAny(desired) and desired or nil
-	if self.pendingBlizzardTagSets then
-		self.pendingBlizzardTagSets[uid] = nil
+	-- Do not mask a failed native edit as a successful local write.
+	if options.selectionSnapshot or not owner then return false, "unavailable" end
+	-- A shared profile may contain local assignments from another game type.
+	-- An edit on this client cannot remove tags it cannot offer.
+	for id, enabled in pairs(db.friendBlizzardTags[owner] or EMPTY_TABLE) do
+		if enabled and not self:IsBlizzardTagSupported(id) then desired[id] = true end
 	end
-	if self.pendingBlizzardTagWrites then self.pendingBlizzardTagWrites[uid] = nil end
+	db.friendBlizzardTags[owner] = HasAny(desired) and desired or nil
+	if self.pendingBlizzardTagSets then
+		self.pendingBlizzardTagSets[owner] = nil
+	end
+	if self.pendingBlizzardTagWrites then self.pendingBlizzardTagWrites[owner] = nil end
 	if not options.suppressRefresh then
 		RefreshFriendAssignment(options.refreshCallback, friend, uid)
 	else
@@ -2727,16 +2804,13 @@ function FriendTags:HandoffLocalBlizzardTagsForFriend(friend, refreshCallback, e
 		return false, info.reason or "nothingToSync"
 	end
 
-	local merged = self:GetNativeBlizzardTagIdSet(friend)
-	for tagId, enabled in pairs(info.tags or {}) do
-		if enabled and self:IsBlizzardTagSupported(tagId) then
-			merged[tagId] = true
-		end
-	end
+	local merged, previous = MenuBlizzardSet(self, friend, explicitUID, true)
+	if not merged then return false, "unavailable" end
 
 	return self:SetBlizzardTagsForFriend(friend, merged, {
 		refreshCallback = refreshCallback,
 		userInitiated = true,
+		selectionSnapshot = previous,
 	})
 end
 
@@ -2785,16 +2859,24 @@ function FriendTags:HandoffKnownLocalBlizzardTags(refreshCallback)
 end
 
 function FriendTags:GetCustomTagIdSetForFriend(friend, explicitUID, runtimeCache)
+	local primary = BFL.IsForever and self:GetFriendUID(friend, explicitUID)
+	local transient = primary and primary:match("^bnet_%d+$")
 	local cache = runtimeCache or GetRuntimeCache(self)
 	local cacheKey = GetFriendCacheKey(self, friend, "customSet", explicitUID)
-	if cache.customTagSets[cacheKey] then
+	if not transient and cache.customTagSets[cacheKey] then
 		return cache.customTagSets[cacheKey]
 	end
 
 	local db = self:NormalizeDB()
 	local result
 	for _, uid in ipairs(self:GetRelatedFriendUIDs(friend, explicitUID)) do
-		local set = db.friendCustomTags[uid]
+		-- Keep existing character and BattleTag assignments, but never trust a
+		-- numeric alias or cache a verified assignment under a temporary ID.
+		local owner = uid
+		if BFL.IsForever and uid:match("^bnet_%d+$") then
+			owner = uid == primary and LocalTagOwner(self, friend, uid, false) or nil
+		end
+		local set = db.friendCustomTags[owner]
 		if type(set) == "table" then
 			for tagId, enabled in pairs(set) do
 				if enabled == true then
@@ -2805,7 +2887,7 @@ function FriendTags:GetCustomTagIdSetForFriend(friend, explicitUID, runtimeCache
 		end
 	end
 	result = result or EMPTY_TABLE
-	StoreFriendCacheValue(cache, cache.customTagSets, cacheKey, result)
+	if not transient then StoreFriendCacheValue(cache, cache.customTagSets, cacheKey, result) end
 	return result
 end
 
@@ -2815,7 +2897,7 @@ end
 
 function FriendTags:SetCustomTagsForFriend(friend, tagIds, refreshCallback, explicitUID)
 	local db = self:NormalizeDB()
-	local uid = self:GetFriendUID(friend, explicitUID)
+	local uid = LocalTagOwner(self, friend, explicitUID, true)
 	if not uid then
 		return false, "missingUID"
 	end
@@ -2835,7 +2917,7 @@ end
 
 function FriendTags:SetCustomTagForFriend(friend, tagId, enabled, refreshCallback)
 	local db = self:NormalizeDB()
-	local uid = self:GetFriendUID(friend)
+	local uid = LocalTagOwner(self, friend, nil, true)
 	if not uid or type(tagId) ~= "string" then
 		return false
 	end
@@ -3333,7 +3415,210 @@ local function GetMenuTagLayout(self, hasBlizzardTags, hasCustomTags)
 	return layout
 end
 
+local function SelectionBlizzardSet(self, member, native, db)
+	local identity = member.identity
+	if identity.kind ~= "bnet" then return end
+	local owner = member.groupKey or member.uid
+	local stored = not identity.title and db.friendBlizzardTags[owner] or EMPTY_TABLE
+	if not native then
+		if not identity.title then return stored end
+		return
+	end
+	return CurrentNativeBlizzardSet(self, identity, owner, stored, false)
+end
+
+-- Use the same definitions, section order and per-section order as the
+-- individual menu. Count assignments only among contacts eligible for each source.
+function FriendTags:GetSelectionTagOptions(members)
+	local options, counts = {}, {}
+	if #members == 0 then return options end
+	local db, custom, native = self:NormalizeDB(), self:IsEnabled(), self:AreBlizzardTagsEnabled()
+	local eligible, localCount = 0, 0
+	local customPreview, blizzardPreview = { sets = {}, direct = {} }, { sets = {}, native = native }
+	local linked = {}
+	local function Count(preview, member, set)
+		-- Share a single snapshot per contact across all its menu options.
+		preview.sets[member.uid] = next(set) and CopySet(set) or EMPTY_TABLE
+		for id, enabled in pairs(set) do
+			if enabled then counts[id] = (counts[id] or 0) + 1 end
+		end
+	end
+	for _, member in ipairs(members) do
+		if custom and not member.identity.title then
+			-- Match the tags visible on the row, but only mutate this contact's own assignments.
+			local direct = db.friendCustomTags[member.groupKey or member.uid] or EMPTY_TABLE
+			local visible = self:GetCustomTagIdSetForFriend(member.friend, member.uid)
+			customPreview.direct[member.uid] = next(direct) and CopySet(direct) or EMPTY_TABLE
+			for id in pairs(visible) do
+				if not direct[id] then linked[id] = true end
+			end
+			Count(customPreview, member, visible)
+			localCount = localCount + 1
+		end
+		local assigned = SelectionBlizzardSet(self, member, native, db)
+		if assigned then
+			eligible = eligible + 1
+			Count(blizzardPreview, member, assigned)
+		end
+	end
+	local layout = GetMenuTagLayout(self, eligible > 0, localCount > 0)
+	for _, group in ipairs(layout.groups) do
+		if not group.hidden then
+			for _, def in ipairs(group.tags) do
+				local blizzard = def.source == SOURCE_BLIZZARD
+				options[#options + 1] = {
+					id = def.id, text = def.name, count = counts[def.id] or 0, iconProfile = def.chipProfile,
+					total = blizzard and eligible or localCount, preview = blizzard and blizzardPreview or customPreview,
+					linked = linked[def.id], sectionId = group.id, section = group.name ~= "" and group.name or T("FRIEND_TAGS_EDITOR_NO_SECTION", "No Section"),
+				}
+			end
+		end
+	end
+	return options, {
+		custom = localCount > 0, emptyCustom = layout.emptyCustom and localCount > 0,
+		showCount = self:GetSetting("showMenuTagCounts", true),
+	}
+end
+
+-- Build one change per contact and source. Battle.net replaces the entire tag
+-- list, so even Select All must issue at most one write per account.
+local function CanChangeTag(preview, uid, id, enabled)
+	if not preview then return true end
+	local set = (not enabled and preview.direct or preview.sets)[uid]
+	return set and (set[id] == true) ~= enabled
+end
+
+function FriendTags:GetSelectionTagPlan(options, enabled)
+	local affected, count = {}, 0
+	for _, option in ipairs(options) do
+		for uid in pairs(option.preview.sets) do
+			if not affected[uid]
+				and CanChangeTag(option.preview, uid, option.id, enabled) then
+				affected[uid] = true
+				count = count + 1
+			end
+		end
+	end
+	return { options = options, enabled = enabled, count = count }
+end
+
+local function ApplySelectionSource(self, db, member, blizzard, native, definitions, enabled)
+	local uid, owner = member.uid, member.groupKey or member.uid
+	local current, previous, visible
+	if blizzard then
+		current, previous = SelectionBlizzardSet(self, member, native, db)
+	elseif not member.identity.title then
+		current = db.friendCustomTags[owner] or EMPTY_TABLE
+		if enabled then visible = self:GetCustomTagIdSetForFriend(member.friend, uid) end
+	end
+	if not current then return end
+	local desired, added
+	for _, option in ipairs(definitions) do
+		local id = option.id
+		if CanChangeTag(option.preview, uid, id, enabled) and ((visible or current)[id] == true) ~= enabled then
+			desired = desired or CopySet(current)
+			desired[id] = enabled or nil
+			if enabled then
+				added = added or {}
+				added[#added + 1] = id
+			end
+		end
+	end
+	if not desired then return end
+	if blizzard and native then
+		local target = { type = "bnet", uid = uid, bnetAccountID = member.identity.id, bflFriendAction = member.identity }
+		if not self:SetBlizzardTagsForFriend(target, desired, {
+			userInitiated = true, suppressRefresh = true, selectionSnapshot = previous,
+		}) then return end
+	else
+		local assignments = blizzard and db.friendBlizzardTags or db.friendCustomTags
+		assignments[owner] = HasAny(desired) and desired or nil
+	end
+	return true, added
+end
+
+function FriendTags:AssignSelectionTags(members, options, enabled, refresh)
+	local custom, native = self:IsEnabled(), self:AreBlizzardTagsEnabled()
+	local layout = GetMenuTagLayout(self, custom or native, custom)
+	local requested, localTags, blizzardTags = {}, {}, {}
+	for _, option in ipairs(options) do requested[option.id] = option end
+	for _, def in ipairs(layout.custom) do
+		local option = requested[def.id]
+		if option then localTags[#localTags + 1] = option end
+	end
+	for _, def in ipairs(layout.blizzard) do
+		local option = requested[def.id]
+		if option and (not option.preview or option.preview.native == native) and self:IsBlizzardTagSupported(def.id) then
+			blizzardTags[#blizzardTags + 1] = option
+		end
+	end
+
+	local db, changed = self:NormalizeDB(), 0
+	local hintFriend, hintTags
+	for _, member in ipairs(members) do
+		local touched
+		local function Apply(blizzard, defs)
+			if #defs == 0 then return end
+			local saved, added = ApplySelectionSource(self, db, member, blizzard, native, defs, enabled)
+			if not saved then return end
+			touched = true
+			if added then
+				hintFriend = hintFriend or member.friend
+				hintTags = hintTags or {}
+				for _, id in ipairs(added) do hintTags[id] = true end
+			end
+		end
+		Apply(false, localTags)
+		Apply(true, blizzardTags)
+		if touched then changed = changed + 1 end
+	end
+	if changed > 0 then
+		RefreshFriendAssignment(refresh)
+		if hintFriend then
+			local ids = {}
+			for _, option in ipairs(options) do
+				if hintTags[option.id] then ids[#ids + 1] = option.id end
+			end
+			NotifyTagAssignment(hintFriend, ids)
+		end
+	end
+	return changed
+end
+
+function FriendTags:AssignSelectionTag(members, tagId, enabled, refresh, preview)
+	return self:AssignSelectionTags(members, { { id = tagId, preview = preview } }, enabled, refresh)
+end
+
+function FriendTags:CreateTagForMembers(name, members, refresh)
+	-- The definition and its initial assignments share one list refresh.
+	local id, reason = self:CreateCustomTag(name, function() end)
+	if not id then return self:ShowTagNameError(reason) end
+	local db, first = self:NormalizeDB()
+	for _, member in ipairs(members) do
+		if ApplySelectionSource(self, db, member, false, false, { { id = id } }, true) then
+			first = first or member.friend
+		end
+	end
+	if first then
+		RefreshFriendAssignment(refresh)
+		NotifyTagAssignment(first, { id })
+	elseif not reason then
+		refresh()
+	end
+end
+
+function FriendTags:OpenTagManager()
+	local editor = BFL:GetWindow("FriendTagEditor")
+	if editor and editor.Show then editor:Show() else self:OpenSettings() end
+end
+
+local function CanShowTagMenu(self)
+	local streamer = BFL.StreamerMode
+	return self:CanDisplayTags("menu", nil, streamer and streamer:IsActive())
+end
+
 function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallback, options)
+	if not CanShowTagMenu(self) then return {} end
 	options = options or {}
 	friend = self:NormalizeFriendContext(friend, explicitUID)
 	local featureEnabled = self:IsEnabled()
@@ -3368,26 +3653,58 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 		}
 	end
 
+	-- A native write replaces every tag. Apply only the requested change to
+	-- the latest verified account snapshot, then update the open checkboxes.
+	local function ApplyBlizzardChanges(definitions, selected, suppressRefresh)
+		if nativeBlizzardTagsEnabled ~= self:AreBlizzardTagsEnabled() then return end
+		local current, previous = MenuBlizzardSet(self, friend, explicitUID, nativeBlizzardTagsEnabled)
+		if not current then return end
+		local desired = CopySet(current)
+		local added = ReplaceWorkingSet(desired, definitions, selected)
+		if not SameTagSet(desired, current) and not self:SetBlizzardTagsForFriend(friend, desired, {
+			refreshCallback = refreshCallback,
+			userInitiated = true,
+			suppressRefresh = suppressRefresh,
+			selectionSnapshot = previous,
+		}) then return end
+		for id in pairs(workingBlizzardSet) do workingBlizzardSet[id] = nil end
+		for id in pairs(desired) do workingBlizzardSet[id] = true end
+		return added
+	end
+
+	local function DirectTags()
+		local owner = LocalTagOwner(self, friend, explicitUID, false)
+		return self:NormalizeDB().friendCustomTags[owner] or EMPTY_TABLE
+	end
+
+	local function ApplyCustomChanges(definitions, selected)
+		-- Related characters contribute to the displayed check, never to the
+		-- account's stored set. Refresh from the same source as the row.
+		local direct, added = CopySet(DirectTags()), {}
+		local visible = self:GetCustomTagIdSetForFriend(friend, explicitUID)
+		for _, def in ipairs(definitions) do
+			if not selected then
+				direct[def.id] = nil
+			elseif not visible[def.id] then
+				direct[def.id] = true
+				added[#added + 1] = def.id
+			end
+		end
+		if not self:SetCustomTagsForFriend(friend, direct, refreshCallback, explicitUID) then return {} end
+		local updated = self:GetCustomTagIdSetForFriend(friend, explicitUID)
+		for id in pairs(workingCustomSet) do workingCustomSet[id] = nil end
+		for id in pairs(updated) do workingCustomSet[id] = true end
+		return added
+	end
+
 	local function ApplyBulkSelection(selected)
 		local refreshViaCustomTags = featureEnabled == true
 		local added = {}
 		if #visibleBlizzardTags > 0 then
-			local blizzardAdded = ReplaceWorkingSet(
-				workingBlizzardSet, visibleBlizzardTags, selected
-			)
-			if self:SetBlizzardTagsForFriend(friend, workingBlizzardSet, {
-				refreshCallback = refreshCallback,
-				userInitiated = true,
-				suppressRefresh = refreshViaCustomTags,
-			}) then
-				added = blizzardAdded
-			end
+			added = ApplyBlizzardChanges(visibleBlizzardTags, selected, refreshViaCustomTags) or {}
 		end
 		if featureEnabled then
-			local customAdded = ReplaceWorkingSet(workingCustomSet, visibleCustomTags, selected)
-			if self:SetCustomTagsForFriend(friend, workingCustomSet, refreshCallback, explicitUID) then
-				for _, id in ipairs(customAdded) do added[#added + 1] = id end
-			end
+			for _, id in ipairs(ApplyCustomChanges(visibleCustomTags, selected)) do added[#added + 1] = id end
 		end
 		NotifyTagAssignment(friend, added)
 		return MenuResponse and MenuResponse.Refresh
@@ -3433,18 +3750,16 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 				return iconProfile
 			end,
 			checked = function() return workingSet[tagId] == true end,
+			tooltip = not isBlizzard and workingSet[tagId] and not DirectTags()[tagId]
+				and BFL.L.FRIEND_SELECTION_LINKED_TAG_HINT or nil,
+			tooltipIsWarning = false,
 			func = function()
-				workingSet[tagId] = not workingSet[tagId] or nil
-				local saved
 				if isBlizzard then
-					saved = self:SetBlizzardTagsForFriend(friend, workingSet, {
-						refreshCallback = refreshCallback,
-						userInitiated = true,
-					})
-				else
-					saved = self:SetCustomTagsForFriend(friend, workingSet, refreshCallback, explicitUID)
+					local added = ApplyBlizzardChanges({ def }, not workingSet[tagId])
+					if added then NotifyTagAssignment(friend, added) end
+					return MenuResponse and MenuResponse.Refresh
 				end
-				if saved and workingSet[tagId] then NotifyTagAssignment(friend, { tagId }) end
+				NotifyTagAssignment(friend, ApplyCustomChanges({ def }, not workingSet[tagId]))
 				return MenuResponse and MenuResponse.Refresh
 			end,
 		}
@@ -3492,12 +3807,7 @@ function FriendTags:GetMenuItems(friend, explicitUID, displayName, refreshCallba
 		items[#items + 1] = {
 			text = T("FRIEND_TAGS_MANAGE", "Manage Tags"),
 			func = function()
-				local Editor = BFL:GetWindow("FriendTagEditor")
-				if Editor then
-					Editor:Show()
-				else
-					self:OpenSettings()
-				end
+				self:OpenTagManager()
 			end,
 		}
 	end
@@ -3550,7 +3860,7 @@ function FriendTags:GetSettingsSampleTagText(surface, settings, tags)
 end
 
 function FriendTags:PopulateMenu(rootDescription, friend, explicitUID, displayName, refreshCallback, options)
-	if not rootDescription or not rootDescription.CreateButton then
+	if not rootDescription or not rootDescription.CreateButton or not CanShowTagMenu(self) then
 		return false
 	end
 	options = options or {}
@@ -3586,6 +3896,7 @@ function FriendTags:PopulateMenu(rootDescription, friend, explicitUID, displayNa
 end
 
 local function CreateAndAssignCustomTag(editBox, data)
+	if data and data.create then return data.create(editBox and editBox:GetText()) end
 	local tagId, reason = FriendTags:CreateCustomTag(editBox and editBox:GetText())
 	if not tagId then
 		FriendTags:ShowTagNameError(reason)
@@ -3633,6 +3944,11 @@ function FriendTags:Initialize()
 		hideOnEscape = true,
 		preferredIndex = 3,
 	}
+
+	local selection = {}
+	for key, value in pairs(StaticPopupDialogs.BFL_FRIEND_TAGS_CREATE_CUSTOM_TAG) do selection[key] = value end
+	selection.text = BFL.L.FRIEND_SELECTION_CUSTOM_TAG_PROMPT
+	StaticPopupDialogs.BFL_FRIEND_TAGS_CREATE_SELECTION = selection
 
 	if BFL.RegisterEventCallback then
 		if self:IsBlizzardTagAPIAvailable() then

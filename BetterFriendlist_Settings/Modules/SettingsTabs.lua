@@ -65,7 +65,7 @@ local function GetFontFlagLabel(value)
 	return tostring(value)
 end
 
-local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, controlWidth, defaultValue)
+local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, controlWidth, defaultValue, allowDefault)
 	local function GetFlagSet()
 		if BFL.FontManager and BFL.FontManager.GetFontFlagSet then
 			return BFL.FontManager:GetFontFlagSet(db:Get(dbKey, defaultValue or ""))
@@ -74,6 +74,7 @@ local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, contr
 	end
 
 	local function GetSelectionText()
+		if allowDefault and db:Get(dbKey) == nil then return L.TABLE_COLUMN_FONT_DEFAULT end
 		local flagSet = GetFlagSet()
 		local parts = {}
 		for _, value in ipairs(FONT_FLAG_VALUES) do
@@ -100,12 +101,20 @@ local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, contr
 		getSelectionText = GetSelectionText,
 	}
 
+	if allowDefault then
+		flagOptions.values = { "DEFAULT", unpack(FONT_FLAG_VALUES) }
+		table.insert(flagOptions.labels, 1, L.TABLE_COLUMN_FONT_DEFAULT)
+	end
+
 	local holder
 	holder = Components:CreateDropdown(
 		parent,
 		L.SETTINGS_FONT_FLAGS or "Font Flags:",
 		flagOptions,
 		function(value)
+			if allowDefault and (value == "DEFAULT" or db:Get(dbKey) == nil) then
+				return value == "DEFAULT" and db:Get(dbKey) == nil
+			end
 			local flagSet = GetFlagSet()
 			if value == "NONE" then
 				return next(flagSet) == nil
@@ -128,6 +137,13 @@ local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, contr
 			local flags = BFL.FontManager and BFL.FontManager.SerializeFontFlags
 					and BFL.FontManager:SerializeFontFlags(flagSet)
 				or ""
+			if allowDefault then
+				if value == "DEFAULT" then
+					flags = nil
+				elseif flags == "" then
+					flags = "NONE"
+				end
+			end
 			db:Set(dbKey, flags)
 
 			if holder and holder.DropDown then
@@ -149,6 +165,11 @@ local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, contr
 		)
 	end
 
+	if allowDefault then
+		function holder:RefreshFontFlagSelection()
+			BFL.SetDropdownText(self.DropDown, GetSelectionText())
+		end
+	end
 	return holder
 end
 
@@ -1095,8 +1116,7 @@ function Settings:RefreshContactMemoryTab()
 end
 
 local function GetLegacyFontOptions()
-	local media = LibStub and LibStub("LibSharedMedia-3.0", true)
-	local names = media and media:List("font") or { "Friz Quadrata TT", "Arial Narrow" }
+	local names = BFL.FontManager:GetFontNames()
 	local paths = {}
 	for index, name in ipairs(names) do
 		paths[index] = BFL.FontManager:ResolveFontPath(name)
@@ -2220,8 +2240,43 @@ function Settings:RefreshGroupsTab()
 		groupNames[index] = group.name
 		groupIndices[group.id] = index
 	end
-	self:AppendGroupHeaderBackgroundControls(tab, allFrames, Groups, orderedGroups, reviewControlWidth)
 	local review = BFL:GetModule("LegacySettingsReview")
+	-- A drag or rebuild can give the same button to a different group while the picker is open.
+	tab.BFL_BackgroundButtons = {}
+	local function BackgroundPicker(group)
+		local groupID = group.id
+		local function ApplyColor(color)
+			if not group.builtin and not Groups:Get(groupID) then return end
+			Groups:SetHeaderBackground(groupID, color)
+			local button = tab.BFL_BackgroundButtons[groupID]
+			if button then
+				if color then button:SetColor(color.r, color.g, color.b, color.a) else button:SetColor() end
+			end
+			if review then review:PreviewGroup(groupID) end
+		end
+		return {
+			tooltipTitle = L.SETTINGS_GROUP_HEADER_BACKGROUND,
+			tooltipDesc = L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC,
+			automaticText = L.SETTINGS_FORMAT_FIELD_COLOR_AUTOMATIC,
+			resetCallback = function() ApplyColor(nil) end,
+			captureCallbacks = function(r, g, b)
+				if review then review:PreviewGroup(groupID) end
+				local previous = Groups:GetHeaderBackground(groupID)
+				local a = previous and previous.a or 1
+				local changed = false
+				return function(newR, newG, newB, newA)
+					newA = newA or 1
+					if newR == r and newG == g and newB == b and newA == a then return end
+					r, g, b, a = newR, newG, newB, newA
+					changed = true
+					ApplyColor({ r = r, g = g, b = b, a = a })
+				end, function()
+					if changed then ApplyColor(previous) end
+				end
+			end,
+		}
+	end
+
 	local scroll = review and review.active and review.scroll or settingsFrame.ScrollFrame
 	-- Use a frame above the row buttons so the indicator cannot disappear under
 	-- an adjacent row's art, while the scroll child still clips it.
@@ -2351,8 +2406,8 @@ function Settings:RefreshGroupsTab()
 				not isTag and function(colorSwatch, isReset)
 					self:ShowGroupArrowColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
 				end or nil,
-				-- Initial Colors (New)
 				{
+					background = Groups:GetHeaderBackground(groupData.id),
 					count = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
 					arrow = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
 					countSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
@@ -2360,11 +2415,14 @@ function Settings:RefreshGroupsTab()
 					fallback = { r = 1, g = 1, b = 1 },
 				},
 				{
+					backgroundPicker = BackgroundPicker(groupData),
 					cancel = CancelDrag, tagProfile = groupData.tagProfile, ruleset = groupData.ruleset,
 					typeLabel = isTag and L.SETTINGS_GROUP_TYPE_TAG or groupData.ruleset and L.BROKER_COLUMN_RULESET
 						or isBuiltin and L.SETTINGS_GROUP_TYPE_BUILTIN or L.SETTINGS_GROUP_TYPE_CUSTOM,
 				}
 			)
+
+			tab.BFL_BackgroundButtons[groupData.id] = listItem.backgroundColorButton
 
 			-- Set initial color for all groups
 			if listItem.colorSwatch then
@@ -2434,6 +2492,8 @@ function Settings:RefreshGroupsTab()
 				AddColor(L.SETTINGS_GROUP_COLOR, listItem.colorButton, "color", groupColor, L.TOOLTIP_GROUP_COLOR_DESC)
 				AddColor(L.SETTINGS_GROUP_COUNT_COLOR, listItem.countColorButton, "countColor", live.countColor, L.SETTINGS_GROUP_COUNT_COLOR_DESC)
 				AddColor(L.SETTINGS_GROUP_ARROW_COLOR, listItem.arrowColorButton, "arrowColor", live.arrowColor, L.SETTINGS_GROUP_ARROW_COLOR_DESC)
+				AddSlot(L.SETTINGS_GROUP_HEADER_BACKGROUND, listItem.backgroundColorButton,
+					L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC, { "backgroundColor", identity = groupID .. "/backgroundColor" })
 				AddSlot(editLabel, listItem.renameButton, editDescription)
 				AddSlot(L.SETTINGS_DELETE_GROUP, listItem.deleteButton, L.TOOLTIP_DELETE_DESC)
 				listItem.BFL_SearchLabels = labels
@@ -3958,66 +4018,6 @@ function Settings:RefreshWhoTab()
 
 	tab.components = allFrames
 	self:NotifyLegacyReviewTabBuilt(tab)
-end
-
-function Settings:AppendGroupHeaderBackgroundControls(tab, frames, groups, ordered, width)
-	if #ordered == 0 then return end
-	local entries, groupIDs = { labels = {}, values = {} }, {}
-	for index, group in ipairs(ordered) do
-		entries.labels[index], entries.values[index] = group.name, group.id
-		groupIDs[group.id] = true
-	end
-	local selected = self.groupBackgroundGroupID
-	if not selected or not groupIDs[selected] then selected = entries.values[1] end
-
-	local picker
-	local function UpdatePreview()
-		local review = BFL:GetModule("LegacySettingsReview")
-		if review then review:PreviewGroup(selected) end
-	end
-	local function RefreshSwatch()
-		local color = groups:GetHeaderBackground(selected)
-		if color then picker:SetColor(color.r, color.g, color.b, color.a) else picker:SetColor() end
-	end
-	local function ApplyColor(groupID, color)
-		groups:SetHeaderBackground(groupID, color)
-		if groupID == selected then
-			RefreshSwatch()
-			UpdatePreview()
-		end
-	end
-
-	local field = Components:CreateDropdown(tab, L.GROUP, entries, function(id) return selected == id end, function(id)
-		selected, self.groupBackgroundGroupID = id, id
-		RefreshSwatch()
-		UpdatePreview()
-	end, width)
-	field:SetTooltip(L.GROUP, L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC)
-	frames[#frames + 1] = field
-	picker = Components:CreateColorPicker(tab, L.SETTINGS_GROUP_HEADER_BACKGROUND, groups:GetHeaderBackground(selected), nil, {
-		tooltipTitle = L.SETTINGS_GROUP_HEADER_BACKGROUND,
-		tooltipDesc = L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC,
-		automaticText = L.SETTINGS_FORMAT_FIELD_COLOR_AUTOMATIC,
-		resetText = RESET,
-		resetTooltip = RESET,
-		resetCallback = function() ApplyColor(selected, nil) end,
-		captureCallbacks = function(r, g, b)
-			local groupID, previous = selected, groups:GetHeaderBackground(selected)
-			local a = previous and previous.a or 1
-			local changed
-			return function(newR, newG, newB, newA)
-				newA = newA or 1
-				if newR == r and newG == g and newB == b and newA == a then return end
-				r, g, b, a = newR, newG, newB, newA
-				changed = true
-				ApplyColor(groupID, { r = r, g = g, b = b, a = a })
-			end, function()
-				if changed then ApplyColor(groupID, previous) end
-			end
-		end,
-	})
-	picker.BFL_SettingHelpKey = "SETTINGS_GROUP_HEADER_BACKGROUND"
-	frames[#frames + 1] = picker
 end
 
 -- Shared control builders for the companion Settings pages.

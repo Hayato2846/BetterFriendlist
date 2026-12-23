@@ -55,7 +55,8 @@ local function Frame(step)
 		SetInterpolateScroll = function(self, value) self.interpolate = value end }
 	return frame
 end
-assert(loadfile(uiRoot .. "/Interface/AddOns/Blizzard_SharedXML/Interpolator.lua", "t", env))()
+local addons = assert(loadfile(root .. "/tools/BFL-SmokeAddOns.lua"))(uiRoot)
+assert(loadfile(addons .. "/Blizzard_SharedXML/Interpolator.lua", "t", env))()
 assert(loadfile(root .. "/Modules/SettingsScroll.lua", "t", env))("BetterFriendlist", BFL)
 local scrolling = BFL.modules.SettingsScroll
 local frame = Frame(30)

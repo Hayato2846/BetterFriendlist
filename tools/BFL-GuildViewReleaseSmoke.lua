@@ -13,7 +13,7 @@ local function Text()
 end
 
 for _, mainline in ipairs({ true, false }) do
-	local member = { name = "Ada", fullName = "Ada-Realm", guildIndex = 1 }
+	local member = { name = "Ada", fullName = "Ada-Realm", guildIndex = 1, guid = "Player-1", online = true }
 	local snapshot, clubSnapshot, newsSnapshot = {}, {}, {}
 	local roster = { rosterSnapshotCache = snapshot, clubMemberSnapshotCache = clubSnapshot, guildNewsCache = newsSnapshot }
 	local collected = 0
@@ -35,6 +35,10 @@ for _, mainline in ipairs({ true, false }) do
 	assert(loadfile(repo .. "/BetterFriendlist_DirectoryViews/GuildWindow.lua", "t", env))(
 		"BetterFriendlist_DirectoryViews", { BFL = BFL })
 	local guild = BFL:GetModule("GuildFrame")
+	assert(loadfile(repo .. "/BetterFriendlist_DirectoryViews/GuildFrameRenderer.lua", "t", env))(
+		"BetterFriendlist_DirectoryViews", BFL)
+	local renderMember = guild.UpdateMemberButton
+	guild.ApplyColumnWidths = function() end
 	local visible = true
 	local frame = { IsShown = function() return visible end }
 	env.BetterFriendsFrame = { GuildFrame = frame, IsShown = frame.IsShown }
@@ -81,6 +85,24 @@ for _, mainline in ipairs({ true, false }) do
 	guild:OnMemberClick(row, "LeftButton")
 	Check(guild.selectedMember.fullName == member.fullName and guild.selectedMember ~= member,
 		"selection retains a compact identity")
+	local bar = {
+		SetColorTexture = function() end,
+		Show = function(self) self.shown = true end,
+		Hide = function(self) self.shown = false end,
+	}
+	local recycled = { selectionBar = bar, bg = { SetColorTexture = function() end } }
+	local function highlighted(name, index, guid)
+		renderMember(guild, recycled, { fullName = name, guildIndex = index, guid = guid, online = true }, index)
+		return bar.shown
+	end
+	Check(highlighted("Ada-Realm", 2, "Player-1"), "the selected player follows a roster reorder")
+	Check(not highlighted("Grace-Realm", 1, "Player-2"), "the old roster slot is no longer selected")
+	Check(not highlighted("Ada-Realm", 1, "Player-2"), "a different GUID overrides a matching name")
+	Check(highlighted("Ada-Realm", 3, ""), "missing GUID falls back to the full name")
+	Check(not highlighted("Ada-Other", 1, nil), "same first name on another realm is not selected")
+	guild:OnMemberClick({ memberData = { fullName = "Unknown", guildIndex = 1, guid = "" } }, "LeftButton")
+	Check(not highlighted("Unknown", 1, nil), "placeholder names cannot select multiple pending rows")
+	guild:OnMemberClick(row, "LeftButton")
 	visible = false
 	env.BFL_GuildFrame_OnHide(frame)
 	Check(not guild.guildMembers and #guild:GetDisplayList() == 0 and not guild._retailRowData,

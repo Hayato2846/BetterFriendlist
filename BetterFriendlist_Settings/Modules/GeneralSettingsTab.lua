@@ -318,6 +318,20 @@ local function AppendDisplayOptions(self, tab, allFrames, DB, tableMode)
 	row2.BFL_FriendRowSection = "identity"
 	table.insert(allFrames, row2)
 
+	local selfRow = Components:CreateCheckbox(tab, {
+		label = L.SETTINGS_SHOW_SELF,
+		initialValue = DB:Get("showSelfInFriendsList", false),
+		callback = function(checked)
+			DB:Set("showSelfInFriendsList", checked)
+			local friends = BFL:GetModule("FriendsList")
+			if friends then friends:RenderDisplay() end
+		end,
+		tooltipTitle = L.SETTINGS_SHOW_SELF,
+		tooltipDesc = L.SETTINGS_SHOW_SELF_DESC,
+	})
+	selfRow.BFL_FriendRowSection = "identity"
+	table.insert(allFrames, selfRow)
+
 	if BFL.IsForever then
 		local rulesetRow = Components:CreateCheckbox(tab, {
 			label = L.SETTINGS_GRAY_OTHER_RULESETS,

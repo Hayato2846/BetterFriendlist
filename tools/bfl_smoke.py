@@ -119,8 +119,28 @@ def run_process(command, repo, timeout):
     return {"status": status, "exitCode": code, "seconds": round(time.monotonic() - start, 3), "output": output}
 
 
+def ptr_arguments(test):
+    """Local BigWigs comparison only. Keep the pinned Full/CI inputs unchanged."""
+    args = test["arguments"]
+    if test["file"] in {"BFL-RulesetLocationSmoke.lua", "BFL-ForeverLocationDisplaySmoke.lua"}:
+        sources = {"{live}": "{ptr2}", "{forever}": "{forever-ptr}"}
+        return [sources.get(token, token) for token in args]
+    if test["file"] == "BFL-PTRForeverSmoke.lua":
+        return [*args, "{ptr2}"]
+    if "{live}" in args:
+        return ["{ptr2}" if token == "{live}" else token for token in args]
+    if test["file"] == "BFL-RulesetInviteUISmoke.lua":
+        return [*args, "{forever-ptr}", "{ptr2}"]
+    if test["file"] in {"BFL-BlizzardDiagnosticsSmoke.lua", "BFL-WindowCompanionSmoke.lua",
+                        "BFL-NameMaskingSmoke.lua", "BFL-SocialRestrictionSmoke.lua",
+                        "BFL-CopyDialogSmoke.lua", "BFL-TableModernSmoke.lua"}:
+        return args
+    return None
+
+
 def run_tests(options, manifest):
     tests = manifest["tests"]
+    sources = set(manifest["sources"])
     if options.test:
         requested = set(options.test)
         known = {test["file"] for test in tests}
@@ -128,13 +148,25 @@ def run_tests(options, manifest):
             raise SmokeError(f"Unknown smoke test(s): {sorted(requested - known)}")
         tests = [test for test in tests if test["file"] in requested]
     excluded = []
+    if options.mode == "PTR":
+        sources.update(("ptr2", "forever-ptr"))
+        selected = []
+        for test in tests:
+            args = ptr_arguments(test)
+            if args is None:
+                excluded.append(test["file"])
+            else:
+                selected.append({**test, "arguments": args})
+        if options.test and excluded:
+            raise SmokeError(f"Requested tests are not part of PTR mode: {excluded}")
+        tests = selected
     if options.mode == "Portable":
         excluded = [test["file"] for test in tests if source_names(test, manifest["sources"])]
         if options.test and excluded:
             raise SmokeError(f"Requested tests require -Mode Full: {excluded}")
         tests = [test for test in tests if test["file"] not in excluded]
     print(f"[BFL] Smoke tests: {options.mode}; {len(tests)} selected / {len(manifest['tests'])} registered", flush=True)
-    if excluded:
+    if excluded and options.mode == "Portable":
         print(f"[INFO] {len(excluded)} source-dependent tests excluded by Portable mode; run Full for complete coverage.", flush=True)
     if not tests:
         raise SmokeError("No smoke tests selected")
@@ -149,19 +181,26 @@ def run_tests(options, manifest):
     if not re.search(r"Lua 5\.4\.", version.stdout + version.stderr):
         raise SmokeError("These smoke tests require Lua 5.4 (not LuaJIT or Lua 5.1).")
     print(f"[BFL] {(version.stdout + version.stderr).strip()}", flush=True)
-    needed = set().union(*(source_names(test, manifest["sources"]) for test in tests))
+    needed = set().union(*(source_names(test, sources) for test in tests))
     tokens = {"{repo}": str(options.repo)}
     references = {}
     if needed:
         root = options.reference_root or default_references(options.repo)
+        if options.mode == "PTR" and (root / "bigwigs").is_dir():
+            root = root / "bigwigs"
         tokens["{references}"] = str(root)
         for name in sorted(needed):
             path = root / f"wow-ui-source-{name}"
-            if not (path / "Interface/AddOns").is_dir() or not (path / "version.txt").is_file():
+            if options.mode == "PTR":
+                if not any((path / folder).is_dir() for folder in ("Interface/AddOns", "AddOns")):
+                    raise SmokeError(f"Missing {name} WoW source at {path}. Set -ReferenceRoot to the BigWigs directory.")
+                build = git(path, "log", "-1", "--format=%s")
+            elif (path / "Interface/AddOns").is_dir() and (path / "version.txt").is_file():
+                build = (path / "version.txt").read_text(encoding="utf-8-sig").strip()
+            else:
                 raise SmokeError(f"Missing {name} WoW source at {path}. Set -ReferenceRoot or prepare CI references.")
             tokens["{" + name + "}"] = str(path)
-            references[name] = {"path": str(path), "revision": git(path, "rev-parse", "HEAD"),
-                                "version": (path / "version.txt").read_text(encoding="utf-8-sig").strip()}
+            references[name] = {"path": str(path), "revision": git(path, "rev-parse", "HEAD"), "version": build}
             print(f"[BFL] {name}: {references[name]['revision']} ({references[name]['version']})", flush=True)
     results = []
     for test in tests:
@@ -192,7 +231,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
-    run.add_argument("--mode", choices=["Portable", "Full"], default="Portable")
+    run.add_argument("--mode", choices=["Portable", "Full", "PTR"], default="Portable")
     run.add_argument("--reference-root", type=Path)
     run.add_argument("--lua", default=os.environ.get("BFL_LUA", "lua"))
     run.add_argument("--timeout", type=float, default=60)

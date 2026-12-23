@@ -92,7 +92,11 @@ function Actions.ResolveBNetIndex(identity, fresh)
 	end
 	if BNGetFriendIndex then
 		local ok, index = pcall(BNGetFriendIndex, identity.id)
-		if ok and not BFL:IsSecret(index) and IsID(index) then return ReadIndex(index) end
+		if ok and not BFL:IsSecret(index) and IsID(index) then
+			-- A valid slot can already belong to another friend after a reorder.
+			local account = ReadIndex(index)
+			if account then return account, index end
+		end
 	end
 	if not BNGetNumFriends then return end
 	local ok, count = pcall(BNGetNumFriends)
@@ -103,12 +107,17 @@ function Actions.ResolveBNetIndex(identity, fresh)
 	end
 end
 
-function Actions.Resolve(identity, fresh)
+function Actions.Resolve(identity, fresh, allowRosterFallback)
 	if not identity then return end
 	if identity.kind == "bnet" then
 		local getAccount = C_BattleNet and C_BattleNet.GetAccountInfoByID
 		if not getAccount then return (Actions.ResolveBNetIndex(identity, fresh)) end
 		local ok, account = pcall(getAccount, identity.id)
+		-- Native links may use a verified BattleTag roster entry while the ID
+		-- query is empty. A changed, restricted or unreadable result still wins.
+		if ok and allowRosterFallback and identity.tag and not BFL:IsSecret(account) and account == nil then
+			return (Actions.ResolveBNetIndex(identity, fresh))
+		end
 		if ok and MatchesBNet(identity, account) and HasUniqueTitleLink(identity, fresh ~= false) then return account end
 	elseif identity.kind == "wow" then
 		local expected = BFL:NormalizeWoWFriendName(identity.name)

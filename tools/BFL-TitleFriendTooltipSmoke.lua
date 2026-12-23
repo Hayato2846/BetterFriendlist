@@ -1,4 +1,4 @@
--- Lua 5.4: lua tools/BFL-TitleFriendTooltipSmoke.lua <repo> <WoW UI source>
+-- Lua 5.4: lua tools/BFL-TitleFriendTooltipSmoke.lua <repo> <WoW UI source> [forever]
 -- Runs the full production friend tooltip and Blizzard's real line measurements.
 -- FontStrings/C APIs are mocked; final rendering still needs in-game QA.
 local repo = assert(arg[1], "repository root is required")
@@ -85,15 +85,23 @@ local env = setmetatable({ BFL = BFL, UIParent = widget(), CreateFrame = functio
 }, { __index = _G })
 env._G = env
 env.FriendsTooltip = widget(200)
-for _, name in ipairs({ "Header", "NoteText", "NoteIcon", "BroadcastText", "BroadcastIcon", "LastOnline",
-	"OtherGameAccounts", "GameAccountMany" }) do
-	env["FriendsTooltip" .. name] = widget()
-	env["FriendsTooltip" .. name]:SetPoint("TOPLEFT", env.FriendsTooltip, "TOPLEFT", 12, -12)
+local addons = assert(loadfile(repo .. "/tools/BFL-SmokeAddOns.lua"))(sourceRoot)
+-- Both families can be present in one export. Use the loaded XML/Lua pair,
+-- never a Camelot template as a substitute for missing Retail widgets.
+local family = arg[3] == "forever" and "Camelot" or "Mainline"
+local base = "Blizzard_FriendsFrame/" .. family .. "/FriendsFrame"
+local frameFile = io.open(addons .. "/" .. base .. ".xml", "rb")
+if frameFile then frameFile:close() else base = "Blizzard_UIPanels_Game/Classic/FriendsFrame" end
+local template = assert(read(addons, base .. ".xml"):match('<Frame name="FriendsTooltip".-</Frame>'), "FriendsTooltip XML required")
+for name in template:gmatch('name="%$parent([%w_]+)"') do
+	local line = widget(name:match("GameAccount%d+Info") and 168 or 176)
+	env["FriendsTooltip" .. name] = line
+	line:SetPoint("TOPLEFT", env.FriendsTooltip, "TOPLEFT", 12, -12)
 end
-for index = 1, 4 do
-	local name, info = widget(), widget(168)
-	env["FriendsTooltipGameAccount" .. index .. "Name"] = name
-	env["FriendsTooltipGameAccount" .. index .. "Info"] = info
+for index = 1, env.FRIENDS_TOOLTIP_MAX_GAME_ACCOUNTS do
+	local name, info = env["FriendsTooltipGameAccount" .. index .. "Name"], env["FriendsTooltipGameAccount" .. index .. "Info"]
+	name:ClearAllPoints()
+	info:ClearAllPoints()
 	name:SetPoint("LEFT", env.FriendsTooltip, "LEFT", 12, 0)
 	name:SetPoint("TOP", env.FriendsTooltipHeader, "BOTTOM", 0, -4)
 	info:SetPoint("LEFT", env.FriendsTooltip, "LEFT", 20, 0)
@@ -106,14 +114,8 @@ execute(read(repo, "Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
 execute(read(repo, "Data/ClassColors.lua"), "Data/ClassColors.lua")
 execute(read(repo, "BetterFriendlist_Interactions/Data/FriendTooltipProfiles.lua"), "BetterFriendlist_Interactions/Data/FriendTooltipProfiles.lua")
 execute(read(repo, "Utils/ClassUtils.lua"), "Utils/ClassUtils.lua")
-local nativePath, nativeSource
-for _, path in ipairs({ "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua",
-	"Interface/AddOns/Blizzard_FriendsFrame/Mainline/FriendsFrame.lua",
-	"Interface/AddOns/Blizzard_UIPanels_Game/Classic/FriendsFrame.lua" }) do
-	local file = io.open(sourceRoot .. "/" .. path, "rb")
-	if file then nativeSource = file:read("*a"); file:close(); nativePath = path; break end
-end
-assert(nativeSource, "native friend tooltip source is required")
+local nativePath = base .. ".lua"
+local nativeSource = read(addons, nativePath)
 local start = assert(nativeSource:find("function FriendsFrameTooltip_SetLine(", 1, true))
 local finish = assert(nativeSource:find("\nend", start, true)) + #"\nend"
 execute(nativeSource:sub(start, finish), nativePath .. " (native line measurement)")
@@ -170,6 +172,47 @@ equal(relative, env.FriendsTooltip, "The line no longer depends on a hidden head
 equal(x, 12, "Native left padding is retained")
 equal(y, -12, "Native top padding is retained")
 local titleHeight = env.FriendsTooltip.height
+do
+	local nativeIcon, nativeText = env.FriendsTooltipBroadcastIcon, env.FriendsTooltipBroadcastText
+	local function checkBroadcast(icon, text)
+		env.FriendsTooltipBroadcastIcon, env.FriendsTooltipBroadcastText = icon, text
+		if icon then icon:Show() end
+		if text then text:Show() end
+		friend.customMessage, friend.customMessageTime = "Status", 123
+		env.FriendsFrame_GetLastOnline = function() return "1 hour" end
+		env.BNET_BROADCAST_SENT_TIME = nil
+		show()
+		local complete = icon ~= nil and text ~= nil
+		equal(env.FriendsTooltip.hasBroadcast, complete and true or nil, "Refresh requires both broadcast widgets")
+		if icon then equal(icon:IsShown(), complete, "No orphan broadcast icon") end
+		if text then
+			equal(text:IsShown(), complete, "No orphan broadcast text")
+			equal(text.text, complete and "Status" or "", "Missing time format cannot break a status")
+		end
+		local _, anchor = env.FriendsTooltip.BFLFriendTypeLine:GetPoint(1)
+		equal(anchor, complete and text or env.FriendsTooltipNoteText, "Friend type follows the last available line")
+		env.BNET_BROADCAST_SENT_TIME = "Sent %s ago"
+		proxy:OnEnter()
+		if complete then
+			check(text.text:find("Sent 1 hour ago", 1, true), "Native timestamp is retained when supported")
+		else
+			equal(env.FriendsTooltip.height, titleHeight, "No broadcast gap on refresh")
+		end
+		friend.customMessage, friend.customMessageTime = nil, nil
+		show()
+		equal(env.FriendsTooltip.hasBroadcast, nil, "A new row clears the broadcast refresh flag")
+		equal(env.FriendsTooltip.height, titleHeight, "A new row restores the original height")
+		if icon then check(not icon:IsShown(), "A new row hides the broadcast icon") end
+		if text then check(not text:IsShown() and text.text == "", "A new row clears the broadcast text") end
+	end
+	checkBroadcast(nativeIcon, nativeText)
+	checkBroadcast(widget(), widget())
+	checkBroadcast(nil, nil)
+	checkBroadcast(widget(), nil)
+	checkBroadcast(nil, widget())
+	env.FriendsTooltipBroadcastIcon, env.FriendsTooltipBroadcastText = nativeIcon, nativeText
+	env.BNET_BROADCAST_SENT_TIME, env.FriendsFrame_GetLastOnline = nil, nil
+end
 for _ = 1, 5 do
 	proxy:OnEnter()
 	equal(nameOccurrences(), 1, "Broadcast refresh cannot restore the redundant header")
@@ -304,6 +347,17 @@ show()
 equal(nativeEnters, 1, "WoW friends still use the native tooltip path")
 equal(name:GetPoint(1), "LEFT", "A following native tooltip does not inherit the Title layout")
 equal(header.text, "Other rogue", "A following native tooltip keeps its header")
+do
+	local friends = BFL.modules.FriendsList
+	local resolve = friends.ResolveWoWFriendIndex
+	friends.ResolveWoWFriendIndex = function() return nil end
+	show()
+	equal(nativeEnters, 1, "A removed character cannot open the next occupant's tooltip")
+	friends.ResolveWoWFriendIndex = function() return 2 end
+	show()
+	equal(proxy.id, 2, "A character who moved retains the correct tooltip")
+	friends.ResolveWoWFriendIndex = resolve
+end
 button.friendData = friend
 show()
 check(not header:IsShown(), "Returning to a Title friend restores the compact layout")
@@ -435,7 +489,7 @@ BFL.IsForever, friend.friendLevel = forever, friendLevel
 env.Enum.BattleNetFriendLevel = friendLevels
 
 do
-	local file = io.open(sourceRoot .. "/Interface/AddOns/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")
+	local file = io.open(addons .. "/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")
 	local source = file and file:read("*a")
 	if file then file:close() end
 	if source and source:find("function GameTooltip_InsertFrame(", 1, true) then

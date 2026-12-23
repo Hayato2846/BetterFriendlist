@@ -49,7 +49,7 @@ local function Region(coords)
 	return region
 end
 for _, flavor in ipairs({ { root = retail, name = "Retail" }, { root = forever, name = "Forever" } }) do
-	local sharedXml = flavor.root .. "/Interface/AddOns/Blizzard_SharedXML"
+	local sharedXml = assert(loadfile(root .. "/tools/BFL-SmokeAddOns.lua"))(flavor.root) .. "/Blizzard_SharedXML"
 	local sidePanelTab = sharedXml .. "/Shared/Tabs/SidePanelTabButton"
 	local legacyPanelTemplates = sharedXml .. "/Mainline/SharedUIPanelTemplates"
 	local xml = Read(sidePanelTab .. ".xml", legacyPanelTemplates .. ".xml")

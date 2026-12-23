@@ -755,10 +755,11 @@ end
 
 function renderer.UpdateFriendButton(self, button, elementData)
 	local tableView = BFL:GetModule("TableView")
-	if tableView and tableView:IsActive() and not self.settingsSample then
+	if tableView and tableView:IsActive() and not elementData.forceCard and not self.settingsSample then
 		return tableView:UpdateFriendRow(self, button, elementData)
 	end
 	local friend = elementData.friend
+	local isSelf = friend.bflSelf == true
 	local groupId = elementData.groupId
 	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
 	local modern = FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() == true
@@ -769,19 +770,20 @@ function renderer.UpdateFriendButton(self, button, elementData)
 
 	-- Store friend data on button for tooltip and context menu
 	button.friendIndex = friend.index
-	button.friendData = friend
+	button.friendData = not isSelf and friend or nil
 	button.groupId = groupId
 	-- Sync selection state to the recycled row. Modern cards use the template's
 	-- native friends-card-selected highlight; legacy rows retain their custom
 	-- selection texture.
-	local friendUID = friend.uid or (self.GetFriendUID and self:GetFriendUID(friend))
-	if not self.settingsSample then
+	local friendUID = not isSelf and (friend.uid or (self.GetFriendUID and self:GetFriendUID(friend)))
+	if not isSelf and not self.settingsSample then
 		self:BindFriendRowActions(button, friend, friendUID)
 	end
-	local isSelected = self.selectedFriend == friend
-		or (self.selectedFriendUID ~= nil and friendUID ~= nil and self.selectedFriendUID == friendUID)
+	local isSelected = not isSelf and (self.selectedFriend == friend
+		or (self.IsFriendSelected and self:IsFriendSelected(friendUID))
+		or (self.selectedFriendUID ~= nil and friendUID ~= nil and self.selectedFriendUID == friendUID))
 	self:SetButtonSelectionVisual(button, isSelected)
-	if isSelected then
+	if isSelected and self.selectedFriendUID then
 		self.selectedButton = button
 	end
 
@@ -1170,7 +1172,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 			button.gameIcon:IsShown() and additionalGames, self.settingsCache.showMultiAccountBadge and gameCounts)
 
 		-- The picker is shared by the whole game icon strip.
-		if not self.settingsSample and self.scrollBox and friend.connected and friend.gameAccounts
+		if not isSelf and not self.settingsSample and self.scrollBox and friend.connected and friend.gameAccounts
 			and #friend.gameAccounts > 1 and button.gameIcon:IsShown() then
 			local overlay = button.gameIconOverlay or CreateGameAccountPickerOverlay(button)
 			overlay.friendData = friend
@@ -1188,7 +1190,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 		-- Handle TravelPass button for Battle.net friends
 		-- Optimized Phase 4: Use Pre-Calculated Data (O(1) complexity)
 		if button.travelPassButton then
-			if friend.connected then
+			if not isSelf and friend.connected then
 				-- Store friend index for click handler
 				button.travelPassButton.friendIndex = friend.index
 				button.travelPassButton.friendData = friend
@@ -1439,7 +1441,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 	end
 
 	local TagChips = self.tagChips or BFL:GetModule("TagChips")
-	if TagChips and TagChips.UpdateRowChips then
+	if not isSelf and TagChips and TagChips.UpdateRowChips then
 		TagChips:UpdateRowChips(
 			button,
 			friend,
@@ -1450,10 +1452,10 @@ function renderer.UpdateFriendButton(self, button, elementData)
 	end
 
 	if FriendsUI and FriendsUI.StyleFriendCard then
-		FriendsUI:StyleFriendCard(button, self.settingsSample and self.settingsCache or nil)
+		FriendsUI:StyleFriendCard(button, self.settingsSample and self.settingsCache or nil, isSelf and friend or nil)
 	end
 
-	local friendMenu = not self.settingsSample and BFL:GetModule("NativeFriendMenu")
+	local friendMenu = not isSelf and not self.settingsSample and BFL:GetModule("NativeFriendMenu")
 	if friendMenu then friendMenu:UpdateRow(self, button, friend) end
 
 	-- Ensure button is visible
@@ -1612,6 +1614,8 @@ function renderer.UpdateInviteButton(self, button, data)
 	end
 
 	if not inviteID then
+		button.inviteID, button.inviteIndex = nil, nil
+		button:Hide()
 		return
 	end
 
@@ -1621,6 +1625,10 @@ function renderer.UpdateInviteButton(self, button, data)
 
 	-- Set name with cyan color (BNet style)
 	EnsureFontSet(button.Name)
+	local privacy = BFL.StreamerMode
+	if privacy and privacy.GetRequestDisplayName then
+		accountName = privacy:GetRequestDisplayName(accountName, button.friendLevel)
+	end
 	button.Name:SetText((FRIENDS_BNET_NAME_COLOR_CODE or "|cff82c5ff") .. BFL:GetSafeAccountName(accountName) .. "|r")
 
 	-- Set Info text ALWAYS
@@ -1691,26 +1699,8 @@ function renderer.UpdateInviteButton(self, button, data)
 				return
 			end
 
-			local inviteID, accountName
-
-			-- Get invite info from mock or real API
-			if BFL.MockFriendInvites.enabled then
-				local mockInvite = BFL.MockFriendInvites.invites[parent.inviteIndex]
-				if mockInvite then
-					inviteID = mockInvite.inviteID
-					accountName = mockInvite.accountName
-				end
-			else
-				local inviteInfo = BFL.GetBNetFriendInviteInfo and BFL.GetBNetFriendInviteInfo(parent.inviteIndex)
-				if inviteInfo then
-					inviteID = inviteInfo.inviteID
-					accountName = inviteInfo.accountName
-				end
-			end
-
-			if not inviteID then
-				return
-			end
+			local inviteID, inviteIndex = parent.inviteID, parent.inviteIndex
+			local isMock = BFL.MockFriendInvites.enabled
 
 			if not BFL.OpenSimpleContextMenu then
 				return
@@ -1720,7 +1710,8 @@ function renderer.UpdateInviteButton(self, button, data)
 				{
 					text = BFL.L.DECLINE or DECLINE or "Decline",
 					func = function()
-						if BFL.MockFriendInvites.enabled then
+						if parent.inviteID ~= inviteID or isMock ~= BFL.MockFriendInvites.enabled then return end
+						if isMock then
 							-- Mock: Remove from list and refresh
 							for i, invite in ipairs(BFL.MockFriendInvites.invites) do
 								if invite.inviteID == inviteID then
@@ -1729,32 +1720,28 @@ function renderer.UpdateInviteButton(self, button, data)
 								end
 							end
 							BFL:ForceRefreshFriendsList()
-						else
-							-- Real API call
+						elseif BFL.Compat.ResolveBNetFriendInvite(inviteIndex, inviteID) then
 							BNDeclineFriendInvite(inviteID)
 						end
 					end,
 				},
 			}
 
-			if not BFL.MockFriendInvites.enabled then
+			if not isMock then
 				items[#items + 1] = {
 					text = REPORT_PLAYER or "Report Player",
 					func = function()
-						if C_ReportSystem and C_ReportSystem.OpenReportPlayerDialog then
-							C_ReportSystem.OpenReportPlayerDialog(
-								C_ReportSystem.ReportType.InappropriateBattleNetName,
-								accountName
-							)
+						if parent.inviteID == inviteID then
+							BFL.Compat.ReportBNetFriendInvite(inviteIndex, inviteID)
 						end
 					end,
 				}
-				if inviteID == parent.inviteID and BFL.CanBlockBNetFriendInviteByIndex(parent.inviteIndex, inviteID) then
+				if BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) then
 					items[#items + 1] = {
 						text = BLOCK_INVITES or "Block Invites",
 						destructive = true,
 						func = function()
-							if BFL.CanBlockBNetFriendInviteByIndex(parent.inviteIndex, inviteID) and BFL.SetBNetBlocked then
+							if parent.inviteID == inviteID and BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) and BFL.SetBNetBlocked then
 								BFL.SetBNetBlocked(inviteID, true)
 							end
 						end,

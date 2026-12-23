@@ -1,12 +1,12 @@
 -- lua tools/BFL-LegacySettingsStyleSmoke.lua <repo> <Retail UI source>
 -- Production style owner; addon-owned frames and theme lifecycle are mocked.
 local root = arg[1] or "."
-local uiRoot = assert(arg[2], "Retail UI source root is required")
+local addons = assert(loadfile(root .. "/tools/BFL-SmokeAddOns.lua"))(arg[2])
 function GetCurrentEnvironment() return _G end
-assert(loadfile(uiRoot .. "/Interface/AddOns/Blizzard_SharedXML/SecureScrollTemplates.lua"))()
+assert(loadfile(addons .. "/Blizzard_SharedXML/SecureScrollTemplates.lua"))()
 ScrollUtil, ScrollBoxConstants, BaseScrollBoxEvents = {}, { NoScrollInterpolation = true }, { OnScroll = "OnScroll" }
 function Saturate(value) return math.max(0, math.min(1, value)) end
-local file = assert(io.open(uiRoot .. "/Interface/AddOns/Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua", "rb"))
+local file = assert(io.open(addons .. "/Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua", "rb"))
 local native = file:read("*a"); file:close()
 local first = assert(native:find("function ScrollUtil.InitScrollFrameWithScrollBar(", 1, true))
 local last = assert(native:find("function ScrollUtil.EnableSnapToInterval(", first, true))

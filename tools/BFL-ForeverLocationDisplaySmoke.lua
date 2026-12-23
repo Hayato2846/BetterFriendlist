@@ -67,6 +67,76 @@ local brokerDisplay = assert(load(between(broker, "local function GetDisplayLoca
 	.. between(broker, "local function ReplaceTokenCaseInsensitive(", "-- Helper: Get colored level text")
 	.. "\nreturn GetFriendDisplayName", "@production broker location formatter", "t", env))()
 equal(brokerDisplay(friend), "Ada Lovelace PvP", "broker name tokens use ruleset")
+local brokerLocation = assert(load(between(broker, "local function GetDisplayLocation(", "local function IsWoWRosterFilter(")
+	.. "\nreturn GetDisplayLocation", "@production broker location", "t", env))()
+do
+	local snapshot = normal("Native#1234")
+	local game = snapshot.gameAccountInfo
+	game.ruleSetDisplayName, game.areaName, game.richPresence = "Seasonal Adventure", nil, "Forever · PvP · Elwynn"
+	local current = setup({ snapshot }, { nameFormat = "%character% %ruleset%" })
+	current.BFL.IsForever, current.env.WOW_PROJECT_ID = false, 1
+	current.list:UpdateFriendsList()
+	local row = assert(current.list.friendsList[1])
+	check(current.list:IsCompactGameAccount(row.gameAccountInfo), "A game account with a native ruleset still packs")
+	equal(row.gameAccountInfo.ruleSetDisplayName, "Seasonal Adventure", "The compact roster retains native labels")
+	equal(current.list:GetFormattedButtonText(row), "Ada Lovelace Seasonal Adventure", "The ruleset token never includes a zone")
+	equal(select(2, current.list:GetFormattedButtonText(row)), "Elwynn, Seasonal Adventure", "A native label replaces the presence label once")
+	equal(brokerDisplay(row), "Ada Lovelace Seasonal Adventure", "The broker uses the same native label")
+	local oldFormat = BFL.modules.DB.GetNameFormatString
+	BFL.modules.DB.GetNameFormatString = function() return "%character%, %Realm%, %ruleset%" end
+	equal(brokerDisplay(row), "Ada Lovelace, Seasonal Adventure", "Mixed realm and ruleset fields show just one broker location")
+	BFL.modules.DB.GetNameFormatString = oldFormat
+	equal(brokerLocation(row, true), "PvP", "Broker comparisons still use the established ruleset order")
+	current.list.settingsCache.showRealmName = true
+	equal(current.list:GetDisplayName(row, false, "%character%"), "Ada Lovelace - Seasonal Adventure",
+		"An implicit location still appears if the format has no location token")
+	equal(current.list:GetDisplayName(row, false, "%character% [%RuleSet%]"), "Ada Lovelace [Seasonal Adventure]",
+		"An explicit ruleset replaces the automatic character suffix")
+	equal(current.list:GetDisplayName(row, false, "%character% (%realm%)"), "Ada Lovelace (Seasonal Adventure)",
+		"The realm alias replaces the same automatic suffix")
+	equal(current.list:GetDisplayName(row, false, "%character%, %realm%, %ruleset%"), "Ada Lovelace, Seasonal Adventure",
+		"An explicit ruleset takes precedence over its realm alias in a mixed-client format")
+	current.list.settingsCache.infoFormatPreset = "custom"
+	current.list.settingsCache.infoFormatString = "%zone%, %Realm%, %ruleset%"
+	equal(current.list:FormatInfoLine(row), "Elwynn, Seasonal Adventure", "A mixed-client info format shows the native label once")
+	current.list.settingsCache.showRealmName = false
+	current.list.settingsCache.infoFormatPreset = "default"
+	check(not current.list:HasBNetFriendInfoChanged(1), "An unchanged label avoids a roster rebuild")
+	game.ruleSetDisplayName = "Trial Season"
+	check(current.list:HasBNetFriendInfoChanged(1), "A label-only change invalidates the compact roster")
+	current.list:UpdateFriendsList()
+	row = assert(current.list.friendsList[1])
+	equal(current.list:GetFormattedButtonText(row), "Ada Lovelace Trial Season", "A changed label refreshes a warm row")
+	for _, query in ipairs({ "pvp", "pv", "Trial" }) do
+		current.list:SetSearchText(query, true)
+		check(current.list:PassesFilters(row), "Search keeps canonical tokens and native labels: " .. query)
+	end
+	current.list:SetSearchText("", true)
+	game.ruleSetDisplayName = protectedAccount
+	check(current.list:HasBNetFriendInfoChanged(1), "Losing a readable label invalidates its previous display")
+	current.list:UpdateFriendsList()
+	row = assert(current.list.friendsList[1])
+	check(current.list:IsCompactGameAccount(row.gameAccountInfo), "A hidden optional label cannot disable account packing")
+	equal(row.gameAccountInfo.ruleSetDisplayName, nil, "The compact roster never retains a secret label")
+	equal(current.list:GetFormattedButtonText(row), "Ada Lovelace PvP", "The last visible label cannot survive a restricted update")
+	for _, invalid in ipairs({ protectedAccount, 123, false, "  ", "" }) do
+		game.ruleSetDisplayName = invalid
+		for _ = 1, 2 do
+			check(not current.list:HasBNetFriendInfoChanged(1), "Missing optional labels cannot force repeated roster rebuilds")
+		end
+	end
+	game.ruleSetDisplayName = "Trial Season"
+	check(current.list:HasBNetFriendInfoChanged(1), "Recovery of the label triggers a fresh update")
+	current.list:UpdateFriendsList()
+	equal(current.list:GetFormattedButtonText(current.list.friendsList[1]), "Ada Lovelace Trial Season", "The recovered label is visible again")
+	local registry = current.BFL.modules.FilterSortRegistry
+	local trial = { name = "Alpha", connected = true, gameAccountInfo = { clientProgram = "WoW", wowProjectID = 18,
+		richPresence = "Forever · PvP · Westfall", ruleSetDisplayName = "Trial Season" } }
+	local roleplay = { name = "Beta", connected = true, gameAccountInfo = { clientProgram = "WoW", wowProjectID = 18,
+		richPresence = "Forever · RP · Westfall" } }
+	current.BFL.IsForever = true
+	check(registry:CompareFriends(trial, roleplay, "ruleset", "none"), "Native aliases keep the established ruleset sort order")
+end
 local brokerApply = assert(load(between(broker, "local function ApplyGameAccountToFriend(", "local function CreateAdvancedTooltip(")
 	.. "\nreturn ApplyGameAccountToFriend", "@production broker account ingestion", "t", env))()
 local brokerAccount = { clientProgram = "WoW", wowProjectID = 18, realmID = 0, realmName = "", realmDisplayName = "",
@@ -449,6 +519,13 @@ equal(env.FriendsTooltipGameAccount1Info.text, "Lune-d’Argent\nRuleset: PvP", 
 secondary.richPresence = "Forever - Roleplay PvP"
 showSafe({}, {}, friend)
 equal(env.FriendsTooltipGameAccount1Info.text, "Ruleset: RP-PvP", "An identified ruleset without a zone has no blank first line")
+secondary.ruleSetDisplayName = "Trial Season"
+for _, presence in ipairs({ "Forever · PvP · Westfall", "Westfall - Trial Season" }) do
+	secondary.richPresence = presence
+	showSafe({}, {}, friend)
+	equal(env.FriendsTooltipGameAccount1Info.text, "Westfall\nRuleset: Trial Season", "A native ruleset replaces repeated presence text once")
+end
+secondary.ruleSetDisplayName = nil
 for _, replaceSnapshot in ipairs({ false, true }) do
 	for _, state in ipairs({
 		{ 18, nil, nil, "Forever · Normal · Ashenvale", "Ashenvale\nRuleset: Normal" },

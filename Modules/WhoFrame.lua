@@ -118,7 +118,19 @@ local function GetWhoResultCounts()
 end
 
 local function GetWhoResult(index)
-	return C_FriendList.GetWhoInfo(index)
+	local info = C_FriendList.GetWhoInfo(index)
+	if BFL:IsSecret(info) or type(info) ~= "table" or (issecrettable and issecrettable(info)) then return end
+	local name = info.fullName
+	if BFL:IsSecret(name) or type(name) ~= "string" or name == "" or name == "-" then return end
+	-- Some clients return a trailing separator for the local realm. Use the
+	-- same plain character name in sorted results, unsorted results and actions.
+	if name:sub(-1) == "-" then
+		local normalized = {}
+		for key, value in pairs(info) do normalized[key] = value end
+		normalized.fullName = name:sub(1, -2)
+		return normalized
+	end
+	return info
 end
 
 local function GetFriendListAPI(module)
@@ -781,6 +793,10 @@ function WhoFrame:OnWhoListUpdate(...)
 		self.whoTimeoutTimer = nil
 	end
 
+	-- An external search can replace the selected result even while Who is hidden.
+	local frame = BetterFriendsFrame and BetterFriendsFrame.WhoFrame
+	if frame and frame.selectedWho and self.SetSelectedButton then self:SetSelectedButton(nil) end
+
 	-- CRITICAL: When WHO list updates, we MUST force a rebuild
 	-- The data in C_FriendList has changed, so our cached DataProvider is invalid
 	-- regardless of whether the count matches the previous count.
@@ -1195,12 +1211,6 @@ function WhoFrame:Update(forceRebuild)
 		for i = 1, numWhos do
 			local info = GetWhoResult(i)
 			if info then
-				if info.fullName then
-					info.fullName = info.fullName:gsub("%-$", "")
-				end
-				if info.name then
-					info.name = info.name:gsub("%-$", "")
-				end
 				table.insert(self.classicWhoDataList, {
 					index = i,
 					dataIndex = i,
@@ -1219,12 +1229,6 @@ function WhoFrame:Update(forceRebuild)
 	for i = 1, numWhos do
 		local info = GetWhoResult(i)
 		if info then
-			if info.fullName then
-				info.fullName = info.fullName:gsub("%-$", "")
-			end
-			if info.name then
-				info.name = info.name:gsub("%-$", "")
-			end
 			viewState.dataProvider:Insert({
 				index = i,
 				dataIndex = i,
@@ -1352,7 +1356,7 @@ function WhoFrame:SortByColumn(sortType, preserveDirection)
 		local fontObj = "BetterFriendlistFontNormalSmall"
 		for i, entry in ipairs(whoData) do
 			viewState.dataProvider:Insert({
-				index = i,
+				index = entry.index,
 				dataIndex = i,
 				info = entry.info,
 				fontObject = fontObj,

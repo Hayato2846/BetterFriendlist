@@ -463,6 +463,12 @@ env.BNSetFriendFavoriteFlag = function(id, value)
 end
 root = element("root")
 account.isFavorite = false
+do
+	local pending = { bnetIDAccount = 42, accountInfo = account, bflFriendAction = false }
+	addFavorite(root, pending)
+	addRemove(root, pending, true)
+	equal(#root.children, 0, "A menu opened without a verified friend cannot offer Favorite or Remove")
+end
 addFavorite(root, { bnetIDAccount = 42, bflFriendAction = target, accountInfo = account })
 account.battleTag = "Replacement#1234"
 root.children[1].callback()
@@ -737,10 +743,9 @@ end]], "friend display identity")
 		.. "\nreturn FriendsList.HandleFriendWhisperClick", "friend click whisper action")
 	execute("local StreamerMode = BFL.StreamerMode\nlocal L = BFL.L\n" .. between(read(repo, "Modules/StreamerMode.lua"),
 		"function StreamerMode:GetFriendMenuLabel(", "function StreamerMode:ApplyToggleButtonVisualState("), "Streamer Mode menu title")
-	local selectionVisual = execute("local FriendsList = {}\n" .. between(read(repo, "Modules/FriendsList.lua"),
-		"function FriendsList:SetButtonSelectionVisual(", "function FriendsList:ClearSelection()")
-		.. "\nreturn FriendsList.SetButtonSelectionVisual", "selection and hover visual")
-	friends.SetButtonSelectionVisual = selectionVisual
+	execute("local FriendsList = BFL:GetModule('FriendsList')\nlocal EMPTY_TABLE = {}\n"
+		.. between(friendSource, "function FriendsList:SetButtonSelectionVisual(", "function FriendsList:BindFriendGroupAction("),
+		"friend selection and hover visuals")
 	local first = { type = "bnet", accountName = "Example", bnetAccountID = 42, battleTag = "First#1234",
 		totalGameAccounts = 3, isOnline = false }
 	local second = { type = "bnet", bnetAccountID = 91, battleTag = "Second#1234", friendLevel = 3 }
@@ -922,12 +927,80 @@ end]], "friend display identity")
 	check(not hit.shown and not catch.shown, "unavailable identity hides both layers")
 	local fallbackFriend, fallbackOwner
 	env.GetFriendsList = function() return friends end
+	execute(read(repo, "Modules/FriendSelection.lua"), "friend selection")
+	execute(read(repo, "Modules/FriendSelectionMenu.lua"), "friend selection menu")
+	env.IsShiftKeyDown, env.IsControlKeyDown = function() return false end, function() return false end
 	env.PlaySound, env.SOUNDKIT = function() end, {}
 	function BFL:OpenFriendMenuFallback(owner, target) fallbackOwner, fallbackFriend = owner, target end
 	execute(between(read(repo, "BetterFriendlist.lua"), "function BetterFriendsList_Button_OnClick(", "function BetterFriendsList_Button_OnDoubleClick("),
 		"friend row fallback click")
 	env.BetterFriendsList_Button_OnClick(row, "RightButton")
 	check(fallbackOwner == row and fallbackFriend == row.friendData, "a click that misses the link opens the BFL menu for the current row")
+	do
+		local reused = frame()
+		local click = env.BetterFriendsList_Button_OnClick
+		first.uid, second.uid = "bnet_First#1234", "bnet_Second#1234"
+		friends.friendsList = { first, second }
+		friends.activeProviderDisplayList = { { friend = first }, { friend = second } }
+		reused.friendData, reused.bflGroupActionUID, reused.bflFriendAction = first, first.uid, BFL.FriendActions.Capture(first)
+		click(reused, "LeftButton", true)
+		reused.friendData, reused.bflGroupActionUID, reused.bflFriendAction = second, second.uid, BFL.FriendActions.Capture(second)
+		click(reused, "LeftButton", true)
+		equal(friends.selectedFriendUID, reused.friendData.uid, "A recycled row selects its new friend on the first click")
+		click(reused, "LeftButton", true)
+		equal(friends.selectedFriendUID, nil, "A second click on the same friend still clears the selection")
+	end
+	do
+		local click = env.BetterFriendsList_Button_OnClick
+		for _, mode in ipairs({ "ScrollBox", "Classic" }) do
+			local first, duplicate, nextFriend, header = frame(), frame(), frame(), frame()
+			local rows = { first, duplicate, nextFriend, header }
+			if mode == "Classic" then
+				friends.classicButtonPool = rows
+			else
+				friends.scrollBox = { GetFrames = function() return rows end }
+			end
+			local uid = "bnet_First#1234"
+			local contact = { uid = uid, type = "bnet", bnetAccountID = 42, battleTag = "First#1234" }
+			first.friendData, duplicate.friendData = contact, contact
+			first.bflGroupActionUID, duplicate.bflGroupActionUID = uid, uid
+			first.bflFriendAction = BFL.FriendActions.Capture(contact)
+			duplicate.bflFriendAction = BFL.FriendActions.Capture(contact)
+			nextFriend.friendData = { uid = "wow_Grace-Realm", type = "wow", name = "Grace-Realm" }
+			nextFriend.bflFriendAction = BFL.FriendActions.Capture(nextFriend.friendData)
+			friends.friendsList = { contact, nextFriend.friendData }
+			friends.activeProviderDisplayList = { { friend = contact }, { friend = nextFriend.friendData } }
+			nextFriend.bflGroupActionUID = nextFriend.friendData.uid
+			duplicate.selectionHighlight = { SetShown = function(self, shown) self.shown = shown end }
+			click(first, "LeftButton", true)
+			-- A fresh render restores selection on each copy and remembers the last row.
+			friends:SetButtonSelectionVisual(duplicate, true)
+			friends.selectedButton = duplicate
+			check(friends.selectedFriendAction == first.bflFriendAction, "The clicked row owns the selected action")
+			duplicate.bflNativeHover = true
+			click(nextFriend, "LeftButton", true)
+			check(not first.bflSelected and not duplicate.bflSelected and nextFriend.bflSelected,
+				mode .. " clears all old copies when changing friends")
+			check(duplicate.highlighted and not duplicate.selectionHighlight.shown, "Native hover survives deselection")
+			duplicate.bflNativeHover = nil
+			click(first, "LeftButton", true)
+			check(first.bflSelected and duplicate.bflSelected, mode .. " selects all copies of a friend")
+			click(duplicate, "LeftButton", true)
+			check(not first.bflSelected and not duplicate.bflSelected and not friends.selectedFriendUID,
+				mode .. " toggles the same friend off from another group")
+			click(duplicate, "LeftButton", true)
+			first.friendData, first.bflGroupActionUID = nextFriend.friendData, nextFriend.bflGroupActionUID
+			first.bflFriendAction = nextFriend.bflFriendAction
+			friends:SetButtonSelectionVisual(first, false)
+			click(first, "LeftButton", true)
+			check(first.bflSelected and nextFriend.bflSelected and not duplicate.bflSelected,
+				mode .. " follows the current identity on recycled rows")
+			friends:ClearSelection()
+			check(not first.bflSelected and not nextFriend.bflSelected and header.bflSelected == nil,
+				mode .. " clears all copies without touching headers")
+			friends.scrollBox, friends.classicButtonPool = nil, nil
+		end
+	end
 
 	friend = first
 	friends:RenderDisplay()
@@ -999,6 +1072,15 @@ end]], "friend display identity")
 	title.initializer = nil
 	test:MaskNativeMenuTitle(titleRoot, { type = "wow", name = "Character-Realm" })
 	equal(title.initializer, nil, "a character without a BattleTag keeps Blizzard's character name")
+	local originalLabel = BFL.StreamerMode.GetFriendMenuLabel
+	streamer = false
+	BFL.StreamerMode.GetFriendMenuLabel = function(_, contact) if contact == friend then return "5247" end end
+	test:MaskNativeMenuTitle(titleRoot, friend, true)
+	check(title.initializer, "Native masking replaces the menu title even with BFL Streamer Mode off")
+	title.initializer(titleFrame)
+	equal(titleFrame.fontString.text, "5247", "The native menu shows only the masked friend name")
+	check(rawequal(whisperContext.name, secret), "Native masking preserves the whisper recipient")
+	BFL.StreamerMode.GetFriendMenuLabel, streamer = originalLabel, true
 	BFL.modules.DB = originalDB
 	friend.battleTag = liveAccounts[42].battleTag
 	mouseFocus = catch
@@ -1046,6 +1128,43 @@ end]], "friend display identity")
 	test:RefreshClickRouting()
 	check(leftCatch.shown and not catch.shown, "single-click mode uses the fixed frame that forwards both clicks")
 	equal(leftCatch.passLeft, "LeftButton", "single-click mode passes the hardware click directly to Blizzard")
+	do
+		local savedClick, oldSelected = row:GetScript("OnClick"), row.bflSelected
+		local received
+		row:SetScript("OnClick", function(_, key) received = key end)
+		for _, modifier in ipairs({ "IsControlKeyDown", "IsShiftKeyDown" }) do
+			local original = env[modifier]
+			env[modifier] = function() return true end
+			test:RefreshClickRouting()
+			check(catch.shown and not leftCatch.shown, modifier .. " prevents the native whisper link from consuming a selection")
+			env[modifier] = original
+		end
+		friends.friendSelection = { count = 2 }
+		row.bflSelected = false
+		test:RefreshSelectionRouting(friends)
+		local before = nativeWhispers
+		click("LeftButton")
+		equal(nativeWhispers, before, "clicking a third friend replaces the selection without a native whisper")
+		equal(received, "LeftButton", "the unselected friend receives the ordinary selection click")
+		check(catch.shown and catch.pass == "RightButton", "the unselected friend retains its native right-click menu")
+		received = nil
+		row.bflSelected = true
+		test:RefreshSelectionRouting(friends)
+		local multi = frames[#frames]
+		check(multi.shown and not multi.pass and not leftCatch.shown and not catch.shown,
+			"the selected row now owns right clicks above the native link")
+		down(multi, "RightButton")
+		up(multi, "RightButton")
+		equal(received, "RightButton", "right click reaches the selection menu callback")
+		received = nil
+		down(multi, "RightButton")
+		friends.friendSelection = nil
+		row.bflSelected = oldSelected
+		test:RefreshSelectionRouting(friends)
+		up(multi, "RightButton")
+		check(received == nil and not multi.shown and leftCatch.shown, "selection change cancels a held right click and restores native routing")
+		row:SetScript("OnClick", savedClick)
+	end
 	combat = true
 	events.scripts.OnEvent(events, "PLAYER_REGEN_DISABLED")
 	check(leftCatch.shown and not catch.shown, "single-click remains routed in combat")
@@ -1246,6 +1365,40 @@ end]], "friend display identity")
 	friends:UpdateSendMessageButton()
 	local sendHit, sendCatch = frames[#frames - 1], frames[#frames]
 	local sendPanel = { SendMessageButton = sendMessage }
+	do
+		local oldPanel, oldGet, oldIndex = env.BetterFriendsFrame, BFL.GetBNetFriendInfo, env.BNGetFriendIndex
+		local oldResolve, oldUpdate = friends.ResolveSelectedFriend, friends.UpdateSendMessageButton
+		local getAccount = env.C_BattleNet.GetAccountInfoByID
+		env.BetterFriendsFrame = sendPanel
+		function friends:ResolveSelectedFriend() return selected end
+		function sendMessage:Enable() self.enabled = true end
+		function sendMessage:Disable() self.enabled = false end
+		execute("local FriendsList = BFL:GetModule('FriendsList')\n"
+			.. between(friendSource, "function FriendsList:UpdateSendMessageButton()", "-- ============"), "Send Message button")
+		env.BNGetFriendIndex = function(id) if id == 42 then return 1 end end
+		BFL.GetBNetFriendInfo = function(index) if index == 1 then return liveAccounts[42] end end
+		env.C_BattleNet.GetAccountInfoByID = function(id) if id ~= 42 then return getAccount(id) end end
+		onEvent(events, "MODIFIER_STATE_CHANGED")
+		check(hit.shown and sendHit.shown and sendMessage.enabled, "A verified roster entry keeps native links usable during a missing ID lookup")
+		check(not BFL.FriendActions.Resolve(BFL.FriendActions.Capture(first)), "Other actions cannot use the native link fallback")
+		env.C_BattleNet.GetAccountInfoByID = function() return secret end
+		onEvent(events, "BN_FRIEND_INFO_CHANGED")
+		check(not hit.shown and not sendHit.shown and not sendMessage.enabled, "A restricted lookup cannot fall back to roster data")
+		env.C_BattleNet.GetAccountInfoByID = function() return { bnetAccountID = 42, isFriend = true, battleTag = "Other#1234" } end
+		onEvent(events, "BN_FRIEND_INFO_CHANGED")
+		check(not hit.shown and not sendHit.shown and not sendMessage.enabled, "A stale roster cannot override a changed identity")
+		env.C_BattleNet.GetAccountInfoByID = getAccount
+		local renders = rosterRenders
+		row.friendData = second
+		onEvent(events, "BN_FRIEND_INFO_CHANGED")
+		check(not hit.shown, "A hidden link cannot rebind after the row changes hands without a render")
+		row.friendData = first
+		onEvent(events, "BN_FRIEND_INFO_CHANGED")
+		check(hit.shown and sendHit.shown and sendMessage.enabled, "The same friend recovers both native links after an update")
+		equal(rosterRenders, renders, "Link recovery does not require redrawing the entire list")
+		env.BetterFriendsFrame, BFL.GetBNetFriendInfo, env.BNGetFriendIndex = oldPanel, oldGet, oldIndex
+		friends.ResolveSelectedFriend, friends.UpdateSendMessageButton = oldResolve, oldUpdate
+	end
 	check(test:IsGamepadSendMessageControl(sendPanel, sendMessage), "Gamepad recognizes the real Send Message button")
 	check(test:IsGamepadSendMessageControl(sendPanel, sendCatch), "Gamepad recognizes the passive mouse overlay")
 	local hideSendCatch = sendCatch.Hide
@@ -1673,8 +1826,8 @@ do
 		return entry.gameAccountID and entry
 	end
 	function model:BuildAccountDisplay(entry) return entry end
-	function model:IsOnlyOnlineMenuInviteAccount(friendID, gameID)
-		return onlyOnline and friendID == 42 and gameID == 5
+	function model:IsOnlyOnlineMenuInviteAccount(identity, gameID)
+		return onlyOnline and identity.id == 42 and gameID == 5
 	end
 	function model:SetLastInvitedAccountID(_, id) lastAccount = id end
 	env.GetFriendsList = function() return model end
@@ -1828,6 +1981,28 @@ do
 	equal(lastAccount, 5, "a successful request preserves the last-account preference")
 
 	entries = { matching }
+	do
+		local _, native = makeMenu(false, false, matching.gameAccountID)
+		local _, fallback = count(makeMenu(true), "Request to Join")
+		local originalCount, originalRead = env.BNGetNumFriends, BFL.GetBNetFriendInfo
+		env.BNGetNumFriends = function() return 2 end
+		BFL.GetBNetFriendInfo = function(index)
+			if index == 2 then return LiveAccount() end
+			return { bnetAccountID = 43, battleTag = "Other#1234", isFriend = true }
+		end
+		check(native.canSelect(), "Native Invite can follow the same friend to a new index")
+		local before = #calls
+		fallback.callback()
+		equal(#calls, before + 1, "The fallback menu sends exactly one request after reordering")
+		equal(calls[#calls][2], matching.gameAccountID, "Reordering keeps the selected game account")
+		table.remove(calls)
+		liveTag = "Replacement#1234"
+		check(not native.canSelect(), "The scan cannot accept another BattleTag with the same account ID")
+		fallback.callback()
+		equal(#calls, before, "The fallback cannot invite a replacement")
+		liveTag = friend.battleTag
+		env.BNGetNumFriends, BFL.GetBNetFriendInfo = originalCount, originalRead
+	end
 	menu = makeMenu(false, true, 5)
 	equal(count(menu, "Invite Character"), 0, "an existing disabled action for the same target is not duplicated")
 	menu = makeMenu(false, true, 6)
@@ -1913,6 +2088,12 @@ do
 	equal(groupActionKey, row.bflGroupActionKey, "the context menu carries the displayed row's group link")
 	row.bflGroupActionUID, row.bflGroupActionKey = nil, nil
 	local oldActive = BFL.StreamerMode.IsActive
+	local oldMenuLabel = BFL.StreamerMode.GetFriendMenuLabel
+	BFL.StreamerMode.IsActive = function() return false end
+	BFL.StreamerMode.GetFriendMenuLabel = function(_, contact) if contact == friend then return "5247" end end
+	BFL:OpenFriendMenuFallback(row, friend)
+	equal(fallback.children[1].text, "5247", "Native privacy also masks the fallback menu title")
+	BFL.StreamerMode.GetFriendMenuLabel = oldMenuLabel
 	BFL.StreamerMode.IsActive = function() return true end
 	local oldDB = BFL:GetModule("DB")
 	BFL:RegisterModule("DB", { Get = function(_, key, default)
@@ -2062,12 +2243,31 @@ do
 			return true
 		end,
 	}
-	local groups = { GetAll = function() return {} end }
+	local groups = {
+		GetAll = function()
+			return {
+				one = { id = "one", name = "Alpha", icon = 101, order = 1 },
+				two = { id = "two", name = "Beta", icon = 102, order = 2 },
+			}
+		end,
+		GetDisplayOrder = function(_, items) return { items.two, { builtin = true }, items.one } end,
+	}
 	local buttons = {}
-	local menu = { CreateButton = function(_, text, action) buttons[text] = action end }
+	local choices = {}
+	local menu = {
+		CreateButton = function(_, text, action) buttons[text] = action end,
+		CreateDivider = function() end,
+		CreateCheckbox = function(_, text)
+			local choice = { text = text }
+			function choice:SetIconProfile(profile) self.icon = profile end
+			table.insert(choices, choice)
+			return choice
+		end,
+	}
 	local groupEnv = setmetatable({
 		L = { MENU_CREATE_GROUP = "Create", MENU_REMOVE_ALL_GROUPS = "Remove all" },
 		BFL = {
+			StyleSimpleMenuCheckbox = function(choice) choice.styled = true end,
 			GetModule = function(_, name) if name == "DB" then return DB end end,
 			ForceRefreshFriendsList = function() end,
 		},
@@ -2076,6 +2276,10 @@ do
 	local helper = between(read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua"), "local function BFL_AddGroupMembershipButtons(", "local function AddGroupsToFriendMenu(")
 	local buildGroups = assert(load(helper .. "\nreturn BFL_AddGroupMembershipButtons", "@gamepad-group-memberships", "t", groupEnv))()
 	buildGroups(menu, "bnet_8", true, matchingKey)
+	equal(#choices, 2, "Only custom groups get checkboxes")
+	equal(choices[1].text, "Beta", "Single friend groups use the same display order as multiple selections")
+	check(choices[1].styled and choices[2].styled, "Single friend groups keep standard checkbox styling")
+	check(not choices[1].icon and not choices[2].icon, "Single friend groups show names without group icons")
 	groupIDs[3] = "added while open"
 	matchingKey = "bnet_title_REPLACEMENT"
 	buttons["Remove all"]()

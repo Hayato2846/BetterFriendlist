@@ -701,9 +701,13 @@ local function IsNextRewardDressupReward(nextReward)
 		or (nextReward.illusionInfo ~= nil and not IsSecret(nextReward.illusionInfo))
 end
 
-local function SafeBattleTagName(battleTag, fallback)
+local function SafeBattleTagName(battleTag, fallback, forSort)
 	if IsSecret(battleTag) then
 		return fallback or "Unknown"
+	end
+	local privacy = BFL.StreamerMode
+	if not forSort and privacy and privacy.IsBattleTagMasked and privacy:IsBattleTagMasked() then
+		return privacy:MaskAccountName(battleTag) or fallback or "Unknown"
 	end
 	if BNet_GetTruncatedBattleTag and battleTag then
 		return BNet_GetTruncatedBattleTag(battleTag)
@@ -1513,18 +1517,6 @@ end
 -- Recruit List Management
 --------------------------------------------------------------------------
 
--- Sort recruits by online status, version, and name
-local function SortRecruits(a, b)
-	if a.isOnline ~= b.isOnline then
-		return a.isOnline
-	else
-		if a.versionRecruited ~= b.versionRecruited then
-			return a.versionRecruited > b.versionRecruited
-		end
-		return (a.nameText or "") < (b.nameText or "")
-	end
-end
-
 -- Pre-sort recruits that share a bnetAccountID by wowAccountGUID (consistent order)
 -- Matches Blizzard's SortRecruitsByWoWAccount
 local function SortRecruitsByWoWAccount(a, b)
@@ -1539,6 +1531,8 @@ end
 local function ProcessAndSortRecruits(recruits)
 	local displayRecruits = {}
 	local seenAccounts = {}
+	-- Keep the unmasked ordering local to this pass, outside reusable card data.
+	local sortNames = {}
 	local haveOnlineFriends = false
 	local haveOfflineFriends = false
 
@@ -1568,6 +1562,7 @@ local function ProcessAndSortRecruits(recruits)
 			if accountInfo and gameAccountInfo and not isWowMobile then
 				local accountBattleTag = SafeString(accountInfo.battleTag, recruitInfo.battleTag)
 				local accountName = SafeString(accountInfo.accountName, nil)
+				sortNames[recruitInfo] = accountName ~= "" and accountName or accountBattleTag
 				local characterName = SafeString(gameAccountInfo.characterName, nil)
 				local clientProgram = SafeString(gameAccountInfo.clientProgram, nil)
 				local timerunningSeasonID = SafeNumber(gameAccountInfo.timerunningSeasonID, nil)
@@ -1585,6 +1580,7 @@ local function ProcessAndSortRecruits(recruits)
 							type = "bnet",
 							accountName = accountName,
 							battleTag = accountBattleTag,
+							friendLevel = accountInfo.friendLevel,
 							note = SafeString(BFL.FriendNotes.GetBNetDisplayNote(accountInfo), nil),
 							uid = tostring(recruitInfo.bnetAccountID),
 						}
@@ -1592,12 +1588,16 @@ local function ProcessAndSortRecruits(recruits)
 						recruitInfo.nameText = safeName
 						recruitInfo.nameColor = FRIENDS_BNET_NAME_COLOR
 					else
-						recruitInfo.nameText = accountBattleTag or "Unknown"
+						recruitInfo.nameText = SafeBattleTagName(accountBattleTag)
 						recruitInfo.nameColor = FRIENDS_BNET_NAME_COLOR
 					end
 					recruitInfo.plainName = recruitInfo.nameText
 				else
-					local nameText = BFL:GetSafeAccountName(accountName, accountBattleTag)
+					local privacy = BFL.StreamerMode
+					local nameText = privacy and privacy.GetDisplayAccountName
+						and privacy:GetDisplayAccountName(accountName, accountBattleTag, accountInfo.friendLevel)
+						or BFL:GetSafeAccountName(accountName, accountBattleTag)
+					recruitInfo.plainName = nameText
 					if characterName and characterName ~= "" and FriendsFrame_GetFormattedCharacterName then
 						local formattedCharacterName =
 							FriendsFrame_GetFormattedCharacterName(characterName, nil, clientProgram, timerunningSeasonID)
@@ -1618,7 +1618,6 @@ local function ProcessAndSortRecruits(recruits)
 					else
 						recruitInfo.nameColor = FRIENDS_GRAY_COLOR
 					end
-					recruitInfo.plainName = BFL:GetSafeAccountName(accountName, accountBattleTag)
 				end
 			else
 				-- No presence info yet
@@ -1638,6 +1637,10 @@ local function ProcessAndSortRecruits(recruits)
 		end
 
 		recruitInfo.accountInfo = nil
+		if not sortNames[recruitInfo] then
+			sortNames[recruitInfo] = recruitInfo._isMock and recruitInfo.nameText
+				or SafeBattleTagName(recruitInfo.battleTag, nil, true) or ""
+		end
 
 		-- Track seen accounts
 		if not seenAccounts[recruitInfo.bnetAccountID] then
@@ -1664,7 +1667,14 @@ local function ProcessAndSortRecruits(recruits)
 	end
 
 	-- Sort by online status, version, and name
-	table.sort(displayRecruits, SortRecruits)
+	table.sort(displayRecruits, function(a, b)
+		if a.isOnline ~= b.isOnline then return a.isOnline end
+		if a.versionRecruited ~= b.versionRecruited then return a.versionRecruited > b.versionRecruited end
+		if sortNames[a] ~= sortNames[b] then return sortNames[a] < sortNames[b] end
+		local characterA, characterB = a.characterName or "", b.characterName or ""
+		if characterA ~= characterB then return characterA < characterB end
+		return SortRecruitsByWoWAccount(a, b)
+	end)
 
 	return displayRecruits, haveOnlineFriends and haveOfflineFriends
 end
@@ -2007,7 +2017,10 @@ function RAF:SetSearchText(text, skipRefresh)
 		return
 	end
 
-	-- Refresh the list with the new search filter
+	self:RefreshRecruitList()
+end
+
+function RAF:RefreshRecruitList()
 	local frame = BetterFriendsFrame and BetterFriendsFrame.RecruitAFriendFrame
 	if IsBetterRAFFrameVisible(frame) and frame.rafInfo and frame.rafInfo.recruits then
 		self:UpdateRecruitList(frame, frame.rafInfo.recruits)

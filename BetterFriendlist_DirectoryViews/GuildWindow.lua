@@ -1599,7 +1599,7 @@ function GuildFrame:OnMemberClick(button, mouseButton)
 	if mouseButton == "RightButton" then
 		self:ShowContextMenu(button, member)
 	else
-		self.selectedMember = { fullName = member.fullName, guildIndex = member.guildIndex }
+		self.selectedMember = { fullName = member.fullName, guid = member.guid }
 		MarkRetailRowsDirty(self)
 		self:Refresh()
 	end

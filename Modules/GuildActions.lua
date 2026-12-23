@@ -89,11 +89,17 @@ local function IsGuildPreviewActive()
 end
 
 local function IsSecretValue(value)
-	return value ~= nil and BFL.HasSecretValues and BFL.IsSecret and BFL:IsSecret(value)
+	return BFL.HasSecretValues and BFL.IsSecret and BFL:IsSecret(value)
+end
+
+local function IsReadableTable(value)
+	return not IsSecretValue(value) and type(value) == "table"
+		and not (issecrettable and issecrettable(value))
+		and (not canaccesstable or canaccesstable(value))
 end
 
 local function IsUsableString(value)
-	return type(value) == "string" and value ~= "" and value ~= "Unknown" and not IsSecretValue(value)
+	return not IsSecretValue(value) and type(value) == "string" and value ~= "" and value ~= "Unknown"
 end
 
 local function IsClassicGuildFlavor()
@@ -203,10 +209,10 @@ function GuildActions:Initialize()
 end
 
 function GuildActions:GetFullName(member)
-	if not member then
+	if not IsReadableTable(member) then
 		return nil
 	end
-	local fullName = member.fullName or member.name
+	local fullName = IsUsableString(member.fullName) and member.fullName or member.name
 	if IsUsableString(fullName) then
 		return fullName:gsub("%s+", "")
 	end
@@ -239,7 +245,7 @@ function GuildActions:IsActionReady()
 end
 
 function GuildActions:GetGuildClubMemberInfo(member)
-	if not member then
+	if not IsReadableTable(member) then
 		return nil, nil
 	end
 	if not (C_Club and C_Club.GetGuildClubId and C_Club.GetClubMembers and C_Club.GetMemberInfo) then
@@ -247,31 +253,36 @@ function GuildActions:GetGuildClubMemberInfo(member)
 	end
 
 	local okClubId, clubId = SafeCall(C_Club.GetGuildClubId)
-	if not okClubId or not clubId then
+	if not okClubId or IsSecretValue(clubId) or not clubId then
 		return nil, nil
 	end
 
-	if member.memberId then
+	if not IsSecretValue(member.memberId) and member.memberId then
 		local okInfo, info = SafeCall(C_Club.GetMemberInfo, clubId, member.memberId)
-		if okInfo and info then
+		if okInfo and IsReadableTable(info) then
 			return clubId, info
+		elseif okInfo and (IsSecretValue(info) or type(info) == "table") then
+			-- A blocked direct lookup is not a missing member. Don't enumerate the roster.
+			return clubId, nil
 		end
 	end
 
 	local okMembers, members = SafeCall(C_Club.GetClubMembers, clubId)
-	if not okMembers or type(members) ~= "table" then
+	if not okMembers or not IsReadableTable(members) then
 		return clubId, nil
 	end
 
 	local targetGUID = IsUsableString(member.guid) and member.guid or nil
 	local normalizedTarget = NormalizeName(self:GetFullName(member)) or NormalizeName(member.name)
 	for _, memberId in ipairs(members) do
-		local okInfo, info = SafeCall(C_Club.GetMemberInfo, clubId, memberId)
-		if okInfo and info then
-			local guidMatches = targetGUID and IsUsableString(info.guid) and info.guid == targetGUID
-			local nameMatches = normalizedTarget and IsUsableString(info.name) and NormalizeName(info.name) == normalizedTarget
-			if guidMatches or nameMatches then
-				return clubId, info
+		if not IsSecretValue(memberId) then
+			local okInfo, info = SafeCall(C_Club.GetMemberInfo, clubId, memberId)
+			if okInfo and IsReadableTable(info) then
+				local guidMatches = targetGUID and IsUsableString(info.guid) and info.guid == targetGUID
+				local nameMatches = normalizedTarget and NormalizeName(info.name) == normalizedTarget
+				if guidMatches or nameMatches then
+					return clubId, info
+				end
 			end
 		end
 	end
@@ -280,8 +291,8 @@ function GuildActions:GetGuildClubMemberInfo(member)
 end
 
 function GuildActions:GetMemberGUID(member)
-	if not member then
-		return nil, self:GetMemberRankOrder(member)
+	if not IsReadableTable(member) then
+		return nil, nil
 	end
 
 	if IsUsableString(member.guid) then
@@ -290,24 +301,25 @@ function GuildActions:GetMemberGUID(member)
 
 	local _, info = self:GetGuildClubMemberInfo(member)
 	if info then
+		local rank = not IsSecretValue(info.guildRankOrder) and tonumber(info.guildRankOrder)
 		return IsUsableString(info.guid) and info.guid or nil,
-			tonumber(info.guildRankOrder) or self:GetMemberRankOrder(member)
+			rank or self:GetMemberRankOrder(member)
 	end
 
 	return nil, self:GetMemberRankOrder(member)
 end
 
 function GuildActions:GetMemberRankOrder(member)
-	if not member then
+	if not IsReadableTable(member) then
 		return nil
 	end
-	if type(member.guildRankOrder) == "number" then
+	if not IsSecretValue(member.guildRankOrder) and type(member.guildRankOrder) == "number" then
 		return member.guildRankOrder
 	end
-	if type(member.rankOrder) == "number" then
+	if not IsSecretValue(member.rankOrder) and type(member.rankOrder) == "number" then
 		return member.rankOrder
 	end
-	if type(member.rankIndex) == "number" then
+	if not IsSecretValue(member.rankIndex) and type(member.rankIndex) == "number" then
 		return member.rankIndex + 1
 	end
 	return nil

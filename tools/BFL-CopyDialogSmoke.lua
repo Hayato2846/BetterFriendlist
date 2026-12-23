@@ -121,6 +121,51 @@ check(native.EditBox.scripts.OnKeyUp==nil,"a copy handler was installed on a sha
 check(not native.skinned and not native.EditBox.skinned,"a shared native popup was skinned by BFL")
 native:Hide()
 check(native.data.value == nil and native.EditBox:GetText() == "", "the closed native slot retains no copy payload")
+
+-- Clients without the read-only methods exercised both dialogs above.
+-- Emulate 12.2 on the same pooled edit boxes and verify their next users.
+do
+ local function addReadOnly(box)
+  function box:SetReadOnly(value) self.readOnly = value end
+  function box:IsReadOnly() return self.readOnly == true end
+ end
+ local box = dialogs.inputDialog.EditBox
+ addReadOnly(box)
+ addReadOnly(native.EditBox)
+ profile.useThemedDialogs = true
+ box.focused, box.selected = false, false
+ local private = dialogs:ShowCopy("Player#1234", "Copy BattleTag")
+ check(box:IsReadOnly(), "private copy field is writable on 12.2")
+ check(box.focused and box.selected and box:GetText() == "Player#1234", "read-only BattleTag is not ready to copy")
+ local first = private.data
+ dialogs:ShowCopy("another value", "Copy")
+ check(first.value == nil and box:IsReadOnly() and box:GetText() == "another value", "reopening leaked the previous copy")
+ controlDown = true
+ box.scripts.OnKeyUp(box, "C")
+ check(not private:IsShown() and not box:IsReadOnly(), "Ctrl-C did not release the private read-only field")
+ dialogs:ShowCopy("link", "Copy")
+ dialogs:ShowInput("BETTER_FRIENDLIST_CREATE_GROUP")
+ check(private:IsShown() and not box:IsReadOnly() and box:GetText() == "", "group input inherited the copy lock")
+ private:Hide()
+ profile.useThemedDialogs = false
+ box = native.EditBox
+ box.focused, box.selected = false, false
+ dialogs:ShowCopy("Shared time", "Copy")
+ check(box:IsReadOnly() and box.focused and box.selected and box:GetText() == "Shared time", "native copy is not read-only and selected")
+ check(box.scripts.OnKeyUp == nil, "copy modified native key handling")
+ env.StaticPopupDialogs.BFL_COPY_TEXT.EditBoxOnEscapePressed(box)
+ check(not box:IsReadOnly() and native.data.value == nil, "Escape leaked the copy lock into the native pool")
+ box:SetReadOnly(true)
+ dialogs:ShowCopy("link", "Copy")
+ native.button1:Click()
+ check(box:IsReadOnly(), "closing a copy cleared another owner's read-only state")
+ box:SetReadOnly(false)
+ box.IsReadOnly = nil
+ dialogs:ShowCopy("link", "Copy")
+ check(box.readOnly, "setter-only client skipped read-only mode")
+ native:Hide()
+ check(not box.readOnly, "setter-only client leaked read-only mode")
+end
 -- The friend-menu tag entry must use the same private/native preference.
 local file=assert(io.open(root.."/Modules/FriendTags.lua","rb"));local source=file:read("*a"):gsub("\r\n","\n");file:close()
 local first=assert(source:find("function FriendTags:ShowCustomTagDialog(",1,true))

@@ -1004,7 +1004,16 @@ function FrameInitializer:GetBattleTagDisplay(useThemeColor)
 		local ok, _, value = pcall(BNGetInfo)
 		if ok and not BFL:IsSecret(value) and type(value) == "string" then battleTag = value end
 	end
-	return self:FormatBattleTagDisplay(battleTag, useThemeColor), battleTag, previewTag
+	local display = battleTag
+	if not previewTag and streamer and streamer.IsOwnBattleTagMasked and streamer:IsOwnBattleTagMasked() then
+		display = L.UNKNOWN or UNKNOWN or "Unknown"
+		if BNet_GetBattleTagSelfForDisplay then
+			local ok, masked = pcall(BNet_GetBattleTagSelfForDisplay)
+			if ok and not BFL:IsSecret(masked) and type(masked) == "string" then display = masked end
+		end
+	end
+	-- Keep the real tag solely for the user's explicit copy action.
+	return self:FormatBattleTagDisplay(display, useThemeColor), battleTag, previewTag
 end
 
 function FrameInitializer:LayoutBattleTagText(bnetFrame, left, right, copy)

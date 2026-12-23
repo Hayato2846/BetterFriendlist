@@ -1068,6 +1068,24 @@ do
 	member.connected = false
 	assignedPopup.OnAccept(dialog, dialog.data)
 	assert(hints:IsShown("newGroup.empty"), "assigned offline friend still leaves the group hidden")
+	local selection = { first = {}, second = {} }
+	local second = { connected = true, matches = true }
+	function friends:ResolveSelectionContacts(snapshot)
+		assert(snapshot == selection, "new groups check the assigned contacts")
+		return { first = member, second = second }
+	end
+	local newGroup = BFL:GetModule("NewGroupHints")
+	Reset()
+	values.hideEmptyGroups = true
+	newGroup:OnCreated(friends, selection)
+	assert(not hints:IsShown(), "one visible online contact keeps a mixed group visible")
+	friends.searchText, second.matches = "example", false
+	newGroup:OnCreated(friends, selection)
+	assert(hints:IsShown("newGroup.search"), "clearing the search would reveal the online member")
+	Reset()
+	values.hideEmptyGroups, second.connected = true, false
+	newGroup:OnCreated(friends, selection)
+	assert(hints:IsShown("newGroup.empty"), "all assigned contacts are offline")
 end
 io.write("PASS: new group creation, assigned friends, combined blockers and actionable settings/search/filter links\n")
 

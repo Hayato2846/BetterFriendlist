@@ -297,11 +297,11 @@ equal(readOnly.bflIsInvitable, nil, "UI does not add cached eligibility to fresh
 env.BNGetFriendIndex = function(id) return id == 42 and 1 or nil end
 local withoutGUID = game(10, "PvE"); withoutGUID.playerGuid = nil
 setAccounts({ withoutGUID })
-check(FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "the only GUID-less online account is identified")
-check(not FriendsList:IsOnlyOnlineMenuInviteAccount(43, 10), "an unknown friend cannot authorize a direct invite")
-check(not FriendsList:IsOnlyOnlineMenuInviteAccount(42, 11), "a different account cannot authorize a direct invite")
+check(FriendsList:IsOnlyOnlineMenuInviteAccount(identity, 10), "the only GUID-less online account is identified")
+check(not FriendsList:IsOnlyOnlineMenuInviteAccount({ kind = "bnet", id = 43, tag = identity.tag }, 10), "an unknown friend cannot authorize a direct invite")
+check(not FriendsList:IsOnlyOnlineMenuInviteAccount(identity, 11), "a different account cannot authorize a direct invite")
 setAccounts({ withoutGUID, game(11, "PvE") })
-check(not FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "multiple live accounts make the direct invite ambiguous")
+check(not FriendsList:IsOnlyOnlineMenuInviteAccount(identity, 10), "multiple live accounts make the direct invite ambiguous")
 
 for _, missingGUID in ipairs({ false, "" }) do
 	local unpinned = game(10, "PvE"); unpinned.playerGuid = missingGUID or nil
@@ -343,11 +343,42 @@ end
 
 BFL.IsClassic, BFL.IsRetail, BFL.HasSecretValues, env.WOW_PROJECT_ID = false, true, true, 1
 env.InCombatLockdown = function() return false end
+do
+	local target = game(10, "PvE")
+	target.wowProjectID = 1
+	setAccounts({ target })
+	local root = Menu()
+	addInvite(root, { bnetIDAccount = 42, bflFriendAction = false }, true, false, nil, currentFriend)
+	local button = leaves(root)[1]
+	check(not button or not button.enabled, "A missing row identity cannot offer an active fallback invite")
+	local getFriend, getIndex, count = BFL.GetBNetFriendInfo, env.BNGetFriendIndex, env.BNGetNumFriends
+	env.BNGetFriendIndex = function() return 1 end
+	env.BNGetNumFriends = function() return 2 end
+	BFL.GetBNetFriendInfo = function(index)
+		if index == 2 then return getFriend() end
+		return { bnetAccountID = 99, battleTag = identity.tag, isFriend = true }
+	end
+	rowClick()
+	equal(#calls, 1, "TravelPass finds the original friend after a stale positive index")
+	equal(calls[1].id, 10, "TravelPass sends only to the original game account")
+	env.BNGetNumFriends = function() return 1 end
+	noAction(rowClick, "A matching BattleTag alone cannot authorize an invite after removal")
+	BFL.GetBNetFriendInfo, env.BNGetFriendIndex, env.BNGetNumFriends = getFriend, getIndex, count
+	target.wowProjectID = nil
+	setAccounts({ target })
+	check(not currentFriend.canInvite, "Missing project data cannot enable an unusable Retail button")
+	target.wowProjectID, target.isOnline = 1, false
+	setAccounts({ target })
+	check(not currentFriend.canInvite, "An offline WoW session cannot enable a Retail invite")
+	target.isOnline, target.gameAccountID = true, 0
+	setAccounts({ target })
+	check(not currentFriend.canInvite, "An invalid game account cannot enable a Retail invite")
+end
 local ptrAccount = game(10, "PvE")
 ptrAccount.wowProjectID, ptrAccount.hasRealmInfo, ptrAccount.realmID, ptrAccount.playerGuid = 1, true, nil, nil
 setAccounts({ ptrAccount })
 check(currentFriend.canInvite, "PTR account with hasRealmInfo=true is eligible without a realm ID")
-check(FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "The verified menu can use the one PTR account without a GUID")
+check(FriendsList:IsOnlyOnlineMenuInviteAccount(identity, 10), "The verified menu can use the one PTR account without a GUID")
 local verifiedMenu = Menu()
 addInvite(verifiedMenu, { bnetIDAccount = 42, bflFriendAction = identity }, true, false, nil, currentFriend)
 local verifiedButton = leaves(verifiedMenu)[1]
@@ -355,13 +386,56 @@ check(verifiedButton and verifiedButton.enabled, "PTR GUID-less menu invite is e
 verifiedButton.callback()
 equal(#calls, 1, "Verified Retail menu issues one invite for the PTR account")
 
+do
+	local oldFriend, oldIndex, oldCount = BFL.GetBNetFriendInfo, env.BNGetFriendIndex, env.BNGetNumFriends
+	local oldGame = env.C_BattleNet.GetFriendGameAccountInfo
+	env.BNGetFriendIndex = function() return 1 end
+	env.BNGetNumFriends = function() return 2 end
+	BFL.GetBNetFriendInfo = function(index)
+		if index == 2 then return oldFriend(index) end
+		return { bnetAccountID = 99, battleTag = "Other#1000", isFriend = true }
+	end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(index, slot)
+		if index == 2 then return oldGame(index, slot) end
+		return { gameAccountID = 299, isOnline = true, wowProjectID = 1 }
+	end
+	verifiedButton.callback()
+	equal(#calls, 2, "The final GUID-less menu check follows the verified friend to the new slot")
+	equal(calls[2].id, 10, "The stale index cannot redirect the invitation")
+	env.BNGetNumFriends = function() return 1 end
+	noAction(verifiedButton.callback, "An absent friend cannot be invited through a stale menu")
+	BFL.GetBNetFriendInfo, env.BNGetFriendIndex, env.BNGetNumFriends = oldFriend, oldIndex, oldCount
+	env.C_BattleNet.GetFriendGameAccountInfo = oldGame
+end
+
+do
+	local a, b = game(10, "PvE"), game(11, "PvE")
+	a.wowProjectID, b.wowProjectID = 1, 1
+	a.playerGuid, b.playerGuid = nil, ""
+	setAccounts({ a, b })
+	check(not currentFriend.canInvite, "Two unknown characters cannot enable a dead Invite button")
+	noAction(rowClick, "No automatic choice between unknown characters")
+	a.playerGuid, b.playerGuid = "Player-1-A", "Player-1-B"
+	a.factionName, b.factionName = "Horde", "Horde"
+	local previous = env.C_PartyInfo.CanFormCrossFactionParties
+	local allowedNow = true
+	env.C_PartyInfo.CanFormCrossFactionParties = function() return allowedNow end
+	setAccounts({ a, b })
+	rowClick()
+	local choose = assert(picker[2].func)
+	allowedNow = false
+	noAction(choose, "A picker opened earlier cannot bypass a new faction restriction")
+	env.C_PartyInfo.CanFormCrossFactionParties = previous
+	setAccounts({ ptrAccount })
+end
+
 local blockedAccount = game(10, "PvE")
 blockedAccount.wowProjectID, blockedAccount.hasRealmInfo, blockedAccount.playerGuid = 1, false, nil
 accounts[1] = blockedAccount
 noAction(verifiedButton.callback, "The single-account recheck rejects hasRealmInfo=false despite a positive realm ID")
 setAccounts({ blockedAccount })
 equal(currentFriend.canInvite, false, "PTR friend list blocks hasRealmInfo=false despite a positive realm ID")
-check(not FriendsList:IsOnlyOnlineMenuInviteAccount(42, 10), "The single-account check preserves an explicit false")
+check(not FriendsList:IsOnlyOnlineMenuInviteAccount(identity, 10), "The single-account check preserves an explicit false")
 
 local function checkPTR(root, sourcePath, projectID, isForever)
 	BFL.IsMainline, BFL.IsClassic, BFL.IsRetail, BFL.IsForever = true, false, true, isForever
@@ -372,6 +446,9 @@ local function checkPTR(root, sourcePath, projectID, isForever)
 	playerRealm = "CAMWOW EU5 Realm 5 PvE"
 	local blocked, allowed = game(401, "PvE"), game(402, "PvP", "Player-18-B")
 	blocked.wowProjectID, allowed.wowProjectID = projectID, projectID
+	equal(BFL.GetGameAccountRulesetInviteRestriction(blocked), nil, "Missing compatibility keeps matching rulesets eligible")
+	equal(BFL.GetGameAccountRulesetInviteRestriction(allowed), isForever and BFL.L.INVITE_RESTRICTION_RULESET or nil,
+		"Missing compatibility preserves the Forever realm fallback only")
 	blocked.hasCompatibleRuleSetForParty, allowed.hasCompatibleRuleSetForParty = false, true
 	if not isForever then allowed.factionName = "Horde" end -- Native selection prefers the blocked Alliance account.
 	setAccounts({ blocked, allowed })

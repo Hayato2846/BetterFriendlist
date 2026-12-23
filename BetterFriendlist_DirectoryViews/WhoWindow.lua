@@ -853,7 +853,7 @@ function WhoFrame:OnLoad(frame)
 
 	-- Initialize selected who
 	frame.selectedWho = nil
-	frame.selectedName = ""
+	frame.selectedName = nil
 
 	-- Create empty state message
 	self:CreateEmptyState(frame)
@@ -1003,7 +1003,7 @@ function WhoFrame:InitializeClassicWhoFrame(frame)
 
 	-- Initialize selected who
 	frame.selectedWho = nil
-	frame.selectedName = ""
+	frame.selectedName = nil
 
 	-- Create empty state message
 	self:CreateEmptyState(frame)
@@ -1294,8 +1294,14 @@ function WhoFrame:InitButton(button, elementData, sampleWidths)
 		variableText = variableText,
 	}
 
-	-- Update selection state
-	local selected = BetterFriendsFrame.WhoFrame.selectedWho == index
+	-- A sorted or scrolled result may now be painted by another pooled button.
+	local frame = BetterFriendsFrame.WhoFrame
+	local selected = frame.selectedWho == index and frame.selectedName == info.fullName
+	if selected then
+		viewState.selectedButton = button
+	elseif viewState.selectedButton == button then
+		viewState.selectedButton = nil
+	end
 	self:SetButtonSelected(button, selected)
 	local friendMenu = BFL:GetModule("NativeFriendMenu")
 	local friends = BFL:GetModule("FriendsList")
@@ -1307,9 +1313,11 @@ function WhoFrame:SetSelectedButton(button)
 		self:SetButtonSelected(viewState.selectedButton, false)
 	end
 
+	-- The displayed label may include a Timerunning icon.
+	if button and not (button.index and button.info and button.info.fullName) then button = nil end
 	viewState.selectedButton = button
 	BetterFriendsFrame.WhoFrame.selectedWho = button and button.index or nil
-	BetterFriendsFrame.WhoFrame.selectedName = button and button.Name:GetText() or ""
+	BetterFriendsFrame.WhoFrame.selectedName = button and button.info.fullName or nil
 
 	if button then
 		self:SetButtonSelected(button, true)
@@ -1363,15 +1371,6 @@ function WhoFrame:OnButtonClick(button, mouseButton)
 		-- Fallback for legacy/error cases: Fetch by index
 		if not info and button.index then
 			info = GetWhoResult(button.index)
-			-- Must manually sanitize if fetching fresh
-			if info then
-				if info.fullName then
-					info.fullName = info.fullName:gsub("%-$", "")
-				end
-				if info.name then
-					info.name = info.name:gsub("%-$", "")
-				end
-			end
 		end
 
 		if info then

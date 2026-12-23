@@ -11,6 +11,7 @@ local BUTTON_TYPE_GROUP_HEADER = bindings.buttonTypeGroupHeader
 local BUTTON_TYPE_INVITE = bindings.buttonTypeInvite
 local BUTTON_TYPE_INVITE_HEADER = bindings.buttonTypeInviteHeader
 local BUTTON_TYPE_SEARCH = bindings.buttonTypeSearch
+local BUTTON_TYPE_SELF = bindings.buttonTypeSelf
 local Button_OnDragStart = bindings.Button_OnDragStart
 local Button_OnDragStop = bindings.Button_OnDragStop
 local CLASSIC_BUTTON_HEIGHT = bindings.classicButtonHeight
@@ -130,6 +131,8 @@ local function BuildDisplayList(self)
 	local registryVersion = BFL.FilterSortRegistryVersion or 0
 	local filterMode = self.filterMode or "all"
 	local searchText = self.searchText or ""
+	local db = GetDB()
+	local showSelf = db and db:Get("showSelfInFriendsList", false) and searchText == "" or false
 	local knownCharactersVersion = searchText ~= "" and (BFL.KnownCharactersSearchVersion or 0) or 0
 	local inputs = self.lastBuildInputs
 	if
@@ -143,6 +146,7 @@ local function BuildDisplayList(self)
 		and inputs.registryVersion == registryVersion
 		and inputs.filterMode == filterMode
 		and inputs.searchText == searchText
+		and inputs.showSelf == showSelf
 		and inputs.knownCharactersVersion == knownCharactersVersion
 		and inputs.buttonWidth == buttonWidthForSignature
 		and inputs.numInvites == numInvitesForSignature
@@ -161,7 +165,7 @@ local function BuildDisplayList(self)
 	-- self:SyncGroups()
 
 	-- Get DB
-	local DB = GetDB()
+	local DB = db
 	if not DB then
 		return displayList -- Return empty list if DB missing
 	end
@@ -199,12 +203,14 @@ local function BuildDisplayList(self)
 				invite.inviteIndex = i
 			end
 
-			-- Add divider if there are friends below
-			if #self.friendsList > 0 then
+			-- Separate expanded requests from the roster or local character.
+			if showSelf or #self.friendsList > 0 then
 				AppendDisplayBuildEntry(displayList).buttonType = BUTTON_TYPE_DIVIDER
 			end
 		end
 	end
+
+	if showSelf then AppendDisplayBuildEntry(displayList).buttonType = BUTTON_TYPE_SELF end
 
 	-- Resolve placement once per friend, before filters and collapse state are applied.
 	local groupedFriends, totalGroupCounts, onlineGroupCounts = { nogroup = {} }, {}, {}
@@ -285,6 +291,7 @@ local function BuildDisplayList(self)
 	inputs.registryVersion = registryVersion
 	inputs.filterMode = filterMode
 	inputs.searchText = searchText
+	inputs.showSelf = showSelf
 	inputs.knownCharactersVersion = knownCharactersVersion
 	inputs.buttonWidth = buttonWidthForSignature
 	inputs.numInvites = numInvitesForSignature
@@ -296,6 +303,138 @@ local function BuildDisplayList(self)
 	self.cachedGroupedFriends = groupedFriends
 
 	return displayList
+end
+
+local function PublicValue(value, kind)
+	if not BFL:IsSecret(value) and type(value) == kind then return value end
+end
+
+function FriendsList:CreateSelfRowDisplayData()
+	local private = not self.settingsSample and BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true
+	local friend = {
+		bflSelf = true, bflSelfPrivate = private, type = "bnet", connected = true,
+		accountName = L.FRIENDS_SELF_LABEL,
+	}
+	if self.settingsSample then
+		friend.characterName, friend.realmName = "Liora", "Silvermoon"
+		friend.level, friend.classFile, friend.classID = 42, "MAGE", 8
+		friend.className = LOCALIZED_CLASS_NAMES_FEMALE and LOCALIZED_CLASS_NAMES_FEMALE.MAGE
+		friend.areaName = L.SETTINGS_LEGACY_SAMPLE_ZONE
+		friend.factionName = "Horde"
+		if BFL.IsForever then friend.bflSelfRuleset = L.RULESET_TYPE_RP end
+	elseif not private then
+		local registry = GetFilterSortRegistry()
+		local token = registry and registry:GetPlayerForeverRuleset()
+		friend.characterName, friend.realmName, friend.bflSelfRuleset = BFL.Compat.GetLocalCharacterDisplay(token)
+		friend.level = UnitLevel and PublicValue(UnitLevel("player"), "number")
+		friend.factionName = UnitFactionGroup and PublicValue(UnitFactionGroup("player"), "string")
+		friend.areaName = GetRealZoneText and PublicValue(GetRealZoneText(), "string")
+		friend.isAFK = UnitIsAFK and PublicValue(UnitIsAFK("player"), "boolean")
+		friend.isDND = UnitIsDND and PublicValue(UnitIsDND("player"), "boolean")
+		if UnitClass then
+			local name, file, id = UnitClass("player")
+			friend.className = PublicValue(name, "string")
+			friend.classFile = PublicValue(file, "string")
+			friend.classID = PublicValue(id, "number")
+		end
+	end
+	if not private then
+		friend.gameName = WORLD_OF_WARCRAFT
+		friend.gameAccountInfo = {
+			clientProgram = BNET_CLIENT_WOW or "WoW",
+			wowProjectID = WOW_PROJECT_ID,
+			realmName = friend.realmName,
+			areaName = friend.areaName,
+			ruleSetDisplayName = friend.bflSelfRuleset,
+			isOnline = true,
+		}
+	end
+	local tableView = BFL:GetModule("TableView")
+	local tableMode = tableView and tableView:IsActive() and tableView:HasSelfIdentityColumn()
+	return { buttonType = BUTTON_TYPE_FRIEND, friend = friend, forceCard = not tableMode }
+end
+
+local function GetFriendTemplate(self, modern, tableMode)
+	if tableMode then
+		return self.sampleTableHost and "BFLModernSocialCardSurfaceTemplate" or "BFLTableFriendRowTemplate"
+	end
+	local useCard = modern or (not self.settingsSample and BFL.IsRetail and BFL.HasModernScrollBox)
+	return useCard and "BFLModernFriendCardTemplate" or "BetterFriendsListButtonTemplate"
+end
+
+local function DisableFriendRowInput(frame)
+	frame:EnableMouse(false)
+	for _, script in ipairs({ "OnClick", "OnDoubleClick", "OnEnter", "OnLeave" }) do
+		frame:SetScript(script, nil)
+	end
+	if frame.travelPassButton then
+		frame.travelPassButton:EnableMouse(false)
+		frame.travelPassButton:Hide()
+	end
+end
+
+function FriendsList:UpdateSelfRow(row, data)
+	local ui = BFL.FriendsUI or BFL:GetModule("FriendsUI")
+	local modern = ui and ui:IsModernActive()
+	local display = self:CreateSelfRowDisplayData()
+	local tableView = BFL:GetModule("TableView")
+	local template = GetFriendTemplate(self, modern, not display.forceCard)
+	local button = row.selfRow
+	if not button or row.selfRowTemplate ~= template then
+		if button then button:Hide(); self.ReleaseRowData(button) end
+		row.selfRowFrames = row.selfRowFrames or {}
+		button = row.selfRowFrames[template]
+		if not button then
+			button = CreateFrame("Button", nil, row, template)
+			button.bflSelfRow = true
+			button.bflSharedFriendRow = template == "BFLModernFriendCardTemplate"
+				and not self.settingsSample and BFL.IsRetail and BFL.HasModernScrollBox
+			button:SetAllPoints(row)
+			DisableFriendRowInput(button)
+			if display.forceCard then button:SetScript("OnSizeChanged", FriendButton_OnSizeChanged) end
+			row.selfRowFrames[template] = button
+		end
+		row.selfRow, row.selfRowTemplate = button, template
+	end
+	row.elementData = data
+	local height
+	if self.sampleTableHost and not display.forceCard then
+		height = tableView:GetRowHeight("friends", display.friend, self.sampleWidth, self.sampleTableHost.geometry, nil, nil, nil, self)
+		tableView:RenderSettingsSampleRow(self, button, display)
+	else
+		local settings = self.settingsCache
+		height = GetItemHeight(display, settings.compactMode or false, settings.fontSizeFriendName or 12,
+			settings.fontSizeFriendInfo or 10, self, settings.infoDisabled, modern)
+		self:UpdateFriendButton(button, display)
+		if display.forceCard then
+			button.Name:SetJustifyH("LEFT")
+			button.Info:SetJustifyH("LEFT")
+		end
+	end
+	button:Show()
+	return height
+end
+
+function FriendsList:RefreshVisibleSelfRow()
+	if self.windowPresentationReleased or not (BetterFriendsFrame and BetterFriendsFrame:IsShown()) then return end
+	local db = GetDB()
+	if not (db and db:Get("showSelfInFriendsList", false)) or (self.searchText or "") ~= "" then return end
+	if self.classicSelfRow and self.classicSelfRow:IsVisible() then
+		if self:UpdateSelfRow(self.classicSelfRow, self.classicSelfRow.elementData) ~= self.classicSelfRow:GetHeight() then
+			self:RenderClassicButtons()
+		end
+	elseif self.scrollBox and self.scrollBox:IsVisible() then
+		local extentChanged
+		self.scrollBox:ForEachFrame(function(frame, data)
+			if data.buttonType == BUTTON_TYPE_SELF then
+				extentChanged = math.abs(self:UpdateSelfRow(frame, data) - frame:GetHeight()) > 0.01
+			end
+		end)
+		if extentChanged then
+			self.forceLayoutRebuild = true
+			self:RenderDisplay()
+		end
+	end
 end
 
 -- Create element factory for ScrollBox button creation
@@ -310,6 +449,10 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 
 	local function InitInviteButton(button, data)
 		self:UpdateInviteButton(button, data)
+	end
+
+	local function InitSelfRow(row, data)
+		self:UpdateSelfRow(row, data)
 	end
 
 	local function InitGroupHeader(button, data)
@@ -374,7 +517,9 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 		local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
 		local modern = FriendsUI and FriendsUI:IsModernActive()
 
-		if buttonType == BUTTON_TYPE_DIVIDER then
+		if buttonType == BUTTON_TYPE_SELF then
+			factory("BFLSelfRowTemplate", InitSelfRow)
+		elseif buttonType == BUTTON_TYPE_DIVIDER then
 			factory("BetterFriendsDividerTemplate")
 		elseif buttonType == BUTTON_TYPE_INVITE_HEADER then
 			factory("BFL_FriendInviteHeaderTemplate", InitInviteHeader)
@@ -387,14 +532,8 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 		-- 	factory("BetterFriendsSearchBoxTemplate", InitSearchBox)
 		else -- BUTTON_TYPE_FRIEND
 			local tableView = BFL:GetModule("TableView")
-			local useCard = modern or (not self.settingsSample and BFL.IsRetail and BFL.HasModernScrollBox)
-			local template = useCard and "BFLModernFriendCardTemplate" or "BetterFriendsListButtonTemplate"
-			if self.sampleTableHost then
-				template = "BFLModernSocialCardSurfaceTemplate"
-			elseif not self.settingsSample and tableView and tableView:IsActive() then
-				template = "BFLTableFriendRowTemplate"
-			end
-			factory(template, InitFriendButton)
+			local tableMode = self.sampleTableHost or (not self.settingsSample and tableView and tableView:IsActive())
+			factory(GetFriendTemplate(self, modern, tableMode), InitFriendButton)
 		end
 	end
 end
@@ -421,7 +560,14 @@ function FriendsList.CreateExtentCalculator(self)
 			return 8
 		elseif elementData.buttonType == BUTTON_TYPE_SEARCH then
 			return 30
-		elseif elementData.buttonType == BUTTON_TYPE_FRIEND then
+		elseif elementData.buttonType == BUTTON_TYPE_FRIEND or elementData.buttonType == BUTTON_TYPE_SELF then
+			if elementData.buttonType == BUTTON_TYPE_SELF and self.sampleTableHost then
+				local display = self:CreateSelfRowDisplayData()
+				if not display.forceCard then
+					return BFL:GetModule("TableView"):GetRowHeight("friends", display.friend, self.sampleWidth,
+						self.sampleTableHost.geometry, nil, nil, nil, self)
+				end
+			end
 			local height = GetItemHeight(
 				elementData,
 				isCompactMode,
@@ -466,7 +612,7 @@ function FriendsList:GetSettingsSampleRowHeight(index, data, width)
 	self.sampleWidth = width
 	self:UpdateFontCache()
 	self:UpdateSettingsCache()
-	data.buttonType = data.friend and BUTTON_TYPE_FRIEND or BUTTON_TYPE_GROUP_HEADER
+	data.buttonType = data.selfExample and BUTTON_TYPE_SELF or (data.friend and BUTTON_TYPE_FRIEND or BUTTON_TYPE_GROUP_HEADER)
 	local tableView = BFL:GetModule("TableView")
 	self.sampleTableHost = tableView and tableView:IsActive() and tableView:CreateSettingsSampleHost(self, width) or nil
 	if self.sampleTableHost and data.friend then
@@ -492,7 +638,7 @@ function FriendsList:RenderSettingsSample(parent, widgets, index, data, width)
 		end
 		local frame = frames[template]
 		if not frame then
-			frame = CreateFrame("Button", nil, parent, template)
+			frame = CreateFrame(data.selfExample and "Frame" or "Button", nil, parent, template)
 			frame.sampleTemplate = template
 			frames[template] = frame
 			-- XML templates carry production handlers even on a fresh frame.
@@ -564,6 +710,7 @@ function FriendsList:RenderClassicButtons()
 	local dividerIndex = 1
 
 	-- Hide all buttons and headers first
+	if self.classicSelfRow then self.classicSelfRow:Hide() end
 	for _, button in ipairs(self.classicButtonPool) do
 		button:Hide()
 	end
@@ -594,7 +741,12 @@ function FriendsList:RenderClassicButtons()
 
 			-- Use appropriate button type
 			local button
-			if elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
+			if elementData.buttonType == BUTTON_TYPE_SELF then
+				if not self.classicSelfRow then
+					self.classicSelfRow = CreateFrame("Frame", nil, self.classicScrollFrame.ContentFrame, "BFLSelfRowTemplate")
+				end
+				button = self.classicSelfRow
+			elseif elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
 				-- Use header from header pool
 				button = self.classicHeaderPool[headerIndex]
 				headerIndex = headerIndex + 1
@@ -642,7 +794,9 @@ function FriendsList:RenderClassicButtons()
 				button:SetHeight(itemHeight)
 
 				-- Update button based on type
-				if elementData.buttonType == BUTTON_TYPE_FRIEND then
+				if elementData.buttonType == BUTTON_TYPE_SELF then
+					self:UpdateSelfRow(button, elementData)
+				elseif elementData.buttonType == BUTTON_TYPE_FRIEND then
 					self:UpdateFriendButton(button, elementData)
 				elseif elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
 					self:UpdateGroupHeaderButton(button, elementData)
@@ -764,6 +918,7 @@ local function BuildMultiAccountInfoLine(self, friend)
 end
 
 function FriendsList:FormatInfoLine(friend)
+	if friend.bflSelfPrivate then return nil end
 	local infoPreset = self.settingsCache.infoFormatPreset or "default"
 
 	local function AppendMultiAccountInfo(baseText)
@@ -854,6 +1009,9 @@ function FriendsList:FormatInfoLine(friend)
 			else
 				text = L.ONLINE_STATUS or "Online"
 			end
+			if friend.bflSelf and friend.realmName and friend.realmName ~= ruleset then
+				text = text .. ", " .. friend.realmName
+			end
 			if ruleset ~= "" then
 				text = text ~= "" and (text .. ", " .. ruleset) or ruleset
 			end
@@ -868,6 +1026,21 @@ function FriendsList:FormatInfoLine(friend)
 	local formatString = self.settingsCache.infoFormatString or "%level%, %zone%"
 	local conditionalStatus = HasTokenCaseInsensitive(formatString, "statusonline")
 	local colors = infoPreset == "custom" and self.settingsCache.friendFormatColors
+	local privacy = BFL.StreamerMode
+	local private = isBNet and (self:IsStreamerModeActive()
+		or (privacy and privacy.ShouldMaskFriend and privacy:ShouldMaskFriend(friend.friendLevel)))
+	local nameValue, battletag
+	if HasTokenCaseInsensitive(formatString, "name") then
+		nameValue = private and self:GetDisplayName(friend, false, "%name%")
+			or (isBNet and BFL:GetSafeAccountName(friend.accountName, friend.battleTag)) or friend.name or "Unknown"
+	end
+	if HasTokenCaseInsensitive(formatString, "battletag") then
+		local tag = self:GetReadableInviteField(friend, "battleTag")
+		if privacy and privacy.IsBattleTagMasked and privacy:IsBattleTagMasked() then
+			tag = privacy:MaskAccountName(tag)
+		end
+		battletag = tag and (tag:match("([^#]+)") or tag) or ""
+	end
 
 	-- An explicit conditional status also allows custom fields to render offline.
 	if not friend.connected then
@@ -884,21 +1057,11 @@ function FriendsList:FormatInfoLine(friend)
 			result = ReplaceTokenCaseInsensitive(result, "note", note, colors)
 			result = ReplaceTokenCaseInsensitive(result, "status", statusText, colors)
 			-- Phase 22b: Unified tokens - name tokens in info format
-			result = ReplaceTokenCaseInsensitive(
-				result,
-				"name",
-				isBNet and BFL:GetSafeAccountName(friend.accountName, friend.battleTag) or (friend.name or "Unknown"),
-				colors
-			)
-			result = ReplaceTokenCaseInsensitive(
-				result,
-				"battletag",
-				friend.battleTag and (friend.battleTag:match("([^#]+)") or friend.battleTag) or "",
-				colors
-			)
+			if nameValue then result = ReplaceTokenCaseInsensitive(result, "name", nameValue, colors) end
+			if battletag then result = ReplaceTokenCaseInsensitive(result, "battletag", battletag, colors) end
 			local DB = GetDB()
 			local uid = friend.uid or GetFriendUID(friend)
-			result = ReplaceTokenCaseInsensitive(result, "nickname", (self.settingsSample and friend.sampleNickname) or (not self.settingsSample and DB and DB:GetNickname(uid)) or "", colors)
+			result = ReplaceTokenCaseInsensitive(result, "nickname", (self.settingsSample and friend.sampleNickname) or (not friend.bflSelf and not self.settingsSample and DB and DB:GetNickname(uid)) or "", colors)
 			result = ReplaceTokenCaseInsensitive(result, "character", friend.characterName or "", colors)
 			-- Multi-Game-Account tokens (empty for offline)
 			result = ReplaceTokenCaseInsensitive(result, "accounts", "")
@@ -926,20 +1089,18 @@ function FriendsList:FormatInfoLine(friend)
 	result = ReplaceTokenCaseInsensitive(result, "zone", zone, colors)
 	result = ReplaceTokenCaseInsensitive(result, "class", className, colors)
 	result = ReplaceTokenCaseInsensitive(result, "game", self:GetFormatGameName(friend), colors)
-	result = ReplaceTokenCaseInsensitive(result, "realm", realmName, colors)
+	local explicitRuleset = locationKind == "ruleset" and HasTokenCaseInsensitive(formatString, "ruleset")
+	result = ReplaceTokenCaseInsensitive(result, "realm", explicitRuleset and "" or realmName, colors)
 	result = ReplaceTokenCaseInsensitive(result, "ruleset", ruleset, colors)
 	result = ReplaceTokenCaseInsensitive(result, "note", note, colors)
 	result = ReplaceTokenCaseInsensitive(result, "status", statusText, colors)
 	result = ReplaceTokenCaseInsensitive(result, "lastonline", "")
 	-- Phase 22b: Unified tokens - name tokens in info format
-	local nameValue = isBNet and (BFL:GetSafeAccountName(friend.accountName, friend.battleTag) or "Unknown")
-		or (friend.name or "Unknown")
-	result = ReplaceTokenCaseInsensitive(result, "name", nameValue, colors)
-	local battletag = friend.battleTag and (friend.battleTag:match("([^#]+)") or friend.battleTag) or ""
-	result = ReplaceTokenCaseInsensitive(result, "battletag", battletag, colors)
+	if nameValue then result = ReplaceTokenCaseInsensitive(result, "name", nameValue, colors) end
+	if battletag then result = ReplaceTokenCaseInsensitive(result, "battletag", battletag, colors) end
 	local DB = GetDB()
 	local uid = friend.uid or GetFriendUID(friend)
-	result = ReplaceTokenCaseInsensitive(result, "nickname", (self.settingsSample and friend.sampleNickname) or (not self.settingsSample and DB and DB:GetNickname(uid)) or "", colors)
+	result = ReplaceTokenCaseInsensitive(result, "nickname", (self.settingsSample and friend.sampleNickname) or (not friend.bflSelf and not self.settingsSample and DB and DB:GetNickname(uid)) or "", colors)
 	result = ReplaceTokenCaseInsensitive(result, "character", friend.characterName or friend.name or "", colors)
 
 	-- Multi-Game-Account tokens
@@ -1064,7 +1225,7 @@ function FriendsList:GetFormattedButtonText(friend)
 		formatFunc = _G.FriendListColorsAPI.Format
 	end
 
-	if formatFunc then
+	if formatFunc and not friend.bflSelf then
 		local flcData = {}
 		flcData.isBNet = (friend.type == "bnet")
 
@@ -1082,7 +1243,8 @@ function FriendsList:GetFormattedButtonText(friend)
 		flcData.notes = not self:IsStreamerModeActive() and (friend.note or friend.notes) or ""
 
 		if friend.type == "bnet" then
-			local private = self:IsStreamerModeActive()
+			local privacy = BFL.StreamerMode
+			local private = self:IsStreamerModeActive() or (privacy and privacy.ShouldMaskFriend and privacy:ShouldMaskFriend(friend.friendLevel))
 			if private then
 				local safeName = displayName or self:GetDisplayName(friend)
 				flcData.accountName = safeName
@@ -1239,6 +1401,11 @@ function FriendsList:GetFormattedButtonText(friend)
 end
 
 function FriendsList.ReleaseRowData(row)
+	if row.selfRow then
+		row.elementData = nil
+		FriendsList.ReleaseRowData(row.selfRow)
+		return
+	end
 	row.elementData, row.friendData, row.friendIndex, row.groupId = nil, nil, nil, nil
 	row.bflFriendAction, row.bflGroupActionUID, row.bflGroupActionKey = nil, nil, nil
 	row.inviteID, row.inviteIndex = nil, nil
@@ -1254,7 +1421,13 @@ function FriendsList.ReleaseRowData(row)
 	if row.Info then row.Info:SetText("") end
 	if row.tableCells then
 		for _, cell in ipairs(row.tableCells) do
-			if cell.text then cell.text:SetText("") end
+			local single, wrapped = cell.singleLineText, cell.wrappedText
+			if single then single:SetText(""); single.tableValue = nil end
+			if wrapped then wrapped:SetText(""); wrapped.tableValue = nil end
+			if cell.text and cell.text ~= single and cell.text ~= wrapped then
+				cell.text:SetText("")
+				cell.text.tableValue = nil
+			end
 		end
 	end
 	if row.friendTagRow then
@@ -1286,6 +1459,10 @@ function FriendsList:ReleaseWindowPresentation()
 			self.scrollView:RemoveDataProvider()
 		end
 	end
+	if self.classicSelfRow then
+		self.ReleaseRowData(self.classicSelfRow)
+		self.classicSelfRow:Hide()
+	end
 	for _, pool in pairs({self.classicButtonPool, self.classicHeaderPool,
 		self.classicInviteHeaderPool, self.classicInviteButtonPool}) do
 		for _, row in ipairs(pool) do
@@ -1299,6 +1476,7 @@ function FriendsList:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnch
 	self.windowPresentationReleased = nil
 	-- Build Display List (Returns simple table now)
 	local newDisplayList, cacheHit = BuildDisplayList(self)
+	if self.friendSelection then self:ReconcileFriendSelection(newDisplayList) end
 
 	-- Classic: Use FauxScrollFrame rendering
 	if not BFL.HasModernScrollBox then
@@ -1324,7 +1502,9 @@ function FriendsList:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnch
 
 		if reuseRows then
 			self.scrollBox:ForEachFrame(function(frame, elementData)
-				if elementData.buttonType == BUTTON_TYPE_FRIEND then
+				if elementData.buttonType == BUTTON_TYPE_SELF then
+					self:UpdateSelfRow(frame, elementData)
+				elseif elementData.buttonType == BUTTON_TYPE_FRIEND then
 					if not tableView:ReuseFriendRow(self, frame, elementData) then
 						self:UpdateFriendButton(frame, elementData)
 					end
@@ -1392,7 +1572,11 @@ function FriendsList:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnch
 			local index = 1
 			for _, oldData in currentProvider:Enumerate() do
 				local newData = newDisplayList[index]
-				if
+				if oldData.buttonType == BUTTON_TYPE_SELF and newData and newData.buttonType == BUTTON_TYPE_SELF then
+					local newHeight = GetItemHeight(newData, isCompactMode, nameSize, infoSize, self, self.settingsCache.infoDisabled, modern)
+					newData._bflCalculatedHeight = newHeight
+					if newHeight ~= oldData._bflCalculatedHeight then structureChanged = true; break end
+				elseif
 					oldData.buttonType == BUTTON_TYPE_FRIEND
 					and oldData.friend
 					and newData
@@ -1460,7 +1644,9 @@ function FriendsList:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnch
 			-- Force visible frames to refresh their visual state
 			-- Loop only visible frames (SUPER FAST)
 			self.scrollBox:ForEachFrame(function(frame, elementData)
-				if elementData.buttonType == BUTTON_TYPE_FRIEND then
+				if elementData.buttonType == BUTTON_TYPE_SELF then
+					self:UpdateSelfRow(frame, elementData)
+				elseif elementData.buttonType == BUTTON_TYPE_FRIEND then
 					self:UpdateFriendButton(frame, elementData)
 				elseif elementData.buttonType == BUTTON_TYPE_GROUP_HEADER then
 					self:UpdateGroupHeaderButton(frame, elementData)

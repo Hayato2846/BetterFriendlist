@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Portable', 'Full')]
+    [ValidateSet('Portable', 'Full', 'PTR')]
     [string]$Mode = 'Portable',
     [string]$ReferenceRoot = $env:BFL_REFERENCES_ROOT,
     [string]$Lua = $(if ($env:BFL_LUA) { $env:BFL_LUA } else { 'lua' }),

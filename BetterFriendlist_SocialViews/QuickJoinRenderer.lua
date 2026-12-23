@@ -28,11 +28,6 @@ function QuickJoin:InitializeRetailScrollBox(frame)
 
 	local view = CreateScrollBoxListLinearView()
 	view:SetElementInitializer("BetterFriendlistQuickJoinCardTemplate", function(button, elementData)
-		if not elementData or not elementData.groupInfo then
-			button.entry = nil
-			button.guid = nil
-			return
-		end
 		self:OnScrollBoxInitialize(button, elementData)
 	end)
 	view:SetElementExtentCalculator(function()
@@ -72,7 +67,24 @@ function QuickJoin:InitializeRetailScrollBox(frame)
 end
 
 function QuickJoin:OnScrollBoxInitialize(button, elementData)
+	-- A group can already have a new card when the old one is recycled.
+	local previous = button.guid
+	if previous and self.selectedButtons[previous] == button then
+		self.selectedButtons[previous] = nil
+	end
 	local entry = elementData
+	if not entry or not entry.groupInfo or BFL:IsSecret(entry.guid) or not entry.guid then
+		button.entry, button.guid = nil, nil
+		if button.Selected then button.Selected:Hide() end
+		button:SetScript("OnClick", nil)
+		button:SetScript("OnEnter", nil)
+		button:SetScript("OnLeave", nil)
+		if button.JoinButton then
+			button.JoinButton:SetEnabled(false)
+			button.JoinButton:SetScript("OnClick", nil)
+		end
+		return
+	end
 	local info = entry.groupInfo
 
 	-- 1. Set Icon (Activity Type)
@@ -248,7 +260,7 @@ end
 
 local FormatQuickJoinLevel, GetCensoredLFGGroupName, GetSafePlayerInfoByGUID, GetScaledQuickJoinValue, IsModernSocialUIActive,
 	L, MAX_NUM_DISPLAYED_QUEUES, QUICK_JOIN_ENTRY_NAME_SEPARATION, QUICK_JOIN_ENTRY_VERTICAL_PADDING, QUICK_JOIN_ROLE_ATLASES_BORDERLESS,
-	QuickJoinEntry = BFL.DeferredViewsSources.QuickJoinPresentation()
+	QuickJoinEntry, IsReadableTable, GetPrimaryActivityID = BFL.DeferredViewsSources.QuickJoinPresentation()
 BFL.DeferredViewsSources.QuickJoinPresentation = nil
 
 local function EnsureQuickJoinFontArray(frame, arrayName, baseKey)
@@ -438,61 +450,11 @@ local function GetQuickJoinSearchResultInfo(lfgListID)
 	end
 
 	local ok, searchResultInfo = pcall(C_LFGList.GetSearchResultInfo, lfgListID)
-	if not ok or not IsUsableTooltipValue(searchResultInfo) or type(searchResultInfo) ~= "table"
-		or (issecrettable and issecrettable(searchResultInfo))
-	then
+	if not ok or not IsReadableTable(searchResultInfo) then
 		return nil
 	end
 
 	return searchResultInfo
-end
-
-local function GetQuickJoinPrimaryActivityID(entry, searchResultInfo)
-	local queueData = GetQuickJoinEntryQueueData(entry)
-	if queueData and type(queueData.activityID) == "number" then
-		return queueData.activityID
-	end
-
-	if not searchResultInfo then
-		return nil
-	end
-
-	local ok, activityID = pcall(function()
-		return searchResultInfo.activityID
-	end)
-	if ok and type(activityID) == "number" then
-		return activityID
-	end
-
-	local okActivityIDs, activityIDs = pcall(function()
-		return searchResultInfo.activityIDs
-	end)
-	if not okActivityIDs or type(activityIDs) ~= "table" then
-		return nil
-	end
-
-	local okFirst, firstActivityID = pcall(function()
-		return activityIDs[1]
-	end)
-	if okFirst and type(firstActivityID) == "number" then
-		return firstActivityID
-	end
-
-	local okIterated, iteratedActivityID = pcall(function()
-		for key, value in pairs(activityIDs) do
-			if type(value) == "number" then
-				return value
-			end
-			if type(key) == "number" then
-				return key
-			end
-		end
-	end)
-	if okIterated and type(iteratedActivityID) == "number" then
-		return iteratedActivityID
-	end
-
-	return nil
 end
 
 local function GetQuickJoinActivityDisplayType(entry, searchResultInfo)
@@ -513,13 +475,14 @@ local function GetQuickJoinActivityDisplayType(entry, searchResultInfo)
 		return nil
 	end
 
-	local activityID = GetQuickJoinPrimaryActivityID(entry, searchResultInfo)
+	local activityID = GetPrimaryActivityID(queueData, searchResultInfo)
 	if not activityID then
 		return nil
 	end
 
 	local ok, activityInfo = pcall(C_LFGList.GetActivityInfoTable, activityID)
-	if ok and activityInfo and type(activityInfo.displayType) == "number" then
+	if ok and IsReadableTable(activityInfo) and not BFL:IsSecret(activityInfo.displayType)
+		and type(activityInfo.displayType) == "number" then
 		return activityInfo.displayType
 	end
 
@@ -644,7 +607,7 @@ local function GetQuickJoinSearchResultPlayerInfo(lfgListID, memberIndex)
 	end
 
 	local ok, memberInfo = pcall(C_LFGList.GetSearchResultPlayerInfo, lfgListID, memberIndex)
-	if not ok or not memberInfo then
+	if not ok or not IsReadableTable(memberInfo) then
 		return nil
 	end
 
@@ -689,7 +652,7 @@ local function BuildQuickJoinMemberClassEntries(entry, memberCount, hasSecrets, 
 	local memberEntries = {}
 	for i = 1, memberCount do
 		local memberInfo = GetQuickJoinSearchResultPlayerInfo(lfgListID, i)
-		if not memberInfo or not memberInfo.assignedRole then
+		if not memberInfo then
 			return nil
 		end
 
@@ -701,7 +664,7 @@ local function BuildQuickJoinMemberClassEntries(entry, memberCount, hasSecrets, 
 			return nil
 		end
 
-		if memberInfo.specName and not IsUsableTooltipValue(memberInfo.specName) then
+		if BFL:IsSecret(memberInfo.specName) or BFL:IsSecret(memberInfo.isLeader) or BFL:IsSecret(memberInfo.isLeaver) then
 			return nil
 		end
 
@@ -817,7 +780,7 @@ function QuickJoinEntry:ApplyToTooltip(tooltip)
 	-- Use the current listing for optional details and for the non-Battle.net leader name.
 	local detailsID = GetQuickJoinEntryLFGListID(self)
 	local lookupID = detailsID
-	if not lookupID and not isBNetFriend and not (self.groupInfo and self.groupInfo._isMock) then
+	if not lookupID and not hasSecrets and not isBNetFriend and not (self.groupInfo and self.groupInfo._isMock) then
 		local queueData = GetQuickJoinEntryQueueData(self)
 		if queueData and queueData.queueType == "lfglist" then
 			lookupID = queueData.lfgListID
@@ -826,13 +789,13 @@ function QuickJoinEntry:ApplyToTooltip(tooltip)
 	local searchResultInfo = GetQuickJoinSearchResultInfo(lookupID)
 	local listingCensored
 	if searchResultInfo then
-		hasSecrets = hasSecrets or BFL:IsSecret(searchResultInfo.searchResultID)
 		listingCensored = searchResultInfo.censored
-		if not hasSecrets and not BFL:IsSecret(listingCensored) and listingCensored then
+		hasSecrets = hasSecrets or BFL:IsSecret(searchResultInfo.searchResultID) or BFL:IsSecret(listingCensored)
+		if hasSecrets or listingCensored then
 			groupTitle = GetCensoredLFGGroupName()
 			comment = nil
 		end
-		if not isBNetFriend then
+		if not isBNetFriend and not hasSecrets and IsUsableTooltipValue(searchResultInfo.leaderName) then
 			leaderName = searchResultInfo.leaderName
 		end
 	end

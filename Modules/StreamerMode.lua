@@ -10,7 +10,117 @@ local function RefreshRecentAlliesPrivacy()
 	if recent and recent.OnStreamerModeChanged then recent:OnStreamerModeChanged() end
 end
 
+-- Blizzard controls the player's tag independently of other names. Cache
+-- only the two display policies, never the identity or a masked identifier.
+local function MaskingEnabled(cvar)
+	if not (NameMaskingUtil and NameMaskingUtil.IsMaskingEnabled) then return false end
+	local ok, enabled = pcall(NameMaskingUtil.IsMaskingEnabled, cvar)
+	return not ok or BFL:IsSecret(enabled) or enabled == true
+end
+
+function StreamerMode:IsOwnBattleTagMasked()
+	return MaskingEnabled("playerBattleTagNameMasking")
+end
+
+function StreamerMode:IsBattleTagMasked()
+	return self.maskBattleTag == true
+end
+
+function StreamerMode:IsAccountMasked(friendLevel)
+	if not self.maskBattleTag and not self.maskRealID then return false end
+	if BFL:IsSecret(friendLevel) then return true end
+	local levels = Enum and Enum.BattleNetFriendLevel
+	if levels and friendLevel ~= nil then
+		if friendLevel == levels.Title then return false end
+		if friendLevel == levels.RealID then return self.maskRealID end
+	end
+	-- A missing friend level represents a BattleTag in Blizzard's UI.
+	return self.maskBattleTag
+end
+
+function StreamerMode:ShouldMaskFriend(friendLevel)
+	return self:IsActive() or self:IsBattleTagMasked() or self:IsAccountMasked(friendLevel)
+end
+
+function StreamerMode:MaskAccountName(name, friendLevel)
+	local unknown = L.UNKNOWN or UNKNOWN or "Unknown"
+	if BFL:IsSecret(name) then return unknown end
+	if not self:IsAccountMasked(friendLevel) or name == nil or name == "" then return name end
+	if NameMaskingUtil and NameMaskingUtil.MaskName then
+		local ok, label = pcall(NameMaskingUtil.MaskName, name)
+		if ok and not BFL:IsSecret(label) and type(label) == "string" and label ~= "" then return label end
+	end
+	return unknown
+end
+
+function StreamerMode:GetDisplayAccountName(name, battleTag, friendLevel)
+	-- The fallback is a BattleTag even for a Real ID friend.
+	if BFL:IsSecret(name) or not name or name == "" then
+		return self:MaskAccountName(battleTag) or L.UNKNOWN or UNKNOWN or "Unknown"
+	end
+	return self:MaskAccountName(name, friendLevel)
+end
+
+function StreamerMode:GetRequestDisplayName(name, friendLevel)
+	-- A Real ID request has no safe nickname or character to substitute.
+	local levels = Enum and Enum.BattleNetFriendLevel
+	if self:IsActive() and (BFL:IsSecret(friendLevel) or not levels
+		or (friendLevel ~= levels.Title and friendLevel ~= levels.BattleTag)) then
+		return L.UNKNOWN or UNKNOWN or "Unknown"
+	end
+	return self:MaskAccountName(name, friendLevel)
+end
+
+local function RefreshQuickJoin()
+	local quickJoin = BFL:GetModule("QuickJoin")
+	if quickJoin and quickJoin.OnNameMaskingChanged then
+		quickJoin:OnNameMaskingChanged()
+	elseif quickJoin then
+		quickJoin:Update(true)
+	end
+end
+
+local function RefreshOwnTag()
+	if BFL.FrameInitializer then BFL.FrameInitializer:RefreshBattleTag(BetterFriendsFrame) end
+end
+
+local function RefreshAccountSurfaces()
+	if BFL.HideMaskedFriendTooltip then BFL:HideMaskedFriendTooltip() end
+	local broker = BFL:GetModule("Broker")
+	if broker and broker.OnPrivacyChanged then broker:OnPrivacyChanged() end
+	local ui = BFL:GetModule("FriendsUI")
+	if ui and ui.ScheduleRequestsRefresh then ui:ScheduleRequestsRefresh() end
+	local raf = BFL:GetModule("RAF")
+	if raf and raf.RefreshRecruitList then raf:RefreshRecruitList() end
+	RefreshQuickJoin()
+end
+
+local function RefreshNativeNames(self)
+	local tag, real = MaskingEnabled("battleTagNameMasking"), MaskingEnabled("realIDNameMasking")
+	if tag == self.maskBattleTag and real == self.maskRealID then return end
+	self.maskBattleTag, self.maskRealID = tag, real
+	local friends = BFL:GetModule("FriendsList")
+	if friends then
+		friends.displayNameCache, friends.formattedButtonText = nil, nil
+		friends:InvalidateReopenRoster()
+	end
+	RefreshAccountSurfaces()
+	if BetterFriendsFrame and BetterFriendsFrame:IsShown() then
+		BFL:ForceRefreshFriendsList()
+	elseif friends then
+		friends:MarkNeedsRenderOnShow()
+	end
+end
+
 function StreamerMode:Initialize()
+	if NameMaskingUtil and CVarCallbackRegistry and CVarCallbackRegistry.RegisterCallback then
+		self.maskBattleTag = MaskingEnabled("battleTagNameMasking")
+		self.maskRealID = MaskingEnabled("realIDNameMasking")
+		for _, name in ipairs({ "streamerMode", "streamerNameMasking", "realIDNameMasking", "battleTagNameMasking" }) do
+			CVarCallbackRegistry:RegisterCallback(name, RefreshNativeNames, self)
+		end
+		CVarCallbackRegistry:RegisterCallback("playerBattleTagNameMasking", RefreshOwnTag, self)
+	end
 	self:UpdateState()
 
 	-- Recover if a Battle.net update writes to the header while masking is active.
@@ -34,8 +144,7 @@ function StreamerMode:Toggle()
 	self:UpdateState()
 	if self:IsActive() ~= wasActive then
 		RefreshRecentAlliesPrivacy()
-		local broker = BFL:GetModule("Broker")
-		if broker and broker.OnPrivacyChanged then broker:OnPrivacyChanged() end
+		RefreshAccountSurfaces()
 	end
 	local review = BFL:GetModule("LegacySettingsReview")
 	if review then
@@ -45,12 +154,6 @@ function StreamerMode:Toggle()
 	-- Refresh Friends List to update names
 	if BFL.ForceRefreshFriendsList then
 		BFL:ForceRefreshFriendsList()
-	end
-
-	-- Refresh QuickJoin List to update names (Streamer Mode Toggled)
-	local QuickJoin = BFL:GetModule("QuickJoin")
-	if QuickJoin then
-		QuickJoin:Update(true)
 	end
 
 	-- Refresh tooltip if mouse is currently hovering over the button
@@ -77,9 +180,10 @@ function StreamerMode:IsActive()
 end
 
 function StreamerMode:GetFriendMenuLabel(friend)
-	if not self:IsActive() or not friend then return end
+	if not friend or not (self:IsActive() or self.maskBattleTag or self.maskRealID) then return end
 	local friends = BFL:GetModule("FriendsList")
 	if not friends or friends:GetReadableInviteField(friend, "type") ~= "bnet" then return end
+	if not self:IsActive() and not self:ShouldMaskFriend(friends:GetReadableInviteField(friend, "friendLevel")) then return end
 	return friends:GetDisplayName(friend, false, "%name%")
 end
 
@@ -189,8 +293,7 @@ function StreamerMode:UpdateState()
 		if BetterFriendlistDB.streamerModeActive then
 			BetterFriendlistDB.streamerModeActive = false
 			RefreshRecentAlliesPrivacy()
-			local broker = BFL:GetModule("Broker")
-			if broker and broker.OnPrivacyChanged then broker:OnPrivacyChanged() end
+			RefreshAccountSurfaces()
 			if friendMenu then friendMenu:RefreshClickRouting() end
 			-- Refresh every surface that may still contain the privacy-filtered
 			-- display list or tag-chip cache. FriendsList has no generic Update()

@@ -24,7 +24,7 @@ end
 
 local function CanUseLink(state, fresh)
 	if state.blocked then return false end
-	if state.identity == nil or BFL.FriendActions.Resolve(state.identity, fresh == true) then return true end
+	if state.identity == nil or BFL.FriendActions.Resolve(state.identity, fresh == true, true) then return true end
 	BlockHeldLink(state)
 	return false
 end
@@ -183,7 +183,9 @@ local function UpdateWhisperRouting(friends, state)
 				and not (IsAltKeyDown() or IsControlKeyDown() or IsShiftKeyDown())
 			then mode = "double" end
 		else
-			mode = friends:GetClickWhisperMode()
+			if not ((IsControlKeyDown and IsControlKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown())) then
+				mode = friends:GetClickWhisperMode()
+			end
 		end
 	end
 	if mode and (not CanWhisper(state.friend, state.who) or not CanRouteLink()
@@ -192,6 +194,15 @@ local function UpdateWhisperRouting(friends, state)
 	if state.whisperMode ~= mode then
 		CancelDoubleClick(state)
 		state.whisperMode = mode
+	end
+	if not state.who and friends.GetSelectionCount and friends:GetSelectionCount() > 1 then
+		-- A left click on any friend changes the selection without whispering.
+		-- Only selected friends also need to intercept Blizzard's right click.
+		local selectionCatch = state.owner.bflSelected and state:GetSelectionCatch() or state.catch
+		CancelDoubleClick(state)
+		state.whisperMode = nil
+		ShowCatch(state, selectionCatch)
+		return
 	end
 	local passLeft = mode == "single" or state.doubleClickTimer ~= nil
 	ShowCatch(state, passLeft and state.leftCatch or state.catch)
@@ -281,7 +292,7 @@ local function CreateLayers(row, friends, isWho)
 		if state.whisperMode ~= "double" then RunRowScript(row, "OnDoubleClick", ...) end
 	end)
 	catch:SetScript("OnMouseDown", function(_, button)
-		if button == "LeftButton" or (isWho and button == "RightButton") then
+		if button == "LeftButton" or ((isWho or state.activeCatch == state.selectionCatch) and button == "RightButton") then
 			state.pressedFriend, state.pressedButton = state.friend, button
 		end
 	end)
@@ -378,6 +389,21 @@ local function CreateLayers(row, friends, isWho)
 		"OnDoubleClick", "OnMouseDown", "OnMouseUp", "OnDragStart", "OnDragStop", "OnEnter", "OnLeave", "OnHide",
 	}) do
 		leftCatch:SetScript(script, catch:GetScript(script))
+	end
+	if not isWho then
+		function state:GetSelectionCatch()
+			if not self.selectionCatch then
+				local control = CreateCatch(row, "BFLNativeWhoCatchTemplate")
+				control:RegisterForDrag("LeftButton")
+				for _, script in ipairs({ "OnDoubleClick", "OnMouseDown", "OnMouseUp", "OnDragStart", "OnDragStop", "OnEnter", "OnLeave", "OnHide" }) do
+					control:SetScript(script, catch:GetScript(script))
+				end
+				self.selectionCatch = control
+				rowsByLayer[control] = row
+			end
+			self.selectionCatch:SetFrameLevel(catch:GetFrameLevel())
+			return self.selectionCatch
+		end
 	end
 
 	return state
@@ -641,7 +667,7 @@ function FriendMenu:AddFriendWhisperMenuItem(root, friend, isBroker, label, iden
 	if not friends or not IsWhisperRecipient(friend) then return end
 	if identity == nil then identity = BFL.FriendActions.Capture(friend) or false end
 	AddWhisperMenuItem(self, root, label, function(text)
-		local current = BFL.FriendActions.Resolve(identity)
+		local current = BFL.FriendActions.Resolve(identity, true, true)
 		if not current then return false end
 		if identity.kind == "bnet" then
 			return BindLink(friends, { type = "bnet", bnetAccountID = identity.id, accountName = current.accountName }, text)
@@ -675,6 +701,8 @@ local function CreateMessageLayers(button)
 	return state
 end
 
+-- A failed recipient check disables Send Message. Keep the existing button
+-- behavior for intentional link suppression (modifiers or chat restrictions).
 function FriendMenu:UpdateSendMessage(friends, button, friend)
 	local state = messageLayers[button]
 	if not self:IsSupported() or not CanRouteLink() or not CanWhisper(friend)
@@ -692,7 +720,7 @@ function FriendMenu:UpdateSendMessage(friends, button, friend)
 	local identity = friends.selectedFriendAction
 	if identity == nil then identity = BFL.FriendActions.Capture(friend) or false end
 	SetLinkIdentity(state, identity)
-	if not CanUseLink(state) then HideClickLayers(state); return end
+	if not CanUseLink(state) then HideClickLayers(state); return false end
 	local height = button:GetHeight()
 	if height <= 0 then
 		HideClickLayers(state)
@@ -702,13 +730,22 @@ function FriendMenu:UpdateSendMessage(friends, button, friend)
 	local ok, bound = pcall(BindLink, friends, friend, state.text)
 	if not ok or not bound then
 		HideClickLayers(state)
-		return
+		return false
 	end
 	local level = button:GetFrameLevel()
 	state.hit:SetFrameLevel(level + 3)
 	state.catch:SetFrameLevel(level + 4)
 	state.hit:Show()
 	state.catch:Show()
+	return true
+end
+
+function FriendMenu:RefreshSelectionRouting(friends)
+	for _, state in pairs(layers) do
+		if state and not state.who and state.hit:IsVisible() then
+			UpdateWhisperRouting(friends, state)
+		end
+	end
 end
 
 function FriendMenu:RefreshClickRouting()
@@ -726,6 +763,11 @@ function FriendMenu:RefreshClickRouting()
 			else
 				HideLayers(row, state)
 			end
+		elseif canRoute and state and state.identity and not state.blocked and row:IsVisible()
+			and BFL.FriendActions.Same(state.identity, BFL.FriendActions.Capture(row.friendData)) then
+			-- A temporary lookup failure may have hidden the link without
+			-- changing the displayed roster. Rebind only the same recipient.
+			self:UpdateRow(friends, row, row.friendData)
 		end
 	end
 	if canRoute then
@@ -924,9 +966,10 @@ end
 
 function FriendMenu:MaskNativeMenuTitle(root, friend, isBNet)
 	local streamer = BFL.StreamerMode
-	if not streamer or not streamer:IsActive() then return end
+	if not streamer then return end
 	local title = streamer:GetFriendMenuLabel(friend)
 	if not friend and isBNet then
+		if not streamer:IsActive() and not streamer.maskBattleTag and not streamer.maskRealID then return end
 		-- A native menu can have unreadable context even when the BFL link has focus.
 		local _, focused, stale = GetFocusedMenuFriend()
 		if stale or (focused and focused.type == "bnet") then title = BFL.L.UNKNOWN end

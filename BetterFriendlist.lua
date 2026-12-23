@@ -2272,6 +2272,11 @@ frame:SetScript("OnEvent", function(self, event, ...)
 								if hints then hints:ObserveMenu(root) end
 							end
 							if row then
+								local friends = GetFriendsList()
+								if friends and row.friendData == friend and row.bflGroupActionUID
+									and friends:GetSelectionCount() > 1 and not friends:IsFriendSelected(row.bflGroupActionUID) then
+									friends:ClearSelection()
+								end
 								BFL_AddNativeFriendMenu(root, menuTag, row, friend, isBNet, context)
 								return
 							end
@@ -2953,10 +2958,15 @@ local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 				if capturedEntry.isInvitable == false then
 					return
 				end
-				if not BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountID, capturedEntry.playerGuid) then return end
-				if BFL.IsForever and not BFL.ValidateForeverInviteTarget(capturedEntry.raw or capturedEntry) then
-					return
+				local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountID, capturedEntry.playerGuid)
+				if not current or not FriendsList then return end
+				if BFL.IsForever then
+					local allowed, _, fresh = BFL.ValidateForeverInviteTarget(current)
+					if not allowed or not fresh then return end
+					current = fresh
 				end
+				-- Party restrictions may have changed while the picker was open.
+				if FriendsList:GetGameAccountInviteRestriction(current) ~= BFL_INVITE_RESTRICTION_NONE then return end
 				if gameAccountID then
 					-- Use Blizzard's wrapper for proper Invite vs Request-To-Join handling.
 					if FriendsFrame_InviteOrRequestToJoin and capturedEntry.playerGuid then
@@ -3305,7 +3315,7 @@ function BetterFriendsList_TravelPassButton_OnEnter(self)
 		end
 	end
 
-	if not actualIndex then
+	if not actualIndex or self.bflFriendAction == false then
 		BFL_Tooltip:SetText(TRAVEL_PASS_INVITE or GROUP_INVITE or INVITE)
 		BFL_Tooltip:AddLine(
 			GetBFLInviteRestrictionText(BFL_INVITE_RESTRICTION_INFO),
@@ -3546,89 +3556,27 @@ end
 
 -- Button OnClick Handler (matching Blizzard's FriendsFrame_SelectFriend behavior)
 function BetterFriendsList_Button_OnClick(button, mouseButton, skipWhisper)
-	if not button.friendData then
-		return
-	end
-
-	local FriendsListModule = GetFriendsList()
-
+	if not button.friendData then return end
+	local friends = GetFriendsList()
 	if mouseButton == "LeftButton" then
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-		-- Left click: Select friend (for Send Message button) with visual highlight
-		if FriendsListModule and button.friendData then
-			local friendUID = button.friendData.uid
-				or (FriendsListModule.GetFriendUID and FriendsListModule:GetFriendUID(button.friendData))
-			local alreadySelected = FriendsListModule.selectedButton == button
-				or (
-					friendUID ~= nil
-					and FriendsListModule.selectedFriendUID ~= nil
-					and FriendsListModule.selectedFriendUID == friendUID
-				)
-
-			-- A second left click toggles the active row off. Preview fixtures
-			-- therefore never require closing the whole BFL frame to deselect.
-			if alreadySelected then
-				if FriendsListModule.ClearSelection then
-					FriendsListModule:ClearSelection()
-				else
-					if FriendsListModule.SetButtonSelectionVisual then
-						FriendsListModule:SetButtonSelectionVisual(button, false)
-					elseif button.selectionHighlight then
-						button.selectionHighlight:Hide()
-					end
-					FriendsListModule.selectedFriend = nil
-					FriendsListModule.selectedFriendUID = nil
-					FriendsListModule.selectedFriendAction = nil
-					FriendsListModule.selectedButton = nil
-					if FriendsListModule.UpdateSendMessageButton then
-						FriendsListModule:UpdateSendMessageButton()
-					end
-				end
-				return
-			end
-
-			-- Clear any previous row before selecting the new stable UID.
-			if FriendsListModule.ClearSelection then
-				FriendsListModule:ClearSelection()
-			elseif FriendsListModule.selectedButton then
-				if FriendsListModule.SetButtonSelectionVisual then
-					FriendsListModule:SetButtonSelectionVisual(FriendsListModule.selectedButton, false)
-				elseif FriendsListModule.selectedButton.selectionHighlight then
-					FriendsListModule.selectedButton.selectionHighlight:Hide()
-				end
-			end
-
-			-- Set new selection (store UID to avoid stale pooled objects)
-			FriendsListModule.selectedFriendUID = friendUID
-			FriendsListModule.selectedFriendAction = button.bflFriendAction or false
-			FriendsListModule.selectedFriend = nil
-			FriendsListModule.selectedButton = button
-
-			-- Use the native friends-card-selected highlight in Modern UI and
-			-- the legacy selection texture everywhere else.
-			if FriendsListModule.SetButtonSelectionVisual then
-				FriendsListModule:SetButtonSelectionVisual(button, true)
-			elseif button.selectionHighlight then
-				button.selectionHighlight:Show()
-			end
-
-			-- Update Send Message button state
-			if FriendsListModule.UpdateSendMessageButton then
-				FriendsListModule:UpdateSendMessageButton()
-			end
-
-			if not skipWhisper and FriendsListModule.HandleFriendWhisperClick then
-				FriendsListModule:HandleFriendWhisperClick(button.friendData, "single")
-			end
+		if not friends then return end
+		local ctrl = IsControlKeyDown()
+		skipWhisper = skipWhisper or friends:GetSelectionCount() > 1
+		local shift = IsShiftKeyDown()
+		local single = friends:HandleSelectionClick(button, ctrl, shift)
+		if single and not skipWhisper and friends.HandleFriendWhisperClick then
+			friends:HandleFriendWhisperClick(button.friendData, "single")
 		end
 	elseif mouseButton == "RightButton" then
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		if friends and friends:OpenSelectionMenu(button) then return end
 		BFL:OpenFriendMenuFallback(button, button.friendData)
 	end
 end
 
 function BetterFriendsList_Button_OnDoubleClick(button, mouseButton)
-	if mouseButton ~= "LeftButton" or not button.friendData then
+	if mouseButton ~= "LeftButton" or not button.friendData or IsControlKeyDown() or IsShiftKeyDown() then
 		return
 	end
 
@@ -4103,7 +4051,7 @@ end
 -- Recent Allies Frame OnShow (called from XML)
 function BetterRecentAlliesFrame_OnShow(self)
 	local RecentAllies = GetRecentAllies()
-	if RecentAllies and (RecentAllies.OnShow or BFL:LoadInteractions()) and RecentAllies.OnShow then
+	if RecentAllies and (RecentAllies.OnShow or BFL:LoadInteractions(true)) and RecentAllies.OnShow then
 		RecentAllies:OnShow(self)
 	end
 end

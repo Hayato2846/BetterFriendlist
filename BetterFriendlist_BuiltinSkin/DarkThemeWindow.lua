@@ -1305,6 +1305,7 @@ local function InstallWindowSkin(DarkTheme)
 				engine:SkinRow(row)
 			end
 		end
+		if FriendsList.classicSelfRow then engine:SkinRow(FriendsList.classicSelfRow) end
 		pool = FriendsList.classicHeaderPool
 		if pool then
 			for _, row in ipairs(pool) do
@@ -1348,6 +1349,7 @@ local function InstallWindowSkin(DarkTheme)
 				RefreshFriendListRow(row)
 			end
 		end
+		RefreshFriendListRow(FriendsList.classicSelfRow)
 		pool = FriendsList.classicHeaderPool
 		if pool then
 			for _, row in ipairs(pool) do

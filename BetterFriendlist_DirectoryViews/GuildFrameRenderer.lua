@@ -157,6 +157,17 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 	end)
 end
 
+-- GuildRosterData supplies readable strings. A roster index can change on any refresh.
+local function IsSelectedMember(selected, member)
+	if not selected then return false end
+	if selected.guid and selected.guid ~= "" and member.guid and member.guid ~= "" then
+		return selected.guid == member.guid
+	end
+	local name = selected.fullName
+	return name and name ~= "" and name ~= "Unknown" and name ~= UNKNOWN and name ~= UNKNOWNOBJECT
+		and name == member.fullName
+end
+
 function GuildFrame:UpdateMemberButton(button, member, dataIndex)
 	if not button or not member then return end
 
@@ -164,9 +175,7 @@ function GuildFrame:UpdateMemberButton(button, member, dataIndex)
 	button.memberData = member
 
 	-- Zebra striping
-	local isSelected = self.selectedMember
-		and (self.selectedMember.fullName == member.fullName or self.selectedMember.guildIndex == member.guildIndex)
-	if isSelected then
+	if IsSelectedMember(self.selectedMember, member) then
 		local r, g, b = GetAccentColor(1, 0.82, 0, 1)
 		button.bg:SetColorTexture(r, g, b, 0.15)
 		if button.selectionBar then

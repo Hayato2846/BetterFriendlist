@@ -220,9 +220,11 @@ local chipFontPath
 local chipFontFlags
 local chipConfiguredFontSize
 local chipFontVersion = 0
+local tableMeasureLabel, tableMeasureFont
 
 local function GetChipFontVersion(metrics)
 	metrics = metrics or ResolveChipMetrics()
+	if metrics.tableFontKey then return metrics.tableFontKey end
 	if
 		metrics.fontPath ~= chipFontPath
 		or metrics.fontFlags ~= chipFontFlags
@@ -241,6 +243,19 @@ end
 
 local function MeasureLabelWidth(labelText, metrics)
 	labelText = tostring(labelText or "")
+	if metrics and metrics.tableFontKey then
+		local widths = metrics.tableLabelWidths
+		if widths[labelText] ~= nil then return widths[labelText] end
+		if not tableMeasureLabel then tableMeasureLabel = UIParent:CreateFontString(nil, "ARTWORK") end
+		if tableMeasureFont ~= metrics.tableFontKey then
+			ApplyFont(tableMeasureLabel, metrics)
+			tableMeasureFont = metrics.tableFontKey
+		end
+		tableMeasureLabel:SetText(labelText)
+		local width = tableMeasureLabel:GetStringWidth() or 0
+		widths[labelText] = width
+		return width
+	end
 	local version = GetChipFontVersion(metrics)
 	if measuredLabelVersion ~= version then
 		measuredLabelWidths = {}
@@ -331,6 +346,7 @@ end
 function TagChips:ReleaseWindowRowData()
 	self.rowDataByFriend, self.scalarRowCache, self.transientRowDataByFriend = nil, nil, nil
 	self.rowDataByFriendCount = 0
+	if tableMeasureLabel then tableMeasureLabel:SetText("") end
 end
 
 local SECRET_FRIEND_IDENTITY_PART = {}
@@ -1288,7 +1304,7 @@ local function AlignTagLine(cell, first, last, spare, offset, top, scale, alignm
 	end
 end
 
-local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, scale, limit, perLine, alignment)
+local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, scale, limit, perLine, alignment, color)
 	local lineHeight = metrics.height * scale
 	local x, y, count, onLine = 0, 0, 0, 0
 	for index = 1, math.min(#tags, limit + 1) do
@@ -1313,7 +1329,12 @@ local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, 
 				local chip = cell.tagChips[count] or CreateChip(cell)
 				cell.tagChips[count] = chip
 				chip:SetScale(scale)
-				UpdateChipVisual(chip, profile, label, true, overflow, chipWidth / scale, false, metrics)
+				-- The table can override label color without changing the saved tag or its other surfaces.
+				UpdateChipVisual(chip, profile, label, true, overflow, chipWidth / scale,
+					chip.tableTextColorOverride and color == nil, metrics)
+				chip.tableTextColorOverride = color ~= nil
+				if color then chip.label:SetTextColor(color.r or color[1], color.g or color[2],
+					color.b or color[3], color.a or color[4] or 1) end
 				chip:ClearAllPoints()
 				chip:SetPoint("TOPLEFT", cell, "TOPLEFT", (offset + x) / scale, -(top + y) / scale)
 				chip.tableTagAdvance = chipWidth + metrics.chipGap
@@ -1328,18 +1349,50 @@ local function LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, 
 	return count > 0 and y + lineHeight or 0
 end
 
-function TagChips:LayoutCellTags(tags, width, wrap, cell, offset, top, settings, alignment)
+local function GetTableChipMetrics(owner, settings, style)
+	local base = ResolveChipMetrics(owner, nil, settings)
+	if not style or not (style.font or style.size or style.flags) then return base end
+	if style.base ~= base then
+		local metrics = {}
+		for key, value in pairs(base) do metrics[key] = value end
+		local manager = BFL.FontManager
+		if style.font and manager then metrics.fontPath = manager:ResolveFontPath(style.font, base.fontPath) end
+		if style.flags then
+			metrics.fontFlags = manager and manager:GetFontFlags(style.flags) or style.flags
+		end
+		if style.size then
+			metrics.fontSize = style.size
+			metrics.height = math.max(metrics.iconSize + 3, style.size + 4)
+			metrics.minimumWidth = math.max(26, metrics.height)
+			metrics.overflowWidth = math.max(30, metrics.height)
+		end
+		metrics.tableFontKey = table.concat({ tostring(metrics.fontPath), metrics.fontSize, metrics.fontFlags }, "\001")
+		metrics.tableLabelWidths = {}
+		style.base, style.metrics = base, metrics
+	end
+	return style.metrics
+end
+
+function TagChips:GetTableChipGeometry(style)
+	local metrics = GetTableChipMetrics(GetFriendTags(), nil, style)
+	local signature = metrics.tableFontKey
+		or table.concat({ tostring(metrics.fontPath), metrics.fontSize, metrics.fontFlags }, "\001")
+	return style and style.size and metrics.height or 16, signature
+end
+
+function TagChips:LayoutCellTags(tags, width, wrap, cell, offset, top, settings, alignment, style, offlineColor)
 	if not tags or #tags == 0 or width <= 0 then
 		if cell then for _, chip in ipairs(cell.tagChips or EMPTY_TABLE) do chip:Hide() end end
 		return 0
 	end
 	local owner = GetFriendTags()
-	local metrics = ResolveChipMetrics(owner, nil, settings)
-	local scale = math.min(1, 16 / metrics.height)
+	local metrics = GetTableChipMetrics(owner, settings, style)
+	local scale = style and style.size and 1 or math.min(1, 16 / metrics.height)
 	local limit = ClampNumber(GetMetricSetting(settings, "maxRowChips", GetRowSetting(nil, owner, "maxRowChips", 3)), 1, MAX_ROW_CHIPS, 3)
 	local perLine = wrap and ClampNumber(GetMetricSetting(settings, "chipsPerLine", GetRowSetting(nil, owner, "chipsPerLine", DEFAULT_CHIPS_PER_LINE)), 1, MAX_ROW_CHIPS, DEFAULT_CHIPS_PER_LINE)
 		or MAX_ROW_CHIPS + 1
-	return LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, scale, limit, perLine, alignment)
+	return LayoutTags(owner, tags, width, wrap, cell, offset, top, metrics, scale, limit, perLine, alignment,
+		style and (offlineColor or style.color))
 end
 
 function TagChips:CanEmbedTooltipChips(tooltip)

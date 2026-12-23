@@ -12,6 +12,7 @@ local function RegisterControls(app, controls)
 	local function Focus(id) model.editorFocus = id; Refresh() end
 	local function IsCustom() return model:EditorColumn().format ~= nil end
 	local function IsTagsColumn() return model:EditorColumn().id == "tags" end
+	local function CanStyle() return model:CanStyleColumn(model:EditorColumn()) end
 	local function GetWrapMode() return model:Draft().wrap and "wrap" or "truncate" end
 	local function SetWrapMode(value) model:Draft().wrap = value == "wrap"; Refresh() end
 	controls.page({ id = page, category = "friends", title = L.TABLE_STYLE, description = L.TABLE_STYLE_DESC,
@@ -19,7 +20,13 @@ local function RegisterControls(app, controls)
 		visibleWhen = function() local ui = BFL:GetModule("FriendsUI"); return ui and ui:IsTableActive() end })
 	controls.group(page, "columns", L.TABLE_COLUMNS, 100)
 	controls.dropdown(page, { id = "table.view", group = "columns", label = L.TABLE_VIEW, order = 100,
-		list = { friends = L.FRIENDS_UI_SECTION_FRIENDS, recent_allies = L.FRIENDS_UI_SECTION_RECENT_ALLIES }, orderList = { "friends", "recent_allies" },
+		listFunc = function()
+			local options, order = { friends = L.FRIENDS_UI_SECTION_FRIENDS }, { "friends" }
+			if model:HasView("recent_allies") then
+				options.recent_allies, order[2] = L.FRIENDS_UI_SECTION_RECENT_ALLIES, "recent_allies"
+			end
+			return options, order
+		end,
 		getValue = function() return model.editorView end,
 		setValue = function(value) model.editorView = value; model.editorID = nil; Refresh() end })
 	controls.button(page, { id = "table.savedViews", group = "columns", guideKey = "TABLE_SAVED_VIEWS",
@@ -91,7 +98,33 @@ local function RegisterControls(app, controls)
 		orderList = { "LEFT", "CENTER", "RIGHT" },
 		getValue = function() return model:GetAlignment(model:Draft()) end,
 		setValue = function(value) model:Draft().alignment = value; Refresh() end })
-	controls.button(page, { id = "table.duplicate", group = "editor", label = L.TABLE_DUPLICATE, buttonText = L.TABLE_DUPLICATE, order = 210,
+	controls.dropdown(page, { id = "table.font", group = "editor", guideKey = "TABLE_COLUMN_FONT",
+		label = L.TABLE_COLUMN_FONT_FACE, desc = L.TABLE_COLUMN_FONT_DESC, order = 207, visibleWhen = CanStyle,
+		listFunc = function()
+			local options, order = { [""] = L.TABLE_COLUMN_FONT_DEFAULT }, { "" }
+			local font = model:Draft().font
+			for _, name in ipairs(BFL.FontManager and BFL.FontManager:GetFontNames() or {}) do
+				options[name] = name
+				order[#order + 1] = name
+			end
+			if font and not options[font] then
+				options[font] = font
+				order[#order + 1] = font
+			end
+			return options, order
+		end,
+		getValue = function() return model:Draft().font or "" end,
+		setValue = function(value) model:Draft().font = value ~= "" and value or nil; Refresh() end })
+	controls.dropdown(page, { id = "table.fontSize", group = "editor", guideKey = "TABLE_COLUMN_FONT_SIZE",
+		label = L.TABLE_COLUMN_FONT_SIZE, desc = L.TABLE_COLUMN_FONT_SIZE_DESC, order = 208, visibleWhen = CanStyle,
+		listFunc = function() return model:FontSizeChoices() end,
+		getValue = function() return model:Draft().fontSize or "default" end,
+		setValue = function(value) model:Draft().fontSize = tonumber(value); Refresh() end })
+	controls.fontFlags(page, { id = "table.fontFlags", group = "editor", guideKey = "SETTINGS_FONT_FLAGS",
+		label = L.SETTINGS_FONT_FLAGS, desc = L.TABLE_COLUMN_FONT_FLAGS_DESC, order = 209, visibleWhen = CanStyle })
+	controls.color(page, { id = "table.fontColor", group = "editor", guideKey = "SETTINGS_FONT_COLOR",
+		label = L.SETTINGS_FONT_COLOR, desc = L.TABLE_COLUMN_FONT_COLOR_DESC, order = 210, visibleWhen = CanStyle })
+	controls.button(page, { id = "table.duplicate", group = "editor", label = L.TABLE_DUPLICATE, buttonText = L.TABLE_DUPLICATE, order = 215,
 		onClick = function() model:CreateColumn(true); Focus("table.title") end })
 	controls.input(page, { id = "table.title", group = "editor", guideKey = "TABLE_HEADING", label = L.TABLE_HEADING, maxChars = 80, inputWidth = 280, order = 220,
 		visibleWhen = IsCustom, getValue = function() return model:Draft().title or "" end,
@@ -126,12 +159,13 @@ local function RegisterControls(app, controls)
 	controls.button(page, { id = "table.apply", group = "editor", label = L.TABLE_APPLY, buttonText = APPLY, order = 270,
 		isEnabled = function()
 			local draft = model:Draft()
-			if not IsCustom() then
-				local column = model:EditorColumn()
-				return draft.hideHeader ~= column.hideHeader or (draft.wrap == true) ~= (column.wrap == true)
-					or model:GetAlignment(draft) ~= model:GetAlignment(column)
-			end
-			return draft.title and draft.title:match("%S") and model:ValidateFormat(model.editorView, draft.format or "")
+			local column = model:EditorColumn()
+			if IsCustom() and not (draft.title and draft.title:match("%S")
+				and model:ValidateFormat(model.editorView, draft.format or "")) then return false end
+			return draft.hideHeader ~= column.hideHeader or (draft.wrap == true) ~= (column.wrap == true)
+				or model:GetAlignment(draft) ~= model:GetAlignment(column)
+				or not model:SameColumnFont(draft, column) or draft.title ~= column.title
+				or draft.format ~= column.format or draft.sortField ~= column.sortField
 		end,
 		onClick = function() model:ApplyDraft() end })
 	controls.button(page, { id = "table.discard", group = "editor", label = L.TABLE_DISCARD, buttonText = CANCEL, order = 280,
@@ -475,6 +509,45 @@ function TableSettings:CreateControls(parent, model, components, ui)
 			Track(data, function()
 				return components:CreateCheckbox(parent, data.label, data.getValue(), data.setValue)
 			end, function(row) row:SetValue(data.getValue()) end)
+		end,
+		fontFlags = function(_, data)
+			local adapter = {
+				Get = function() return model:Draft().fontFlags end,
+				Set = function(_, _, value) model:Draft().fontFlags = value end,
+			}
+			Track(data, function()
+				local settings = BFL:GetModule("Settings")
+				return settings.internals.CreateFontFlagsDropdown(parent, adapter, "fontFlags",
+					function() self:RequestRefresh() end, 230, nil, true)
+			end, function(row) row:RefreshFontFlagSelection() end)
+		end,
+		color = function(_, data)
+			Track(data, function()
+				return components:CreateColorPicker(parent, data.label, model:Draft().fontColor, nil, {
+					tooltipTitle = data.label, tooltipDesc = data.desc,
+					automaticText = BFL.L.SETTINGS_FORMAT_FIELD_COLOR_AUTOMATIC,
+					resetCallback = function(row)
+						model:Draft().fontColor = nil
+						row:SetColor()
+						self:RequestRefresh()
+					end,
+					captureCallbacks = function()
+						local view, draft = model.editorView, model:Draft()
+						local key, previous = view .. ":" .. draft.id, draft.fontColor
+						local function SetColor(value)
+							model:SyncDraftSource()
+							if model.drafts[key] ~= draft then return end
+							draft.fontColor = value
+							self:RequestRefresh(view)
+						end
+						return function(r, g, b, a) SetColor({ r = r, g = g, b = b, a = a or 1 }) end,
+							function() SetColor(previous) end
+					end,
+				})
+			end, function(row)
+				local color = model:Draft().fontColor
+				if color then row:SetColor(color.r, color.g, color.b, color.a) else row:SetColor() end
+			end)
 		end,
 		input = function(_, data)
 			local view, columnID, value

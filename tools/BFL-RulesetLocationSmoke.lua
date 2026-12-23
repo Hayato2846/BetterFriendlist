@@ -70,6 +70,39 @@ equal(env.GAMETYPE_NORMAL, nil, "Realm labels do not require Glue's Normal globa
 equal(env.PVP_PARENTHESES, nil, "Realm labels do not require Glue's PvP global")
 equal(env.RP_PARENTHESES, nil, "Realm labels do not require Glue's RP global")
 location(game(18), "Fallback", "", "ruleset", "Forever friends never expose their realm from Retail")
+do
+	local account = game(18)
+	account.ruleSetDisplayName = "  Seasonal Adventure  "
+	account.richPresence = "Forever · PvP · Westfall"
+	local label, kind, _, zone, key, token = BFL.GetWoWAccountLocation(account)
+	equal(label, "Seasonal Adventure", "Blizzard's display label takes precedence over structured presence")
+	equal(kind, "ruleset", "A native label is a ruleset, never a realm")
+	equal(zone, "Westfall", "An unfamiliar native label keeps the presence zone separate")
+	equal(key, "RULESET_TYPE_PVP", "An unfamiliar display label preserves the existing locale key")
+	equal(token, "PVP", "An unfamiliar label never becomes a grouping token")
+	equal(account.ruleSetDisplayName, "  Seasonal Adventure  ", "The native label is never modified")
+	for _, invalid in ipairs({ "", "  ", 42, false, secret }) do
+		account.ruleSetDisplayName = invalid
+		location(account, "Fallback", "PvP", "ruleset", "Inaccessible or invalid labels retain the old presence", true)
+	end
+	account.ruleSetDisplayName, account.richPresence = "Roleplay PvP", nil
+	location(account, nil, "Roleplay PvP", "ruleset", "A readable label recovers after a restricted one", true)
+	equal(select(6, BFL.GetWoWAccountLocation(account)), "RPPVP", "Native aliases share the canonical filter token")
+	account.ruleSetDisplayName, account.wowProjectID = "Seasonal Adventure", 0
+	location(account, nil, "Seasonal Adventure", "ruleset", "An explicit native label works without a project", true)
+	equal(select(6, BFL.GetWoWAccountLocation(account)), nil, "A new label does not create an unknown group")
+	account.wowProjectID, account.richPresence = 1, "Forever · PvP · Westfall"
+	account.realmName = "CAMWOW US1 Realm 2 pVp (PVP) New"
+	local current, _, _, staleZone, _, staleToken = BFL.GetWoWAccountLocation(account)
+	equal(current, "Seasonal Adventure", "A different WoW project can supply its own native ruleset")
+	equal(staleZone, nil, "A new project never borrows the previous Forever zone")
+	equal(staleToken, nil, "A new project never inherits the previous Forever filter or realm")
+	account.realmName = "InternalRealm"
+	account.clientProgram = "App"
+	location(account, nil, "", "realm", "Other games never borrow a native WoW ruleset")
+	account.clientProgram, account.wowProjectID, account.ruleSetDisplayName = "WoW", 1, secret
+	location(account, nil, "Display Realm", "realm", "An unreadable label cannot hide a valid Retail realm")
+end
 for _, example in ipairs({
 	{ "CAMWOW AU1 Realm 2 PVP (PVP) New", "PvP" },
 	{ "CAMWOW US2 Realm 1 PVE (Normal) Full", "Normal" },
@@ -256,6 +289,11 @@ location(nil, "Fallback", "Fallback", "realm", "Traditional local friends can us
 location(game(nil), "Fallback", "Display Realm", "realm", "Unmarked data retains normal Retail behavior")
 location({ clientProgram = "App", wowProjectID = 1 }, "Fallback", "", "realm", "Other games cannot borrow a WoW realm")
 location(restricted, "Fallback", "", "realm", "Secret tables are rejected before indexing")
+env.issecrettable = nil
+env.canaccesstable = function(value) return not rawequal(value, restricted) end
+location(restricted, "Fallback", "", "realm", "Inaccessible account tables are rejected before looking up native labels")
+env.canaccesstable = nil
+env.issecrettable = function(value) return rawequal(value, restricted) end
 location(secret, "Fallback", "", "realm", "Secret values are rejected before use")
 local hidden = game(secret)
 location(hidden, "Fallback", "", "realm", "An unreadable project cannot select an unrelated realm")

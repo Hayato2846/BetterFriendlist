@@ -1,4 +1,4 @@
--- Lua 5.4: lua tools/BFL-PTRForeverSmoke.lua <repo>
+-- Lua 5.4: lua tools/BFL-PTRForeverSmoke.lua <repo> [Retail PTR2 source]
 -- Runs production guards, normalization, query storage and UI callbacks.
 -- Secret sentinels are regressions checks, not proof of Blizzard secure access.
 local repo = assert(arg[1], "repository root required")
@@ -543,6 +543,89 @@ equal(recent.activityFrame.point[2], env.UIParent, "Out-of-combat placement also
 equal(recent.activityFrame.point[4], 408, "History placement translates the source UI scale")
 equal(recent.activityFrame.point[5], 300, "History placement translates vertical coordinates")
 recent.activityFrame:Hide()
+
+-- Exercise the real ScrollBox initializer and click handler. Table renders a
+-- fresh normalized copy even when the provider supplies the same record.
+do
+	local list, history = env.BetterFriendsFrame.RecentAlliesFrame, recent.activityFrame
+	local init, view, style = recent.InitializeEntry, recent.view, recent.tableStyle
+	local friends, tableView = BFL.modules.FriendsList, BFL.modules.TableView
+	local enabled, bind = BFL.HasRecentAllies, BFL.InitScrollBoxListWithScrollBar
+	local linear, play, kit = env.CreateScrollBoxListLinearView, env.PlaySound, env.SOUNDKIT
+	local frameUtil = env.FrameUtil
+	local function noop() end
+	local function newRow()
+		local row = widget()
+		function row:LockHighlight() self.selected = true end
+		function row:UnlockHighlight() self.selected = false end
+		function row:click() self.scripts.OnClick(self, "LeftButton") end
+		return row
+	end
+	list.ScrollBox = {}
+	env.CreateScrollBoxListLinearView = function()
+		return { SetElementFactory = function(self, factory) self.factory = factory end,
+			SetElementResetter = function(self, reset) self.reset = reset end,
+			GetDataProvider = noop, SetElementExtentCalculator = noop }
+	end
+	env.FrameUtil = { UnregisterFrameForEvents = noop }
+	env.PlaySound, env.SOUNDKIT = noop, {}
+	BFL.HasRecentAllies, BFL.InitScrollBoxListWithScrollBar = true, noop
+	BFL.modules.FriendsList = execute("local FriendsList = {}\n"
+		.. between(read("Modules/FriendsList.lua"), "function FriendsList:SetButtonSelectionVisual(", "function FriendsList:ClearSelection(")
+		.. "return FriendsList", "Recent ally highlight")
+	recent.InitializeEntry = function(_, row, data) row.elementData = data end
+	local other = recent:NormalizeAlly({ characterData = { name = "Ada", fullName = "Ada-Other" },
+		interactionData = { interactions = { { description = "Another activity" } } } })
+	for _, tableStyle in ipairs({ false, true }) do
+		BFL.modules.TableView = { IsActive = function() return tableStyle end,
+			UpdateRecentRow = function(_, model, row, data)
+				model:InitializeEntry(row, model:NormalizeAlly(data))
+				BFL.modules.FriendsList:SetButtonSelectionVisual(row, list.selectedEntry == row)
+			end }
+		recent:OnLoad(list)
+		local function render(row, data)
+			if row.elementData and recent.view.reset then recent.view.reset(row) end
+			recent.view.factory(function(_, initialize) initialize(row, data) end, data)
+		end
+		local row, replacement = newRow(), newRow()
+		recent.activityFrame = nil
+		render(row, preview)
+		row:click()
+		check(not recent.activityFrame and not row.selected and not list.selectedEntry, "Empty histories leave no selection")
+		recent.activityFrame = history
+		render(row, safe[1])
+		row:click()
+		check(row.selected and history.visible and history.title.text == "Ada-Realm", "A click selects the first ally")
+		render(row, recent:NormalizeAlly(safe[1]))
+		check(row.selected and history.visible, "Refreshing the same GUID keeps the selected ally")
+		render(row, other)
+		local inherited = row.selected
+		row:click()
+		check(history.visible and history.title.text == "Ada-Other" and history.text.text:find("Another activity", 1, true),
+			"One click opens the new ally's history on a reused row")
+		check(not inherited and row.selected, "A reused row is highlighted only after selection")
+		render(row, safe[1])
+		render(replacement, other)
+		check(not row.selected and replacement.selected, "Selection follows the ally back onto a different row")
+		replacement:click()
+		check(not history.visible and not replacement.selected, "Clicking the same ally again closes history")
+		render(row, other)
+		row:click()
+		render(row, safe[1])
+		history:Hide()
+		render(row, other)
+		check(not row.selected, "Closing history while scrolled away clears the selection")
+		row:click()
+		recent:OnHide(list)
+		check(not row.selected and not history.visible and not list.selectedEntry, "Leaving Recent Allies closes history and clears selection")
+	end
+	recent.InitializeEntry, recent.view, recent.tableStyle = init, view, style
+	BFL.modules.FriendsList, BFL.modules.TableView = friends, tableView
+	BFL.HasRecentAllies, BFL.InitScrollBoxListWithScrollBar = enabled, bind
+	env.CreateScrollBoxListLinearView, env.PlaySound, env.SOUNDKIT = linear, play, kit
+	env.FrameUtil = frameUtil
+	list.ScrollBox = nil
+end
 BFL.StreamerMode = savedStreamerMode
 
 -- Exercise the real recycled-row click closure, including disabled programmatic clicks.
@@ -634,4 +717,154 @@ env.PromoteToLeader, env.ConvertToRaid = mutate, mutate
 check(BFL.PromoteToLeader("Ada-Realm"), "Classic keeps the guarded legacy promotion fallback")
 check(BFL.ConvertToRaid(), "Classic keeps the guarded legacy conversion fallback")
 check(BFL.IsRaidListSupported() and BFL.IsRaidListEnabled(), "Classic does not call absent Mainline-only APIs")
+
+-- Exercise the full Recent Allies row -> owned menu -> confirmation path. With
+-- a PTR2 source, use Blizzard's actual event registration and dialog handlers.
+do
+	local addon = { modules = {}, L = {}, IsRetail = true, HasSecretValues = true, HasRecentAllies = true,
+		IsSecret = BFL.IsSecret, GetModule = BFL.GetModule, RegisterModule = BFL.RegisterModule,
+		IsActionRestricted = BFL.IsActionRestricted }
+	local noop = function() end
+	local guid, fullName = "Player-1234-0000ABCD", "Ada-Realm"
+	local function ally()
+		return { characterData = { guid = guid, name = "Ada", fullName = fullName },
+			stateData = { isOnline = true, friendRequestSentThisSession = false } }
+	end
+	local button, current = { elementData = ally() }, ally()
+	local connected, kiosk, streaming, previewing, existing, account, ownTag = true, false, false, false, false, nil, "Me#1234"
+	local shown, prompts, sends, creations = false, 0, 0, 0
+	local function send(id) equal(id, guid, "Only the confirmed GUID reaches Blizzard"); sends = sends + 1 end
+	local frame = { IsShown = function() return shown end, OnBattleTagFriendInviteToRecentAllyRequested = noop }
+	local registry = {}
+	function registry:TriggerEvent(event, id, name)
+		equal(event, "BattleNetInviteFrame.BattleTagFriendInviteToRecentAllyRequested", "Only the native Recent Ally confirmation is requested")
+		equal(id, guid, "The confirmation receives the actual GUID")
+		equal(name, fullName, "The confirmation receives the full name, not the short menu label")
+		prompts = prompts + 1
+		if self[event] then self[event](frame, id, name) end
+	end
+	local e = setmetatable({
+		BFL = addon, SlashCmdList = {}, StaticPopupDialogs = {}, ADDON_NAME = "BetterFriendlist",
+		ADD_FRIEND = "Add", CHARACTER_FRIEND = "Character", SEND_BATTLETAG_REQUEST = "BattleTag",
+		Enum = { BattleNetFriendLevel = { BattleTag = 1 } }, C_FriendList = { IsFriend = function() return existing end },
+		C_BattleNet = { GetFriendAccountInfo = noop, GetAccountInfoByGUID = function() return account end,
+			SendBattleTagFriendInviteToRecentAlly = send },
+		C_RecentAllies = { IsSystemEnabled = function() return true end, GetRecentAllyByGUID = function() return current end },
+		Kiosk = { IsEnabled = function() return kiosk end }, BNFeaturesEnabledAndConnected = function() return connected end,
+		BNGetInfo = function() return 7, ownTag end, InCombatLockdown = env.InCombatLockdown,
+		EventRegistry = registry, BattleNetInviteFrame = frame, CreateBattleTagFrame = {},
+		issecrettable = function(t) return rawequal(t, protectedTable) end,
+		canaccesstable = function(t) return not rawequal(t, protectedTable) end,
+	}, { __index = _G })
+	e._G = e
+	e.StaticPopupSpecial_Show = function(dialog)
+		if dialog == frame then shown = true else equal(dialog, e.CreateBattleTagFrame, "Native BattleTag creation only"); creations = creations + 1 end
+	end
+	if arg[2] then
+		local file = assert(io.open(arg[2] .. "/AddOns/Blizzard_AddFriend/AddFriendTemplates.lua", "rb"))
+		local native = file:read("*a"); file:close()
+		registry.RegisterFrameEventAndCallback = noop
+		function registry:RegisterCallback(event, handler, owner)
+			equal(owner, frame, "Native dialog owns the invite callback"); self[event] = handler
+		end
+		e.UserScaledElementMixin, e.PlaySound, e.SOUNDKIT = { OnLoad_UserScaledElement = noop }, noop, {}
+		e.GenerateClosure = function(f, id) return function() f(id) end end
+		e.StaticPopupSpecial_Hide = function(dialog) shown = false; dialog:OnHide() end
+		frame.RegisterEvent, frame.InviteeName, frame.InviteText = noop, { SetText = noop }, { SetText = noop }
+		local function bind(control, script, fn) control[script] = fn end
+		frame.SendButton, frame.CancelButton = { SetScript = bind }, { SetScript = bind }
+		assert(load(between(native, "BattleNetInviteFrameMixin = ", "function AddFriendFrame_Show("), "@PTR2 confirmation", "t", e))()
+		frame.OnBattleTagFriendInviteToRecentAllyRequested = nil
+		setmetatable(frame, { __index = e.BattleNetInviteFrameMixin })
+		frame:OnLoad()
+	end
+	for _, file in ipairs({ "Utils/ClassicCompat.lua", "Modules/RecentAllies.lua" }) do
+		assert(load(read(file), "@" .. file, "t", e))("BetterFriendlist", addon)
+	end
+	addon.NativeMenuSources = function() return nil, nil, nil, function(data) return data.bflOrigin == "BetterFriendlist" end end
+	for _, file in ipairs({ "RecentAlliesView", "NativeMenuActions" }) do
+		assert(load(read("BetterFriendlist_Interactions/Modules/" .. file .. ".lua"), "@" .. file, "t", e))("BetterFriendlist_Interactions", { BFL = addon })
+	end
+	addon.StreamerMode = { IsActive = function() return streaming end }
+	addon.modules.PreviewMode = { IsComponentEnabled = function() return previewing end }
+	local actions, root = {}, { CreateTitle = noop, QueueTitle = noop, QueueDivider = noop }
+	function root:CreateButton(label, callback)
+		if label == "BattleTag" then check(not actions[label], "Never duplicate the BattleTag action") end
+		actions[label] = callback
+		return self
+	end
+	addon.CreateContextMenu = function(owner, generate) generate(owner, root) end
+	local model = addon.modules.RecentAllies
+	local function open()
+		actions = {}
+		model:OpenMenu(button)
+		return actions.BattleTag
+	end
+	local request = open()
+	check(request and actions.Character, "Online Recent Allies offer both character and BattleTag requests")
+	equal(prompts + sends, 0, "Opening the menu never requests or sends an invite")
+	request()
+	equal(prompts, 1, "One click requests one native confirmation")
+	equal(sends, 0, "The addon never sends the invite")
+	if arg[2] then
+		check(shown and frame.sendInviteCallback, "PTR2 assigned a pending send callback")
+		frame.CancelButton.OnClick()
+		check(not shown and not frame.sendInviteCallback and sends == 0, "Native cancellation clears the callback without sending")
+		request(); frame.SendButton.OnClick()
+		equal(sends, 1, "Only Blizzard's Send click invokes the mock API")
+	end
+	local prior = prompts + sends
+	local function blocked(reason)
+		request()
+		check(not open() and prompts + sends == prior and creations == 0, reason)
+	end
+	connected = false; blocked("Disconnected"); connected = true
+	connected = secret; blocked("Unreadable connection status"); connected = true
+	kiosk = true; blocked("Kiosk"); kiosk = false
+	streaming = true; blocked("Streamer mode"); streaming = false
+	previewing = true; blocked("Preview"); previewing = false
+	existing = true; blocked("Existing character friend"); existing = false
+	account = { isFriend = true }; blocked("Existing Battle.net friend"); account = nil
+	account = { isFriend = false, isBattleTagFriend = true }; blocked("Existing BattleTag friend")
+	account = { isFriend = false, isBattleTagFriend = false }; check(open(), "Readable non-friend account"); account = nil
+	restricted = true; blocked("Restricted social actions"); restricted = false
+	inCombat = true; blocked("Combat"); inCombat = false
+	shown = true; blocked("Preserve another native confirmation"); shown = false
+	button.elementData._isMock = true; blocked("Synthetic row"); button.elementData = ally()
+	button.elementData.stateData.isOnline = false; blocked("Offline row"); button.elementData = ally()
+	button.elementData.characterData.guid = "Player-1234-0000ABCE"; blocked("Recycled row"); button.elementData = ally()
+	current = nil; blocked("Removed ally")
+	current = protectedTable; blocked("Restricted response")
+	e.issecrettable = nil
+	current = ally(); current.characterData = protectedTable; blocked("Inaccessible identity table")
+	current = ally(); current.characterData.guid = secret; blocked("Secret current GUID")
+	current = ally(); current.characterData.fullName = secret; blocked("Secret current name")
+	current = ally(); current.characterData.fullName = "Bea-Realm"; blocked("Changed name")
+	current = ally(); current.stateData.isOnline = false; blocked("Went offline")
+	current = ally(); current.stateData.friendRequestSentThisSession = true; blocked("Already requested")
+	current = ally(); current.stateData.friendRequestSentThisSession = secret; blocked("Unknown request state")
+	current = ally()
+	e.C_BattleNet.SendBattleTagFriendInviteToRecentAlly = nil; blocked("Previous builds")
+	check(actions.Character, "Older clients retain the character action")
+	e.C_BattleNet.SendBattleTagFriendInviteToRecentAlly = send
+	e.BattleNetInviteFrame = nil; blocked("No confirmation listener"); e.BattleNetInviteFrame = frame
+	ownTag = secret; request(); equal(creations, 0, "Never inspect a secret BattleTag")
+	ownTag = {}; request(); equal(prompts + sends, prior, "Invalid BattleTag cannot trigger confirmation")
+	ownTag = nil; assert(open())(); equal(creations, 1, "Missing BattleTag opens only native creation")
+	equal(prompts + sends, prior, "No request while creating a BattleTag")
+	actions, ownTag = {}, "Me#1234"
+	local nativeContext = { bflOrigin = "BetterFriendlist", name = fullName, guid = guid, recentAllyData = ally() }
+	addon.NativeMenuActions.AddRecentAllyOptions(button, root, nativeContext)
+	check(not actions.BattleTag, "The native menu modifier leaves Blizzard's BattleTag action alone")
+	e.UnitPopupAddRecentAllyTitleFriendButtonMixin, e.C_BattleNet.AreTitleFriendsEnabled = {}, function() return true end
+	actions = {}
+	addon.NativeMenuActions.AddRecentAllyOptions(button, root, nativeContext)
+	check(not actions.Character and not actions.BattleTag, "Native online friend options are not duplicated")
+	check(open() and actions.Character, "The owned menu still provides both actions with Title Friends enabled")
+	local titleTarget
+	addon.SendTitleFriendInviteByName = function(name) titleTarget = name end
+	actions.Character()
+	equal(titleTarget, fullName, "The existing Title Friend action remains separate")
+	equal(prompts + sends, prior, "The Title Friend action does not ask for BattleTag access")
+end
 io.write("[OK] PTR/Forever social smoke: " .. assertions .. " assertions; live secure execution still requires client QA\n")

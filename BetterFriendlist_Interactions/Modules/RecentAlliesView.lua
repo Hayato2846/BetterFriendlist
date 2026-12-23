@@ -23,6 +23,15 @@ function RecentAllies:AddActivityTooltipLines(tooltip, interactions)
 	end
 end
 
+local function SetSelectedEntry(list, button)
+	local friends = BFL:GetModule("FriendsList")
+	if list.selectedEntry and list.selectedEntry ~= button then
+		friends:SetButtonSelectionVisual(list.selectedEntry, false)
+	end
+	list.selectedEntry = button
+	if button then friends:SetButtonSelectionVisual(button, true) end
+end
+
 -- A read-only, addon-owned scroll surface keeps longer histories usable.
 -- Nothing is persisted and opening/closing it never performs a social action.
 function RecentAllies:ShowActivityHistory(button)
@@ -81,13 +90,11 @@ function RecentAllies:ShowActivityHistory(button)
 		scroll:SetScrollChild(child)
 		frame.scroll, frame.child = scroll, child
 		frame:SetScript("OnHide", function()
+			frame.allyKey = nil
 			frame.text:SetText("")
 			frame.title:SetText("")
 			local list = BetterFriendsFrame and BetterFriendsFrame.RecentAlliesFrame
-			if list and list.selectedEntry then
-				list.selectedEntry:UnlockHighlight()
-				list.selectedEntry = nil
-			end
+			if list and list.selectedEntry then SetSelectedEntry(list, nil) end
 		end)
 		self.activityFrame = frame
 		local gamepad = BFL:GetModule("ForeverGamepad")
@@ -100,11 +107,13 @@ function RecentAllies:ShowActivityHistory(button)
 		if not ok then stamp = "" end
 		lines[#lines + 1] = stamp .. "\n" .. self:GetInteractionText(interaction) .. "\n"
 	end
+	frame.allyKey = button.recentAllyKey
 	frame.title:SetText(self:GetDisplayName(data.characterData, true))
 	frame.text:SetText(table.concat(lines, "\n"))
 	frame:Show()
 	frame.child:SetHeight(math.max(1, frame.text:GetStringHeight()))
 	frame.scroll:SetVerticalScroll(0)
+	return true
 end
 
 local function IsModernSocialUIActive()
@@ -318,23 +327,26 @@ function RecentAllies:OnLoad(frame)
 		else
 			local tableView = BFL:GetModule("TableView")
 			factory(tableView and tableView:IsActive() and "BFLTableRecentAllyRowTemplate" or "BetterRecentAlliesEntryTemplate", function(button, elementData)
+				-- The provider owns a stable, readable record until Refresh closes history.
+				-- Use it for allies without a GUID before Table makes its own copy.
+				local guid = elementData.characterData.guid
+				button.recentAllyKey = guid and guid ~= "" and guid or elementData
+				if RecentAllies.activityFrame and RecentAllies.activityFrame.allyKey == button.recentAllyKey then
+					SetSelectedEntry(frame, button)
+				elseif frame.selectedEntry == button then
+					SetSelectedEntry(frame, nil)
+				end
 				if tableView and tableView:IsActive() then tableView:UpdateRecentRow(RecentAllies, button, elementData)
 				else RecentAllies:InitializeEntry(button, elementData) end
 				button:SetScript("OnClick", function(btn, mouseButtonName)
+					if not btn.recentAllyKey then return end
 					if mouseButtonName == "LeftButton" then
 						PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-						-- Selection behavior
-						if frame.selectedEntry == btn then
-							frame.selectedEntry = nil
-							btn:UnlockHighlight()
-							if RecentAllies.activityFrame then RecentAllies.activityFrame:Hide() end
-						else
-							if frame.selectedEntry then
-								frame.selectedEntry:UnlockHighlight()
-							end
-							frame.selectedEntry = btn
-							btn:LockHighlight()
-							RecentAllies:ShowActivityHistory(btn)
+						local history = RecentAllies.activityFrame
+						if history and history.allyKey == btn.recentAllyKey then
+							history:Hide()
+						elseif RecentAllies:ShowActivityHistory(btn) then
+							SetSelectedEntry(frame, btn)
 						end
 					elseif mouseButtonName == "RightButton" then
 						RecentAllies:OpenMenu(btn)
@@ -344,6 +356,8 @@ function RecentAllies:OnLoad(frame)
 		end
 	end)
 	view:SetElementResetter(function(row)
+		if frame.selectedEntry == row then SetSelectedEntry(frame, nil) end
+		row.recentAllyKey = nil
 		row.elementData, row.friendData = nil, nil
 		row.tableRecord, row.tableContext, row.tableVisual = nil, nil, nil
 	end)
@@ -407,10 +421,7 @@ end
 function RecentAllies:OnHide(frame)
 	self:HideNativeLoadView()
 	if self.activityFrame then self.activityFrame:Hide() end
-	if frame.selectedEntry then
-		frame.selectedEntry:UnlockHighlight()
-		frame.selectedEntry = nil
-	end
+	if frame.selectedEntry then SetSelectedEntry(frame, nil) end
 	if BFL.HasRecentAllies then
 		FrameUtil.UnregisterFrameForEvents(frame, RecentAlliesListEvents)
 	end
@@ -474,10 +485,7 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 	end
 	-- A cache refresh can recycle selected rows; discard the visible snapshot.
 	if self.activityFrame then self.activityFrame:Hide() end
-	if frame.selectedEntry then
-		frame.selectedEntry:UnlockHighlight()
-		frame.selectedEntry = nil
-	end
+	if frame.selectedEntry then SetSelectedEntry(frame, nil) end
 	local PreviewMode = BFL:GetModule("PreviewMode")
 	local previewActive = PreviewMode
 		and PreviewMode.IsComponentEnabled
@@ -991,6 +999,61 @@ function RecentAllies:InitializeEntry(button, elementData, tableRow)
 			BFL_Tooltip:Hide()
 		end)
 	end
+end
+
+local function MatchesOnlineAlly(ally, guid, fullName)
+	if not SafeValue(ally, "table") or BFL:IsSecret(ally._isMock) or ally._isMock then return false end
+	local character = SafeValue(ally.characterData, "table")
+	local state = SafeValue(ally.stateData, "table")
+	return character and state and SafeValue(character.guid, "string") == guid
+		and SafeValue(character.fullName, "string") == fullName
+		and SafeValue(state.isOnline, "boolean") == true
+		and not BFL:IsSecret(state.friendRequestSentThisSession) and not state.friendRequestSentThisSession
+		and not BFL:IsSecret(state.hasFriendRequestPending) and not state.hasFriendRequestPending
+end
+
+-- A menu may outlive its row or the native cache entry. Recheck both before
+-- requesting confirmation, without replacing an already pending invitation.
+function RecentAllies:CanRequestBattleTag(button, guid, fullName)
+	if not (BFL.HasRecentAllies and button and button == self.menuOwner
+		and C_BattleNet and type(C_BattleNet.SendBattleTagFriendInviteToRecentAlly) == "function"
+		and type(C_BattleNet.GetAccountInfoByGUID) == "function"
+		and C_RecentAllies and type(C_RecentAllies.GetRecentAllyByGUID) == "function"
+		and BattleNetInviteFrame and type(BattleNetInviteFrame.OnBattleTagFriendInviteToRecentAllyRequested) == "function"
+		and BattleNetInviteFrame.IsShown and EventRegistry and type(EventRegistry.TriggerEvent) == "function"
+		and type(BNGetInfo) == "function" and type(BNFeaturesEnabledAndConnected) == "function"
+		and SafeValue(guid, "string") and guid:match("^Player%-")
+		and SafeValue(fullName, "string") and fullName:find("%S")) then return false end
+	local preview = BFL:GetModule("PreviewMode")
+	if BFL.IsSocialActionRestricted() or self:IsStreamerModeActive()
+		or (preview and preview.IsComponentEnabled and preview:IsComponentEnabled("recent_allies"))
+		or (Kiosk and Kiosk.IsEnabled and SafeValue(Kiosk.IsEnabled(), "boolean") ~= false)
+		or SafeValue(BattleNetInviteFrame:IsShown(), "boolean") ~= false
+		or not self:IsSystemEnabled() or not BFL.IsBattleNetFriendsListEnabled()
+		or not SafeValue(BNFeaturesEnabledAndConnected(), "boolean")
+		or not MatchesOnlineAlly(button.elementData, guid, fullName)
+		or SafeValue(BFL.IsWoWFriend(guid), "boolean") ~= false
+	then return false end
+
+	local ok, current = pcall(C_RecentAllies.GetRecentAllyByGUID, guid)
+	if not ok or not MatchesOnlineAlly(current, guid, fullName) then return false end
+	local found, account = pcall(C_BattleNet.GetAccountInfoByGUID, guid)
+	if not found or BFL:IsSecret(account) then return false end
+	return account == nil or (SafeValue(account, "table") and SafeValue(account.isFriend, "boolean") == false
+		and SafeValue(account.isBattleTagFriend, "boolean") == false)
+end
+
+function RecentAllies:RequestBattleTag(button, guid, fullName)
+	if not self:CanRequestBattleTag(button, guid, fullName) then return end
+	local _, battleTag = BNGetInfo()
+	if BFL:IsSecret(battleTag) then return end
+	if battleTag == nil or battleTag == "" then
+		if StaticPopupSpecial_Show and CreateBattleTagFrame then StaticPopupSpecial_Show(CreateBattleTagFrame) end
+		return
+	end
+	if type(battleTag) ~= "string" or not battleTag:find("%S") then return end
+	-- Only Blizzard's Send button may invoke the restricted invite API.
+	EventRegistry:TriggerEvent("BattleNetInviteFrame.BattleTagFriendInviteToRecentAllyRequested", guid, fullName)
 end
 
 -- Open context menu for recent ally

@@ -2,10 +2,11 @@ local _, BFL = ...
 
 local addon = "BetterFriendlist_Interactions"
 
-function BFL:LoadInteractions()
+function BFL:LoadInteractions(notify)
 	if self.InteractionsReady then return true end
-	local loaded = self:LoadOnDemandAddOn(addon)
-	return loaded and self.InteractionsReady == true
+	local loaded, reason = self:LoadOnDemandAddOn(addon, notify)
+	if not loaded then return false, reason end
+	return self.InteractionsReady == true
 end
 
 function BFL:AreInteractionsAvailable()
@@ -14,7 +15,7 @@ end
 
 function BFL:GetInteractionModule(name)
 	local module = self:GetModule(name)
-	if not module and self:LoadInteractions() then
+	if not module and self:LoadInteractions(name == "Dialogs") then
 		module = self:GetModule(name)
 	end
 	return module
@@ -26,23 +27,23 @@ function BFL.ShowInputDialog(...)
 end
 
 function BFL.ShowInteractionPopup(...)
-	if BFL:LoadInteractions() then return StaticPopup_Show(...) end
+	if BFL:LoadInteractions(true) then return StaticPopup_Show(...) end
 end
 
-local function DeferredMenuEntry(name)
+local function DeferredMenuEntry(name, notify)
 	local function invoke(self, ...)
-		if self:LoadInteractions() and self[name] ~= invoke then
+		if self:LoadInteractions(notify) and self[name] ~= invoke then
 			return self[name](self, ...)
 		end
 	end
 	return invoke
 end
 
-BFL.OpenBetterFriendlistContextMenu = DeferredMenuEntry("OpenBetterFriendlistContextMenu")
-BFL.OpenFriendMenuFallback = DeferredMenuEntry("OpenFriendMenuFallback")
+BFL.OpenBetterFriendlistContextMenu = DeferredMenuEntry("OpenBetterFriendlistContextMenu", true)
+BFL.OpenFriendMenuFallback = DeferredMenuEntry("OpenFriendMenuFallback", true)
 if BFL.IsForever then
 	BFL.CanInviteGamepadFriend = DeferredMenuEntry("CanInviteGamepadFriend")
-	BFL.InviteGamepadFriend = DeferredMenuEntry("InviteGamepadFriend")
+	BFL.InviteGamepadFriend = DeferredMenuEntry("InviteGamepadFriend", true)
 	BFL.GetGamepadFriendActions = DeferredMenuEntry("GetGamepadFriendActions")
 end
 

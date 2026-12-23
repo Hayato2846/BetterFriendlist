@@ -130,9 +130,7 @@
 				end
 			</OnDragStart>
 			<OnDragStop>
-				if not InCombatLockdown() then
-					BetterRaidMemberButton_OnDragStop(self);
-				end
+				BetterRaidMemberButton_OnDragStop(self);
 			</OnDragStop>
 		</Scripts>
 		<HighlightTexture parentKey="Highlight" alphaMode="ADD" file="Interface\QuestFrame\UI-QuestTitleHighlight"/>

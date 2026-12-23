@@ -1289,6 +1289,9 @@ function Registry:Initialize()
 	self:NormalizeDB()
 	self:NormalizeCurrentSelections()
 	if BFL.IsForever and BFL.RegisterEventCallback then
+		BFL:RegisterEventCallback("PLAYER_ENTERING_WORLD", function()
+			self.playerRulesetFriendsVersion = nil
+		end, 9)
 		BFL:RegisterEventCallback("GAME_RULES_CHANGED", function()
 			local previous = self.playerRuleset
 			self.playerRulesetFriendsVersion = nil
@@ -1703,7 +1706,7 @@ local function GetLocationOrNicknameSortKey(friend, field, plan)
 			if field == "nickname" then
 				value = GetNickname(friend)
 			elseif BFL.GetWoWAccountLocation and not IsSecretValue(friend.gameAccountInfo) then
-				local location, kind = BFL.GetWoWAccountLocation(friend.gameAccountInfo or friend, friend.realmName)
+				local location, kind = BFL.GetWoWAccountLocation(friend.gameAccountInfo or friend, friend.realmName, true)
 				if kind == "ruleset" then
 					value = location
 				end

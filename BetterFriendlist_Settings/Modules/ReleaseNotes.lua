@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [3.3.0-beta1]        - 2026-12-23
+## [DRAFT]
 
 BetterFriendlist uses less memory at login. You can also give each group its own header color and look up a friend's local time by city. If you run into a problem or have a suggestion, please let me know.
 
@@ -20,28 +20,65 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 
 #### Added
 
-- **Groups** - Choose a background color for each group's header in Groups settings. The same color appears in List and Table where available.
+- **Show Your Character** - Turn this on in Friends List display options to see your own character in a regular row above your groups. Your row shows details like your level, zone and WoW Forever ruleset while keeping the friend count the same.
+- **Friends** - You can now select multiple friends with Ctrl-click or select a range with Shift-click. Right-click your selection to invite friends, manage their groups or assign tags.
+- **Groups** - In Group Order, click the last color swatch on a group's row to set its header background in List and Table. Right-click it to restore the theme or tag color.
 
 #### Improved
 
 - **Performance** - BetterFriendlist loads windows, tools and skins when needed, so you'll see more BetterFriendlist entries in the AddOns list. It also skips unnecessary friends list updates, reuses menu and Settings controls, and frees up memory when you close a window or leave a tab.
+- **AddOns** - If WoW can't load part of BetterFriendlist when you open it, you'll see the reason in chat when available.
 - **Friend Local Time** - With Show Friend Local Time enabled, right-click a friend and choose Set Local Time. Search for a city to follow daylight saving time automatically, set a fixed UTC offset or share a time by copying and pasting it.
 
 #### Fixed
 
+- **Friends** - Fixed a bug that could prevent you from inviting a friend to your group using the Invite button or the right-click menu.
+- **Friends** - After scrolling, you could sometimes have to click a friend twice to select them. You can now select them on the first click.
+- **Friends** - Whisper, Add to Favorites and Remove Friend could stop working while Battle.net was still loading a friend's details.
+- **Friends** - Hovering over a character you just removed could show another friend's tooltip or cause a Lua error.
+- **Friends** - If a friend appeared in several groups, their name could stay highlighted in one group after you selected someone else.
+- **Streamer Mode** - The right-click menu could still show a friend’s tags when you had chosen to hide them in Streamer Mode.
+- **Groups** - Inviting a whole group could skip friends with similar names or try to invite the wrong character when a friend was playing on multiple accounts.
+- **Friend Requests** - If the list changed, you could decline the wrong request or open the report window for the wrong player.
+- **Who** - After sorting or refreshing the results, Invite and Add Friend could target a different player than the one highlighted.
+- **Guild** - Two members could appear selected at the same time after the guild roster changed order.
+- **Raid** - Entering combat while dragging a raid member could leave tooltips and right-click menus unresponsive after combat ended.
+- **Raid** - Moving several players at once could fail with a “not enough space” message if one of them was already in the destination group.
+- **Raid** - If the raid roster changed while you were dragging a player, you could move or swap the wrong raid member.
+- **Auto Raid Assist** - If Battle.net hadn’t loaded a friend’s realm yet, a player with the same name on another realm could get raid assist by mistake.
 - **Auto Raid Assist** - Selected players can receive assist inside raid instances outside combat, even if their names take a moment to load.
 
 ### WoW Retail & WoW Forever
 
 #### Added
 
+- **Column Font** - Right-click a table header and choose Column Font to set the font, size, effects or color for that column. You can shrink long notes while keeping character names easy to read.
 - **Table** - Show or hide individual column labels in Settings or by right-clicking a column header. You can still sort, move and resize columns with hidden labels.
+
+#### Improved
+
+- **Ruleset** - When WoW provides a ruleset name for a Battle.net friend, you'll see it in the friends list, Table, tooltips and broker. Their zone stays separate.
+
+#### Fixed
+
+- **Recent Allies** - After scrolling, you could sometimes have to click twice to see a player's activity history. It now opens on the first click.
+- **Quick Join** - After scrolling, clicking a Quick Join notification could highlight the wrong group.
+- **Friend Tags** - Changing a Battle.net tag could remove other tags added while the right-click menu was open.
 
 #### Compatibility
 
 - **Battle.net party invites** - When WoW reports ruleset compatibility, you can invite an eligible character even if another character on the same Battle.net account uses an incompatible ruleset.
+- **Name masking** - BetterFriendlist follows WoW's settings for hiding your BattleTag and your friends' BattleTags and Real ID names. You can still use BetterFriendlist's Streamer Mode for extra privacy.
 
 ### WoW Retail
+
+#### Added
+
+- **Recent Allies** - In WoW 12.2, right-click an eligible online ally to request a BattleTag friendship. WoW asks you to confirm before sending the request.
+
+#### Improved
+
+- **Copy Links** - In WoW 12.2, you can select and copy links, BattleTags and shared times without accidentally changing the text.
 
 #### Fixed
 
@@ -49,7 +86,7 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 
 #### Compatibility
 
-- **Contacts** - The Battle.net broadcast editor is hidden in WoW 12.2, where it is no longer available.
+- **Contacts** - In WoW 12.2, the Battle.net broadcast editor is hidden and the classic friend tooltip works without the old broadcast section.
 
 ## [3.2.8]        - 2026-12-21
 

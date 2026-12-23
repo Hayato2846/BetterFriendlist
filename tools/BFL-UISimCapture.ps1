@@ -5,7 +5,7 @@ param(
     [string]$Profile = 'friends_headers_i18n',
     [ValidateSet('friends', 'nickname_hint', 'tag_editor', 'settings_feedback', 'classic_settings')]
     [string]$Scenario = 'friends',
-[ValidateSet('normal', 'narrow', 'modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded', 'settings', 'settings-dark-de', 'narrow-dark-de', 'stacked', 'tag-picker', 'custom', 'custom-picker', 'groups', 'groups-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')]
+[ValidateSet('normal', 'narrow', 'modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded', 'settings', 'settings-dark-de', 'narrow-dark-de', 'stacked', 'tag-picker', 'custom', 'custom-picker', 'groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')]
     [string]$Variant,
     [string]$SimulatorHome,
     [string]$WowRoot,
@@ -21,6 +21,7 @@ param(
     [string]$SideTabTheme,
     [switch]$ShowFriendTabSettings,
     [switch]$ShowTableSettings,
+    [switch]$ShowSelfAndColumnFonts,
     [switch]$ShowFriendDrag,
     [switch]$ShowBorrowedSearchSkin,
     [ValidateSet('blizzard', 'dark', 'custom', 'ellesmereui', 'elvui')]
@@ -51,6 +52,9 @@ $source = Assert-BFLAddonRoot $AddonSource
 $bflRoot = Resolve-BFLRoot
 $wowRoot = Resolve-BFLWowRoot $WowRoot
 $variants = @('normal', 'narrow')
+if ($ShowSelfAndColumnFonts -and -not $InterfaceStyle) {
+    throw '-ShowSelfAndColumnFonts requires an interface style.'
+}
 $crop = '600x850+30+20'
 if ($Fade -and $Scenario -ne 'nickname_hint') {
     throw '-Fade requires the nickname_hint scenario.'
@@ -66,7 +70,7 @@ if ($Scenario -eq 'tag_editor') {
     $crop = '1600x900+0+0'
 }
 if ($Scenario -eq 'settings_feedback') {
-    $variants = @('groups', 'groups-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'narrow', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')
+    $variants = @('groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'narrow', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')
     $crop = '1600x900+0+0'
 }
 if ($Variant) {
@@ -166,6 +170,7 @@ foreach ($captureVariant in $variants) {
         if ($captureVariant -eq 'scrollbars-narrow') { $feedbackScene = "'scrollbars'" }
         if ($captureVariant -eq 'filters-narrow') { $feedbackScene = "'filters'" }
         if ($captureVariant -eq 'groups-narrow') { $feedbackScene = "'groups'" }
+        if ($captureVariant -eq 'group-headers-narrow') { $feedbackScene = "'group-headers'" }
         $targetFrame = if ($captureVariant -eq 'popup') { 'StaticPopup1' } else { 'BetterFriendlistSettingsFrame' }
         if ($captureVariant -eq 'input') { $targetFrame = 'BFLInputDialog' }
         if ($captureVariant -eq 'input-layer') { $targetFrame = 'UIParent' }
@@ -197,6 +202,7 @@ foreach ($captureVariant in $variants) {
     $log = Join-Path $run "$captureVariant.log"
     $configuration += "`nlocal interfaceStyle = " + $(if ($InterfaceStyle) { "'$InterfaceStyle'" } else { 'nil' })
     $configuration += "`nlocal showTableSettings = $($ShowTableSettings.IsPresent.ToString().ToLowerInvariant())"
+    $configuration += "`nlocal showSelfAndColumnFonts = $($ShowSelfAndColumnFonts.IsPresent.ToString().ToLowerInvariant())"
     $configuration += "`nlocal germanLocaleSource = [==[`n$germanLocale]==]"
     $configuration += "`nlocal classicSettings = $(($Scenario -eq 'classic_settings').ToString().ToLowerInvariant())"
     $tabConfiguration = "local sideTabPosition, sideTabTheme, showFriendTabSettings, showFriendDrag, friendDragTheme, showBorrowedSearchSkin = '$SideTabPosition', '$SideTabTheme', $($ShowFriendTabSettings.IsPresent.ToString().ToLowerInvariant()), $($ShowFriendDrag.IsPresent.ToString().ToLowerInvariant()), '$FriendDragTheme', $($ShowBorrowedSearchSkin.IsPresent.ToString().ToLowerInvariant())"

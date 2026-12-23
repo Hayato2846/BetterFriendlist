@@ -8,7 +8,10 @@ local ADDON_NAME, BFL = ...
 local RecentAllies = BFL:RegisterModule("RecentAllies", {})
 
 local function SafeValue(value, expectedType, fallback)
-	if (BFL.IsSecret and BFL:IsSecret(value)) or (type(value) == "table" and issecrettable and issecrettable(value)) or type(value) ~= expectedType then return fallback end
+	if (BFL.IsSecret and BFL:IsSecret(value)) or type(value) ~= expectedType then return fallback end
+	if expectedType == "table" and ((issecrettable and issecrettable(value)) or (canaccesstable and not canaccesstable(value))) then
+		return fallback
+	end
 	if expectedType == "string" and value == "" then return fallback end
 	if expectedType == "number" and (value ~= value or value == math.huge or value == -math.huge) then return fallback end
 	return value

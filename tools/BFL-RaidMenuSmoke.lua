@@ -70,15 +70,16 @@ local code = between(raidCode, "local function IsPendingRaidRosterName(", "local
 	.. between(raidWindow, "function RaidFrame:UpdateAllMemberButtons(", "function RaidFrame:InitializeMemberButtons(")
 assert(load(code, "@Modules/RaidFrame.lua", "t", env))()
 
-local native = read(retail .. "/Interface/AddOns/Blizzard_RaidUI/Mainline/Blizzard_RaidUI.lua")
+local addons = assert(loadfile(repo .. "/tools/BFL-SmokeAddOns.lua"))(retail)
+local native = read(addons .. "/Blizzard_RaidUI/Mainline/Blizzard_RaidUI.lua")
 assert(load(between(native, "function RaidGroupButton_OpenMenu(", "function RaidGroupButton_OnLoad("),
 	"@Blizzard_RaidUI.lua", "t", env))()
-local nativeSocial = read(retail .. "/Interface/AddOns/Blizzard_RaidFrame/Mainline/RaidFrameSocialView.lua")
+local nativeSocial = read(addons .. "/Blizzard_RaidFrame/Mainline/RaidFrameSocialView.lua")
 env.RaidFrameSocialPlayerMixin = {}
 assert(load(between(nativeSocial, "function RaidFrameSocialPlayerMixin:OnClick(", "function RaidFrameSocialPlayerMixin:RefreshDragVisual("),
 	"@RaidFrameSocialView.lua", "t", env))()
-local nativeActions = read(retail .. "/Interface/AddOns/Blizzard_FrameXML/SecureTemplates.lua")
-local nativeEntries = read(retail .. "/Interface/AddOns/Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua")
+local nativeActions = read(addons .. "/Blizzard_FrameXML/SecureTemplates.lua")
+local nativeEntries = read(addons .. "/Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua")
 local copiedName
 env.SECURE_ACTIONS, env.UnitPopupCopyCharacterNameButtonMixin = {}, {}
 env.CopyToClipboard = function(value) copiedName = value end
@@ -590,3 +591,179 @@ end
 assert(raidReads == 3 and rowUpdates == 1 and layoutUpdates == 1 and buttonUpdates == 2,
 	"Visible Raid updates its list, layout, lockout and convert controls")
 io.write("[OK] Native raid menu, roster names, protected combat, and control panel visibility\n")
+
+-- Run the real callbacks and template scripts, including combat between mouse down and release.
+do
+	local function noop() end
+	local function off() return false end
+	local function size() return 12 end
+	local locked, target, ctrl = false, nil, false
+	local groups, rows, calls, messages = { 1, 2, 2, 2, 2, 1 }, {}, {}, {}
+	local ghost = {
+		text = { SetText = noop, SetTextColor = noop, GetStringWidth = size, GetStringHeight = size },
+		SetSize = noop, SetPoint = noop, ClearAllPoints = noop,
+		Show = function(self) self.shown = true end, Hide = function(self) self.shown = false end,
+	}
+	local raid = {
+		memberButtons = { rows }, HandleShortcutClick = off,
+		StopSecureProxyRecovery = noop, HideSecureProxy = noop, HideNativeRaidMenuView = noop,
+		ResolveMemberButton = function(_, frame) return frame end,
+		SetButtonDragHighlight = function(_, index, value) rows[index].DragHighlight.shown = value end,
+		SetButtonSelectionHighlight = function(_, index, value) rows[index].selected = value end,
+	}
+	for i, group in ipairs(groups) do
+		rows[i] = {
+			name = "Name" .. i, unit = "raid" .. i, groupIndex = group,
+			DragHighlight = { Hide = ghost.Hide },
+			SetScript = function(self, key, func) self[key] = func end,
+		}
+	end
+	local addon = {
+		AreRegionalUniqueNamesEnabled = off,
+		UI = { CONSTANTS = {} }, IsSecret = BFL.IsSecret, IsPendingRaidRosterName = BFL.IsPendingRaidRosterName,
+		GetModule = function(_, name) if name == "RaidFrame" then return raid end end,
+		GetDragGhost = function() return ghost end,
+		L = {
+			RAID_ERROR_NOT_ENOUGH_SPACE = "full %d %d %d", RAID_MSG_BULK_MOVE_SUCCESS = "moved %d %d",
+			RAID_ERROR_BULK_MOVE_FAILED = "failed %d",
+			RAID_MSG_SWAP_SUCCESS = "swap %s %s", RAID_MSG_MOVE_SUCCESS = "move %s %d",
+			MSG_MULTI_SELECTION_CLEARED = "cleared",
+		},
+	}
+	local drag = setmetatable({
+		RaidFrame = raid, BFL = addon, L = addon.L, UnitClass = noop, RAID_MEMBERS_TO_DISPLAY = 40,
+		UnitExists = function(unit) return rows[tonumber(unit:match("^raid(%d+)$"))] ~= nil end,
+		UnitFullName = noop, UnitName = noop,
+		InCombatLockdown = function() return locked end,
+		IsModifierKeyDown = function() return ctrl end, IsControlKeyDown = function() return ctrl end,
+		IsShiftKeyDown = off, IsAltKeyDown = off, UnitIsGroupAssistant = off, UnitIsGroupLeader = function() return true end,
+		UIParent = { GetEffectiveScale = size }, GetCursorPosition = function() return 0, 0 end,
+		GetMouseFoci = function() assert(not locked) return { target } end,
+		GetNumGroupMembers = function() return #groups end,
+		GetRaidRosterInfo = function(i) return "Name" .. i, 0, groups[i] end,
+		SetRaidSubgroup = function(i, group) calls[#calls + 1] = "move " .. i .. " " .. group end,
+		SwapRaidSubgroup = function(i, j) calls[#calls + 1] = "swap " .. i .. " " .. j end,
+		UIErrorsFrame = { AddMessage = function(_, msg) messages[#messages + 1] = msg end },
+	}, { __index = _G })
+	local handlers = between(raidCode, "local function IsPendingRaidRosterName(", "local function SafeSetFont(")
+		.. between(raidCode, "local function GetUnitRosterName(", "-- CONSTANTS")
+		.. between(raidCode, "function RaidFrame:GetRaidMenuUnit(", "function RaidFrame:FindGamepadRaidMember(")
+		.. between(raidCode, "-- PHASE 8.2: MULTI-SELECT EVENT HANDLERS", "-- Load the internal commands")
+	assert(load(handlers, "@Modules/RaidFrame.lua", "t", drag))()
+	assert(load(callbacks, "@UI/RaidFrameCallbacks.lua", "t", drag))("BetterFriendlist", addon)
+
+	local function begin(source, ...)
+		calls, messages = {}, {}
+		ctrl = true
+		for _, i in ipairs({ ... }) do drag.BetterRaidMemberButton_PostClick(rows[i], "LeftButton") end
+		ctrl = false
+		drag.BetterRaidMemberButton_OnDragStart(rows[source])
+		assert(ghost.shown and rows[source].OnUpdate and rows[source].DragHighlight.shown)
+	end
+	local function cleared()
+		assert(not drag.BetterRaidFrame_DraggedUnit and not ghost.shown, "Raid drag still active")
+		for _, row in ipairs(rows) do
+			assert(not row.OnUpdate and not row.DragHighlight.shown and not row.selected, "Stale raid row state")
+		end
+	end
+	target = { groupIndex = 2 }
+	for _, file in ipairs({ "BetterFriendlist_SocialViews/Raid.xml", "BetterFriendlist_SocialViews/Raid_Classic.xml" }) do
+		local template = between(read(repo .. "/" .. file), '<Button name="BetterRaidMemberButtonTemplate"', "</OnDragStop>")
+		local script = assert(template:match("<OnDragStop>(.*)"))
+		local stop = assert(load("return function(self) " .. script .. " end", "@" .. file, "t", drag))()
+		begin(1)
+		locked = true
+		stop(rows[1])
+		cleared()
+		assert(#calls == 0)
+		locked = false
+		begin(1, 1, 2)
+		locked = true
+		raid:OnCombatStart()
+		cleared()
+		locked = false
+		ghost:Show()
+		stop(rows[1])
+		assert(ghost.shown and #calls == 0, "Late release touched another drag or moved a player")
+		ghost:Hide()
+	end
+
+	begin(1)
+	drag.BetterRaidFrame_OnHide()
+	cleared()
+	for _, source in ipairs({ 1, 2 }) do
+		begin(source, 1, 2)
+		drag.BetterRaidMemberButton_OnDragStop(rows[source])
+		cleared()
+		assert(#calls == 1 and calls[1] == "move 1 2" and messages[1] == "moved 1 2", "Only one free slot required")
+	end
+	begin(1, 1, 2, 6)
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	assert(#calls == 0 and messages[1] == "full 2 1 2", "Check capacity before moving anyone")
+	begin(1, 1, 2)
+	groups[1] = 2
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	assert(#calls == 0 and #messages == 0, "Already in the full group at drop time")
+	groups[1] = 1
+	begin(1, 1, 2)
+	groups[2] = secret
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	assert(#calls == 0, "Restricted subgroup information must not be used for capacity")
+	groups[2] = 2
+	begin(1, 1, 2)
+	drag.BetterRaidFrame_SelectedPlayers[1].name = "PreviousName"
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	assert(#calls == 0, "Do not move a replacement in the same slot")
+	begin(1)
+	drag.BetterRaidMemberButton_OnDragStop(rows[2])
+	assert(ghost.shown and rows[1].OnUpdate, "Unrelated drag stop canceled the current drag")
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	cleared()
+	assert(#calls == 1 and calls[1] == "move 1 2", "Ordinary move still works")
+	target = rows[2]
+	begin(1)
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	cleared()
+	assert(#calls == 1 and calls[1] == "swap 1 2", "Ordinary swap still works")
+
+	local originalRoster, originalMove = drag.GetRaidRosterInfo, drag.SetRaidSubgroup
+	for _, case in ipairs({
+		{ slot = 1, name = "Name1-OtherRealm", empty = true },
+		{ slot = 1, name = "Replacement" },
+		{ slot = 2, name = "Replacement" },
+		{ slot = 2, name = "Name2", group = 3 },
+		{ slot = 2, name = "Name2", group = secret },
+		{ slot = 2, name = secret },
+		{ slot = 1, empty = true },
+	}) do
+		target = case.empty and { groupIndex = 2 } or rows[2]
+		begin(1)
+		drag.GetRaidRosterInfo = function(index)
+			if index == case.slot then return case.name, 0, case.group or groups[index] end
+			return originalRoster(index)
+		end
+		drag.BetterRaidMemberButton_OnDragStop(rows[1])
+		cleared()
+		assert(#calls == 0 and #messages == 0, "Roster changed while dragging, stale source or target used")
+		drag.GetRaidRosterInfo = originalRoster
+	end
+
+	-- A successful first move may reassign later raid tokens.
+	target = { groupIndex = 3 }
+	begin(1, 1, 6)
+	drag.SetRaidSubgroup = function(index, group)
+		originalMove(index, group)
+		drag.GetRaidRosterInfo = function(i)
+			if i == 6 then return "Replacement", 0, 1 end
+			return originalRoster(i)
+		end
+	end
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	cleared()
+	assert(#calls == 1 and calls[1] == "move 1 3", "Later bulk move targeted a replacement")
+	drag.SetRaidSubgroup, drag.GetRaidRosterInfo = originalMove, originalRoster
+	begin(1, 1, 6)
+	drag.BetterRaidMemberButton_OnDragStop(rows[1])
+	assert(#calls == 2 and calls[2] == "move 6 3", "Stable roster accepts all moves after recovery")
+end
+io.write("[OK] Raid drag cancellation and subgroup capacity\n")

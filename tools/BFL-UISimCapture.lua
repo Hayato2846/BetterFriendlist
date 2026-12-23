@@ -1,7 +1,6 @@
 -- The PowerShell runner supplies the fixture, width and optional hint or editor scene.
 -- Load through wow-sim --exec-lua only. This file is excluded from the addon package.
 assert(A_Admin and A_Admin.SetManualClock and A_Admin.AdvanceTime, "WoW UI Simulator is required")
-local slash = assert(SlashCmdList.BETTERFRIENDLIST, "BetterFriendlist did not register /bfl")
 assert(BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON), "BetterFriendlist_DevTools could not be loaded")
 local preview = assert(BFL:GetModule("PreviewMode"))
 local settings = assert(BFL:GetModule("FrameSettings"))
@@ -51,6 +50,7 @@ if classicSettings then
 	MarkCaptureComplete(UIParent)
 	return
 end
+if showSelfAndColumnFonts and narrow then UseGermanLocale() end
 if interfaceStyle then assert(BFL:GetModule("FriendsUI"):SetStyle(interfaceStyle), "Could not set interface style") end
 if hintStyle then
 	local friendsUI = assert(BFL:GetModule("FriendsUI"))
@@ -71,7 +71,9 @@ local layout = settings:GetLayoutKey()
 local defaultWidth, height = settings:GetDefaultSize(layout)
 -- Let the production size handler clamp the narrow variant to its supported minimum.
 settings:ApplySize(narrow and 1 or defaultWidth, height)
-slash("preview " .. profile)
+-- The source TOC omits the QA-only slash command. DevTools is loaded explicitly
+-- above, so run the same preview handler without changing the shipped TOC.
+preview:HandleCommand(profile)
 for _ = 1, 160 do
 	if not preview.activationInProgress then
 		break
@@ -547,7 +549,8 @@ if feedbackScene then
 	local themes = BFL:GetModule("ThemeManager")
 	if feedbackScene == "window-fonts" or feedbackScene == "input" or feedbackScene == "scroll"
 		or ((feedbackScene == "filters" or feedbackScene == "diagnostics" or feedbackScene == "diagnostics-warning"
-			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "format-presets") and narrow) then UseGermanLocale() end
+			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "group-headers"
+			or feedbackScene == "format-presets") and narrow) then UseGermanLocale() end
 	local function Advance()
 		for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
 	end
@@ -619,9 +622,23 @@ if feedbackScene then
 		themes:SetTheme("ellesmereui", "settings-feedback-fixture")
 		assert(BFL:GetEffectiveTheme() == "ellesmereui", "EUI fixture did not activate its skin")
 	else
-		themes:SetTheme(feedbackScene == "groups" and "blizzard" or "custom", "settings-feedback-fixture")
+		local theme = feedbackScene == "groups" and "blizzard" or "custom"
+		if feedbackScene == "group-headers" then theme = narrow and "dark" or "blizzard" end
+		themes:SetTheme(theme, "settings-feedback-fixture")
+	end
+	if feedbackScene == "group-headers" then
+		if narrow then db:Set("settingsWindowSize", { width = 760, height = 620 }) end
+		local groups = BFL:GetModule("Groups")
+		assert(groups:Create(narrow and "Freunde aus der Schlachtzugsgruppe" or "Weekend raiders"))
+		groups:SetHeaderBackground("favorites", { r = 0.18, g = 0.54, b = 0.78, a = 0.85 })
+		local tags = BFL:GetModule("FriendTags")
+		tags:SetSetting("enabled", true)
+		tags:SetSetting("enableDynamicTagGroups", true)
+		assert(tags:CreateCustomTag("Mythic+"))
 	end
 	if feedbackScene == "groups" then
+		-- Let the pending style refresh finish before comparing tag membership with No Group.
+		Advance()
 		local list, tags = BFL:GetModule("FriendsList"), BFL:GetModule("FriendTags")
 		local friend
 		for _, candidate in ipairs(list.friendsList) do
@@ -710,6 +727,95 @@ if feedbackScene then
 			assert(db:Get("showBlizzardOption", false) == false, "The diagnostic setting enabled before confirmation")
 			assert(StaticPopup_Visible("BETTERFRIENDLIST_BLIZZARD_DIAGNOSTICS_CONFIRM"), "The diagnostic warning did not appear")
 		end
+	elseif feedbackScene == "group-headers" then
+		review:Navigate("headers")
+		Advance()
+		local groups = BFL:GetModule("Groups")
+		local function FindGroup(id)
+			for _, row in ipairs(review.controlRows) do
+				if row.BFL_SettingIdentity == id then return row end
+			end
+			error("Missing group row " .. id)
+		end
+		local first = FindRow(BFL.L.SETTINGS_GROUP_HEADER_BACKGROUND)
+		assert(first.backgroundColorButton and first.BFL_NewBadgeShown, "Missing inline group background or NEW badge")
+		local custom, other, tag
+		for _, row in ipairs(review.controlRows) do
+			local id = row.BFL_SettingIdentity
+			if row.backgroundColorButton then
+				local slot = row.colorButton and 5 or 2
+				assert(row.BFL_SettingSlotRects[slot] == row.backgroundColorButton
+					and row.BFL_NewSettingIDs[slot] == "groupHeaderBackgrounds", "Wrong background help target")
+				assert(row.backgroundColorButton:GetRight() < row.renameButton:GetLeft(), "Background covers edit")
+				if row.arrowColorButton then
+					assert(row.arrowColorButton:GetRight() < row.backgroundColorButton:GetLeft(), "Overlapping swatches")
+				end
+				if id:match("^tag:") then tag = id end
+				if row.deleteButton and not other then
+					if custom then other = id else custom = id end
+				end
+			elseif row.BFL_GroupOrderAtlas then
+				assert(not row.orderIndex, "A group has no background picker")
+			end
+		end
+		assert(custom and other and tag, "Missing custom or tag groups")
+		local showPicker, change, cancel = BFL.ShowColorPicker
+		BFL.ShowColorPicker = function(r, g, b, a, apply, restore)
+			change, cancel = apply, restore
+			apply(r, g, b, 0)
+		end
+		local button = FindGroup(custom).backgroundColorButton
+		button:Click()
+		change(1, 1, 1, 1)
+		assert(not groups:GetHeaderBackground(custom), "An unchanged picker saved an override")
+		change(0.25, 0.5, 1, 0)
+		assert(groups:GetHeaderBackground(custom).a == 0 and button.currentColor.a == 0, "Lost zero opacity")
+		local catalog = groups:GetDisplayGroups()
+		local _, _, rows = groups:GetDisplayOrder(catalog)
+		assert(groups:MoveOrderEntry(rows, catalog[custom], catalog[other], true))
+		groups:SaveOrderRows(rows)
+		settingsUI:RefreshGroupsTab()
+		Advance()
+		assert(FindGroup(other).backgroundColorButton == button, "Reorder did not exercise button reuse")
+		change(1, 0, 0, 0.5)
+		assert(not button.currentColor and not groups:GetHeaderBackground(other)
+			and FindGroup(custom).backgroundColorButton.currentColor.a == 0.5, "Color followed the button after reorder")
+		cancel()
+		assert(not groups:GetHeaderBackground(custom) and not FindGroup(custom).backgroundColorButton.currentColor,
+			"Cancel failed to restore the automatic background")
+		local favorite = FindGroup("favorites").backgroundColorButton
+		favorite:Click()
+		change(1, 0, 0, 1)
+		cancel()
+		assert(favorite.currentColor.a == 0.85 and groups:GetHeaderBackground("favorites").r == 0.18,
+			"Cancel failed to restore the saved background")
+		local tagButton = FindGroup(tag).backgroundColorButton
+		tagButton:Click()
+		change(0, 1, 0, 1)
+		assert(groups:GetHeaderBackground(tag).g == 1 and review.sampleGroupID == tag, "Wrong tag or preview target")
+		tagButton:Click("RightButton")
+		assert(not groups:GetHeaderBackground(tag) and not tagButton.currentColor, "Right-click did not restore tag color")
+		BFL.ShowColorPicker = showPicker
+		assert(groups:MoveOrderEntry(rows, catalog[custom], catalog[other], false))
+		groups:SaveOrderRows(rows)
+		review:ShowResults(BFL.L.SETTINGS_GROUP_HEADER_BACKGROUND)
+		for _, result in ipairs(review.listButtons) do
+			if result:IsShown() and result.settingHit and result.settingHit.key == "SETTINGS_GROUP_HEADER_BACKGROUND" then
+				result:Click()
+				break
+			end
+		end
+		Advance()
+		first = FindRow(BFL.L.SETTINGS_GROUP_HEADER_BACKGROUND)
+		assert(review.focusedRow == first and review.guideEntry == first.BFL_SettingGuide[5],
+			"Search missed the inline picker")
+		assert(review.guideEntry[2] == BFL.L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC, "Background help repeats group instructions")
+		review:ToggleSettingHelpPin(first, 5)
+		assert(review.pinnedGuideID == review.guideEntry[5], "Pinned the wrong group control")
+		review:ToggleSettingHelpPin(first, 5)
+		review:ClearFocus()
+		review.scroll:SetVerticalScroll(0)
+		Advance()
 	elseif feedbackScene == "groups" then
 		review:Navigate("automatic")
 		Advance()
@@ -1531,21 +1637,111 @@ if sideTabPosition and sideTabPosition ~= "" then
 	end
 end
 
+if showSelfAndColumnFonts then
+	if narrow then BFL:GetModule("ThemeManager"):SetTheme("dark", "column-font-fixture") end
+	local friends, db = BFL:GetModule("FriendsList"), BFL:GetModule("DB")
+	local model = BFL:GetModule("TableView")
+	local note = narrow and "Meist nach dem Abendessen online. Komme gern in ein paar Dungeons mit oder helfe bei den wöchentlichen Quests. Schreib mir, wenn die Gruppe einen Heiler braucht."
+		or "Usually online after dinner. Happy to run a few dungeons or help with weekly quests. Leave a message if the group needs a healer."
+	for _, contact in ipairs(friends.friendsList) do
+		if contact.connected then contact.note = note end
+	end
+	db:Set("showSelfInFriendsList", true)
+	if interfaceStyle == "table" then
+		db:Set("fontSizeFriendName", 18)
+		db:Set("fontSizeFriendInfo", 18)
+	end
+	friends:UpdateFontCache()
+	if BFL.Compat.GetLocalCharacterDisplay then
+		BFL.Compat.GetLocalCharacterDisplay = function() return "Liora", "Argent Dawn" end
+	end
+	GetRealZoneText = function() return narrow and "Valdrakken" or "Dornogal" end
+	local unitLevel, unitClass = UnitLevel, UnitClass
+	UnitLevel = function(unit) if unit == "player" then return 42 end return unitLevel(unit) end
+	UnitClass = function(unit) if unit == "player" then return narrow and "Magier" or "Mage", "MAGE", 8 end return unitClass(unit) end
+	if interfaceStyle == "table" then
+		local layout = model:GetLayout("friends")
+		for _, column in ipairs(layout.columns) do
+			column.visible = column.id == "name" or column.id == "character" or column.id == "note"
+				or (not showTableSettings and (column.id == "status" or column.id == "level" or column.id == "zone"))
+			if column.id == "note" then
+				column.width, column.wrap, column.fontSize = 250, true, 10
+			end
+		end
+		model:SaveLayout("friends", layout)
+	else
+		friends.forceLayoutRebuild = true
+		friends:RenderDisplay()
+	end
+	for _ = 1, 16 do A_Admin.AdvanceTime(0.016) end
+	local selfRow
+	friends.scrollBox:ForEachFrame(function(row)
+		if row.SelfLabel or row.selfRow then
+			assert(not selfRow, "Only one self entry may be visible")
+			selfRow = row
+		end
+	end)
+	assert(selfRow, "The viewport lacks the self row")
+	if selfRow.selfRow then
+		local entry = selfRow.selfRow
+		assert(not entry:IsMouseEnabled() and not selfRow:IsMouseEnabled(), "The self row or its container can receive mouse input")
+		assert(not entry.friendData, "The self row exposes contact data")
+		assert(not entry.travelPassButton or not entry.travelPassButton:IsShown(), "The self row exposes an invite button")
+		if interfaceStyle == "table" then
+			assert(entry.tableContext.character:find("Liora", 1, true) and entry.tableContext.zone ~= "", "The table lacks character details")
+		else
+			assert(entry.Name:GetText():find("Liora", 1, true) and entry.Info:GetText():find(GetRealZoneText(), 1, true),
+				"The card lacks character details")
+			assert(entry.Name:GetJustifyH() == "LEFT" and entry.Info:GetJustifyH() == "LEFT",
+				"The self card must keep the normal left alignment after applying the font")
+			local other
+			friends.scrollBox:ForEachFrame(function(row)
+				if row.friendData and row.friendData.type == "bnet" and row.friendData.connected and not other then other = row end
+			end)
+			assert(other and entry:GetHeight() >= other.bflControlRowHeight, "The self card uses reduced row geometry")
+		end
+	else
+		assert(selfRow.SelfName:GetText() == "Liora", "The baseline lacks fixture identity")
+	end
+	if interfaceStyle == "table" and narrow then
+		local viewport = assert(friends.scrollBox:GetParent())
+		local host = model:Configure(viewport, "friends", friends.scrollBox, friends.scrollBar)
+		local selfX, selfHeight = selfRow:GetLeft(), selfRow:GetHeight()
+		host.slider:SetScrollPercentage(1)
+		assert(host.offset > 0, "The narrow fixture has no horizontal range")
+		assert(selfRow:GetLeft() == selfX and selfRow:GetHeight() == selfHeight, "Horizontal scrolling moved or resized the self row")
+		host.slider:SetScrollPercentage(0)
+	end
+end
+
 if showTableSettings then
 	local model = BFL:GetModule("TableView")
 	model.editorView = profileDefinition.components and profileDefinition.components.recent_allies and "recent_allies" or "friends"
-	model:CreateColumn()
-	model:Draft().title = "Details"
-	model:Draft().format = "%name% - %level%"
+	if showSelfAndColumnFonts then
+		model.editorID = "note"
+	else
+		model:CreateColumn()
+		model:Draft().title = "Details"
+		model:Draft().format = "%name% - %level%"
+	end
 	BFL:GetModule("Settings"):ShowLegacyReview()
 	BFL:GetModule("LegacySettingsReview"):Navigate("table")
 	local settingsFrame = assert(BetterFriendlistSettingsFrame)
 	if narrow then settingsFrame:SetSize(760, 620) end
+	if showSelfAndColumnFonts and narrow then settingsFrame:SetScale(0.92) end
 	settingsFrame:ClearAllPoints()
 	settingsFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 30, -30)
 	for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
 	local review = BFL:GetModule("LegacySettingsReview")
 	review.scroll:SetVerticalScroll(math.max(0, (review.controlsHeight or 0) - review.scroll:GetHeight()))
+	if showSelfAndColumnFonts and model.CanStyleColumn then
+		local editor = BFL:GetModule("TableSettings")
+		local row = assert(editor.focusRows["table.fontSize"], "Column font size control is unavailable")
+		assert(model:Draft().fontSize == 10 and row.BFL_SettingHelpKey == "TABLE_COLUMN_FONT_SIZE")
+		review:ShowSettingHelp(row, 1)
+		review:ToggleSettingHelpPin(row, 1)
+		for _ = 1, 12 do A_Admin.AdvanceTime(0.016) end
+	end
 	frame = UIParent
 end
 

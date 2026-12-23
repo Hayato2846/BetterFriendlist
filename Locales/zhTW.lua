@@ -207,7 +207,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.SETTINGS_GUIDE_MENU_BRIDGE = "其他插件提供相容操作時，在 BetterFriendlist 支援的右鍵選單加入插件區塊。必須啟用獨立的 BetterFriendlist Menu Bridge 插件。顯示的操作取決於你安裝的插件。"
 	L.SETTINGS_GUIDE_BROKER_CLICK = "選擇在資料顯示插件中左鍵點擊好友資料模組時的動作。可以開關 BetterFriendlist、開啟暴雪好友列表或開啟 BetterFriendlist 設定。中鍵仍會切換好友篩選器。"
 	L.SETTINGS_GUIDE_GUILD_BROKER_CLICK = "選擇在資料顯示插件中左鍵點擊公會資料模組時開啟的介面。可以開啟 BetterFriendlist 公會分頁或公會資料模組設定。右鍵開啟設定，中鍵在上線與所有成員之間切換。"
-	L.SETTINGS_GUIDE_GROUP_ORDER = "拖曳把手可移動群組。三個色塊分別用來更改名稱、人數和箭頭的顏色。以滑鼠右鍵按一下人數或箭頭的色塊，即可複製群組目前的顏色。"
+	L.SETTINGS_GUIDE_GROUP_ORDER = "拖曳把手可移動群組。四個色塊依序設定名稱、人數、箭頭和標題背景的顏色。以滑鼠右鍵按一下人數或箭頭色塊可複製群組顏色，以右鍵按一下背景色塊可恢復主題或標籤顏色。"
 	L.SETTINGS_GUIDE_FONT_SCOPE = "這些選項會影響「%s」中的文字。"
 	L.SETTINGS_GUIDE_CLASS_COLOR = "使用魔獸世界的職業顏色顯示角色名稱。職業已知時，可以一眼分辨法師與戰士。 名稱格式需要顯示角色名稱。將敵對陣營名稱顯示為灰色的設定優先。"
 	L.SETTINGS_GUIDE_FACTION_ICON = "在角色名稱旁顯示聯盟或部落徽記，辨識陣營時也能保留原來的背景。"
@@ -418,6 +418,15 @@ BFL:RegisterLocale("zhTW", function()
 	L.SORT_CHANGED = "排序已變更為：%s"
 
 	L.MENU_GROUPS = "分組"
+	L.FRIEND_SELECTION_TITLE = "已選取 %d 位好友"
+	L.FRIEND_SELECTION_TOGGLE_HINT = "點擊可為其餘好友勾選此項。點擊已打勾的選項或按住Shift鍵點擊，即可為所有選取的好友取消勾選。"
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_GROUPS = "要將選取的好友從所有自訂分組中移除嗎？\n\n受影響的好友共 %d 位"
+	L.FRIEND_SELECTION_CONFIRM_ADD_TAGS = "要為每位選取的好友加上目前顯示的所有可用標籤嗎？\n\n受影響的好友共 %d 位"
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_TAGS = "要為選取的好友移除目前顯示的所有標籤嗎？\n\n受影響的好友共 %d 位"
+	L.FRIEND_SELECTION_LINKED_TAG_HINT = "連結的角色或帳號也有此標籤。若要讓此標籤不再顯示，請一併移除該角色或帳號上的標籤。"
+	L.FRIEND_SELECTION_CUSTOM_TAG_PROMPT = "輸入要為選取的好友建立的新標籤名稱"
+	L.FRIEND_SELECTION_CLEAR = "取消選取"
+	L.FRIEND_SELECTION_COUNT = "%s（%d/%d）"
 	L.MENU_CREATE_GROUP = "建立分組"
 	L.MENU_REMOVE_ALL_GROUPS = "從所有分組移除"
 	L.MENU_REMOVE_RECENTLY_ADDED = "從最近新增中移除"
@@ -996,7 +1005,7 @@ BFL:RegisterLocale("zhTW", function()
 
 	L.GROUP = "隊伍"
 	L.ALL = "全部"
-	L.RAID_ERROR_NOT_ENOUGH_SPACE = "空間不足：已選取 %d 名玩家，但只有 %d 個空位（第 %d 隊）"
+	L.RAID_ERROR_NOT_ENOUGH_SPACE = "空位不足。需要 %d 個空位，只有 %d 個可用（第 %d 小隊）。"
 
 	-- ========================================
 	-- AUDITED MISSING STRINGS
@@ -1879,6 +1888,7 @@ BFL:RegisterLocale("zhTW", function()
 
 	-- Unknown Error
 	L.UNKNOWN_ERROR = "未知錯誤"
+	L.CORE_ADDON_LIMIT = "WoW 已達到插件數量上限。請停用一個不常用的插件並重新載入介面。"
 	L.UNKNOWN_GAME = "未知遊戲"
 
 	-- Font Outline/Shadow Settings
@@ -2057,7 +2067,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.SETTINGS_INHERIT_GROUP_COUNT_COLOR = "繼承群組顏色"
 	L.SETTINGS_INHERIT_GROUP_ARROW_COLOR = "繼承群組顏色"
 	L.SETTINGS_GROUP_HEADER_BACKGROUND = "群組標題背景色"
-	L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC = "設定所選群組在清單和表格中的標題背景色。重設可恢復主題或標籤顏色。"
+	L.SETTINGS_GROUP_HEADER_BACKGROUND_DESC = "設定此群組在清單和表格中的標題背景色。以滑鼠右鍵按一下可恢復主題或標籤顏色。"
 	L.SETTINGS_GROUP_HEADER_SETTINGS = "群組標題設定"
 	L.SETTINGS_GROUP_FONT_HEADER = "群組標題字型"
 	L.SETTINGS_GROUP_COLOR_HEADER = "群組標題顏色"
@@ -2759,6 +2769,18 @@ BFL:RegisterLocale("zhTW", function()
 	L.TABLE_DISPLAYED_TEXT = "顯示的文字"
 	L.TABLE_APPLY = "套用欄變更"
 	L.TABLE_DISCARD = "捨棄欄變更"
+	L.FRIENDS_SELF_LABEL = "你"
+	L.SETTINGS_SHOW_SELF = "顯示自己的角色"
+	L.SETTINGS_SHOW_SELF_DESC = "在群組上方顯示目前的角色，方便計算人數時把自己算進去。好友數量維持不變。"
+	L.TABLE_COLUMN_FONT = "欄位字型"
+	L.TABLE_COLUMN_FONT_FACE = "字型樣式"
+	L.TABLE_COLUMN_FONT_DEFAULT = "預設"
+	L.TABLE_COLUMN_FONT_DESC = "選擇此欄位的字型。預設會沿用此欄位原本的字型。"
+	L.TABLE_COLUMN_FONT_SIZE = "欄位字型大小"
+	L.TABLE_COLUMN_FONT_SIZE_DESC = "選擇此欄位的文字大小。預設會沿用原本的大小，與所選字型無關。"
+	L.TABLE_COLUMN_FONT_FLAGS_DESC = "選擇此欄位的字型效果。預設會沿用原本的效果，選擇無可移除效果。"
+	L.TABLE_COLUMN_FONT_COLOR_DESC = "選擇此欄位的文字顏色。在色塊上按一下滑鼠右鍵可恢復自動顏色。"
+	L.TABLE_PREVIEW_NOTE = "通常晚餐後上線。可以一起打幾場地城，也能幫忙解每週任務。如果隊伍缺治療，請留個訊息。"
 	L.TABLE_PREVIEW = "欄變更預覽"
 	L.TABLE_RESET_CONFIRM = "重設此表格配置？此檢視中的所有自訂欄都將移除。"
 	L.TABLE_DELETE_CONFIRM = "刪除此自訂欄？"

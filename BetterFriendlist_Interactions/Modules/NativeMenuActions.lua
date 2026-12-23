@@ -366,7 +366,7 @@ local function BFL_InvokeBNetInviteOrRequest(entry)
 	return false
 end
 
-local function BFL_InvokeVerifiedMenuInvite(friends, entry, directInviteFriendID)
+local function BFL_InvokeVerifiedMenuInvite(friends, entry, directInviteIdentity)
 	if InCombatLockdown() then return false end
 	local account, reason = friends:GetLiveMenuInviteAccount(entry)
 	if not account then return false, reason end
@@ -375,7 +375,7 @@ local function BFL_InvokeVerifiedMenuInvite(friends, entry, directInviteFriendID
 	-- wrapper also changes shared HelpTip state.
 	local guid = entry.playerGuid
 	if guid == nil or guid == "" then
-		if directInviteFriendID and friends:IsOnlyOnlineMenuInviteAccount(directInviteFriendID, entry.gameAccountID) then
+		if directInviteIdentity and friends:IsOnlyOnlineMenuInviteAccount(directInviteIdentity, entry.gameAccountID) then
 			return BFL.BNInviteFriend(entry.gameAccountID)
 		end
 		return false, ERR_TRAVEL_PASS_NO_INFO
@@ -682,59 +682,30 @@ local function BFL_AddGroupMembershipButtons(groupsButton, friendUID, usePrivate
 		end)
 	end
 
-	-- Get fresh groups list directly from module (bypass stale local cache)
-	local Groups = GetGroups()
-	local friendGroups = Groups and Groups:GetAll() or {}
-
-	-- Count custom groups
-	local customGroupCount = 0
-	for groupId, groupData in pairs(friendGroups) do
-		if not groupData.builtin then
-			customGroupCount = customGroupCount + 1
-		end
-	end
-
-	-- Add divider if there are custom groups
-	if customGroupCount > 0 then
-		groupsButton:CreateDivider()
-
-		-- Collect and sort custom groups by order
-		local sortedGroups = {}
-		for groupId, groupData in pairs(friendGroups) do
-			if not groupData.builtin then
-				table.insert(sortedGroups, { id = groupId, data = groupData })
+	-- Match the multi-selection menu, including groups with equal saved order.
+	local groups = GetGroups()
+	if not groups then return end
+	local divider = false
+	for _, group in ipairs(groups:GetDisplayOrder(groups:GetAll())) do
+		if not group.builtin and not group.ruleset and not group.virtualTagGroup then
+			if not divider then
+				groupsButton:CreateDivider()
+				divider = true
 			end
-		end
-		table.sort(sortedGroups, function(a, b)
-			return a.data.order < b.data.order
-		end)
-
-		-- Add checkbox for each custom group in sorted order
-		for _, group in ipairs(sortedGroups) do
-			-- Capture group.id in local variable for closure
 			local groupId = group.id
-
-			local checkbox = groupsButton:CreateCheckbox(
-				group.data.name,
-				function() -- Read state dynamically from DB each time checkbox is rendered
-					return DB and DB:IsFriendInGroup(friendUID, groupId, expectedGroupKey) or false
-				end,
-				function()
-					local Groups = GetGroups()
-					if Groups and Groups:ToggleFriendInGroup(friendUID, groupId, expectedGroupKey) then
-						-- Force full display refresh - group membership affects display structure
-						BFL:ForceRefreshFriendsList()
-					end
+			local checkbox = groupsButton:CreateCheckbox(group.name, function()
+				return DB and DB:IsFriendInGroup(friendUID, groupId, expectedGroupKey) or false
+			end, function()
+				if groups:ToggleFriendInGroup(friendUID, groupId, expectedGroupKey) then
+					BFL:ForceRefreshFriendsList()
 				end
-			)
-			if checkbox and BFL.StyleSimpleMenuCheckbox then
-				BFL.StyleSimpleMenuCheckbox(checkbox)
-			end
-		end -- End of group checkboxes
+			end)
+			if checkbox and BFL.StyleSimpleMenuCheckbox then BFL.StyleSimpleMenuCheckbox(checkbox) end
+		end
 	end
 end
 
-local function AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID, displayName, contextName, battleTag)
+local function AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID, getDisplayName, contextName, battleTag)
 	if ContactMemory and ContactMemory.IsEnabled and ContactMemory:IsEnabled() then
 		local contactKey = friendData and ContactMemory:ResolveContactKeyFromFriend(friendData)
 			or ContactMemory:ResolveContactKeyFromContext(contextData)
@@ -742,11 +713,11 @@ local function AppendContactNoteActions(ContactMemory, rootDescription, contextD
 		if contactKey then
 			ContactMemory:UpsertContact("friend-menu", {
 				key = contactKey,
-				displayName = displayName,
+				displayName = BFL_FirstSafeText(contextName, battleTag),
 				battleTag = battleTag,
 				normalizedName = friendData and friendData.name or contextName,
 			})
-			ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, function()
+			ContactMemory:PopulateMenu(rootDescription, contactKey, getDisplayName, function()
 				BFL:ForceRefreshFriendsList()
 			end)
 		end
@@ -960,7 +931,20 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	rootDescription:CreateDivider()
 	rootDescription:CreateTitle(L.MENU_TITLE)
 
-	local menuDisplayName = BFL_FirstSafeText(streamerDisplayName, contextName, battleTag)
+	-- The user can change masking while this menu is open. Resolve again when
+	-- launching a dialog without changing the identity captured by the menu.
+	local function GetMenuDisplayName()
+		local streamer = BFL.StreamerMode
+		if isBNetMenu and streamer then
+			local masked = streamer:GetFriendMenuLabel(friendData)
+			if masked then return masked end
+			if streamer:IsActive() or (not friendData and (streamer.maskBattleTag or streamer.maskRealID)) then
+				return L.UNKNOWN
+			end
+		end
+		return BFL_FirstSafeText(streamerDisplayName, contextName, battleTag)
+	end
+	local menuDisplayName = GetMenuDisplayName()
 	local localTime = BFL:GetModule("FriendLocalTime")
 	local timeKey = hasBFLFriend and localTime and localTime:IsEnabled() and localTime:GetKey(friendUID)
 	if timeKey then
@@ -972,10 +956,9 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	local nicknameKey = DB and DB:GetNicknameKey(friendUID, true)
 	if nicknameKey and (expectedGroupKey == nil or nicknameKey == expectedGroupKey) then
 		rootDescription:CreateButton(L.MENU_SET_NICKNAME, function()
-			local nicknameLabel = menuDisplayName
-			local streamer = BFL.StreamerMode
-			if streamer and streamer:IsActive() then
-				nicknameLabel = streamerDisplayName or streamer:GetFriendMenuLabel(friendData) or L.UNKNOWN
+			local nicknameLabel = GetMenuDisplayName()
+			if not isBNetMenu and BFL.StreamerMode and BFL.StreamerMode:IsActive() then
+				nicknameLabel = streamerDisplayName or L.UNKNOWN
 			end
 			StaticPopup_Show("BETTER_FRIENDLIST_SET_NICKNAME", nicknameLabel or "Friend", nil, {
 				uid = friendUID,
@@ -1015,7 +998,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	local ContactMemory = BFL:GetModule("ContactMemory")
 	if hasBFLFriend then
 		AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID,
-			menuDisplayName or contextName or battleTag, contextName, battleTag)
+			GetMenuDisplayName, contextName, battleTag)
 	end
 
 	if hasBFLFriend and FriendTags and tagFriendData then
@@ -1105,7 +1088,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	end
 end
 
-local function AddRecentAllyOptions(owner, rootDescription, contextData)
+local function AddRecentAllyOptions(owner, rootDescription, contextData, ownedMenuType)
 	if not BFL_IsOwnMenuContext(contextData) then
 		return
 	end
@@ -1115,8 +1098,11 @@ local function AddRecentAllyOptions(owner, rootDescription, contextData)
 	end
 
 	-- Check if already a friend (by GUID if available)
-	if contextData.guid and BFL.IsWoWFriend(contextData.guid) then
-		return
+	local guid = contextData.guid
+	if BFL:IsSecret(guid) then return end
+	if guid then
+		local friend = BFL.IsWoWFriend(guid)
+		if BFL:IsSecret(friend) or friend then return end
 	end
 
 	local PreviewMode = BFL:GetModule("PreviewMode")
@@ -1141,9 +1127,21 @@ local function AddRecentAllyOptions(owner, rootDescription, contextData)
 		end
 	end
 
-	if BNFeaturesEnabledAndConnected() then
+	local connected = BNFeaturesEnabledAndConnected and BNFeaturesEnabledAndConnected()
+	if not BFL:IsSecret(connected) and connected then
+		-- The native online UnitPopup already provides its own friend actions.
+		if not ownedMenuType and not contextData.isOffline and UnitPopupAddRecentAllyTitleFriendButtonMixin
+			and BFL.AreTitleFriendsEnabled() then return end
 		local button = rootDescription:CreateButton(ADD_FRIEND)
 		button:CreateButton(CHARACTER_FRIEND or "Character Friend", SendCharacterInvite)
+		if ownedMenuType == "RECENT_ALLY" and SEND_BATTLETAG_REQUEST then
+			local allies = BFL:GetModule("RecentAllies")
+			if allies and allies:CanRequestBattleTag(owner, guid, inviteName) then
+				button:CreateButton(SEND_BATTLETAG_REQUEST, function()
+					allies:RequestBattleTag(owner, guid, inviteName)
+				end)
+			end
+		end
 	else
 		rootDescription:CreateButton(ADD_FRIEND, SendCharacterInvite)
 	end
@@ -1177,6 +1175,7 @@ end
 
 local function BFL_AddInviteButton(rootDescription, contextData, isBNet, isOffline, nativeInvite, verifiedFriend, nativeAccountID)
 	if isOffline or not rootDescription or not contextData then return end
+	if verifiedFriend and not contextData.bflFriendAction then return end
 
 	if isBNet then
 		local friendData, FriendsList
@@ -1222,15 +1221,15 @@ local function BFL_AddInviteButton(rootDescription, contextData, isBNet, isOffli
 				return
 			end
 
-			local directInviteFriendID
+			local directInviteIdentity
 			if useVerifiedInvite and BFL.IsRetail and not BFL.IsForever and not nativeInvite
 				and #entries == 1 and friendData.totalGameAccounts == 1
 			then
-				directInviteFriendID = contextData.bnetIDAccount
+				directInviteIdentity = contextData.bflFriendAction
 			end
 			local function IsEnabled(entry)
 				return entry.isInvitable ~= false and (not useVerifiedInvite or entry.inviteType ~= nil
-					or (directInviteFriendID ~= nil and (entry.playerGuid == nil or entry.playerGuid == "")))
+					or (directInviteIdentity ~= nil and (entry.playerGuid == nil or entry.playerGuid == "")))
 			end
 
 			local function InviteEntry(entry)
@@ -1239,7 +1238,7 @@ local function BFL_AddInviteButton(rootDescription, contextData, isBNet, isOffli
 					entry.gameAccountID, entry.playerGuid) then return end
 				local didInvite, reason
 				if useVerifiedInvite then
-					didInvite, reason = BFL_InvokeVerifiedMenuInvite(FriendsList, entry, directInviteFriendID)
+					didInvite, reason = BFL_InvokeVerifiedMenuInvite(FriendsList, entry, directInviteIdentity)
 				else
 					didInvite, reason = BFL_InvokeBNetInviteOrRequest(entry)
 				end
@@ -1714,7 +1713,7 @@ local function BFL_AddViewHousesButton(rootDescription, contextData, isBNet)
 end
 
 local function BFL_AddFavoriteButton(rootDescription, contextData)
-	if not (contextData and contextData.bnetIDAccount and BNSetFriendFavoriteFlag) then
+	if not (contextData and contextData.bflFriendAction and contextData.bnetIDAccount and BNSetFriendFavoriteFlag) then
 		return
 	end
 	local accountInfo = BFL_GetBNetAccountInfo(contextData)
@@ -1782,7 +1781,10 @@ local function BFL_AddRemoveFriendButton(rootDescription, contextData, isBNet, n
 	end
 	local identity = contextData.bflFriendAction
 	if isBNet then
-		if not contextData.bnetIDAccount then
+		if not identity or not contextData.bnetIDAccount then
+			if nativeButton and nativeButton.SetCanSelect then
+				nativeButton:SetCanSelect(function() return false end)
+			end
 			return
 		end
 		createButton(rootDescription, BNET_REMOVE_FRIEND or REMOVE_FRIEND or "Remove Friend", function()
@@ -2073,7 +2075,7 @@ function BFL:OpenBetterFriendlistContextMenu(button, menuType, contextData, name
 		)
 
 		if isRecentAlly then
-			AddRecentAllyOptions(ownerRegion, rootDescription, contextData)
+			AddRecentAllyOptions(ownerRegion, rootDescription, contextData, menuType)
 		end
 
 		if isFriendMenu then
@@ -2139,9 +2141,11 @@ local function BFL_CreateFriendMenuContext(row, friend, isBNet)
 		context.bflFriendAction = BFL.FriendActions.Capture(friend, context.bflGroupActionKey)
 	end
 	local streamer = BFL.StreamerMode
-	if streamer and streamer:IsActive() then
+	if streamer then
 		context.bfl_streamerDisplayName = streamer:GetFriendMenuLabel(friend)
-			or BFL_FirstSafeText(Read(friend, "characterName"), not isBNet and context.name, BFL.L.UNKNOWN)
+		if not context.bfl_streamerDisplayName and streamer:IsActive() then
+			context.bfl_streamerDisplayName = BFL_FirstSafeText(Read(friend, "characterName"), not isBNet and context.name, BFL.L.UNKNOWN)
+		end
 	end
 	return context
 end

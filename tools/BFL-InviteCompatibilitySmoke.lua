@@ -184,6 +184,51 @@ check("Forever cross realm, single login", 18, { account() }, true, 1)
 check("Forever same realm", 18, { account({ realmID = 100 }) }, true, 1)
 check("Retail cross realm", 1, { account({ wowProjectID = 1 }) }, true, 1)
 do
+	-- Modern shows the child button for WoW friends even though the Battle.net
+	-- renderer never touched it. Exercise the row binding before clicking it.
+	local function noop() end
+	local ui = {
+		IsModernActive = function() return true end,
+		GetModernThemeColors = function() return {}, false end,
+		GetFriendCardControlOffsets = function() return 0, 0 end,
+		GetFriendCardGroupState = function() return false end,
+		EnsureTravelPassArt = noop,
+	}
+	env.FriendsUI, env.MODERN_BLIZZARD_THEME_COLORS = ui, {}
+	env.ApplyAtlasTexture, env.SetTextureDesaturated, env.ApplyTextureColor = noop, noop, noop
+	execute(between(core, "function BFL:NormalizeWoWFriendName(", "function BFL:GetWoWFriendDisplayName(")
+		.. between(friendsSource, "function FriendsList:BindFriendGroupAction(", "function FriendsList:UpdateFriendButton(")
+		.. between(read(repoRoot, "Modules/FriendsUI.lua"), "function FriendsUI:StyleFriendCard(", "function FriendsUI:StyleQuickJoinCard("),
+		"Modern friend card binding")
+	local live
+	env.C_FriendList = { GetFriendInfo = function(name) if live and live.name == name then return live end end }
+	env.C_PartyInfo.InviteUnit = function(name) calls[#calls + 1] = { name = name } end
+	for _, reused in ipairs({ false, true }) do
+		local character = { type = "wow", name = "Aster-Realm", guid = "Player-100-1", connected = true, index = 1 }
+		local action = {
+			SetSize = noop, ClearAllPoints = noop, SetPoint = noop,
+			Show = function(self) self.shown = true end,
+			SetEnabled = function(self, enabled) self.enabled = enabled end,
+		}
+		if reused then action.friendData, action.bflFriendAction = friend, identity end
+		local row = { friendData = character, travelPassButton = action }
+		FriendsList:BindFriendRowActions(row, character, "wow_" .. character.name)
+		ui:StyleFriendCard(row, {})
+		V:Assert(action.shown and action.enabled, "Modern shows an enabled invite for an online character")
+		live, calls = { name = character.name, guid = character.guid }, {}
+		env.BetterFriendsList_TravelPassButton_OnClick(action)
+		V:AssertEqual(#calls, 1, (reused and "Recycled" or "Fresh") .. " Modern card sends one character invite")
+		V:AssertEqual(calls[1].name, character.name, "Modern invites the displayed character by full name")
+		live.guid = "Player-100-2"
+		env.BetterFriendsList_TravelPassButton_OnClick(action)
+		V:AssertEqual(#calls, 1, "A replacement character with the same name is not invited")
+		live = nil
+		env.BetterFriendsList_TravelPassButton_OnClick(action)
+		V:AssertEqual(#calls, 1, "A removed character is not invited")
+	end
+	env.C_FriendList, env.C_PartyInfo.InviteUnit = nil, nil
+end
+do
 	local app = account({ clientProgram = "App", gameAccountID = 100 })
 	local forever = account({ hasRealmInfo = true })
 	forever.realmID = nil
