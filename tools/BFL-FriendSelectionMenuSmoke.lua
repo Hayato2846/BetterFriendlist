@@ -103,7 +103,7 @@ local scopes = {}
 local function option(id, label, section)
 	scopes[id] = {}
 	return {
-		id = id, text = label, count = assigned[id], total = total[id], iconProfile = {},
+		id = id, text = label, count = assigned[id], total = total[id], iconProfile = section and {},
 		section = section, sectionId = section, preview = scopes[id],
 	}
 end
@@ -178,6 +178,7 @@ check(group.children[1].text == BFL.L.MENU_CREATE_GROUP and not find(BFL.L.MENU_
 check(group.scrollHeight == 300 and team.type == "checkbox" and team.keepShownOnClick,
 	"Groups are persistent checkboxes")
 check(team.mixed() and not team.checked() and team.text == "Team (1/3)", "Groups display the current assignments")
+check(team.iconProfile == nil, "Group checkboxes have no icon")
 local visible = friends.activeProviderDisplayList
 toggle(team, { visible[2] })
 check(#friends.activeProviderDisplayList == 1, "Group changes redraw the list immediately")

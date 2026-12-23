@@ -65,7 +65,6 @@ function FriendsList:GetSelectionGroupOptions(selected)
 		if SavedGroup(groups, db, group.id) then
 			options[#options + 1] = {
 				id = group.id, text = group.name, count = counts[group.id] or 0, total = #members, preview = preview,
-				iconProfile = group.icon and { iconType = "texture", iconValue = group.icon, texture = group.icon },
 			}
 		end
 	end

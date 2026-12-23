@@ -63,8 +63,8 @@ end
 check(count("addGroup", group) == 1 and count("removeGroup", group) == 1, "Mixed membership and duplicate rows")
 local groupRows = friends:GetSelectionGroupOptions(selected)
 check(#groupRows == 2 and groupRows[1].id == group and groupRows[2].id == other, "One row per group, in display order")
-check(groupRows[1].count == 1 and groupRows[1].total == 2 and groupRows[1].iconProfile.iconValue == groups:Get(group).icon,
-	"Shared group icon and unique eligible count")
+check(groupRows[1].count == 1 and groupRows[1].total == 2, "Count each eligible friend once")
+check(groups:Get(group).icon and groupRows[1].iconProfile == nil, "Omit group icons from the selection menu")
 db:AddFriendToGroup(b.uid, group)
 check(friends:ApplySelectionOption(selected, "removeGroup", group, groupRows[1].preview) == 1 and db:IsFriendInGroup(b.uid, group),
 	"A partial removal cannot affect new group members beyond its preview")

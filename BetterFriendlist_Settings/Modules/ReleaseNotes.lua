@@ -21,7 +21,6 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 #### Added
 
 - **Show Your Character** - Turn this on in Friends List display options to see your own character in a regular row above your groups. Your row shows details like your level, zone and WoW Forever ruleset while keeping the friend count the same.
-- **Friends** - You can now select multiple friends with Ctrl-click or select a range with Shift-click. Right-click your selection to invite friends, manage their groups or assign tags.
 - **Groups** - In Group Order, click the last color swatch on a group's row to set its header background in List and Table. Right-click it to restore the theme or tag color.
 
 #### Improved
@@ -32,20 +31,8 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 
 #### Fixed
 
-- **Friends** - Fixed a bug that could prevent you from inviting a friend to your group using the Invite button or the right-click menu.
-- **Friends** - After scrolling, you could sometimes have to click a friend twice to select them. You can now select them on the first click.
-- **Friends** - Whisper, Add to Favorites and Remove Friend could stop working while Battle.net was still loading a friend's details.
-- **Friends** - Hovering over a character you just removed could show another friend's tooltip or cause a Lua error.
 - **Friends** - If a friend appeared in several groups, their name could stay highlighted in one group after you selected someone else.
-- **Streamer Mode** - The right-click menu could still show a friend’s tags when you had chosen to hide them in Streamer Mode.
-- **Groups** - Inviting a whole group could skip friends with similar names or try to invite the wrong character when a friend was playing on multiple accounts.
-- **Friend Requests** - If the list changed, you could decline the wrong request or open the report window for the wrong player.
-- **Who** - After sorting or refreshing the results, Invite and Add Friend could target a different player than the one highlighted.
 - **Guild** - Two members could appear selected at the same time after the guild roster changed order.
-- **Raid** - Entering combat while dragging a raid member could leave tooltips and right-click menus unresponsive after combat ended.
-- **Raid** - Moving several players at once could fail with a “not enough space” message if one of them was already in the destination group.
-- **Raid** - If the raid roster changed while you were dragging a player, you could move or swap the wrong raid member.
-- **Auto Raid Assist** - If Battle.net hadn’t loaded a friend’s realm yet, a player with the same name on another realm could get raid assist by mistake.
 - **Auto Raid Assist** - Selected players can receive assist inside raid instances outside combat, even if their names take a moment to load.
 
 ### WoW Retail & WoW Forever
@@ -58,12 +45,6 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 #### Improved
 
 - **Ruleset** - When WoW provides a ruleset name for a Battle.net friend, you'll see it in the friends list, Table, tooltips and broker. Their zone stays separate.
-
-#### Fixed
-
-- **Recent Allies** - After scrolling, you could sometimes have to click twice to see a player's activity history. It now opens on the first click.
-- **Quick Join** - After scrolling, clicking a Quick Join notification could highlight the wrong group.
-- **Friend Tags** - Changing a Battle.net tag could remove other tags added while the right-click menu was open.
 
 #### Compatibility
 
@@ -87,6 +68,39 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 #### Compatibility
 
 - **Contacts** - In WoW 12.2, the Battle.net broadcast editor is hidden and the classic friend tooltip works without the old broadcast section.
+
+## [3.2.9]        - 2026-12-24
+
+Select multiple friends to manage their groups and tags together. This update also fixes issues with invites, right-click menus, and moving players between raid groups.
+
+### All WoW Versions
+
+#### Added
+
+- **Friends** - You can now select multiple friends with Ctrl-click or select a range with Shift-click. Right-click your selection to invite friends, manage their groups or assign tags.
+
+#### Fixed
+
+- **Friends** - Fixed a bug that could prevent you from inviting a friend to your group using the Invite button or the right-click menu.
+- **Friends** - After scrolling, you could sometimes have to click a friend twice to select them. You can now select them on the first click.
+- **Friends** - Whisper, Add to Favorites and Remove Friend could stop working while Battle.net was still loading a friend's details.
+- **Friends** - Hovering over a character you just removed could show another friend's tooltip or cause a Lua error.
+- **Streamer Mode** - The right-click menu could still show a friend’s tags when you had chosen to hide them in Streamer Mode.
+- **Groups** - Inviting a whole group could skip friends with similar names or try to invite the wrong character when a friend was playing on multiple accounts.
+- **Friend Requests** - If the list changed, you could decline the wrong request or open the report window for the wrong player.
+- **Who** - After sorting or refreshing the results, Invite and Add Friend could target a different player than the one highlighted.
+- **Raid** - Entering combat while dragging a raid member could leave tooltips and right-click menus unresponsive after combat ended.
+- **Raid** - Moving several players at once could fail with a “not enough space” message if one of them was already in the destination group.
+- **Raid** - If the raid roster changed while you were dragging a player, you could move or swap the wrong raid member.
+- **Auto Raid Assist** - If Battle.net hadn’t loaded a friend’s realm yet, a player with the same name on another realm could get raid assist by mistake.
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+
+- **Recent Allies** - After scrolling, you could sometimes have to click twice to see a player's activity history. It now opens on the first click.
+- **Quick Join** - After scrolling, clicking a Quick Join notification could highlight the wrong group.
+- **Friend Tags** - Changing a Battle.net tag could remove other tags added while the right-click menu was open.
 
 ## [3.2.8]        - 2026-12-21
 
