@@ -281,6 +281,8 @@ function QuickFilters:SetTagFilter(tagId, selected)
 		return false
 	end
 	selectedTags[tagId] = newValue
+	local friends = GetFriendsList()
+	if friends and friends.friendSelection then friends:ClearSelection() end
 	BFL.SettingsVersion = (BFL.SettingsVersion or 0) + 1
 	self:InvalidateTagFilterCache()
 	RefreshVisibleMenuLabels()
@@ -472,6 +474,8 @@ function QuickFilters:ResetFilters()
 	local selectedTags = self:GetSelectedTagFilters()
 	if next(selectedTags) then
 		wipe(selectedTags)
+		local friends = GetFriendsList()
+		if friends and friends.friendSelection then friends:ClearSelection() end
 		BFL.SettingsVersion = (BFL.SettingsVersion or 0) + 1
 		self:InvalidateTagFilterCache()
 	end

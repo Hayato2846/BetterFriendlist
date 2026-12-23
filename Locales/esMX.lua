@@ -317,7 +317,7 @@ BFL:RegisterLocale("esMX", function()
 	L.ALL = "Todos"
 	L.UNKNOWN_ERROR = "Error desconocido"
 	L.RAID_ERROR_NOT_ENOUGH_SPACE =
-		"No hay suficiente espacio: %d jugadores seleccionados, %d huecos libres en el Grupo %d"
+		"No hay lugar para %d. Solo queda espacio para %d en el grupo %d."
 	L.RAID_MSG_BULK_MOVE_SUCCESS = "Se movieron %d jugadores al Grupo %d"
 	L.RAID_ERROR_BULK_MOVE_FAILED = "Fallo al mover %d jugadores"
 	L.RAID_ERROR_READY_CHECK_PERMISSION =
@@ -791,6 +791,15 @@ BFL:RegisterLocale("esMX", function()
 	-- MENUS & CONTEXT MENUS
 	-- ========================================
 	L.MENU_GROUPS = "Grupos"
+	L.FRIEND_SELECTION_TITLE = "%d amigos seleccionados"
+	L.FRIEND_SELECTION_TOGGLE_HINT = "Haz clic para aplicar esta opción a los amigos que aún no la tienen. Para quitársela a todos, haz clic en la casilla marcada o usa Shift+clic."
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_GROUPS = "¿Quitar a los amigos seleccionados de todos los grupos personalizados?\n\nAmigos afectados (%d)"
+	L.FRIEND_SELECTION_CONFIRM_ADD_TAGS = "¿Asignar a cada amigo seleccionado todas las etiquetas visibles que tenga disponibles?\n\nAmigos afectados (%d)"
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_TAGS = "¿Quitar todas las etiquetas visibles a los amigos seleccionados?\n\nAmigos afectados (%d)"
+	L.FRIEND_SELECTION_LINKED_TAG_HINT = "Esta etiqueta también proviene de un personaje o una cuenta vinculados. Quítala también de ahí para que deje de mostrarse."
+	L.FRIEND_SELECTION_CUSTOM_TAG_PROMPT = "Nombre de la nueva etiqueta para los amigos seleccionados"
+	L.FRIEND_SELECTION_CLEAR = "Borrar selección"
+	L.FRIEND_SELECTION_COUNT = "%s (%d de %d)"
 	L.MENU_CREATE_GROUP = "Crear Grupo"
 	L.MENU_REMOVE_ALL_GROUPS = "Eliminar de Todos los Grupos"
 	L.MENU_REMOVE_RECENTLY_ADDED = "Quitar de Añadidos recientemente"

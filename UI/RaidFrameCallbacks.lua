@@ -127,87 +127,6 @@ local function TogglePlayerSelection(button)
 	end
 end
 
-local function CountPlayersInGroup(targetSubgroup)
-	local count = 0
-	for i = 1, GetNumGroupMembers() do
-		local _, _, subgroup = GetRaidRosterInfo(i)
-		if subgroup == targetSubgroup then
-			count = count + 1
-		end
-	end
-	return count
-end
-
-local function BulkMoveToGroup(targetSubgroup)
-	local selectedCount = #BetterRaidFrame_SelectedPlayers
-	if selectedCount == 0 then
-		return
-	end
-
-	-- Count free slots in target group
-	local targetGroupSize = CountPlayersInGroup(targetSubgroup)
-	local freeSlots = 5 - targetGroupSize
-
-	-- Validation: Enough space?
-	if selectedCount > freeSlots then
-		UIErrorsFrame:AddMessage(
-			string.format(L.RAID_ERROR_NOT_ENOUGH_SPACE, selectedCount, freeSlots, targetSubgroup),
-			1.0,
-			0.1,
-			0.1,
-			1.0
-		)
-		return false
-	end
-
-	-- Check if all players already in target group (no-op)
-	local allInTargetGroup = true
-	for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
-		if playerData.groupIndex ~= targetSubgroup then
-			allInTargetGroup = false
-			break
-		end
-	end
-
-	if allInTargetGroup then
-		-- Silent no-op, clear selections
-		ClearAllSelections()
-		return true
-	end
-
-	-- Execute bulk move
-	local movedCount = 0
-	local failedCount = 0
-
-	for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
-		local success = pcall(SetRaidSubgroup, playerData.raidIndex, targetSubgroup)
-		if success then
-			movedCount = movedCount + 1
-		else
-			failedCount = failedCount + 1
-		end
-	end
-
-	-- Success feedback
-	if movedCount > 0 then
-		UIErrorsFrame:AddMessage(
-			string.format(L.RAID_MSG_BULK_MOVE_SUCCESS, movedCount, targetSubgroup),
-			0.0,
-			1.0,
-			0.0,
-			1.0
-		)
-		-- Note: Update handled by GROUP_ROSTER_UPDATE event with throttling
-	end
-
-	-- Error feedback if any failed
-	if failedCount > 0 then
-		UIErrorsFrame:AddMessage(string.format(L.RAID_ERROR_BULK_MOVE_FAILED, failedCount), 1.0, 0.1, 0.1, 1.0)
-	end
-
-	return movedCount > 0
-end
-
 -- ========================================
 -- RAID FRAME CALLBACKS
 -- ========================================
@@ -241,6 +160,7 @@ end
 function BetterRaidFrame_OnHide(self)
 	local RaidFrame = GetRaidFrame()
 	if RaidFrame then
+		RaidFrame:CancelMemberDrag()
 		RaidFrame:StopSecureProxyRecovery()
 		RaidFrame:HideSecureProxy()
 		RaidFrame:HideNativeRaidMenuView()
@@ -1002,25 +922,20 @@ function BetterRaidMemberButton_OnDragStart(self)
 	-- Start drag (for moving to different groups)
 	-- Store dragged unit info
 	BetterRaidFrame_DraggedUnit = {
+		owner = self,
+		ghost = ghost,
+		memberData = self.memberData,
 		unit = self.unit,
 		name = self.name,
 		groupIndex = self.groupIndex,
-		raidIndex = raidIndex, -- Store for clearing highlight later
+		raidIndex = raidIndex,
 	}
 end
 
 function BetterRaidMemberButton_OnDragStop(self)
-	-- Stop updates
-	self:SetScript("OnUpdate", nil)
-
-	-- Hide ghost
-	local ghost = BFL:GetDragGhost()
-	if ghost then
-		ghost:Hide()
-		ghost:ClearAllPoints()
-	end
-
-	if not BetterRaidFrame_DraggedUnit then
+	local RaidFrame = GetRaidFrame()
+	local drag = RaidFrame and RaidFrame:CancelMemberDrag(self)
+	if not drag or InCombatLockdown() then
 		return
 	end
 
@@ -1028,11 +943,10 @@ function BetterRaidMemberButton_OnDragStop(self)
 	-- GetMouseFoci() returns array in WoW 11.2+, GetMouseFocus() was deprecated
 	local mouseFoci = GetMouseFoci and GetMouseFoci() or {}
 	local targetFrame = nil
-	local RaidFrame = GetRaidFrame()
 
 	-- Search through all frames under mouse to find a raid member button
 	for _, frame in ipairs(mouseFoci) do
-		local memberButton = RaidFrame and RaidFrame:ResolveMemberButton(frame)
+		local memberButton = RaidFrame:ResolveMemberButton(frame)
 		if memberButton then
 			targetFrame = memberButton
 			break
@@ -1042,85 +956,29 @@ function BetterRaidMemberButton_OnDragStop(self)
 	-- Fallback for older WoW versions
 	if not targetFrame and GetMouseFocus then
 		local frame = GetMouseFocus()
-		targetFrame = RaidFrame and RaidFrame:ResolveMemberButton(frame)
+		targetFrame = RaidFrame:ResolveMemberButton(frame)
 	end
 
-	if not targetFrame or not targetFrame.groupIndex then
-		-- Clear drag highlights before returning
-		if RaidFrame then
-			if BetterRaidFrame_DraggedUnit and BetterRaidFrame_DraggedUnit.raidIndex then
-				RaidFrame:SetButtonDragHighlight(BetterRaidFrame_DraggedUnit.raidIndex, false)
-			end
-			-- Phase 8.2: Clear drag highlights on all selected players
-			for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
-				if playerData.raidIndex then
-					RaidFrame:SetButtonDragHighlight(playerData.raidIndex, false)
-				end
-			end
-		end
-		BetterRaidFrame_DraggedUnit = nil
+	if not targetFrame or BFL:IsSecret(targetFrame.groupIndex) or not targetFrame.groupIndex
+		or BFL:IsSecret(targetFrame.unit) or targetFrame.unit == drag.unit then
 		return
 	end
 
-	-- Don't allow dropping on self
-	if targetFrame.unit == BetterRaidFrame_DraggedUnit.unit then
-		-- Clear drag highlights before returning
-		if RaidFrame then
-			if BetterRaidFrame_DraggedUnit and BetterRaidFrame_DraggedUnit.raidIndex then
-				RaidFrame:SetButtonDragHighlight(BetterRaidFrame_DraggedUnit.raidIndex, false)
-			end
-			-- Phase 8.2: Clear drag highlights on all selected players
-			for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
-				if playerData.raidIndex then
-					RaidFrame:SetButtonDragHighlight(playerData.raidIndex, false)
-				end
-			end
-		end
-		BetterRaidFrame_DraggedUnit = nil
-		return
-	end
-
-	-- Get source and target subgroups from groupIndex (always set on buttons)
-	local sourceSubgroup = BetterRaidFrame_DraggedUnit.groupIndex
 	local targetSubgroup = targetFrame.groupIndex
+	if #BetterRaidFrame_SelectedPlayers > 0 then
+		RaidFrame:MoveSelectedPlayersToGroup(BetterRaidFrame_SelectedPlayers, targetSubgroup)
+		ClearAllSelections()
+		return
+	end
 
-	-- Only move if different subgroup
-	if targetSubgroup ~= sourceSubgroup then
-		-- Calculate raidIndex from unit (raid1 = 1, raid2 = 2, etc.)
-		local sourceRaidIndex = tonumber(string.match(BetterRaidFrame_DraggedUnit.unit, "raid(%d+)"))
-		if not sourceRaidIndex then
-			BetterRaidFrame_DraggedUnit = nil
-			return
-		end
-
-		-- Phase 8.2: Check for multi-selection bulk move
-		if #BetterRaidFrame_SelectedPlayers > 0 then
-			-- BULK MOVE: Move all selected players to target group
-			BulkMoveToGroup(targetSubgroup)
-
-			-- Clear drag highlights BEFORE clearing selections (need the player list)
-			local RaidFrame = GetRaidFrame()
-			if RaidFrame then
-				if BetterRaidFrame_DraggedUnit and BetterRaidFrame_DraggedUnit.raidIndex then
-					RaidFrame:SetButtonDragHighlight(BetterRaidFrame_DraggedUnit.raidIndex, false)
-				end
-				for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
-					if playerData.raidIndex then
-						RaidFrame:SetButtonDragHighlight(playerData.raidIndex, false)
-					end
-				end
-			end
-
-			ClearAllSelections()
-			BetterRaidFrame_DraggedUnit = nil
-			return
-		end
-
+	-- A raid token can refer to a different player by the time the mouse is released.
+	local _, sourceRaidIndex = RaidFrame:GetRaidMenuUnit(drag, drag.groupIndex)
+	if sourceRaidIndex and targetSubgroup ~= drag.groupIndex then
 		-- Check if target slot is occupied
 		if targetFrame.unit and targetFrame.unit ~= "" then
 			-- SWAP: Both players exchange subgroups
 			-- Use Blizzard's native SwapRaidSubgroup API (handles full groups automatically)
-			local targetRaidIndex = tonumber(string.match(targetFrame.unit, "raid(%d+)"))
+			local _, targetRaidIndex = RaidFrame:GetRaidMenuUnit(targetFrame, targetSubgroup)
 
 			if targetRaidIndex then
 				local success, errorMsg = pcall(SwapRaidSubgroup, sourceRaidIndex, targetRaidIndex)
@@ -1182,23 +1040,4 @@ function BetterRaidMemberButton_OnDragStop(self)
 			end
 		end
 	end
-
-	-- Clear drag highlights on all buttons (primary dragged button + any selected players)
-	local RaidFrame = GetRaidFrame()
-	if RaidFrame then
-		-- Clear drag highlight on primary dragged button
-		if BetterRaidFrame_DraggedUnit and BetterRaidFrame_DraggedUnit.raidIndex then
-			RaidFrame:SetButtonDragHighlight(BetterRaidFrame_DraggedUnit.raidIndex, false)
-		end
-
-		-- Phase 8.2: Clear drag highlights on all selected players (if multi-select was active)
-		for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
-			if playerData.raidIndex then
-				RaidFrame:SetButtonDragHighlight(playerData.raidIndex, false)
-			end
-		end
-	end
-
-	-- Clear drag state
-	BetterRaidFrame_DraggedUnit = nil
 end

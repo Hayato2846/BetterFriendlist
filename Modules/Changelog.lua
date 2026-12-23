@@ -74,6 +74,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.2.9]        - 2026-12-24
+
+Select multiple friends to manage their groups and tags together. This update also fixes issues with invites, right-click menus, and moving players between raid groups.
+
+### All WoW Versions
+
+#### Added
+
+- **Friends** - You can now select multiple friends with Ctrl-click or select a range with Shift-click. Right-click your selection to invite friends, manage their groups or assign tags.
+
+#### Fixed
+
+- **Friends** - Fixed a bug that could prevent you from inviting a friend to your group using the Invite button or the right-click menu.
+- **Friends** - After scrolling, you could sometimes have to click a friend twice to select them. You can now select them on the first click.
+- **Friends** - Whisper, Add to Favorites and Remove Friend could stop working while Battle.net was still loading a friend's details.
+- **Friends** - Hovering over a character you just removed could show another friend's tooltip or cause a Lua error.
+- **Streamer Mode** - The right-click menu could still show a friend’s tags when you had chosen to hide them in Streamer Mode.
+- **Groups** - Inviting a whole group could skip friends with similar names or try to invite the wrong character when a friend was playing on multiple accounts.
+- **Friend Requests** - If the list changed, you could decline the wrong request or open the report window for the wrong player.
+- **Who** - After sorting or refreshing the results, Invite and Add Friend could target a different player than the one highlighted.
+- **Raid** - Entering combat while dragging a raid member could leave tooltips and right-click menus unresponsive after combat ended.
+- **Raid** - Moving several players at once could fail with a “not enough space” message if one of them was already in the destination group.
+- **Raid** - If the raid roster changed while you were dragging a player, you could move or swap the wrong raid member.
+- **Auto Raid Assist** - If Battle.net hadn’t loaded a friend’s realm yet, a player with the same name on another realm could get raid assist by mistake.
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+
+- **Recent Allies** - After scrolling, you could sometimes have to click twice to see a player's activity history. It now opens on the first click.
+- **Quick Join** - After scrolling, clicking a Quick Join notification could highlight the wrong group.
+- **Friend Tags** - Changing a Battle.net tag could remove other tags added while the right-click menu was open.
+
 ## [3.2.8]        - 2026-12-21
 
 ### WoW Retail & WoW Forever
@@ -209,63 +242,6 @@ This is a big update for BetterFriendlist, with a new Table view, two new themes
 
 #### Added
 - **Ruleset Groups** - Turn on Show Ruleset Groups to split online Forever friends into Normal, PvP, RP, and RP-PvP groups. You can rename, recolor, and reorder these groups even when they're empty.
-
----
-
-## [3.1.9]        - 2026-11-24
-
-Add a third sort criterion, customize friend colors, or move Settings independently of the friends list. This update also reduces background work while the friends list is closed.
-
-### All WoW Versions
-
-#### Added
-- **Tertiary Sort** - Use Enable Tertiary Sort under Groups & Filters to add a third criterion to the friends list and detailed broker tooltip. The third slot offers the unused options from Secondary Sort, so you can sort by Ruleset, then Faction, then Nickname in WoW Forever.
-- **Settings Window** - Use the anchor button in the title bar to detach Settings from the friends list. Drag the title bar to move the window, and its position is saved between sessions. Press Escape to close the detached window.
-- **Friend Formatting** - Set or reset individual field colors when Name Formatting or Friend Info Formatting uses Custom. Parentheses and brackets around a single field take on its custom color.
-- **Friend Status** - Use `%statusonline%` in a custom info line to show AFK and DND only. The existing `%status%` field also shows Online for available friends.
-- **Friend Local Time** - Turn on Show Friend Local Time in Display Options to set a friend's time difference from their right-click menu and see their local time in the tooltip. The option starts off and keeps saved time differences when disabled.
-
-#### Improved
-- **Name and Info Formatting** - Each custom format field appears when you select its own Custom preset. Switching presets keeps your saved format.
-- **Group Management** - The third sort criterion, In-Game group mode, and Recently Added duration settings appear under their respective options when enabled. Their saved values are kept when you turn an option off.
-- **Recently Added** - When the friends list is closed, incoming friend changes are processed together. Changes received in combat can catch up when combat ends.
-- **Settings Title Bar** - Blizzard and EllesmereUI use compact title-bar icons for the anchor and preview controls. EllesmereUI gives both controls the same size, and hovering brightens the icon.
-- **Beta Features** - Experimental settings pages appear in the sidebar and search when Beta Features is enabled.
-
-#### Fixed
-- **Friends List** - Closing the window during a refresh stops work on the unfinished list. The next open refreshes the list again.
-- **Group Note Sync** - Pending group and note changes sync when the friends list is open and you're out of combat. Updates for an individual Battle.net friend check that friend's note directly.
-- **Drag and Drop** - Drag friends between groups with single-click whispering enabled. The drag preview uses the name shown in the friends list and matches the current theme.
-- **Raid Tab** - Group changes and combat transitions no longer update the raid controls while the Raid tab or friends window is closed. Auto Raid Assist continues to work in the background.
-- **Guild News** - News updates wait until the Guild News panel is visible.
-- **Who** - The search countdown updates only while its buttons are visible and picks up at the correct time when reopened.
-- **Friends Broker** - The label and tooltip show the same count when a QuickFilter or tag filter is active.
-- **Dynamic Tag Groups** - Collapse All Groups and Expand All Groups now apply to tag groups and are available from their right-click menus.
-- **Guild Broker** - Online guild members' levels use difficulty colors relative to your character's level.
-- **Forever Friend Locations** - When the friends list or broker gets a Forever friend's zone from their Battle.net status, it no longer mistakes text after a dash for the friend's realm.
-- **Settings Window** - Controls stay aligned when reading New badges, changing checkboxes, or resizing the window.
-- **Friend Tags** - Tag icons keep their editor colors in older right-click menus. The tag hint also accounts for the active dynamic tag group filter.
-- **Friend Tag Editor** - Fixed a Lua error when opening certain older tags with custom icons.
-- **Custom Theme** - Friend Tag Editor action icons and the welcome message use the configured theme colors.
-- **Nickname Hint** - The extra nickname hint stays hidden when the friend's name already shows their nickname.
-
-### WoW Retail & WoW Forever
-
-#### Fixed
-- **Social Window** - Opening BetterFriendlist from Blizzard's Social controls respects your window preference and works during combat.
-- **Friends Search** - EllesmereUI's Blizzard window skin no longer covers the BetterFriendlist search field with a second background or border.
-- **Recent Allies** - Closing the friends window stops a pending search from rebuilding the hidden list.
-- **Modern Group Headers** - Korean, Chinese, and Cyrillic group names use fonts that support their characters.
-- **Battle.net Friend Tooltips** - Under Other Game Accounts, the Blizzard marker reflects whether a character is on a different realm or belongs to the other faction.
-- **Quick Filters** - Removed In Queue and Available for Queue because WoW can block these filters. Existing selections switch back to All Friends.
-- **Quick Join** - Group listing changes refresh when you reopen the friends list, reducing background work while it is closed.
-
-### WoW Forever
-
-#### Fixed
-- **Escape** - Escape closes BetterFriendlist alongside Blizzard windows when Respect UI Hierarchy is enabled. In combat, Escape also closes the friends list when WoW allows the window to be hidden.
-- **Gray Out Other Rulesets** - The setting also dims Retail friends and applies the same gray color to nicknames in custom names and the broker.
-- **Title Friend Notes** - BetterFriendlist does less work in the background while your friends list is closed or you're in combat.
 
 ---
 

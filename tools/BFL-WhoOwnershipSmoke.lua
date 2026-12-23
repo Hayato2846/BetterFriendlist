@@ -119,6 +119,7 @@ local function fixture(flavor, lateNative, eventRegistry)
 	equal(env.C_FriendList.SendWho, nativeSend, "module loading never replaces native SendWho")
 	equal(env.WhoFrameEditBoxMixin, nativeMixin, "module loading preserves the native Who mixin")
 	-- Only addon widgets are omitted; all request, event, timer and observer logic is production.
+	state.selectButton = who.SetSelectedButton
 	who.SetSelectedButton = function() end
 	who.ShowThrottleHint = function() state.hints = state.hints + 1 end
 	if not lateNative then env.LFGWhoListFrame = listener() end

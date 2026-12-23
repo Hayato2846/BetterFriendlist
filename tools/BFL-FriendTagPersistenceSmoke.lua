@@ -570,7 +570,12 @@ do
 	equal(Assign().entries[1].control, "friendTags.compactRowMode", "icon-only layout explains a tag with only text")
 	tags:SetSetting("compactRowMode", "hidden")
 	db:Set("streamerModeActive", true)
-	entry = Assign().entries[1]
+	equal(#tags:GetMenuItems(friend, friend.uid), 0, "hidden tags cannot leak through the friend menu")
+	equal(tags:PopulateMenu({ CreateButton = function() error("private submenu created") end }, friend),
+		false, "hide the submenu and its count in Streamer Mode")
+	hint = nil
+	BFL.modules.FriendTagHints:OnAssigned(friend, { tagId })
+	entry = hint.entries[1]
 	equal(entry.text, BFL.L.FRIEND_TAG_HINT_STREAMER, "streamer suppression has its own message")
 	equal(entry.onClick, nil, "privacy hint has no tag-specific editor action")
 	equal(entry.control, "friendTags.showTagsInStreamerMode", "streamer hint points to visibility settings")

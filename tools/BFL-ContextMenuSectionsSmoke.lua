@@ -1,4 +1,4 @@
--- Lua 5.4: lua tools/BFL-ContextMenuSectionsSmoke.lua <repo> <Forever UI source> <Classic UI source>
+-- Lua 5.4: lua tools/BFL-ContextMenuSectionsSmoke.lua <repo> <Forever UI source> <Classic UI source> [Retail UI source]
 -- Runs the production menu generator with native queued-description helpers and
 -- BFL's real UIDropDownMenu fallback. Widgets and C APIs are mocked, not live QA.
 local repo, forever, classic = assert(arg[1]), assert(arg[2]), assert(arg[3])
@@ -284,4 +284,129 @@ env.DropDownList2.numButtons=0
 currentProfile={iconType="texture",iconValue="bookmark"}
 menu.initialize(menu,2,children)
 check(not icons[2].desaturated,"reopening a stored legacy submenu applies a tint reset")
+-- Run Blizzard's real checkbox initializers on each refresh. They capture the
+-- initial label even if the description's text has subsequently changed.
+local function selectionItem(environment)
+	local count = 1
+	local item = {
+		type = "checkbox", text = "Team 1/2", keepShownOnClick = true, iconProfile = profile,
+		checked = function() return count == 2 end,
+		mixed = function() return count == 1 end,
+	}
+	function item.func()
+		count = count == 2 and 0 or count + 1
+		item.text = "Team " .. count .. "/2"
+		return environment.MenuResponse and environment.MenuResponse.Refresh
+	end
+	return { { text = "Tags", scrollHeight = 320, children = { item } } }, item
+end
+
+local function testNativeCheckbox(root, variant)
+	local context = setup(variant == "Mainline" and forever or classic)
+	local api, compat = context.env, context.BFL.Compat
+	context.BFL.IsClassic = variant ~= "Mainline"
+	api.TextureKitConstants, api.MenuResponse = { UseAtlasSize = true }, { Refresh = 2 }
+	api.GetAtlasInfo = function() return {} end
+	api.MenuTemplates, api.MenuVariants = {}, {}
+	local function description()
+		local row = { initializers = {} }
+		function row:AddInitializer(fn) table.insert(self.initializers, fn) end
+		function row:SetIsSelected(fn) self.IsSelected = fn end
+		function row:SetResponder(fn) self.callback = fn end
+		function row:SetResponse(response) self.response = response end
+		function row:SetSoundKit() end
+		function row:SetCheckbox() end
+		return row
+	end
+	api.CreateButtonDescription = description
+	context.execute(between(read(root, "Blizzard_Menu/MenuTemplates.lua"), "function MenuTemplates.CreateSelectionTextures(",
+		"function MenuTemplates.CreateRadio("), "Blizzard checkbox template")
+	context.execute(between(read(root, "Blizzard_Menu/" .. variant .. "/MenuVariants.lua"), "function MenuVariants.CreateCheckbox(",
+		"function MenuVariants.CreateRadio("), "Blizzard checkbox " .. variant)
+	context.execute(between(read(root, "Blizzard_Menu/MenuUtil.lua"), "function MenuUtil.SetElementText(",
+		"function MenuUtil.CreateFrame("), "Blizzard menu text")
+	local submenu, row = {}, nil
+	function submenu:SetScrollMode(height) self.height = height end
+	function submenu:CreateButton() return self end
+	function submenu:CreateCheckbox(...)
+		row = api.MenuTemplates.CreateCheckbox(...)
+		return row
+	end
+	local menuProxy = {}
+	api.MenuUtil.CreateContextMenu = function(owner, generate) generate(owner, submenu); return menuProxy end
+	local button = {}
+	compat.ApplyIconProfile = function(texture, value) button.icon, texture.profile = texture, value end
+	function button:AttachTexture()
+		local texture = {}
+		function texture:SetSize(w, h) self.w, self.h = w, h end
+		function texture:SetPoint(_, anchor) self.anchor = anchor end
+		texture.SetAtlas = function(self, atlas) self.atlas = atlas end
+		function texture:GetTexture() return self.atlas end
+		function texture:SetTexture(value) self.texture = value end
+		function texture:GetDrawLayer() return "ARTWORK", 0 end
+		function texture:SetDrawLayer(layer) self.layer = layer end
+		function texture:SetColorTexture() button.dash = self end
+		return texture
+	end
+	function button:AttachFontString()
+		return { SetPoint = function() end, SetHeight = function() end, SetTextToFit = function(_, text) button.text = text end }
+	end
+	local function render()
+		button.dash, button.leftTexture2, button.icon = nil, nil, nil
+		for _, fn in ipairs(row.initializers) do fn(button, row) end
+	end
+	local entries = selectionItem(api)
+	local opened, proxy = compat.OpenSimpleContextMenu({}, "Selection", entries)
+	check(opened and proxy == menuProxy, "Checkbox submenu opens and exposes its native menu proxy")
+	equal(submenu.height, 320, "The scroll limit applies to the submenu")
+	render()
+	check(button.dash and button.dash.anchor == button.leftTexture1 and button.dash.w > button.dash.h,
+		variant .. " mixed selection draws a horizontal line inside the box")
+	for _, count in ipairs({ 2, 0, 1 }) do
+		equal(row.callback() or row.response, api.MenuResponse.Refresh, "Native checkbox keeps its menu open")
+		render()
+		equal(button.text, "Team " .. count .. "/2", "The visible count updates during native refresh")
+		equal(not not button.dash, count == 1, "The mixed marker follows the live state")
+		local checked = button.leftTexture2 or button.leftTexture1
+		equal(not not (checked.atlas and checked.atlas:find("checkmark", 1, true)), count == 2,
+			"The rendered checkbox shows a checkmark only for a full selection")
+		equal(row.text, button.text, "The native description matches the actual label")
+		check(button.icon and button.icon.profile == profile and button.icon ~= button.dash, "The tag icon stays separate")
+	end
+	compat.OpenSimpleContextMenu({}, "Unrelated", { { type = "checkbox", text = "Plain" } })
+	render()
+	check(not button.dash and not button.icon and button.text == "Plain", "Another menu inherits no dash or icon")
+end
+
+testNativeCheckbox(forever .. "/Interface/AddOns", "Mainline")
+testNativeCheckbox(classic .. "/Interface/AddOns", "Cata")
+testNativeCheckbox(classic .. "/Interface/AddOns", "Vanilla")
+if arg[4] then testNativeCheckbox(arg[4] .. "/AddOns", "Mainline") end
+
+-- Exercise the old click handler too. It normally toggles its mark before the
+-- callback, which cannot represent partial success or an unchanged selection.
+do
+	legacy.execute(between(read(classic, "Interface/AddOns/Blizzard_SharedXML/Classic/UIDropDownMenu.lua"),
+		"function UIDropDownMenuButton_OnClick(", "function HideDropDownMenu("), "Classic dropdown click")
+	local entries, item = selectionItem(env)
+	local button = { noClickSound = true, SetText = function(self, text) self.text = text end }
+	env.UIDropDownMenu_AddButton = function(info)
+		for key, value in pairs(info) do button[key] = value end
+	end
+	local opened, proxy = legacy.BFL.OpenSimpleContextMenu({}, "CheckMenu", entries)
+	check(opened and proxy == nil, "Legacy selection submenu opens without a native proxy")
+	env.CheckMenu.initialize(env.CheckMenu, 2, button.menuList)
+	check(button.keepShownOnClick and button.text:find("[-]", 1, true), "Legacy checkbox identifies a mixed selection")
+	for _, marker in ipairs({ "[x]", "[ ]", "[-]" }) do
+		env.UIDropDownMenuButton_OnClick(button)
+		check(button.text:find(marker, 1, true) and button.text:find(item.text, 1, true), "Legacy state and count update")
+	end
+	local previous = button.text
+	item.func = function() end
+	env.UIDropDownMenuButton_OnClick(button)
+	equal(button.text, previous, "An unsuccessful edit preserves the mixed marker")
+	item.func = function() button.func = nil; button.text = "Reused" end
+	env.UIDropDownMenuButton_OnClick(button)
+	equal(button.text, "Reused", "A callback cannot repaint a reassigned legacy row")
+end
 io.write("[OK] Context menu sections smoke: " .. assertions .. " assertions (native Forever/Classic queue helpers and real legacy fallback; mocked widgets/C APIs)\n")

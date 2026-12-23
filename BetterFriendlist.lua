@@ -2516,7 +2516,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				return false
 			end
 
-			local function BFL_InvokeVerifiedMenuInvite(friends, entry, directInviteFriendID)
+			local function BFL_InvokeVerifiedMenuInvite(friends, entry, directInviteIdentity)
 				if InCombatLockdown() then return false end
 				local account, reason = friends:GetLiveMenuInviteAccount(entry)
 				if not account then return false, reason end
@@ -2525,7 +2525,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				-- wrapper also changes shared HelpTip state.
 				local guid = entry.playerGuid
 				if guid == nil or guid == "" then
-					if directInviteFriendID and friends:IsOnlyOnlineMenuInviteAccount(directInviteFriendID, entry.gameAccountID) then
+					if directInviteIdentity and friends:IsOnlyOnlineMenuInviteAccount(directInviteIdentity, entry.gameAccountID) then
 						return BFL.BNInviteFriend(entry.gameAccountID)
 					end
 					return false, ERR_TRAVEL_PASS_NO_INFO
@@ -2832,55 +2832,26 @@ frame:SetScript("OnEvent", function(self, event, ...)
 					end)
 				end
 
-				-- Get fresh groups list directly from module (bypass stale local cache)
-				local Groups = GetGroups()
-				local friendGroups = Groups and Groups:GetAll() or {}
-
-				-- Count custom groups
-				local customGroupCount = 0
-				for groupId, groupData in pairs(friendGroups) do
-					if not groupData.builtin then
-						customGroupCount = customGroupCount + 1
-					end
-				end
-
-				-- Add divider if there are custom groups
-				if customGroupCount > 0 then
-					groupsButton:CreateDivider()
-
-					-- Collect and sort custom groups by order
-					local sortedGroups = {}
-					for groupId, groupData in pairs(friendGroups) do
-						if not groupData.builtin then
-							table.insert(sortedGroups, { id = groupId, data = groupData })
+				-- Match the multi-selection menu, including groups with equal saved order.
+				local groups = GetGroups()
+				if not groups then return end
+				local divider = false
+				for _, group in ipairs(groups:GetDisplayOrder(groups:GetAll())) do
+					if not group.builtin and not group.ruleset and not group.virtualTagGroup then
+						if not divider then
+							groupsButton:CreateDivider()
+							divider = true
 						end
-					end
-					table.sort(sortedGroups, function(a, b)
-						return a.data.order < b.data.order
-					end)
-
-					-- Add checkbox for each custom group in sorted order
-					for _, group in ipairs(sortedGroups) do
-						-- Capture group.id in local variable for closure
 						local groupId = group.id
-
-						local checkbox = groupsButton:CreateCheckbox(
-							group.data.name,
-							function() -- Read state dynamically from DB each time checkbox is rendered
-								return DB and DB:IsFriendInGroup(friendUID, groupId, expectedGroupKey) or false
-							end,
-							function()
-								local Groups = GetGroups()
-								if Groups and Groups:ToggleFriendInGroup(friendUID, groupId, expectedGroupKey) then
-									-- Force full display refresh - group membership affects display structure
-									BFL:ForceRefreshFriendsList()
-								end
+						local checkbox = groupsButton:CreateCheckbox(group.name, function()
+							return DB and DB:IsFriendInGroup(friendUID, groupId, expectedGroupKey) or false
+						end, function()
+							if groups:ToggleFriendInGroup(friendUID, groupId, expectedGroupKey) then
+								BFL:ForceRefreshFriendsList()
 							end
-						)
-						if checkbox and BFL.StyleSimpleMenuCheckbox then
-							BFL.StyleSimpleMenuCheckbox(checkbox)
-						end
-					end -- End of group checkboxes
+						end)
+						if checkbox and BFL.StyleSimpleMenuCheckbox then BFL.StyleSimpleMenuCheckbox(checkbox) end
+					end
 				end
 			end
 
@@ -3324,6 +3295,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 
 			local function BFL_AddInviteButton(rootDescription, contextData, isBNet, isOffline, nativeInvite, verifiedFriend, nativeAccountID)
 				if isOffline or not rootDescription or not contextData then return end
+				if verifiedFriend and not contextData.bflFriendAction then return end
 
 				if isBNet then
 					local friendData, FriendsList
@@ -3369,15 +3341,15 @@ frame:SetScript("OnEvent", function(self, event, ...)
 							return
 						end
 
-						local directInviteFriendID
+						local directInviteIdentity
 						if useVerifiedInvite and BFL.IsRetail and not BFL.IsForever and not nativeInvite
 							and #entries == 1 and friendData.totalGameAccounts == 1
 						then
-							directInviteFriendID = contextData.bnetIDAccount
+							directInviteIdentity = contextData.bflFriendAction
 						end
 						local function IsEnabled(entry)
 							return entry.isInvitable ~= false and (not useVerifiedInvite or entry.inviteType ~= nil
-								or (directInviteFriendID ~= nil and (entry.playerGuid == nil or entry.playerGuid == "")))
+								or (directInviteIdentity ~= nil and (entry.playerGuid == nil or entry.playerGuid == "")))
 						end
 
 						local function InviteEntry(entry)
@@ -3386,7 +3358,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 								entry.gameAccountID, entry.playerGuid) then return end
 							local didInvite, reason
 							if useVerifiedInvite then
-								didInvite, reason = BFL_InvokeVerifiedMenuInvite(FriendsList, entry, directInviteFriendID)
+								didInvite, reason = BFL_InvokeVerifiedMenuInvite(FriendsList, entry, directInviteIdentity)
 							else
 								didInvite, reason = BFL_InvokeBNetInviteOrRequest(entry)
 							end
@@ -3861,7 +3833,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
 			end
 
 			local function BFL_AddFavoriteButton(rootDescription, contextData)
-				if not (contextData and contextData.bnetIDAccount and BNSetFriendFavoriteFlag) then
+				if not (contextData and contextData.bflFriendAction and contextData.bnetIDAccount and BNSetFriendFavoriteFlag) then
 					return
 				end
 				local accountInfo = BFL_GetBNetAccountInfo(contextData)
@@ -3929,7 +3901,10 @@ frame:SetScript("OnEvent", function(self, event, ...)
 				end
 				local identity = contextData.bflFriendAction
 				if isBNet then
-					if not contextData.bnetIDAccount then
+					if not identity or not contextData.bnetIDAccount then
+						if nativeButton and nativeButton.SetCanSelect then
+							nativeButton:SetCanSelect(function() return false end)
+						end
 						return
 					end
 					createButton(rootDescription, BNET_REMOVE_FRIEND or REMOVE_FRIEND or "Remove Friend", function()
@@ -4493,6 +4468,11 @@ frame:SetScript("OnEvent", function(self, event, ...)
 								if hints then hints:ObserveMenu(root) end
 							end
 							if row then
+								local friends = GetFriendsList()
+								if friends and row.friendData == friend and row.bflGroupActionUID
+									and friends:GetSelectionCount() > 1 and not friends:IsFriendSelected(row.bflGroupActionUID) then
+									friends:ClearSelection()
+								end
 								BFL_AddNativeFriendMenu(root, menuTag, row, friend, isBNet, context)
 								return
 							end
@@ -5214,10 +5194,15 @@ local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 				if capturedEntry.isInvitable == false then
 					return
 				end
-				if not BFL.FriendActions.ResolveGameAccount(identity, gameAccountID, capturedEntry.playerGuid) then return end
-				if BFL.IsForever and not BFL.ValidateForeverInviteTarget(capturedEntry.raw or capturedEntry) then
-					return
+				local current = BFL.FriendActions.ResolveGameAccount(identity, gameAccountID, capturedEntry.playerGuid)
+				if not current or not FriendsList then return end
+				if BFL.IsForever then
+					local allowed, _, fresh = BFL.ValidateForeverInviteTarget(current)
+					if not allowed or not fresh then return end
+					current = fresh
 				end
+				-- Party restrictions may have changed while the picker was open.
+				if FriendsList:GetGameAccountInviteRestriction(current) ~= BFL_INVITE_RESTRICTION_NONE then return end
 				if gameAccountID then
 					-- Use Blizzard's wrapper for proper Invite vs Request-To-Join handling.
 					if FriendsFrame_InviteOrRequestToJoin and capturedEntry.playerGuid then
@@ -5565,7 +5550,7 @@ function BetterFriendsList_TravelPassButton_OnEnter(self)
 		end
 	end
 
-	if not actualIndex then
+	if not actualIndex or self.bflFriendAction == false then
 		BFL_Tooltip:SetText(TRAVEL_PASS_INVITE or GROUP_INVITE or INVITE)
 		BFL_Tooltip:AddLine(
 			GetBFLInviteRestrictionText(BFL_INVITE_RESTRICTION_INFO),
@@ -5806,89 +5791,27 @@ end
 
 -- Button OnClick Handler (matching Blizzard's FriendsFrame_SelectFriend behavior)
 function BetterFriendsList_Button_OnClick(button, mouseButton, skipWhisper)
-	if not button.friendData then
-		return
-	end
-
-	local FriendsListModule = GetFriendsList()
-
+	if not button.friendData then return end
+	local friends = GetFriendsList()
 	if mouseButton == "LeftButton" then
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-		-- Left click: Select friend (for Send Message button) with visual highlight
-		if FriendsListModule and button.friendData then
-			local friendUID = button.friendData.uid
-				or (FriendsListModule.GetFriendUID and FriendsListModule:GetFriendUID(button.friendData))
-			local alreadySelected = FriendsListModule.selectedButton == button
-				or (
-					friendUID ~= nil
-					and FriendsListModule.selectedFriendUID ~= nil
-					and FriendsListModule.selectedFriendUID == friendUID
-				)
-
-			-- A second left click toggles the active row off. Preview fixtures
-			-- therefore never require closing the whole BFL frame to deselect.
-			if alreadySelected then
-				if FriendsListModule.ClearSelection then
-					FriendsListModule:ClearSelection()
-				else
-					if FriendsListModule.SetButtonSelectionVisual then
-						FriendsListModule:SetButtonSelectionVisual(button, false)
-					elseif button.selectionHighlight then
-						button.selectionHighlight:Hide()
-					end
-					FriendsListModule.selectedFriend = nil
-					FriendsListModule.selectedFriendUID = nil
-					FriendsListModule.selectedFriendAction = nil
-					FriendsListModule.selectedButton = nil
-					if FriendsListModule.UpdateSendMessageButton then
-						FriendsListModule:UpdateSendMessageButton()
-					end
-				end
-				return
-			end
-
-			-- Clear any previous row before selecting the new stable UID.
-			if FriendsListModule.ClearSelection then
-				FriendsListModule:ClearSelection()
-			elseif FriendsListModule.selectedButton then
-				if FriendsListModule.SetButtonSelectionVisual then
-					FriendsListModule:SetButtonSelectionVisual(FriendsListModule.selectedButton, false)
-				elseif FriendsListModule.selectedButton.selectionHighlight then
-					FriendsListModule.selectedButton.selectionHighlight:Hide()
-				end
-			end
-
-			-- Set new selection (store UID to avoid stale pooled objects)
-			FriendsListModule.selectedFriendUID = friendUID
-			FriendsListModule.selectedFriendAction = button.bflFriendAction or false
-			FriendsListModule.selectedFriend = nil
-			FriendsListModule.selectedButton = button
-
-			-- Use the native friends-card-selected highlight in Modern UI and
-			-- the legacy selection texture everywhere else.
-			if FriendsListModule.SetButtonSelectionVisual then
-				FriendsListModule:SetButtonSelectionVisual(button, true)
-			elseif button.selectionHighlight then
-				button.selectionHighlight:Show()
-			end
-
-			-- Update Send Message button state
-			if FriendsListModule.UpdateSendMessageButton then
-				FriendsListModule:UpdateSendMessageButton()
-			end
-
-			if not skipWhisper and FriendsListModule.HandleFriendWhisperClick then
-				FriendsListModule:HandleFriendWhisperClick(button.friendData, "single")
-			end
+		if not friends then return end
+		local ctrl = IsControlKeyDown()
+		skipWhisper = skipWhisper or friends:GetSelectionCount() > 1
+		local shift = IsShiftKeyDown()
+		local single = friends:HandleSelectionClick(button, ctrl, shift)
+		if single and not skipWhisper and friends.HandleFriendWhisperClick then
+			friends:HandleFriendWhisperClick(button.friendData, "single")
 		end
 	elseif mouseButton == "RightButton" then
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		if friends and friends:OpenSelectionMenu(button) then return end
 		BFL:OpenFriendMenuFallback(button, button.friendData)
 	end
 end
 
 function BetterFriendsList_Button_OnDoubleClick(button, mouseButton)
-	if mouseButton ~= "LeftButton" or not button.friendData then
+	if mouseButton ~= "LeftButton" or not button.friendData or IsControlKeyDown() or IsShiftKeyDown() then
 		return
 	end
 

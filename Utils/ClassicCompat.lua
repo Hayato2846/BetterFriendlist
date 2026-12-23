@@ -546,6 +546,7 @@ local function ApplySimpleMenuItemTooltip(element, item)
 		return
 	end
 	element:SetTooltip(function(menuTooltip)
+		if item.mixed then tooltip = ResolveSimpleMenuTooltip(item) or tooltip end
 		menuTooltip:SetText(item.tooltipTitle or item.text or "", 1, 1, 1)
 		local color = item.tooltipIsWarning == false and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
 		if color then
@@ -650,7 +651,7 @@ local function ApplySimpleMenuItemIcon(element, item)
 		local texture = button:AttachTexture()
 		texture:SetSize(16, 16)
 		if button.leftTexture1 then
-			texture:SetPoint("LEFT", button.leftTexture1, "RIGHT", 2, 0)
+			texture:SetPoint("LEFT", button.leftTexture1, "RIGHT", 5, 0)
 		else
 			texture:SetPoint("LEFT", button, "LEFT", 4, 0)
 		end
@@ -683,6 +684,32 @@ local function RunSimpleMenuItem(item, value)
 	end
 end
 
+-- Native checkbox initializers capture their original label. Refresh both the
+-- description and the actual font string whenever the menu is reinitialized.
+local function AddMixedCheckboxInitializer(element, item)
+	if not (item.mixed and element and element.AddInitializer) then return end
+	element:AddInitializer(function(button, description)
+		local text = item.text or ""
+		if MenuUtil and MenuUtil.SetElementText then MenuUtil.SetElementText(description, text) end
+		if button.fontString then button.fontString:SetTextToFit(text) end
+		if item.mixed() and button.leftTexture1 and button.AttachTexture then
+			-- The compositor releases this texture on refresh and before reuse.
+			local dash = button:AttachTexture()
+			dash:SetDrawLayer("OVERLAY")
+			dash:SetColorTexture(1, 0.82, 0, 1)
+			dash:SetSize(9, 2)
+			dash:SetPoint("CENTER", button.leftTexture1)
+		end
+	end)
+end
+
+-- UIDropDownMenu toggles its check before running the action. Render all
+-- three states in the label instead, without decorating the shared button.
+local function ClassicMixedCheckboxText(item)
+	local mark = item.mixed() and "[-]" or (IsSimpleMenuItemChecked(item, item.value) and "[x]" or "[ ]")
+	return "|cffffd100" .. mark .. "|r " .. (item.text or "")
+end
+
 function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 	if not (rootDescription and rootDescription.CreateButton) then
 		return false
@@ -709,8 +736,15 @@ function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 				end
 			elseif GetSimpleMenuChildren(item) then
 				local element = rootDescription:CreateButton(item.text or "")
+				if item.dynamicLabel and element.AddInitializer then
+					element:AddInitializer(function(button, description)
+						if MenuUtil and MenuUtil.SetElementText then MenuUtil.SetElementText(description, item.text) end
+						if button.fontString then button.fontString:SetTextToFit(item.text) end
+					end)
+				end
 				ApplySimpleMenuItemIcon(element, item)
 				ApplySimpleMenuItemTooltip(element, item)
+				if item.scrollHeight and element.SetScrollMode then element:SetScrollMode(item.scrollHeight) end
 				Compat.PopulateSimpleMenu(element, GetSimpleMenuChildren(item))
 				if item.disabled ~= nil or item.enabled ~= nil then
 					local enabled = item.enabled
@@ -741,6 +775,7 @@ function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 					return RunSimpleMenuItem(item, item.value)
 				end)
 				Compat.StyleSimpleMenuCheckbox(element)
+				AddMixedCheckboxInitializer(element, item)
 				ApplySimpleMenuItemIcon(element, item)
 				ApplySimpleMenuItemTooltip(element, item)
 				if item.disabled ~= nil or item.enabled ~= nil then
@@ -756,6 +791,9 @@ function Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 				local element = createButton(rootDescription, item.text or "", function()
 					return RunSimpleMenuItem(item, item.value)
 				end)
+				if item.dynamicEnabled then
+					item.setEnabled = function(enabled) SetSimpleMenuElementEnabled(element, enabled) end
+				end
 				ApplySimpleMenuItemIcon(element, item)
 				ApplySimpleMenuItemTooltip(element, item)
 				if item.disabled ~= nil or item.enabled ~= nil then
@@ -778,10 +816,10 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 	end
 
 	if MenuUtil and MenuUtil.CreateContextMenu then
-		Compat.CreateContextMenu(owner or UIParent, function(_, rootDescription)
+		local menu = Compat.CreateContextMenu(owner or UIParent, function(_, rootDescription)
 			Compat.PopulateSimpleMenu(rootDescription, itemsOrFactory)
 		end)
-		return true
+		return true, menu
 	end
 
 	if not (UIDropDownMenu_Initialize and ToggleDropDownMenu) then
@@ -812,6 +850,14 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 					info.notCheckable = true
 					info.hasArrow = true
 					info.menuList = children
+				elseif itemType == "checkbox" and item.mixed then
+					info.notCheckable = true
+					info.keepShownOnClick = item.keepShownOnClick == true
+					info.text = ClassicMixedCheckboxText(item)
+					info.func = function(button)
+						RunSimpleMenuItem(item, item.value)
+						if button and button.func == info.func then button:SetText(ClassicMixedCheckboxText(item)) end
+					end
 				elseif itemType == "radio" or itemType == "checkbox" then
 					info.notCheckable = false
 					info.isNotRadio = itemType == "checkbox"
@@ -833,7 +879,7 @@ function Compat.OpenSimpleContextMenu(owner, name, itemsOrFactory)
 					info.tooltipWhileDisabled = true
 					info.tooltipOnButton = true
 				end
-				if itemType ~= "title" and not children then
+				if itemType ~= "title" and not children and not info.func then
 					info.func = function()
 						RunSimpleMenuItem(item, item.value)
 					end
@@ -1687,16 +1733,8 @@ end
 -- Revalidate the index and ID when a menu action runs: request indices can
 -- move while the menu is open, and cached metadata must not authorize a block.
 function Compat.CanBlockBNetFriendInviteByIndex(inviteIndex, expectedInviteID)
-	if (BFL.IsSecret and (BFL:IsSecret(inviteIndex) or BFL:IsSecret(expectedInviteID)))
-		or not inviteIndex or not expectedInviteID
-	then
-		return false
-	end
-	local ok, info = pcall(Compat.GetBNetFriendInviteInfo, inviteIndex)
-	if not ok or not info or (BFL.IsSecret and BFL:IsSecret(info.inviteID)) then
-		return false
-	end
-	return info.inviteID == expectedInviteID and Compat.CanBlockBNetFriendInvite(info.friendLevel)
+	local info = Compat.ResolveBNetFriendInvite(inviteIndex, expectedInviteID)
+	return info ~= nil and Compat.CanBlockBNetFriendInvite(info.friendLevel)
 end
 
 function Compat.IsAgeVerificationRestricted()
@@ -2529,12 +2567,15 @@ function Compat.AreBattleNetFriendTagsEnabled()
 end
 
 function Compat.GetBNetFriendInviteInfo(inviteIndex)
+	if not IsReadableAccountID(inviteIndex) then return nil end
 	if C_BattleNet and C_BattleNet.GetFriendInviteInfo then
-		return C_BattleNet.GetFriendInviteInfo(inviteIndex)
+		local info = C_BattleNet.GetFriendInviteInfo(inviteIndex)
+		if IsReadableGameAccountInfo(info) and IsReadableAccountID(info.inviteID) then return info end
+		return nil
 	end
 	if BNGetFriendInviteInfo then
 		local inviteID, accountName = BNGetFriendInviteInfo(inviteIndex)
-		if inviteID then
+		if IsReadableAccountID(inviteID) then
 			return {
 				inviteID = inviteID,
 				accountName = accountName,
@@ -2542,6 +2583,40 @@ function Compat.GetBNetFriendInviteInfo(inviteIndex)
 		end
 	end
 	return nil
+end
+
+-- A pending request can move while a row or its menu is visible. Only the
+-- sender captured when the menu opened may authorize an action.
+function Compat.ResolveBNetFriendInvite(inviteIndex, expectedInviteID)
+	if not IsReadableAccountID(inviteIndex) or not IsReadableAccountID(expectedInviteID)
+		or (BFL.MockFriendInvites and BFL.MockFriendInvites.enabled) then return nil end
+	local function Match(index)
+		local ok, info = pcall(Compat.GetBNetFriendInviteInfo, index)
+		if ok and info and info.inviteID == expectedInviteID then return info end
+	end
+	local info = Match(inviteIndex)
+	if info then return info end
+	if not BNGetNumFriendInvites then return nil end
+	local ok, count = pcall(BNGetNumFriendInvites)
+	if not ok or not IsReadableAccountID(count) then return nil end
+	for index = 1, count do
+		if index ~= inviteIndex then
+			info = Match(index)
+			if info then return info end
+		end
+	end
+	return nil
+end
+
+function Compat.ReportBNetFriendInvite(inviteIndex, inviteID)
+	local info = Compat.ResolveBNetFriendInvite(inviteIndex, inviteID)
+	if not info or not IsSafeNameValue(info.accountName) then return end
+	if PlayerLocation and PlayerLocation.CreateFromBattleNetID and ReportInfo and ReportInfo.CreateReportInfoFromType
+		and ReportFrame and ReportFrame.InitiateReport and Enum and Enum.ReportType and Enum.ReportType.Friend then
+		local location = PlayerLocation:CreateFromBattleNetID(inviteID)
+		local report = ReportInfo:CreateReportInfoFromType(Enum.ReportType.Friend)
+		ReportFrame:InitiateReport(report, info.accountName, location, true)
+	end
 end
 
 ------------------------------------------------------------

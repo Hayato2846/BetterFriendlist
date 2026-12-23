@@ -95,8 +95,8 @@ local function installUIActions(s)
 	local wrappers = between(main, "function BetterWhoFrame_Update(forceRebuild)", "-- WHO Frame Invalidate Font Cache")
 	assert(load("local GetWhoFrame = ...\n" .. wrappers, "@Who production UI delegates", "t", env))(
 		function() return who end)
-	local function clickScript(marker)
-		for script in xml:gmatch("<OnClick[^>]*>(.-)</OnClick>") do
+	local function clickScript(marker, template)
+		for script in (template or xml):gmatch("<OnClick[^>]*>(.-)</OnClick>") do
 			if script:find(marker, 1, true) then
 				return assert(load("local self = ...\n" .. script, "@Who XML click " .. marker, "t", env))
 			end
@@ -113,6 +113,9 @@ local function installUIActions(s)
 	s.frame.EditBox.ClearFocus = function() end
 	env.BetterFriendsFrame_ShowBottomTab = function(tab) s:setShown(tab == 2) end
 	function s:clickHeader(column) headers[column]() end
+	local actions = s.BFL.IsClassic and readFile("BetterFriendlist_Classic.xml") or xml
+	s.invite = clickScript("BFL.InviteUnit(BetterFriendsFrame.WhoFrame.selectedName)", actions)
+	s.add = clickScript("C_FriendList.AddFriend(BetterFriendsFrame.WhoFrame.selectedName)", actions)
 	function s:submit(method, text)
 		self.frame.EditBox:SetText(text)
 		if method == "enter" then
@@ -121,6 +124,34 @@ local function installUIActions(s)
 			refresh(self.frame.WhoButton)
 		end
 	end
+end
+local function selectionFixture(flavor)
+	local s = renderFixture(flavor)
+	installUIActions(s)
+	local env, frame = s.env, s.frame
+	s.who.SetSelectedButton = s.selectButton
+	local function action()
+		return { Enable = function(self) self.enabled = true end, Disable = function(self) self.enabled = false end }
+	end
+	frame.AddFriendButton, frame.GroupInviteButton = action(), action()
+	env.IsAltKeyDown, env.IsControlKeyDown = function() return false end, function() return false end
+	env.HIGHLIGHT_FONT_COLOR = { r = 1, g = 1, b = 1 }
+	env.GetQuestDifficultyColor = function() return env.HIGHLIGHT_FONT_COLOR end
+	env.TimerunningUtil = { AddTinyIcon = function(name) return "[Timerunning] " .. name end }
+	env.C_FriendList.AddFriend = function(name) s.added = name end
+	s.BFL.InviteUnit = function(name) s.invited = name end
+	function s:paint(index, button)
+		if not button then
+			button = { selectionHighlight = textWidget(), LockHighlight = function() end, UnlockHighlight = function() end }
+			for _, key in ipairs({ "Name", "Level", "Class", "Variable" }) do
+				button[key] = textWidget()
+				button[key].SetTextColor = function() end
+			end
+		end
+		self.who:InitButton(button, self:rows()[index])
+		return button
+	end
+	return s
 end
 local failures, cases = {}, 0
 local function case(name, callback)
@@ -203,6 +234,74 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 		s:advance(8)
 		equal(s.hints, 1, "the normal timeout applies when no Who reply or matching wait arrives")
 		check(not s.who.whoWaitMessage, "unrelated and unreadable messages are never displayed")
+	end)
+	case(flavor .. " selection follows the character through a header sort", function()
+		local s = selectionFixture(flavor)
+		s:setData({ row("Ada-Home", nil, 60), row("Ada-Other", nil, 20) })
+		s.who:Update(true)
+		local first, second = s:paint(1), s:paint(2)
+		s.who:OnButtonClick(first, "LeftButton")
+		s:clickHeader("level")
+		s:paint(1, first)
+		s:paint(2, second)
+		check(not first.selectionHighlight.shown and second.selectionHighlight.shown, "the highlight follows Ada-Home")
+		s:invite(); s:add()
+		equal(s.invited, "Ada-Home", "Invite follows the highlighted player")
+		equal(s.added, "Ada-Home", "Add Friend follows the highlighted player")
+		s.who:OnButtonClick(first, "LeftButton")
+		check(first.selectionHighlight.shown and not second.selectionHighlight.shown, "selecting another row clears the rebound highlight")
+		s:invite(); s:add()
+		equal(s.invited, "Ada-Other", "the new selection replaces the old target")
+		equal(s.added, "Ada-Other", "the other realm remains distinct")
+	end)
+	case(flavor .. " external results replace a selected row", function()
+		local s = selectionFixture(flavor)
+		s:setData({ row("Ada-Home") }); s.who:Update(true)
+		local button = s:paint(1)
+		s.who:OnButtonClick(button, "LeftButton")
+		check(s.frame.AddFriendButton.enabled and s.frame.GroupInviteButton.enabled, "buttons activate for a selected character")
+		s:externalResults({ row("Bea-Home") })
+		s:paint(1, button)
+		check(not button.selectionHighlight.shown, "a different result cannot inherit selection")
+		check(not s.frame.AddFriendButton.enabled and not s.frame.GroupInviteButton.enabled, "both actions are disabled")
+		s:add(); s:invite()
+		check(not s.added and not s.invited, "even a forced callback has no stale or empty target")
+		s.who:OnButtonClick(button, "LeftButton")
+		s:invite()
+		equal(s.invited, "Bea-Home", "the replacement can be selected normally")
+	end)
+	case(flavor .. " hidden and unreadable results release the previous target", function()
+		local s = selectionFixture(flavor)
+		local localPlayer = row("Dana-")
+		s:setData({ localPlayer }); s.who:Update(true)
+		local button = s:paint(1)
+		s.who:OnButtonClick(button, "LeftButton")
+		s:clickHeader("level")
+		s:paint(1, button)
+		equal(localPlayer.fullName, "Dana-", "the native record remains unchanged")
+		equal(s.frame.selectedName, "Dana", "local realm normalization survives a sort")
+		s:setShown(false)
+		s.secret = setmetatable({}, { __index = function() error("unreadable result") end })
+		s:externalResults({ s.secret, row(s.secret) })
+		check(not s.frame.selectedName, "hidden result changes invalidate the old target immediately")
+		s:setShown(true)
+		equal(#s:rows(), 0, "an unreadable name cannot be a new action target")
+		s:externalResults({ row("Dana-Home") })
+		s.who:OnButtonClick(s:paint(1, button), "LeftButton")
+		s:invite()
+		equal(s.invited, "Dana-Home", "readable results recover")
+	end)
+	case(flavor .. " timerunning name decoration is display-only", function()
+		local s = selectionFixture(flavor)
+		local result = row("Dana-Home")
+		result.timerunningSeasonID = 1
+		s:setData({ result }); s.who:Update(true)
+		local button = s:paint(1)
+		check(button.Name:GetText():find("[Timerunning] ", 1, true), "the row still displays the icon")
+		s.who:OnButtonClick(button, "LeftButton")
+		s:invite(); s:add()
+		equal(s.invited, "Dana-Home", "Invite uses the raw name")
+		equal(s.added, "Dana-Home", "Add Friend uses the raw name")
 	end)
 	case(flavor .. " hidden equal-count results", function()
 		local s = renderFixture(flavor)

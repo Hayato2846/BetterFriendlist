@@ -510,6 +510,89 @@ equal(recent.activityFrame.point[2], env.UIParent, "Out-of-combat placement also
 equal(recent.activityFrame.point[4], 408, "History placement translates the source UI scale")
 equal(recent.activityFrame.point[5], 300, "History placement translates vertical coordinates")
 recent.activityFrame:Hide()
+
+-- Exercise the real ScrollBox initializer and click handler. Table renders a
+-- fresh normalized copy even when the provider supplies the same record.
+do
+	local list, history = env.BetterFriendsFrame.RecentAlliesFrame, recent.activityFrame
+	local init, view, style = recent.InitializeEntry, recent.view, recent.tableStyle
+	local friends, tableView = BFL.modules.FriendsList, BFL.modules.TableView
+	local enabled, bind = BFL.HasRecentAllies, BFL.InitScrollBoxListWithScrollBar
+	local linear, play, kit = env.CreateScrollBoxListLinearView, env.PlaySound, env.SOUNDKIT
+	local frameUtil = env.FrameUtil
+	local function noop() end
+	local function newRow()
+		local row = widget()
+		function row:LockHighlight() self.selected = true end
+		function row:UnlockHighlight() self.selected = false end
+		function row:click() self.scripts.OnClick(self, "LeftButton") end
+		return row
+	end
+	list.ScrollBox = {}
+	env.CreateScrollBoxListLinearView = function()
+		return { SetElementFactory = function(self, factory) self.factory = factory end,
+			SetElementResetter = function(self, reset) self.reset = reset end,
+			GetDataProvider = noop, SetElementExtentCalculator = noop }
+	end
+	env.FrameUtil = { UnregisterFrameForEvents = noop }
+	env.PlaySound, env.SOUNDKIT = noop, {}
+	BFL.HasRecentAllies, BFL.InitScrollBoxListWithScrollBar = true, noop
+	BFL.modules.FriendsList = execute("local FriendsList = {}\n"
+		.. between(read("Modules/FriendsList.lua"), "function FriendsList:SetButtonSelectionVisual(", "function FriendsList:ClearSelection(")
+		.. "return FriendsList", "Recent ally highlight")
+	recent.InitializeEntry = function(_, row, data) row.elementData = data end
+	local other = recent:NormalizeAlly({ characterData = { name = "Ada", fullName = "Ada-Other" },
+		interactionData = { interactions = { { description = "Another activity" } } } })
+	for _, tableStyle in ipairs({ false, true }) do
+		BFL.modules.TableView = { IsActive = function() return tableStyle end,
+			UpdateRecentRow = function(_, model, row, data)
+				model:InitializeEntry(row, model:NormalizeAlly(data))
+				BFL.modules.FriendsList:SetButtonSelectionVisual(row, list.selectedEntry == row)
+			end }
+		recent:OnLoad(list)
+		local function render(row, data)
+			if row.elementData and recent.view.reset then recent.view.reset(row) end
+			recent.view.factory(function(_, initialize) initialize(row, data) end, data)
+		end
+		local row, replacement = newRow(), newRow()
+		recent.activityFrame = nil
+		render(row, preview)
+		row:click()
+		check(not recent.activityFrame and not row.selected and not list.selectedEntry, "Empty histories leave no selection")
+		recent.activityFrame = history
+		render(row, safe[1])
+		row:click()
+		check(row.selected and history.visible and history.title.text == "Ada-Realm", "A click selects the first ally")
+		render(row, recent:NormalizeAlly(safe[1]))
+		check(row.selected and history.visible, "Refreshing the same GUID keeps the selected ally")
+		render(row, other)
+		local inherited = row.selected
+		row:click()
+		check(history.visible and history.title.text == "Ada-Other" and history.text.text:find("Another activity", 1, true),
+			"One click opens the new ally's history on a reused row")
+		check(not inherited and row.selected, "A reused row is highlighted only after selection")
+		render(row, safe[1])
+		render(replacement, other)
+		check(not row.selected and replacement.selected, "Selection follows the ally back onto a different row")
+		replacement:click()
+		check(not history.visible and not replacement.selected, "Clicking the same ally again closes history")
+		render(row, other)
+		row:click()
+		render(row, safe[1])
+		history:Hide()
+		render(row, other)
+		check(not row.selected, "Closing history while scrolled away clears the selection")
+		row:click()
+		recent:OnHide(list)
+		check(not row.selected and not history.visible and not list.selectedEntry, "Leaving Recent Allies closes history and clears selection")
+	end
+	recent.InitializeEntry, recent.view, recent.tableStyle = init, view, style
+	BFL.modules.FriendsList, BFL.modules.TableView = friends, tableView
+	BFL.HasRecentAllies, BFL.InitScrollBoxListWithScrollBar = enabled, bind
+	env.CreateScrollBoxListLinearView, env.PlaySound, env.SOUNDKIT = linear, play, kit
+	env.FrameUtil = frameUtil
+	list.ScrollBox = nil
+end
 BFL.StreamerMode = savedStreamerMode
 
 -- Exercise the real recycled-row click closure, including disabled programmatic clicks.

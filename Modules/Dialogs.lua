@@ -24,6 +24,7 @@ local INPUT_DIALOGS = {
 	BFL_FRIEND_TAG_EDITOR_CREATE_SECTION = true,
 	BFL_FRIEND_TAG_EDITOR_CREATE_CUSTOM = true,
 	BFL_FRIEND_TAGS_CREATE_CUSTOM_TAG = true,
+	BFL_FRIEND_TAGS_CREATE_SELECTION = true,
 	BFL_GAMEPAD_FRIEND_NOTE = true,
 	BFL_FRIEND_LOCAL_TIME = true,
 	BFL_SET_TITLE_FRIEND_NOTE = true,
@@ -587,13 +588,13 @@ end
 local function CreateGroupFromDialog(editBox, friendUID)
 	local groups = BFL:GetModule("Groups")
 	local friends = BFL:GetModule("FriendsList")
-	local expectedGroupKey
+	local expectedGroupKey, selection
 	if type(friendUID) == "table" then
-		expectedGroupKey = friendUID.groupKey
-		friendUID = friendUID.uid
+		expectedGroupKey, selection, friendUID = friendUID.groupKey, friendUID.selection, friendUID.uid
 	end
 	local name = editBox:GetText()
 	if groups and friends and groups:ValidateGroupName(name) then
+		if selection then return friends:CommitSelectionGroup(name, selection) end
 		return friends:CreateGroup(name, friendUID, expectedGroupKey)
 	end
 end

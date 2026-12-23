@@ -2256,7 +2256,8 @@ function TableView:ReuseFriendRow(friends, row, data)
 	if not currentHeight or not laidOutHeight or math.abs(currentHeight - laidOutHeight) > 0.001 then
 		return false
 	end
-	local selected = friends.selectedFriend == friend or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == row.tableRenderedUID)
+	local selected = friends.selectedFriend == friend or (friends.IsFriendSelected and friends:IsFriendSelected(row.tableRenderedUID))
+		or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == row.tableRenderedUID)
 	if row.bflSelected ~= selected then return false end
 	local host = hosts[friends.scrollBox]
 	if not host then return false end
@@ -2291,9 +2292,10 @@ function TableView:UpdateFriendRow(friends, row, data)
 	if not row.dragOverlay then
 		row.dragOverlay = row:CreateTexture(nil, "OVERLAY"); row.dragOverlay:SetAllPoints(); row.dragOverlay:SetColorTexture(1, 0.82, 0, 0.25); row.dragOverlay:Hide()
 	end
-	local selected = friends.selectedFriend == friend or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == Read(friend, "uid"))
+	local selected = friends.selectedFriend == friend or (friends.IsFriendSelected and friends:IsFriendSelected(uid))
+		or (friends.selectedFriendUID ~= nil and friends.selectedFriendUID == uid)
 	friends:SetButtonSelectionVisual(row, selected)
-	if selected then friends.selectedButton = row end
+	if selected and friends.selectedFriendUID then friends.selectedButton = row end
 	local ui = BFL:GetModule("FriendsUI")
 	row.bflControlRowHeight = self:RowHeight()
 	ui:StyleFriendCard(row)

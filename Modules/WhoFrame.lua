@@ -180,7 +180,19 @@ local function GetWhoResultCounts()
 end
 
 local function GetWhoResult(index)
-	return C_FriendList.GetWhoInfo(index)
+	local info = C_FriendList.GetWhoInfo(index)
+	if BFL:IsSecret(info) or type(info) ~= "table" or (issecrettable and issecrettable(info)) then return end
+	local name = info.fullName
+	if BFL:IsSecret(name) or type(name) ~= "string" or name == "" or name == "-" then return end
+	-- Some clients return a trailing separator for the local realm. Use the
+	-- same plain character name in sorted results, unsorted results and actions.
+	if name:sub(-1) == "-" then
+		local normalized = {}
+		for key, value in pairs(info) do normalized[key] = value end
+		normalized.fullName = name:sub(1, -2)
+		return normalized
+	end
+	return info
 end
 
 local function GetFriendListAPI(module)
@@ -1426,6 +1438,10 @@ function WhoFrame:OnWhoListUpdate(...)
 		self.whoTimeoutTimer = nil
 	end
 
+	-- An external search can replace the selected result even while Who is hidden.
+	local frame = BetterFriendsFrame and BetterFriendsFrame.WhoFrame
+	if frame and frame.selectedWho and self.SetSelectedButton then self:SetSelectedButton(nil) end
+
 	-- CRITICAL: When WHO list updates, we MUST force a rebuild
 	-- The data in C_FriendList has changed, so our cached DataProvider is invalid
 	-- regardless of whether the count matches the previous count.
@@ -1674,7 +1690,7 @@ function WhoFrame:OnLoad(frame)
 
 	-- Initialize selected who
 	frame.selectedWho = nil
-	frame.selectedName = ""
+	frame.selectedName = nil
 
 	-- Create empty state message
 	self:CreateEmptyState(frame)
@@ -1825,7 +1841,7 @@ function WhoFrame:InitializeClassicWhoFrame(frame)
 
 	-- Initialize selected who
 	frame.selectedWho = nil
-	frame.selectedName = ""
+	frame.selectedName = nil
 
 	-- Create empty state message
 	self:CreateEmptyState(frame)
@@ -2119,8 +2135,14 @@ function WhoFrame:InitButton(button, elementData, sampleWidths)
 		variableText = variableText,
 	}
 
-	-- Update selection state
-	local selected = BetterFriendsFrame.WhoFrame.selectedWho == index
+	-- A sorted or scrolled result may now be painted by another pooled button.
+	local frame = BetterFriendsFrame.WhoFrame
+	local selected = frame.selectedWho == index and frame.selectedName == info.fullName
+	if selected then
+		selectedWhoButton = button
+	elseif selectedWhoButton == button then
+		selectedWhoButton = nil
+	end
 	self:SetButtonSelected(button, selected)
 	local friendMenu = BFL:GetModule("NativeFriendMenu")
 	local friends = BFL:GetModule("FriendsList")
@@ -2442,12 +2464,6 @@ function WhoFrame:Update(forceRebuild)
 		for i = 1, numWhos do
 			local info = GetWhoResult(i)
 			if info then
-				if info.fullName then
-					info.fullName = info.fullName:gsub("%-$", "")
-				end
-				if info.name then
-					info.name = info.name:gsub("%-$", "")
-				end
 				table.insert(self.classicWhoDataList, {
 					index = i,
 					dataIndex = i,
@@ -2466,12 +2482,6 @@ function WhoFrame:Update(forceRebuild)
 	for i = 1, numWhos do
 		local info = GetWhoResult(i)
 		if info then
-			if info.fullName then
-				info.fullName = info.fullName:gsub("%-$", "")
-			end
-			if info.name then
-				info.name = info.name:gsub("%-$", "")
-			end
 			whoDataProvider:Insert({
 				index = i,
 				dataIndex = i,
@@ -2488,9 +2498,11 @@ function WhoFrame:SetSelectedButton(button)
 		self:SetButtonSelected(selectedWhoButton, false)
 	end
 
+	-- The displayed label may include a Timerunning icon.
+	if button and not (button.index and button.info and button.info.fullName) then button = nil end
 	selectedWhoButton = button
 	BetterFriendsFrame.WhoFrame.selectedWho = button and button.index or nil
-	BetterFriendsFrame.WhoFrame.selectedName = button and button.Name:GetText() or ""
+	BetterFriendsFrame.WhoFrame.selectedName = button and button.info.fullName or nil
 
 	if button then
 		self:SetButtonSelected(button, true)
@@ -2634,7 +2646,7 @@ function WhoFrame:SortByColumn(sortType, preserveDirection)
 		local fontObj = "BetterFriendlistFontNormalSmall"
 		for i, entry in ipairs(whoData) do
 			whoDataProvider:Insert({
-				index = i,
+				index = entry.index,
 				dataIndex = i,
 				info = entry.info,
 				fontObject = fontObj,
@@ -2697,15 +2709,6 @@ function WhoFrame:OnButtonClick(button, mouseButton)
 		-- Fallback for legacy/error cases: Fetch by index
 		if not info and button.index then
 			info = GetWhoResult(button.index)
-			-- Must manually sanitize if fetching fresh
-			if info then
-				if info.fullName then
-					info.fullName = info.fullName:gsub("%-$", "")
-				end
-				if info.name then
-					info.name = info.name:gsub("%-$", "")
-				end
-			end
 		end
 
 		if info then

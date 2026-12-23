@@ -116,6 +116,71 @@ name, _, _, link = env.BetterFriendlist_GetRelationshipInfo("Player-200-1")
 V:AssertEqual(name, "", "Unresolved players have no invented name")
 V:AssertEqual(link, nil, "Unresolved players do not generate malformed links")
 
+-- A Quick Join notification can select a group while its old card shows a different group.
+do
+	local clickToast, dialogGUID, scrollLater
+	local function noop() end
+	local function card()
+		return {
+			SetScript = function(self, name, handler) self[name] = handler end,
+			Selected = {
+				Show = function(self) self.shown = true end,
+				Hide = function(self) self.shown = false end,
+				SetShown = function(self, value) self.shown = value end,
+			},
+		}
+	end
+	local groups = { A = { guid = "A", groupInfo = {} }, B = { guid = "B", groupInfo = {} } }
+	local old, current = card(), card()
+	local view = setmetatable({
+		selectedButtons = {},
+		GetGroupInfo = function(_, guid) return groups[guid].groupInfo end,
+		retailScrollBox = {
+			ScrollToElementDataByPredicate = function(_, predicate)
+				V:Assert(predicate(groups.A) and not predicate(groups.B), "Scroll to the group from the notification")
+			end,
+		},
+	}, { __index = quickJoin })
+	env.QuickJoinToastMixin = { OnClick = noop }
+	env.hooksecurefunc = function(_, _, callback) clickToast = callback end
+	env.C_Timer = { After = function(_, callback) scrollLater = callback end }
+	env.SOUNDKIT, env.PlaySound = {}, noop
+	env.IsInGroup, env.InCombatLockdown = noop, noop
+	env.QuickJoinRoleSelectionFrame = { ShowForGroup = function(_, guid) dialogGUID = guid end }
+	V:Assert(view:InstallToastSelectionBridge(), "Quick Join notification hook installed")
+	view:OnScrollBoxInitialize(old, groups.A)
+	view:OnScrollBoxInitialize(old, groups.B)
+	clickToast({ displayedToast = { guid = secretResult } })
+	clickToast({ displayedToast = secretResult })
+	V:Assert(not view.selectedGUID and not scrollLater, "Restricted notifications leave the selection untouched")
+	clickToast({ displayedToast = { guid = "A" } })
+	V:Assert(not old.Selected.shown, "A notification must not highlight a recycled card for another group")
+	V:Assert(view.selectedButtons.A == nil, "The old group no longer owns the recycled card")
+	scrollLater()
+	view:OnScrollBoxInitialize(current, groups.A)
+	V:Assert(current.Selected.shown and not old.Selected.shown, "Only the returning group is selected")
+	view:JoinQueue()
+	V:AssertEqual(dialogGUID, "A", "Role selection targets the group from the notification")
+	view:SelectGroup("B")
+	V:Assert(old.Selected.shown and not current.Selected.shown, "Changing group clears only the previous selection")
+	-- During a reorder a replacement card can be bound before the old card is recycled.
+	view:OnScrollBoxInitialize(current, groups.B)
+	view:OnScrollBoxInitialize(old, groups.A)
+	view:SelectGroup("A")
+	V:Assert(old.Selected.shown and not current.Selected.shown, "Reusing the old card preserves the replacement binding")
+	view.selectedButtons.B = old
+	view:UpdateButtonSelection("B", false)
+	V:Assert(old.Selected.shown, "Stale mappings cannot clear a different group's selection")
+	view:SelectGroup(nil)
+	old.entry.guid = "B"
+	view:UpdateButtonSelection("A", true)
+	V:Assert(not old.Selected.shown, "A recycled record cannot reselect its former card")
+	old.entry.guid = "A"
+	view:OnScrollBoxInitialize(old, groups.A)
+	view:OnScrollBoxInitialize(old, nil)
+	V:Assert(not old.Selected.shown and not view.selectedButtons.A and not old.guid, "Empty cards lose stale bindings")
+end
+
 -- Exercise the actual context menu through opening, clicking and confirming.
 local currentAccount, failLookup
 local blocks, popups = {}, 0
@@ -170,7 +235,7 @@ env.Enum = { BattleNetFriendLevel = { Title = 1 } }
 local currentInvite = { inviteID = 42, friendLevel = 2 }
 env.C_BattleNet.GetFriendInviteInfo = function() return currentInvite end
 env.FriendsUI = {}
-execute(between(read("Modules/FriendsUI.lua"), "function FriendsUI:OpenRequestDeclineMenu(", "local function InitializeScaledRequestMenuElement("), "request decline menu")
+execute(between(read("Modules/FriendsUI.lua"), "function FriendsUI:RemoveMockInvite(", "function FriendsUI:InitializeRequestCard("), "request decline menus")
 local requestItems
 BFL.OpenSimpleContextMenu = function(_, _, items) requestItems = items end
 local requestButton = { inviteID = 42, inviteIndex = 1, friendLevel = 2 }
@@ -199,8 +264,6 @@ env.FriendsUI:OpenRequestDeclineMenu(requestButton)
 V:AssertEqual(#requestItems, 2, "Disappeared requests cannot expose a block action")
 
 -- The modern native-style dropdown also keeps the row's original sender ID.
-env.GetInviteInfo = function() return currentInvite end
-execute(between(read("Modules/FriendsUI.lua"), "local function InitializeScaledRequestMenuElement(", "function FriendsUI:InitializeRequestCard("), "native-style request dropdown")
 local generateMenu
 local dropdown = { inviteID = 42, inviteIndex = 1, friendLevel = 2 }
 function dropdown:SetupMenu(generator) generateMenu = generator end
@@ -233,4 +296,105 @@ local confirmedInviteID
 env.StaticPopup_Show = function(_, _, _, inviteID) confirmedInviteID = inviteID end
 root.buttons[3].callback()
 V:AssertEqual(confirmedInviteID, 42, "Native-style dropdown confirms only the intended sender")
+
+-- A request can move before the dropdown opens, or while its callbacks are still visible.
+do
+	local original = { inviteID = 42, friendLevel = 2, accountName = "Ada" }
+	local other = { inviteID = 73, friendLevel = 2, accountName = "Bob" }
+	local roster = { original, other }
+	env.BNGetNumFriendInvites = function() return #roster end
+	env.C_BattleNet.GetFriendInviteInfo = function(index) return roster[index] end
+	BFL.MockFriendInvites = { enabled = false }
+	local declined, report
+	env.BNDeclineFriendInvite = function(id) declined = id end
+	env.FriendsUI.ScheduleRequestsRefresh = function() end
+	env.Enum.ReportType = { Friend = "Friend" }
+	env.PlayerLocation = { CreateFromBattleNetID = function(_, id) return id end }
+	env.ReportInfo = { CreateReportInfoFromType = function(_, kind) return kind end }
+	env.ReportFrame = { InitiateReport = function(_, kind, name, location)
+		V:AssertEqual(kind, "Friend", "Friend requests use the native friend report dialog")
+		report = { name = name, id = location }
+	end }
+	local action = {}
+	local label = { SetText = function() end, ClearAllPoints = function() end, SetPoint = function() end, Show = function() end }
+	local row = { Name = label, Info = label, DeclineButton = action, GetHeight = function() return 30 end,
+		Show = function(self) self.shown = true end, Hide = function(self) self.shown = false end }
+	function action:GetParent() return row end
+	function action:SetScript(_, callback) self.callback = callback end
+	env.L, env.EnsureFontSet, env.FriendsList = {}, function() end, {}
+	BFL.GetSafeAccountName = function(_, name) return name end
+	execute(between(read("Modules/FriendsList.lua"), "function FriendsList:UpdateInviteButton(", "-- Flash invite header"), "legacy request row")
+	env.FriendsList:UpdateInviteButton(row, { inviteIndex = 1 })
+	V:AssertEqual(row.inviteID, 42, "Legacy row displays Ada")
+	local nativeMenu = requestMenu()
+	env.FriendsUI:OpenRequestDeclineMenu(requestButton)
+	local fallback = requestItems
+	roster = { other, original }
+	action:callback()
+	local legacy = requestItems
+	local function exercise(menu, isNative)
+		local decline = menu[1].callback or menu[1].func
+		local openReport = menu[2].callback or menu[2].func
+		declined, report, confirmedInviteID = nil, nil, nil
+		local before = #blocks
+		decline()
+		V:AssertEqual(declined, 42, "Decline follows the visible sender when another request takes the old slot")
+		openReport()
+		V:Assert(report and report.id == 42 and report.name == "Ada", "Report uses the same sender and fresh metadata")
+		local block = menu[3].callback or menu[3].func
+		block()
+		if isNative then
+			V:AssertEqual(confirmedInviteID, 42, "The native block confirmation uses the verified sender")
+		else
+			V:Assert(#blocks == before + 1 and blocks[#blocks].id == 42, "Block follows only the verified request")
+		end
+	end
+	exercise(legacy)
+	exercise(nativeMenu.buttons, true)
+	exercise(fallback)
+	local function noActions()
+		local before = #blocks
+		declined, report, confirmedInviteID = nil, nil, nil
+		for _, menu in ipairs({ legacy, nativeMenu.buttons, fallback }) do
+			for _, item in ipairs(menu) do (item.callback or item.func)() end
+		end
+		V:Assert(not declined and not report and not confirmedInviteID and #blocks == before,
+			"Removed, restricted and rebound requests never act on another player")
+	end
+	roster = { other }
+	noActions()
+	roster = { other, original }
+	row.inviteID, dropdown.inviteID, requestButton.inviteID = 73, 73, 73
+	noActions()
+	row.inviteID, dropdown.inviteID, requestButton.inviteID = 42, 42, 42
+	local indexed
+	roster = { setmetatable({}, { __index = function() indexed = true; error("restricted request indexed") end }), { inviteID = secretResult } }
+	env.issecrettable = function(value) return rawequal(value, roster[1]) end
+	noActions()
+	V:Assert(not indexed, "A restricted request is never indexed")
+	env.issecrettable = nil
+	roster = { other, original }
+	original.accountName = secretResult
+	nativeMenu.buttons[2].callback()
+	nativeMenu.buttons[3].callback()
+	V:Assert(not report and not confirmedInviteID, "A restricted sender name cannot enter a native dialog")
+	original.accountName = "Ada"
+	BFL.MockFriendInvites.enabled, BFL.MockFriendInvites.invites = true, {}
+	noActions()
+	local preview = requestMenu()
+	BFL.MockFriendInvites.enabled = false
+	preview.buttons[1].callback()
+	V:Assert(not declined, "Closing preview cannot turn a mock decline into a live one")
+	roster = {}
+	env.FriendsList:UpdateInviteButton(row, { inviteIndex = 1 })
+	V:Assert(not row.shown and not row.inviteID, "A missing request clears the recycled legacy row")
+	roster = { other, original }
+	env.C_BattleNet.GetFriendInviteInfo = nil
+	env.BNGetFriendInviteInfo = function(index)
+		local invite = roster[index]
+		if invite then return invite.inviteID, invite.accountName end
+	end
+	env.Enum.BattleNetFriendLevel = nil
+	exercise(nativeMenu.buttons, true)
+end
 io.write("[OK] Social compatibility smoke: " .. assertions .. " assertions, including actual picker, QuickJoin and context-menu paths\n")

@@ -3415,11 +3415,11 @@ function FriendsList:GetGameAccountInviteRestriction(gameAccountInfo, playerFact
 		if gameAccountInfo.wowProjectID == WOW_PROJECT_MAINLINE then return INVITE_RESTRICTION_WOW_PROJECT_MAINLINE end
 		return INVITE_RESTRICTION_WOW_PROJECT_ID
 	end
-	if not BFL.HasBNetInviteRealmInfo(gameAccountInfo) or (BFL.IsForever and
-		(gameAccountInfo.isOnline ~= true
+	if not BFL.HasBNetInviteRealmInfo(gameAccountInfo)
+		or gameAccountInfo.isOnline ~= true
 		or type(gameAccountInfo.gameAccountID) ~= "number" or gameAccountInfo.gameAccountID <= 0
 		or gameAccountInfo.gameAccountID >= math.huge or gameAccountInfo.gameAccountID % 1 ~= 0
-		or type(gameAccountInfo.playerGuid) ~= "string" or gameAccountInfo.playerGuid == "")) then
+		or (BFL.IsForever and (type(gameAccountInfo.playerGuid) ~= "string" or gameAccountInfo.playerGuid == "")) then
 		return INVITE_RESTRICTION_INFO
 	end
 	if playerRealmID == nil then
@@ -3456,6 +3456,7 @@ function FriendsList:GetGameAccountInviteRestriction(gameAccountInfo, playerFact
 		local reason = BFL.GetForeverRulesetInviteRestriction(gameAccountInfo)
 		if reason then return BFL.INVITE_RESTRICTION_RULESET, reason end
 	end
+	if WOW_PROJECT_ID and not gameAccountInfo.wowProjectID then return INVITE_RESTRICTION_INFO end
 	return INVITE_RESTRICTION_NONE
 end
 
@@ -3589,18 +3590,20 @@ function FriendsList:GetLiveMenuInviteAccount(entry)
 	return account
 end
 
-function FriendsList:IsOnlyOnlineMenuInviteAccount(bnetAccountID, gameAccountID)
-	if not (BNGetFriendIndex and C_BattleNet and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo)
-		or BFL:IsSecret(bnetAccountID) or type(bnetAccountID) ~= "number" or bnetAccountID <= 0 or bnetAccountID % 1 ~= 0
-	then return false end
-	local index = BNGetFriendIndex(bnetAccountID)
-	if BFL:IsSecret(index) or type(index) ~= "number" or index < 1 then return false end
+function FriendsList:IsOnlyOnlineMenuInviteAccount(identity, gameAccountID)
+	if not (C_BattleNet and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo) then
+		return false
+	end
+	-- A valid-looking native index may now belong to a different friend.
+	local _, index = BFL.FriendActions.ResolveBNetIndex(identity)
+	if not index then return false end
 	local count = C_BattleNet.GetFriendNumGameAccounts(index)
 	if BFL:IsSecret(count) or count ~= 1 then return false end
 	local account = C_BattleNet.GetFriendGameAccountInfo(index, 1)
 	if not self:IsReadableInviteRecord(account) then return false end
 	local guid = account.playerGuid
-	return self:GetReadableInviteField(account, "gameAccountID") == gameAccountID
+	local _, currentIndex = BFL.FriendActions.ResolveBNetIndex(identity)
+	return currentIndex == index and self:GetReadableInviteField(account, "gameAccountID") == gameAccountID
 		and self:GetReadableInviteField(account, "isOnline") == true
 		and self:GetReadableInviteField(account, "wowProjectID") == WOW_PROJECT_ID
 		and BFL.HasBNetInviteRealmInfo(account)
@@ -4755,9 +4758,9 @@ function FriendsList:UpdateSendMessageButton()
 	local button = frame.SendMessageButton
 	local friend = self:ResolveSelectedFriend()
 	local friendMenu = BFL:GetModule("NativeFriendMenu")
-	if friendMenu then friendMenu:UpdateSendMessage(self, button, friend) end
+	local linkReady = friendMenu and friendMenu:UpdateSendMessage(self, button, friend)
 
-	if friend and (friend.type == "bnet" or (friend.type == "wow"
+	if linkReady ~= false and friend and (friend.type == "bnet" or (friend.type == "wow"
 		and not BFL:IsSecret(friend.connected) and friend.connected == true))
 	then
 		button:Enable()
@@ -5149,7 +5152,11 @@ function FriendsList:HasBNetFriendInfoChanged(friendIndex)
 			return true
 		end
 
-		if numGameAccounts > 1 then
+		if numGameAccounts == 1 and not friend.canInvite and friend.bflFriendAction ~= false then
+			-- The focused login may have been readable before its indexed entry.
+			local game = BFL.GetBNetFriendGameAccountInfo and BFL.GetBNetFriendGameAccountInfo(friendIndex, 1)
+			if self:GetGameAccountInviteRestriction(game) == INVITE_RESTRICTION_NONE then return true end
+		elseif numGameAccounts > 1 then
 			local visibleGameAccountCount = 0
 			for gameAccountIndex = 1, numGameAccounts do
 				local gameAccountInfo = BFL.GetBNetFriendGameAccountInfo
@@ -5955,6 +5962,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 			wipe(nextFriendTagMasks)
 		end
 		local friendTagSnapshotComplete = not bnetRosterIncomplete
+		local needsInviteRefresh = false
 		local FriendTags = friendTagsEnabled and BFL:GetModule("FriendTags") or nil
 		local KnownCharacters = BFL:GetModule("KnownCharacters")
 
@@ -5970,7 +5978,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 				-- accountName is a kString (|Kq..|k). Store nil if empty or "???" so display fallback triggers.
 				-- On 12.0.0+, accountName could theoretically be a secret value. Guard comparisons.
 				friend.accountName = GetSafeBNetAccountName(accountInfo)
-				friend.battleTag = accountInfo.battleTag
+				friend.battleTag = self:GetReadableInviteField(accountInfo, "battleTag")
 
 				-- PHASE 9.6: Cache UID (Hot Path)
 				-- CRITICAL: Check for non-empty string, not just truthy value
@@ -5986,6 +5994,9 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 				friend.connected = accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline or false
 				friend.rawNote = accountInfo.note
 				friend.bflFriendAction = BFL.FriendActions.Capture({ type = "bnet", accountInfo = accountInfo }) or false
+				if friend.connected and not friend.bflFriendAction and not BFL.IsTitleFriend(accountInfo) then
+					needsInviteRefresh = true
+				end
 				friend.note = BFL.FriendNotes.GetBNetDisplayNote(accountInfo)
 				friend.customMessage = accountInfo.customMessage
 				friend.customMessageTime = accountInfo.customMessageTime
@@ -6094,7 +6105,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 					local gameAccounts = numGameAccounts > 1 and {} or nil
 					local observeIndexed = gameAccounts and KnownCharacters and KnownCharacters:BeginIndexedObservation(accountInfo, i)
 					local invitableAccounts = {}
-					local restriction
+					local restriction, missingAccount, hasCharacter
 					local playerFactionGroup = UnitFactionGroup("player")
 					local playerRealmID = (GetNativeRealmID and GetNativeRealmID()) or (GetRealmID and GetRealmID())
 					for k = 1, numGameAccounts do
@@ -6105,12 +6116,19 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 								gameAccounts[#gameAccounts + 1] = gameAccountInfo
 							end
 							local accountRestriction = self:GetGameAccountInviteRestriction(gameAccountInfo, playerFactionGroup, playerRealmID)
+							if friend.bflFriendAction == false and accountRestriction == INVITE_RESTRICTION_NONE then
+								accountRestriction = INVITE_RESTRICTION_INFO
+							end
 							gameAccountInfo.bflRestriction = accountRestriction
 							gameAccountInfo.bflIsInvitable = accountRestriction == INVITE_RESTRICTION_NONE
 							if accountRestriction == INVITE_RESTRICTION_NONE then
 								invitableAccounts[#invitableAccounts + 1] = gameAccountInfo
+								local guid = gameAccountInfo.playerGuid
+								if type(guid) == "string" and guid ~= "" then hasCharacter = true end
 							end
 							if not restriction or accountRestriction > restriction then restriction = accountRestriction end
+						else
+							missingAccount = true
 						end
 					end
 					if observeIndexed then observedIndexedAccounts = observeIndexed(gameAccounts) end
@@ -6119,6 +6137,14 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 					friend.numInvitableAccounts = #invitableAccounts
 					if gameAccounts then friend.numGameAccounts = #gameAccounts end
 					if #invitableAccounts > 0 then restriction = INVITE_RESTRICTION_NONE end
+					-- Retail can send one unambiguous account-only invite. Never
+					-- enable the button when the click would have to guess.
+					if missingAccount then needsInviteRefresh = true end
+					if BFL.IsRetail and not BFL.IsForever and not hasCharacter and friend.numInvitableAccounts > 0
+						and (missingAccount or friend.numInvitableAccounts > 1) then
+						restriction = INVITE_RESTRICTION_INFO
+						needsInviteRefresh = true
+					end
 					friend.inviteRestriction = restriction or INVITE_RESTRICTION_NO_GAME_ACCOUNTS
 					friend.canInvite = friend.inviteRestriction == INVITE_RESTRICTION_NONE
 					if friend.canInvite then
@@ -6239,6 +6265,15 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate) -- Vis
 			self.nextBNetFriendTagMasksByAccount = previousFriendTagMasks or {}
 		end
 		self.bnetFriendTagSnapshotComplete = friendTagSnapshotComplete
+		-- Refresh the roster, never a captured click. One late BattleTag must
+		-- neither block other friends nor keep the list refreshing indefinitely.
+		if not needsInviteRefresh and not bnetRosterIncomplete then
+			self.bnetIdentityRetries = nil
+		elseif needsInviteRefresh and (self.bnetIdentityRetries or 0) < 3
+			and BetterFriendsFrame and BetterFriendsFrame:IsShown() then
+			self.bnetIdentityRetries = (self.bnetIdentityRetries or 0) + 1
+			self:ScheduleRefresh("bnet-identity", 0.2)
+		end
 	end
 
 	-- Classic fallback: If BNet APIs don't exist, mark data as ready immediately
@@ -7164,6 +7199,7 @@ function FriendsList:SetSearchText(text, skipRefresh)
 		return
 	end
 	self.searchText = newText
+	if self.friendSelection then self:ClearSelection() end
 	if not skipRefresh then
 		if BFL.ScheduleFriendsListRefresh then
 			BFL:ScheduleFriendsListRefresh("search", 0.05)
@@ -7196,6 +7232,7 @@ function FriendsList:SetFilterMode(mode)
 		return
 	end
 	self.filterMode = newMode
+	if self.friendSelection then self:ClearSelection() end
 
 	-- Save to database
 	local DB = BFL:GetModule("DB")
@@ -7475,6 +7512,7 @@ function FriendsList:OptimizedGroupToggle(groupId, expanding, groupFriends) -- O
 		newProvider:Insert(newItems[i])
 	end
 	self.scrollBox:SetDataProvider(newProvider, true) -- retainScrollPosition
+	if self.friendSelection then self:ReconcileFriendSelection(newItems) end
 
 	-- OptimizedGroupToggle bypasses BuildDisplayList and installs a provider made
 	-- from the previous provider plus transient entries. It therefore cannot
@@ -7671,9 +7709,13 @@ function FriendsList:DeleteGroup(groupId)
 	return success, err
 end
 
-function FriendsList:IsRegionalInviteTargetInGroup(characterName)
+function FriendsList:IsInviteTargetInGroup(characterName, realmName, guid)
 	if (BFL.IsSecret and BFL:IsSecret(characterName)) or type(characterName) ~= "string" then return false end
-	local target = BFL.NormalizePlayerIdentityName(characterName)
+	if type(guid) == "string" and guid ~= "" and BFL.IsGUIDInGroup then
+		local grouped = BFL.IsGUIDInGroup(guid, LE_PARTY_CATEGORY_HOME)
+		if BFL:IsSecret(grouped) or grouped then return true end
+	end
+	local target = BFL.NormalizePlayerIdentityName(characterName, not BFL.IsForever and realmName or nil)
 	if not target then return false end
 	target = target:lower()
 	local function Matches(unit)
@@ -7699,169 +7741,203 @@ function FriendsList:IsRegionalInviteTargetInGroup(characterName)
 	return false
 end
 
-function FriendsList:GetForeverGroupInviteTarget(friend)
-	if not self:IsReadableInviteRecord(friend) or not self:IsReadableInviteRecord(friend.invitableAccounts) then return nil end
+-- Count and dispatch must choose the same eligible character. Prefer the
+-- focused login, then consider other compatible logins on the same account.
+function FriendsList:GetGroupInviteTarget(friend)
+	if not friend.connected then return end
+	local identity = BFL.FriendActions.Capture(friend)
+	if not identity then return end
+	if identity.kind == "wow" then
+		if not self:IsInviteTargetInGroup(identity.name, nil, identity.guid) then return identity end
+		return
+	end
+	if not friend.canInvite or not self:IsReadableInviteRecord(friend.invitableAccounts) then return end
 	local primaryID = self:GetReadableInviteField(friend.gameAccountInfo, "gameAccountID")
-	-- Keep the focused character when eligible, then use another known eligible
-	-- account instead of silently dispatching an incompatible primary login.
 	for pass = 1, 2 do
 		for _, account in ipairs(friend.invitableAccounts) do
-			if self:IsReadableInviteRecord(account) then
-				local id = self:GetReadableInviteField(account, "gameAccountID")
-				if (pass == 1 and id == primaryID) or (pass == 2 and id ~= primaryID) then
-					if self:GetGameAccountInviteRestriction(account) == INVITE_RESTRICTION_NONE then
-						local name = self:GetReadableInviteField(account, "characterName")
-						if type(id) == "number" and id > 0 and type(name) == "string" and name ~= ""
-							and not self:IsRegionalInviteTargetInGroup(name) then return account, name end
-					end
+			local id = self:GetReadableInviteField(account, "gameAccountID")
+			if id and (id == primaryID) == (pass == 1)
+				and self:GetGameAccountInviteRestriction(account) == INVITE_RESTRICTION_NONE then
+				local name = self:GetReadableInviteField(account, "characterName")
+				local realm = self:GetReadableInviteField(account, "realmName")
+				local guid = self:GetReadableInviteField(account, "playerGuid")
+				if type(name) == "string" and name ~= "" and not self:IsInviteTargetInGroup(name, realm, guid) then
+					return identity, id, guid
 				end
 			end
 		end
 	end
-	return nil
 end
 
--- Fix #33: Helper to count invitable friends in a group (same WoW version, not in party)
-function FriendsList:GetInvitableCount(groupId)
-	local DB = GetDB()
-	if not DB then
-		return 0
+do
+	-- A selection can only invite to the current group. It cannot convert the
+	-- party or turn a direct invite into a request to join another player's group.
+	local function SelectionInviteSlots()
+		if not GetNumGroupMembers or not IsInRaid or (InCombatLockdown and InCombatLockdown()) then return 0 end
+		local members = GetNumGroupMembers(LE_PARTY_CATEGORY_HOME)
+		local raid = IsInRaid(LE_PARTY_CATEGORY_HOME)
+		if BFL:IsSecret(members) or BFL:IsSecret(raid) or type(members) ~= "number"
+			or members < 0 or members % 1 ~= 0 or type(raid) ~= "boolean" then return 0 end
+		if C_PartyInfo and C_PartyInfo.IsPartyFull then
+			local full = C_PartyInfo.IsPartyFull(LE_PARTY_CATEGORY_HOME)
+			if BFL:IsSecret(full) or full ~= false then return 0 end
+		end
+		local canInvite = C_PartyInfo and C_PartyInfo.CanInvite or CanGroupInvite
+		if canInvite then
+			local allowed = canInvite()
+			if BFL:IsSecret(allowed) or allowed ~= true then return 0 end
+		elseif members > 0 then
+			local leader = UnitIsGroupLeader and UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME)
+			local assistant = UnitIsGroupAssistant and UnitIsGroupAssistant("player", LE_PARTY_CATEGORY_HOME)
+			if (BFL:IsSecret(leader) or not leader) and (BFL:IsSecret(assistant) or not assistant) then return 0 end
+		end
+		return math.max(0, (raid and 40 or 5) - math.max(1, members))
 	end
 
-	-- Helper to check if already in party/raid
-	local function IsAlreadyInGroup(characterName)
-		if BFL.IsForever then return self:IsRegionalInviteTargetInGroup(characterName) end
-		if not characterName then
-			return false
-		end
-		local numMembers = GetNumGroupMembers()
-		if numMembers == 0 then
-			return false
-		end
-		for i = 1, numMembers do
-			local unit = IsInRaid() and ("raid" .. i) or ("party" .. i)
-			local name = UnitName(unit)
-			if name and (name == characterName or characterName:find(name)) then
-				return true
+	local function CanSendSelectionInvite(list, name, realm, guid)
+		if list:IsInviteTargetInGroup(name, realm, guid) then return false end
+		if not GetDisplayedInviteType then return true end
+		local ok, action = pcall(GetDisplayedInviteType, guid)
+		return ok and not BFL:IsSecret(action) and (action == "INVITE" or action == "INVITE_CROSS_FACTION")
+	end
+
+	local function SelectionGameName(list, game)
+		local name = list:GetReadableInviteField(game, "characterName")
+		local realm = not BFL.IsForever and list:GetReadableInviteField(game, "realmName") or nil
+		if type(name) ~= "string" or name == "" then return end
+		if not BFL.IsForever and (not realm or realm == "") and not name:find("-", 1, true) then return end
+		return BFL.NormalizePlayerIdentityName(name, realm)
+	end
+
+	local function GetSelectionInvite(list, friend, preview)
+		if list:GetReadableInviteField(friend, "connected") ~= true then return end
+		local identity = BFL.FriendActions.Capture(friend)
+		if not identity then return end
+		if identity.kind == "wow" then
+			local current = BFL.FriendActions.Resolve(identity)
+			if list:GetReadableInviteField(current, "connected") ~= true or BFL:IsSecret(current.guid) then return end
+			if BFL.IsForever and (BFL.GetForeverRulesetInviteRestriction(friend) or BFL.GetForeverRulesetInviteRestriction(current)) then return end
+			local name = BFL:NormalizeWoWFriendName(identity.name)
+			local guid = list:GetReadableInviteField(current, "guid")
+			if name and CanSendSelectionInvite(list, name, nil, guid) then
+				return { identity = identity, name = name:lower(), guid = guid }
 			end
+			return
 		end
-		return false
-	end
 
-	local count = 0
-
-	for _, friend in ipairs(self:GetFriendsForGroup(groupId)) do
-		if friend.connected then
-			-- Validate: Must be WoW, same version, not already in party
-			local isValid = false
-			local characterName = nil
-
-			if friend.type == "bnet" then
-				if BFL.IsForever then
-					local account
-					account, characterName = self:GetForeverGroupInviteTarget(friend)
-					isValid = account ~= nil
-				elseif
-					friend.gameAccountInfo
-					and friend.gameAccountInfo.clientProgram == BNET_CLIENT_WOW
-					and friend.gameAccountInfo.gameAccountID
-				then
-					local friendProjectID = friend.gameAccountInfo.wowProjectID
-					if friendProjectID and WOW_PROJECT_ID and friendProjectID == WOW_PROJECT_ID then
-						isValid = true
-						characterName = friend.gameAccountInfo.characterName
-					end
+		local visible = list:GetReadableInviteField(friend, "invitableAccounts")
+		if list:GetReadableInviteField(friend, "canInvite") ~= true or not list:IsReadableInviteRecord(visible) then return end
+		local account, index = BFL.FriendActions.ResolveBNetIndex(identity, not preview)
+		if not index then return end
+		local indexed = C_BattleNet and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo
+		local count = 1
+		if indexed then count = C_BattleNet.GetFriendNumGameAccounts(index) end
+		if BFL:IsSecret(count) or type(count) ~= "number" or count < 1 or count % 1 ~= 0 then return end
+		local target
+		for i = 1, count do
+			local game
+			if indexed then game = indexed(index, i) else game = account.gameAccountInfo end
+			if not list:IsReadableInviteRecord(game) then return end
+			if list:GetGameAccountInviteRestriction(game) == INVITE_RESTRICTION_NONE then
+				local name = SelectionGameName(list, game)
+				if not name then return end
+				local guid = game.playerGuid
+				if CanSendSelectionInvite(list, name, nil, guid) then
+					-- There is no character picker in the selection menu.
+					if target then return end
+					target = { identity = identity, gameID = game.gameAccountID, guid = guid, name = name:lower(), game = game }
 				end
-			elseif friend.type == "wow" then
-				isValid = true
-				characterName = friend.name
 			end
-
-			if isValid and not IsAlreadyInGroup(characterName) then
-				count = count + 1
+		end
+		if not target then return end
+		if identity.title or identity.groupKey then
+			local primary = list:GetReadableInviteField(account, "gameAccountInfo")
+			if list:GetReadableInviteField(primary, "gameAccountID") ~= target.gameID
+				or list:GetReadableInviteField(primary, "playerGuid") ~= target.guid then return end
+		end
+		local _, verifiedIndex = BFL.FriendActions.ResolveBNetIndex(identity, false)
+		if index ~= verifiedIndex then return end
+		if BFL.IsForever then
+			local allowed, _, fresh = BFL.ValidateForeverInviteTarget(target.game)
+			local name = allowed and SelectionGameName(list, fresh)
+			if not name or name:lower() ~= target.name then return end
+		end
+		-- A newly logged-in character must not inherit the original selection.
+		for _, game in ipairs(visible) do
+			if list:GetReadableInviteField(game, "gameAccountID") == target.gameID then
+				local previous = SelectionGameName(list, game)
+				if previous and previous:lower() == target.name and list:GetReadableInviteField(game, "playerGuid") == target.guid then
+					return target
+				end
 			end
 		end
 	end
 
+	function FriendsList:InviteSelectedFriends(selected, preview, plan)
+		local slots = SelectionInviteSlots()
+		if slots == 0 or not self:IsReadableInviteRecord(selected) then return 0, {} end
+		if preview then
+			local invitations, accounts, names, guids = {}, {}, {}, {}
+			for _, friend in ipairs(selected) do
+				local uid = self:GetReadableInviteField(friend, "uid")
+				local target = type(uid) == "string" and uid ~= "" and GetSelectionInvite(self, friend, true)
+				if target and not accounts[target.identity.id] and not names[target.name] and not guids[target.guid] then
+					if target.identity.id then accounts[target.identity.id] = true end
+					if target.guid and target.guid ~= "" then guids[target.guid] = true end
+					names[target.name] = true
+					-- The roster and game records can be recycled while the menu stays open.
+					target.uid, target.game = uid, nil
+					invitations[#invitations + 1] = target
+					if #invitations == slots then break end
+				end
+			end
+			return #invitations, invitations
+		end
+
+		if not self:IsReadableInviteRecord(plan) then return 0 end
+		local selectedByUID = {}
+		for _, friend in ipairs(selected) do
+			local uid = self:GetReadableInviteField(friend, "uid")
+			if type(uid) == "string" then selectedByUID[uid] = friend end
+		end
+		-- Recheck each original target immediately before dispatch. Never fill
+		-- a vacant slot with another character or a newly available friend.
+		local sent = 0
+		for _, target in ipairs(plan) do
+			if sent >= slots or SelectionInviteSlots() == 0 then break end
+			local friend = selectedByUID[target.uid]
+			local current = self:GetReadableInviteField(friend, "uid") == target.uid and GetSelectionInvite(self, friend, false)
+			if current and BFL.FriendActions.Same(current.identity, target.identity)
+				and current.gameID == target.gameID and current.guid == target.guid and current.name == target.name then
+				local dispatched
+				if target.gameID then
+					dispatched = BFL.BNInviteFriend(target.gameID)
+				else
+					dispatched = BFL.InviteUnit(target.identity.name)
+				end
+				if dispatched then sent = sent + 1 end
+			end
+		end
+		return sent
+	end
+end
+
+function FriendsList:GetInvitableCount(groupId)
+	if not GetDB() then return 0 end
+	local count = 0
+	for _, friend in ipairs(self:GetFriendsForGroup(groupId)) do
+		if self:GetGroupInviteTarget(friend) then count = count + 1 end
+	end
 	return count
 end
 
--- Invite all online friends in a group to party
 function FriendsList:InviteGroupToParty(groupId)
-	local DB = GetDB()
-	if not DB then
-		return
-	end
-
-	-- Fix #33: Helper to check if a character name is already in our party/raid
-	local function IsAlreadyInGroup(characterName)
-		if BFL.IsForever then return self:IsRegionalInviteTargetInGroup(characterName) end
-		if not characterName then
-			return false
-		end
-		local numMembers = GetNumGroupMembers()
-		if numMembers == 0 then
-			return false
-		end
-
-		for i = 1, numMembers do
-			local unit = IsInRaid() and ("raid" .. i) or ("party" .. i)
-			local name = UnitName(unit)
-			if name and (name == characterName or characterName:find(name)) then
-				return true
-			end
-		end
-		return false
-	end
-
+	if not GetDB() then return end
 	local inviteCandidates = {}
-
-	-- 1. Collect all candidates
 	for _, friend in ipairs(self:GetFriendsForGroup(groupId)) do
-		if friend.connected then
-			-- Validate invitable status (BNet WoW or WoW friend)
-			local isValid = false
-			local characterName = nil
-			local selectedAccount
-
-			if friend.type == "bnet" then
-				if BFL.IsForever then
-					selectedAccount, characterName = self:GetForeverGroupInviteTarget(friend)
-					isValid = selectedAccount ~= nil
-				elseif
-					friend.gameAccountInfo
-					and friend.gameAccountInfo.clientProgram == BNET_CLIENT_WOW
-					and friend.gameAccountInfo.gameAccountID
-				then
-					-- Fix #33: Also check WoW project ID (Retail vs Classic)
-					local friendProjectID = friend.gameAccountInfo.wowProjectID
-					if friendProjectID and WOW_PROJECT_ID and friendProjectID == WOW_PROJECT_ID then
-						isValid = true
-						characterName = friend.gameAccountInfo.characterName
-					end
-				end
-			elseif friend.type == "wow" then
-				-- WoW friends are always on same project
-				isValid = true
-				characterName = friend.name
-			end
-
-			-- Fix #33: Skip friends already in our party/raid
-			if isValid and IsAlreadyInGroup(characterName) then
-				isValid = false
-			end
-
-			if isValid then
-				local identity = BFL.FriendActions.Capture(friend)
-				if identity then
-					local game = selectedAccount or friend.gameAccountInfo
-					inviteCandidates[#inviteCandidates + 1] = {
-						identity = identity,
-						gameID = self:GetReadableInviteField(game, "gameAccountID"),
-						guid = self:GetReadableInviteField(game, "playerGuid"),
-					}
-				end
-			end
+		local identity, gameID, guid = self:GetGroupInviteTarget(friend)
+		if identity then
+			inviteCandidates[#inviteCandidates + 1] = { identity = identity, gameID = gameID, guid = guid }
 		end
 	end
 
@@ -7913,7 +7989,7 @@ function FriendsList:InviteGroupToParty(groupId)
 				local allowed, _, fresh = BFL.ValidateForeverInviteTarget(current)
 				current = allowed and fresh or nil
 			end
-			if current and (not BFL.IsForever or self:GetGameAccountInviteRestriction(current) == INVITE_RESTRICTION_NONE) then
+			if current and self:GetGameAccountInviteRestriction(current) == INVITE_RESTRICTION_NONE then
 				BFL.BNInviteFriend(current.gameAccountID)
 				inviteCount = inviteCount + 1
 			end
@@ -8021,6 +8097,7 @@ function FriendsList:RenderDisplay(ignoreVisibility, reopening, snapshotUnchange
 
 	-- Build Display List (Returns simple table now)
 	local newDisplayList, cacheHit = BuildDisplayList(self)
+	if self.friendSelection then self:ReconcileFriendSelection(newDisplayList) end
 
 	-- Classic: Use FauxScrollFrame rendering
 	if not BFL.HasModernScrollBox then
@@ -9825,6 +9902,7 @@ function FriendsList:SetButtonSelectionVisual(button, selected)
 end
 
 function FriendsList:ClearSelection()
+	if self.friendSelection then return self:ResetFriendSelection() end
 	local selectedButton = self.selectedButton
 
 	-- Clear the model first so a pooled row cannot immediately restore a stale
@@ -9883,9 +9961,10 @@ function FriendsList:UpdateFriendButton(button, elementData)
 		self:BindFriendRowActions(button, friend, friendUID)
 	end
 	local isSelected = self.selectedFriend == friend
+		or (self.IsFriendSelected and self:IsFriendSelected(friendUID))
 		or (self.selectedFriendUID ~= nil and friendUID ~= nil and self.selectedFriendUID == friendUID)
 	self:SetButtonSelectionVisual(button, isSelected)
-	if isSelected then
+	if isSelected and self.selectedFriendUID then
 		self.selectedButton = button
 	end
 
@@ -10776,6 +10855,8 @@ function FriendsList:UpdateInviteButton(button, data)
 	end
 
 	if not inviteID then
+		button.inviteID, button.inviteIndex = nil, nil
+		button:Hide()
 		return
 	end
 
@@ -10859,26 +10940,8 @@ function FriendsList:UpdateInviteButton(button, data)
 				return
 			end
 
-			local inviteID, accountName
-
-			-- Get invite info from mock or real API
-			if BFL.MockFriendInvites.enabled then
-				local mockInvite = BFL.MockFriendInvites.invites[parent.inviteIndex]
-				if mockInvite then
-					inviteID = mockInvite.inviteID
-					accountName = mockInvite.accountName
-				end
-			else
-				local inviteInfo = BFL.GetBNetFriendInviteInfo and BFL.GetBNetFriendInviteInfo(parent.inviteIndex)
-				if inviteInfo then
-					inviteID = inviteInfo.inviteID
-					accountName = inviteInfo.accountName
-				end
-			end
-
-			if not inviteID then
-				return
-			end
+			local inviteID, inviteIndex = parent.inviteID, parent.inviteIndex
+			local isMock = BFL.MockFriendInvites.enabled
 
 			if not BFL.OpenSimpleContextMenu then
 				return
@@ -10888,7 +10951,8 @@ function FriendsList:UpdateInviteButton(button, data)
 				{
 					text = BFL.L.DECLINE or DECLINE or "Decline",
 					func = function()
-						if BFL.MockFriendInvites.enabled then
+						if parent.inviteID ~= inviteID or isMock ~= BFL.MockFriendInvites.enabled then return end
+						if isMock then
 							-- Mock: Remove from list and refresh
 							for i, invite in ipairs(BFL.MockFriendInvites.invites) do
 								if invite.inviteID == inviteID then
@@ -10904,32 +10968,28 @@ function FriendsList:UpdateInviteButton(button, data)
 								end
 							end
 							BFL:ForceRefreshFriendsList()
-						else
-							-- Real API call
+						elseif BFL.Compat.ResolveBNetFriendInvite(inviteIndex, inviteID) then
 							BNDeclineFriendInvite(inviteID)
 						end
 					end,
 				},
 			}
 
-			if not BFL.MockFriendInvites.enabled then
+			if not isMock then
 				items[#items + 1] = {
 					text = REPORT_PLAYER or "Report Player",
 					func = function()
-						if C_ReportSystem and C_ReportSystem.OpenReportPlayerDialog then
-							C_ReportSystem.OpenReportPlayerDialog(
-								C_ReportSystem.ReportType.InappropriateBattleNetName,
-								accountName
-							)
+						if parent.inviteID == inviteID then
+							BFL.Compat.ReportBNetFriendInvite(inviteIndex, inviteID)
 						end
 					end,
 				}
-				if inviteID == parent.inviteID and BFL.CanBlockBNetFriendInviteByIndex(parent.inviteIndex, inviteID) then
+				if BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) then
 					items[#items + 1] = {
 						text = BLOCK_INVITES or "Block Invites",
 						destructive = true,
 						func = function()
-							if BFL.CanBlockBNetFriendInviteByIndex(parent.inviteIndex, inviteID) and BFL.SetBNetBlocked then
+							if parent.inviteID == inviteID and BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) and BFL.SetBNetBlocked then
 								BFL.SetBNetBlocked(inviteID, true)
 							end
 						end,

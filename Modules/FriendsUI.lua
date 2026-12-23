@@ -2666,43 +2666,45 @@ function FriendsUI:RemoveMockInvite(inviteID, accepted)
 	return false
 end
 
+local function DeclineRequest(self, button, inviteID, inviteIndex, isMock)
+	if button.inviteID ~= inviteID then return end
+	if isMock then
+		if self:RemoveMockInvite(inviteID, false) then self:RefreshRequests() end
+	elseif BNDeclineFriendInvite and BFL.Compat.ResolveBNetFriendInvite(inviteIndex, inviteID) then
+		BNDeclineFriendInvite(inviteID)
+		self:ScheduleRequestsRefresh(false)
+	end
+end
+
 function FriendsUI:OpenRequestDeclineMenu(button)
 	if not (button and button.inviteID and BFL.OpenSimpleContextMenu) then
 		return
 	end
-	local inviteID = button.inviteID
-	local accountName = button.accountName
+	local inviteID, inviteIndex = button.inviteID, button.inviteIndex
+	local isMock = BFL.MockFriendInvites and BFL.MockFriendInvites.enabled
 	local items = {
 		{
 			text = BFL.L.DECLINE or DECLINE or "Decline",
 			func = function()
-				if self:RemoveMockInvite(inviteID, false) then
-					self:RefreshRequests()
-				elseif BNDeclineFriendInvite then
-					BNDeclineFriendInvite(inviteID)
-					self:ScheduleRequestsRefresh(false)
-				end
+				DeclineRequest(self, button, inviteID, inviteIndex, isMock)
 			end,
 		},
 	}
-	if not (BFL.MockFriendInvites and BFL.MockFriendInvites.enabled) then
+	if not isMock then
 		items[#items + 1] = {
 			text = REPORT_PLAYER or "Report Player",
 			func = function()
-				if C_ReportSystem and C_ReportSystem.OpenReportPlayerDialog then
-					C_ReportSystem.OpenReportPlayerDialog(
-						C_ReportSystem.ReportType.InappropriateBattleNetName,
-						accountName
-					)
+				if button.inviteID == inviteID then
+					BFL.Compat.ReportBNetFriendInvite(inviteIndex, inviteID)
 				end
 			end,
 		}
-		if BFL.CanBlockBNetFriendInviteByIndex(button.inviteIndex, inviteID) then
+		if BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) then
 			items[#items + 1] = {
 				text = BLOCK_INVITES or "Block Invites",
 				destructive = true,
 				func = function()
-					if BFL.CanBlockBNetFriendInviteByIndex(button.inviteIndex, inviteID) and BFL.SetBNetBlocked then
+					if button.inviteID == inviteID and BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) and BFL.SetBNetBlocked then
 						BFL.SetBNetBlocked(inviteID, true)
 					end
 				end,
@@ -2738,53 +2740,39 @@ function FriendsUI:SetupRequestDeclineButton(declineButton)
 			rootDescription:SetTag("MENU_FRIEND_REQUESTS_DECLINE")
 		end
 
+		local inviteID, inviteIndex = dropdown.inviteID, dropdown.inviteIndex
+		local isMock = BFL.MockFriendInvites and BFL.MockFriendInvites.enabled
 		local decline = rootDescription:CreateButton(DECLINE or BFL.L.DECLINE or "Decline", function()
 			if StaticPopup_Hide then
 				StaticPopup_Hide("CONFIRM_BLOCK_INVITES")
 			end
-			if self:RemoveMockInvite(dropdown.inviteID, false) then
-				self:RefreshRequests()
-			elseif BNDeclineFriendInvite then
-				BNDeclineFriendInvite(dropdown.inviteID)
-				self:ScheduleRequestsRefresh(false)
-			end
+			DeclineRequest(self, dropdown, inviteID, inviteIndex, isMock)
 		end)
 		InitializeScaledRequestMenuElement(decline)
 
-		if BFL.MockFriendInvites and BFL.MockFriendInvites.enabled then
+		if isMock then
 			return
 		end
 
 		local report = rootDescription:CreateButton(REPORT_PLAYER or "Report Player", function()
-			local inviteInfo = C_BattleNet
-				and C_BattleNet.GetFriendInviteInfo
-				and C_BattleNet.GetFriendInviteInfo(dropdown.inviteIndex)
-			local bnetIDAccount = inviteInfo and inviteInfo.inviteID or dropdown.inviteID
-			local accountName = inviteInfo and inviteInfo.accountName or dropdown.accountName
-			if PlayerLocation and ReportInfo and ReportFrame and Enum and Enum.ReportType then
-				local playerLocation = PlayerLocation:CreateFromBattleNetID(bnetIDAccount)
-				local reportInfo = ReportInfo:CreateReportInfoFromType(Enum.ReportType.Friend)
-				ReportFrame:InitiateReport(reportInfo, accountName, playerLocation, bnetIDAccount ~= nil)
+			if dropdown.inviteID == inviteID then
+				BFL.Compat.ReportBNetFriendInvite(inviteIndex, inviteID)
 			end
 		end)
 		InitializeScaledRequestMenuElement(report)
 
 		local modeSupportsStaticPopups = not (C_Glue and C_Glue.IsOnGlueScreen and C_Glue.IsOnGlueScreen())
-		local expectedInviteID = dropdown.inviteID
-		if modeSupportsStaticPopups
-			and BFL.CanBlockBNetFriendInviteByIndex(dropdown.inviteIndex, expectedInviteID)
-		then
+		if modeSupportsStaticPopups and BFL.CanBlockBNetFriendInviteByIndex(inviteIndex, inviteID) then
 			local createButton = BFL.CreateMenuButton or function(root, text, callback)
 				return root:CreateButton(text, callback)
 			end
 			local block = createButton(rootDescription, BLOCK_INVITES or "Block Invites", function()
-				local currentInviteInfo = GetInviteInfo(dropdown.inviteIndex)
-				if not BFL.CanBlockBNetFriendInviteByIndex(dropdown.inviteIndex, expectedInviteID) then
-					return
-				end
-				local inviteID = currentInviteInfo and currentInviteInfo.inviteID
-				local accountName = currentInviteInfo and currentInviteInfo.accountName
+				if dropdown.inviteID ~= inviteID then return end
+				local currentInviteInfo = BFL.Compat.ResolveBNetFriendInvite(inviteIndex, inviteID)
+				if not currentInviteInfo or not BFL.CanBlockBNetFriendInvite(currentInviteInfo.friendLevel) then return end
+				local accountName = currentInviteInfo.accountName
 				if StaticPopup_Show then
+					if BFL:IsSecret(accountName) or type(accountName) ~= "string" or accountName == "" then return end
 					StaticPopup_Show("CONFIRM_BLOCK_INVITES", accountName, nil, inviteID)
 				elseif BFL.SetBNetBlocked then
 					BFL.SetBNetBlocked(inviteID, true)
@@ -5951,6 +5939,7 @@ function FriendsUI:StyleFriendCard(button, settings)
 		actionButton.BFL_DarkForceFlatButton = skinInviteButton and true or nil
 		actionButton.friendData = friend
 		actionButton.friendIndex = friend and friend.index or nil
+		actionButton.bflFriendAction = button.bflFriendAction
 		actionButton:SetSize(actionSize, actionSize)
 		actionButton:ClearAllPoints()
 		actionButton:SetPoint("TOPRIGHT", button, "TOPRIGHT", -4, actionYOffset)

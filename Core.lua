@@ -925,6 +925,12 @@ function BFL:InstallLocalEscapeHandler(frame)
 	end)
 	frame:HookScript("OnKeyDown", function(owner, key)
 		if key ~= "ESCAPE" or not CanHandleLocalEscape(owner) then return end
+		if owner == BetterFriendsFrame and BFL.ConsumeFriendSelectionEscape and BFL.ConsumeFriendSelectionEscape() then
+			SetLocalEscapeKeyboardPropagation(owner, false)
+			owner.BFL_LocalEscapePropagationPending = true
+			RunNextFrame(function() RestoreLocalEscapeHandlerFrame(owner) end)
+			return
+		end
 		local managed = BFL:IsManagedFriendsPanel(owner)
 
 		-- Keyboard propagation itself cannot be changed in combat.
@@ -2605,6 +2611,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			BFL:InstallBetterFriendsFrameEscapeHandler()
 		end
 		BFL:RestoreLocalEscapeHandlersAfterCombat()
+		if BFL.pendingFriendSelectionRouting then
+			BFL:GetModule("FriendsList"):UpdateSelectionRouting()
+		end
 		if BFL.pendingBlizzardFriendsFrameHide then
 			BFL:HideBlizzardFriendsFrameForRedirect()
 		end

@@ -418,6 +418,15 @@ BFL:RegisterLocale("zhTW", function()
 	L.SORT_CHANGED = "排序已變更為：%s"
 
 	L.MENU_GROUPS = "分組"
+	L.FRIEND_SELECTION_TITLE = "已選取 %d 位好友"
+	L.FRIEND_SELECTION_TOGGLE_HINT = "點擊可為其餘好友勾選此項。點擊已打勾的選項或按住Shift鍵點擊，即可為所有選取的好友取消勾選。"
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_GROUPS = "要將選取的好友從所有自訂分組中移除嗎？\n\n受影響的好友共 %d 位"
+	L.FRIEND_SELECTION_CONFIRM_ADD_TAGS = "要為每位選取的好友加上目前顯示的所有可用標籤嗎？\n\n受影響的好友共 %d 位"
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_TAGS = "要為選取的好友移除目前顯示的所有標籤嗎？\n\n受影響的好友共 %d 位"
+	L.FRIEND_SELECTION_LINKED_TAG_HINT = "連結的角色或帳號也有此標籤。若要讓此標籤不再顯示，請一併移除該角色或帳號上的標籤。"
+	L.FRIEND_SELECTION_CUSTOM_TAG_PROMPT = "輸入要為選取的好友建立的新標籤名稱"
+	L.FRIEND_SELECTION_CLEAR = "取消選取"
+	L.FRIEND_SELECTION_COUNT = "%s（%d/%d）"
 	L.MENU_CREATE_GROUP = "建立分組"
 	L.MENU_REMOVE_ALL_GROUPS = "從所有分組移除"
 	L.MENU_REMOVE_RECENTLY_ADDED = "從最近新增中移除"
@@ -996,7 +1005,7 @@ BFL:RegisterLocale("zhTW", function()
 
 	L.GROUP = "隊伍"
 	L.ALL = "全部"
-	L.RAID_ERROR_NOT_ENOUGH_SPACE = "空間不足：已選取 %d 名玩家，但只有 %d 個空位（第 %d 隊）"
+	L.RAID_ERROR_NOT_ENOUGH_SPACE = "空位不足。需要 %d 個空位，只有 %d 個可用（第 %d 小隊）。"
 
 	-- ========================================
 	-- AUDITED MISSING STRINGS

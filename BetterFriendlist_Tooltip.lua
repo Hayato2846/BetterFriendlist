@@ -1456,9 +1456,8 @@ function BetterFriendsList_Button_OnEnter(self)
 			resolvedIndex = friendData.index
 		else
 			resolvedIndex = FriendsList
-					and FriendsList.ResolveWoWFriendIndex
-					and FriendsList:ResolveWoWFriendIndex(friendData.name)
-				or friendData.index
+				and FriendsList.ResolveWoWFriendIndex
+				and FriendsList:ResolveWoWFriendIndex(friendData.name)
 		end
 	end
 

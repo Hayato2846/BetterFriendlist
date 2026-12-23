@@ -19,7 +19,7 @@ local function ga(id, ruleset, overrides)
 end
 local function scenario(accounts, options)
 	options = options or {}
-	local snapshot = title()
+	local snapshot = options.battleTag and normal("Friend#1234") or title()
 	snapshot.isFavorite, snapshot.isFriend = true, true
 	snapshot.gameAccountInfo = accounts[1]
 	local c = setup({ snapshot }, { modern = true, classic = options.classic })
@@ -136,8 +136,8 @@ recover.list:InviteGroupToParty("favorites")
 equal(table.concat(recover.sent, ","), "1", "A fresh unknown Ruleset recovers without a false block")
 
 local names = scenario({ ga(1, "PvP") }, { grouped = true })
-check(names.list:IsRegionalInviteTargetInGroup("Ada Byron"), "Complete native surname matches the grouped member")
-check(not names.list:IsRegionalInviteTargetInGroup("Ada-Lovelace"), "Same first name cannot mask a different surname")
+check(names.list:IsInviteTargetInGroup("Ada Byron"), "Complete native surname matches the grouped member")
+check(not names.list:IsInviteTargetInGroup("Ada-Lovelace"), "Same first name cannot mask a different surname")
 equal(names.list:GetInvitableCount("favorites"), 1, "Bulk count does not collapse two different Ada identities")
 names.list:InviteGroupToParty("favorites")
 equal(table.concat(names.sent, ","), "1", "Full identity match permits the distinct character")
@@ -226,6 +226,191 @@ equal(retail.fresh, 0, "Retail gains no Forever refresh policy")
 local classic = scenario({ ga(1, "PvE", { wowProjectID = 2 }) },
 	{ forever = false, project = 2, classic = true })
 check(classic.friend.canInvite, "Classic same-realm native eligibility is unchanged")
+do
+	local target = normal("Mira#1234")
+	target.isFriend, target.gameAccountInfo.wowProjectID = true, 1
+	local c = setup({ target }, { modern = true })
+	c.BFL.IsForever, c.env.WOW_PROJECT_ID = false, 1
+	local gameInfo = target.gameAccountInfo
+	c.env.C_BattleNet.GetFriendGameAccountInfo = function() return nil end
+	c.list:UpdateFriendsList()
+	check(not c.list.bnetFriendsByIndex[1].canInvite, "No action while the only indexed account is unavailable")
+	c.env.C_BattleNet.GetFriendGameAccountInfo = function() return gameInfo end
+	check(c.list:HasBNetFriendInfoChanged(1), "Recovery of the sole indexed account matters even with an unchanged focus")
+	c.events.BN_FRIEND_INFO_CHANGED(1)
+	local timer = assert(c.list.updateTimer or c.list.scheduledRefreshTimer)
+	timer.callback()
+	check(c.list.bnetFriendsByIndex[1].canInvite, "An ordinary friend update restores the button")
+	check(not c.list:HasBNetFriendInfoChanged(1), "An unchanged resolved login can skip further redraws")
+end
+
+do
+	local function testGroup(first, second, expected, message, member)
+		local options = { forever = false, project = 1, grouped = member ~= nil }
+		local c = scenario({ first, second }, options)
+		c.env.GetNumGroupMembers = function() return member and 2 or 0 end
+		c.env.UnitNameUnmodified = function(unit)
+			if unit == "party1" and member then return member, "OtherRealm" end
+		end
+		c.env.UnitName = c.env.UnitNameUnmodified
+		equal(c.list:GetInvitableCount("favorites"), expected and 1 or 0, message .. " count")
+		c.list:InviteGroupToParty("favorites")
+		equal(c.sent[1], expected, message .. " target")
+		check(#c.sent <= 1, "Only one invitation per friend")
+	end
+	local function retailGame(id, name, realm)
+		return ga(id, "PvE", { wowProjectID = 1, characterName = name, realmName = realm })
+	end
+	testGroup(retailGame(10, "Adara", "OtherRealm"), nil, 10, "A partial name is not a match", "Ada")
+	testGroup(retailGame(10, "Ada", "AnotherRealm"), nil, 10, "A different realm is not a match", "Ada")
+	testGroup(retailGame(10, "Ada", "OtherRealm"), nil, nil, "An exact group member is skipped", "Ada")
+	local otherRegion = retailGame(11, "Alice", "Home")
+	otherRegion.isInCurrentRegion = false
+	local eligible = retailGame(22, "Bob", "Home")
+	testGroup(otherRegion, eligible, 22, "Skip an incompatible focus")
+	testGroup(otherRegion, nil, nil, "No compatible account")
+	testGroup(ga(11, "PvE", { clientProgram = "D3" }), eligible, 22, "A different focused game does not hide WoW")
+	testGroup(retailGame(11, "Alice", "Home"), eligible, 11, "Keep a compatible focus")
+end
+
+-- Multi-selection is a direct invite to the current group, never a request,
+-- suggestion, account picker or automatic conversion to a raid.
+do
+	local function count(c, rows, preview)
+		rows = rows or { c.friend }
+		local amount, plan = c.list:InviteSelectedFriends(rows, true)
+		if preview then return amount, plan end
+		return c.list:InviteSelectedFriends(rows, false, plan)
+	end
+	local function character(c, name, guid)
+		local record = { name = name, guid = guid, connected = true }
+		c.characters = c.characters or {}
+		c.characters[name] = record
+		c.env.C_FriendList.GetFriendInfo = function(who) return c.characters[who] end
+		c.env.C_PartyInfo.InviteUnit = function(who) c.sent[#c.sent + 1] = who end
+		return { type = "wow", uid = "wow_" .. name, name = name, guid = guid, connected = true }
+	end
+	local c = scenario({ ga(40, "PvP") })
+	local rows = { c.friend, c.friend, character(c, "Ada Lovelace", "Player-18-40") }
+	equal(count(c, rows, true), 1, "Duplicate rows and the same WoW character count once")
+	equal(#c.sent, 0, "Opening a selection menu sends nothing")
+	equal(count(c, rows), 1, "One Title invitation for a repeated friend")
+	equal(table.concat(c.sent, ","), "40", "Title selection uses the game account")
+	c.env.C_PartyInfo.CanInvite = function() return false end
+	equal(count(c, rows, true), 0, "No invite permission")
+	equal(count(c, rows), 0, "No dispatch after permission loss")
+	c.env.C_PartyInfo.CanInvite = function() return true end
+	c.env.C_PartyInfo.IsPartyFull = function() return true end
+	equal(count(c, rows), 0, "Party full, including pending invitations")
+	c.env.C_PartyInfo.IsPartyFull = nil
+	for _, action in ipairs({ "REQUEST_INVITE", "SUGGEST_INVITE", protectedAccount }) do
+		c.env.GetDisplayedInviteType = function() return action end
+		equal(count(c, rows), 0, "A selection never requests or suggests membership")
+	end
+	c.env.GetDisplayedInviteType = nil
+	c.env.InCombatLockdown = function() return true end
+	equal(count(c, rows), 0, "Combat blocks the batch")
+	equal(#c.sent, 1, "No unexpected actions while invitations are restricted")
+
+	local ambiguous = scenario({ ga(11, "PvP"), ga(12, "PvP", { characterName = "Ada Byron" }) }, { battleTag = true })
+	equal(count(ambiguous, nil, true), 0, "Two eligible characters need an explicit choice")
+	equal(count(ambiguous), 0, "No implicit account choice for selection")
+	equal(#ambiguous.sent, 0, "Ambiguous contact is skipped")
+	local wrongTitle = scenario({ ga(21, "PvE"), ga(22, "PvP", { characterName = "Ada Byron" }) })
+	equal(count(wrongTitle), 0, "A Title friend does not authorize another character")
+	local secondary = scenario({ ga(21, "PvE"), ga(22, "PvP") }, { battleTag = true })
+	equal(count(secondary, nil, true), 1, "The sole compatible account counts")
+	equal(count(secondary), 1, "A single eligible secondary works")
+	equal(secondary.sent[1], 22, "Only the compatible login receives an invitation")
+	secondary.current[22] = ga(22, "PvE")
+	equal(count(secondary), 0, "Ruleset changes are applied at click time")
+
+	local settings = { forever = false, project = 1, playerRealm = "Home", crossFaction = true, battleTag = true }
+	local login = ga(51, "PvE", { wowProjectID = 1, characterName = "Ada", realmName = "Home", factionName = "Horde" })
+	local cross = scenario({ login }, settings)
+	equal(count(cross, nil, true), 1, "Retail accepts permitted cross-faction targets")
+	settings.crossFaction = false
+	equal(count(cross), 0, "Changed cross-faction eligibility is rechecked")
+	settings.crossFaction = true
+	login.isOnline = false
+	equal(count(cross), 0, "An offline login is excluded")
+	login.isOnline = true
+	equal(count(cross), 1, "Usable cross-faction target recovers")
+	local legacy = scenario({ ga(52, "PvE", { wowProjectID = 2, characterName = "Ada", realmName = "Home" }) },
+		{ forever = false, project = 2, classic = true, playerRealm = "Home", battleTag = true })
+	legacy.env.CanGroupInvite = function() return false end
+	equal(count(legacy), 0, "Classic permission denial is honored")
+	legacy.env.CanGroupInvite = function() return true end
+	equal(count(legacy), 1, "A permitted Classic invitation uses the current game account")
+	equal(legacy.sent[1], 52, "Classic uses the verified game account ID")
+
+	-- A roster refresh can replace both invite targets without changing either selected contact.
+	local games = { ga(51, "PvE", { wowProjectID = 1, characterName = "Ada", realmName = "Home" }) }
+	local refreshed = scenario(games, settings)
+	local sam = character(refreshed, "Sam-Home", "Player-1-Sam")
+	sam.connected, refreshed.characters[sam.name].connected = false, false
+	local amount, plan = count(refreshed, { refreshed.friend, sam }, true)
+	equal(amount, 1, "Only the online character is offered when the menu opens")
+	games[1] = ga(77, "PvE", { wowProjectID = 1, characterName = "Other", realmName = "Home" })
+	refreshed.current[77], refreshed.accounts[1].gameAccountInfo = games[1], games[1]
+	refreshed.list:UpdateFriendsList()
+	sam.connected, refreshed.characters[sam.name].connected = true, true
+	local now = { refreshed.list.friendsList[1], sam }
+	equal(count(refreshed, now, true), 2, "A fresh menu can offer both new targets")
+	equal(refreshed.list:InviteSelectedFriends(now, false, plan), 0, "Neither replacement nor newly online friend inherits the old invitation")
+	equal(refreshed.list:InviteSelectedFriends(now, false), 0, "Dispatch requires a menu preview")
+	equal(#refreshed.sent, 0, "No unpreviewed invite reaches the API")
+
+	local changes = scenario({ ga(53, "PvE", { wowProjectID = 1, characterName = "Ada", realmName = "Home" }) }, settings)
+	local group = { changes.friend, character(changes, "Sam-Home", "Player-1-Sam") }
+	changes.env.C_BattleNet.InviteFriend = function(id)
+		changes.sent[#changes.sent + 1] = id
+		changes.characters["Sam-Home"].connected = false
+	end
+	equal(count(changes, group, true), 2, "Two currently eligible contacts")
+	equal(count(changes, group), 1, "A second contact who went offline during dispatch is skipped")
+	equal(#changes.sent, 1, "The stale character never reaches the API")
+
+	local party = scenario({ ga(30, "PvP", { wowProjectID = 1 }) }, settings)
+	local names = { "Ada-Home", "Ada-OtherRealm", "Adara-Home", "Ben-Home", "Cy-Home", "Dee-Home" }
+	local players = {}
+	for i, name in ipairs(names) do players[i] = character(party, name, "Player-1-" .. i) end
+	party.env.C_PartyInfo.ConvertToRaid = function() error("Unexpected conversion") end
+	local _, fullPlan = count(party, players, true)
+	party.env.GetNumGroupMembers = function() return 4 end
+	party.env.UnitIsGroupLeader = function() return true end
+	local reordered = { players[6], players[5], players[4], players[3], players[2], copy(players[1]) }
+	equal(party.list:InviteSelectedFriends(reordered, false, fullPlan), 1, "A smaller party budget applies to the original order")
+	equal(party.sent[1], "Ada-Home", "A rebuilt row keeps its invitation when the selection reorders")
+	local _, singlePlan = count(party, players, true)
+	party.env.GetNumGroupMembers = function() return 0 end
+	reordered[6].uid = "wow_Replaced-Home"
+	equal(party.list:InviteSelectedFriends(reordered, false, singlePlan), 0, "Changed UID and newly free slots cannot add targets")
+	equal(#party.sent, 1, "No other contact moves up into the original slot")
+	party.sent = {}
+	equal(count(party, players, true), 4, "Solo players have four free slots")
+	equal(count(party, players), 4, "No automatic raid conversion")
+	equal(table.concat(party.sent, ","), "Ada-Home,Ada-OtherRealm,Adara-Home,Ben-Home", "Exact identities in selection order")
+	party.env.GetNumGroupMembers = function() return 4 end
+	party.env.UnitIsGroupLeader = function() return false end
+	party.env.UnitIsGroupAssistant = function() return false end
+	equal(count(party, players), 0, "Group members without permission cannot invite")
+	party.env.UnitIsGroupAssistant = function() return true end
+	party.env.UnitNameUnmodified = function(unit) if unit == "party1" then return "Ada", "Home" end end
+	party.characters["Ada-OtherRealm"].connected = false
+	party.characters["Adara-Home"].guid = "Replaced"
+	equal(count(party, players, true), 1, "Only one party slot remains")
+	equal(count(party, players), 1, "Grouped, offline and rebound friends are skipped")
+	equal(party.sent[5], "Ben-Home", "First available verified character receives the invitation")
+	party.env.IsInRaid = function() return true end
+	party.env.GetNumGroupMembers = function() return 39 end
+	equal(count(party, players, true), 1, "Raid capacity uses the raid limit")
+	party.env.GetNumGroupMembers = function() return 40 end
+	equal(count(party, players), 0, "A full raid cannot invite")
+	party.env.GetNumGroupMembers = function() return protectedAccount end
+	equal(count(party, players), 0, "Restricted counts cannot authorize invitations")
+end
+
 local classicForeign = scenario({ ga(1, "PvP", { wowProjectID = 2, realmID = 200 }) },
 	{ forever = false, project = 2, classic = true })
 check(not classicForeign.friend.canInvite and classicForeign.friend.inviteRestriction == 3,

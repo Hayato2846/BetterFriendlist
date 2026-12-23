@@ -303,6 +303,17 @@ show()
 equal(nativeEnters, 1, "WoW friends still use the native tooltip path")
 equal(name:GetPoint(1), "LEFT", "A following native tooltip does not inherit the Title layout")
 equal(header.text, "Other rogue", "A following native tooltip keeps its header")
+do
+	local friends = BFL.modules.FriendsList
+	local resolve = friends.ResolveWoWFriendIndex
+	friends.ResolveWoWFriendIndex = function() return nil end
+	show()
+	equal(nativeEnters, 1, "A removed character cannot open the next occupant's tooltip")
+	friends.ResolveWoWFriendIndex = function() return 2 end
+	show()
+	equal(proxy.id, 2, "A character who moved retains the correct tooltip")
+	friends.ResolveWoWFriendIndex = resolve
+end
 button.friendData = friend
 show()
 check(not header:IsShown(), "Returning to a Title friend restores the compact layout")

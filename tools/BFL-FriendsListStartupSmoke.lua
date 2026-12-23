@@ -698,6 +698,7 @@ for _, modern in ipairs({ false, true }) do
 		equal(visibleCount(context), #fixtures, "Production sorting/group/filter/render reaches the visible rows")
 		check(context.list.bnetDataReady, "A complete Title-first snapshot is ready immediately")
 		equal(context.list.bnetIncompleteRetryAttempts, 0, "Complete identities do not enter the retry loop")
+		equal(context.list.bnetIdentityRetries, nil, "Title friends do not trigger BattleTag retries")
 		check(context.paints() > 0, "The UI backend receives the completed rows")
 	end
 end
@@ -850,6 +851,37 @@ check(not delayed.list.bnetDataReady and delayed.list.bnetIncompleteRetryAttempt
 delayed.accounts[1].battleTag = "Other#1234"
 delayed.events.FRIENDLIST_UPDATE()
 equal(visibleCount(delayed), 1, "The real friend-list event recovers after normal data arrives")
+do
+	local first, second = normal("First#1234"), normal("")
+	first.bnetAccountID, first.gameAccountInfo.gameAccountID = 42, 122
+	first.gameAccountInfo.wowProjectID, second.gameAccountInfo.wowProjectID = 1, 1
+	local context = setup({ first, second }, { modern = true })
+	context.BFL.IsForever, context.env.WOW_PROJECT_ID = false, 1
+	local list = context.list
+	context.setShown(false)
+	list:UpdateFriendsList(true)
+	equal(list.bnetIdentityRetries, nil, "A hidden refresh does not spend the visible retry budget")
+	context.setShown(true)
+	list:UpdateFriendsList()
+	equal(visibleCount(context), 2, "A late BattleTag does not hide other friends")
+	check(list.bnetFriendsByIndex[1].canInvite, "Other friends can still be invited")
+	local pending = list.bnetFriendsByIndex[2]
+	check(pending.bflFriendAction == false and not pending.canInvite, "Missing identity cannot enable an invite")
+	local row = {}
+	list:BindFriendRowActions(row, pending, pending.uid)
+	context.accounts[2].battleTag = "Other#1234"
+	assert(list.scheduledRefreshTimer, "A missing BattleTag schedules a roster refresh").callback()
+	local ready = list.bnetFriendsByIndex[2]
+	check(ready.canInvite and ready.bflFriendAction.tag == "Other#1234", "A fresh roster restores the invite target")
+	equal(row.bflFriendAction, false, "Recovery cannot redirect a previously captured action")
+	equal(list.scheduledRefreshTimer, nil, "No retries remain once the BattleTag loads")
+	context.accounts[2].battleTag = ""
+	list:UpdateFriendsList()
+	for _ = 1, 3 do
+		assert(list.scheduledRefreshTimer, "Retry budget resets after recovery").callback()
+	end
+	equal(list.scheduledRefreshTimer, nil, "Persistent empty BattleTags cannot cause an endless scan")
+end
 local missing = setup({ title(), nil }, { count = 2 })
 missing.list:UpdateFriendsList()
 equal(missing.paints(), 0, "Missing account records do not publish a partial snapshot")

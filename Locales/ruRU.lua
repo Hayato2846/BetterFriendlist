@@ -149,7 +149,7 @@ BFL:RegisterLocale("ruRU", function()
 	L.ALL = "Все"
 	L.UNKNOWN_ERROR = "Неизвестная ошибка"
 	L.RAID_ERROR_NOT_ENOUGH_SPACE =
-		"Недостаточно места: выбрано %d игроков, %d свободных мест в Группе %d"
+		"Недостаточно места (нужно %d, свободно %d в группе %d)."
 	L.RAID_MSG_BULK_MOVE_SUCCESS = "Перемещено %d игроков в Группу %d"
 	L.RAID_ERROR_BULK_MOVE_FAILED = "Не удалось переместить %d игроков"
 	L.RAID_ERROR_READY_CHECK_PERMISSION =
@@ -743,6 +743,15 @@ BFL:RegisterLocale("ruRU", function()
 	-- MENUS & CONTEXT MENUS
 	-- ========================================
 	L.MENU_GROUPS = "Группы"
+	L.FRIEND_SELECTION_TITLE = "Выбрано друзей — %d"
+	L.FRIEND_SELECTION_TOGGLE_HINT = "Щёлкните, чтобы применить эту настройку к остальным друзьям. Чтобы снять её у всех, щёлкните по галочке или щёлкните с зажатой клавишей Shift."
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_GROUPS = "Убрать выбранных друзей из всех пользовательских групп?\n\nКоличество затронутых друзей — %d"
+	L.FRIEND_SELECTION_CONFIRM_ADD_TAGS = "Назначить каждому выбранному другу все доступные ему видимые метки?\n\nКоличество затронутых друзей — %d"
+	L.FRIEND_SELECTION_CONFIRM_REMOVE_TAGS = "Снять все видимые метки у выбранных друзей?\n\nКоличество затронутых друзей — %d"
+	L.FRIEND_SELECTION_LINKED_TAG_HINT = "Эта метка также назначена связанному персонажу или учётной записи. Чтобы она больше не отображалась, снимите её и там."
+	L.FRIEND_SELECTION_CUSTOM_TAG_PROMPT = "Название новой метки для выбранных друзей"
+	L.FRIEND_SELECTION_CLEAR = "Снять выделение"
+	L.FRIEND_SELECTION_COUNT = "%s (%d из %d)"
 	L.MENU_CREATE_GROUP = "Создать группу"
 	L.MENU_REMOVE_ALL_GROUPS = "Удалить из всех групп"
 	L.MENU_REMOVE_RECENTLY_ADDED = "Убрать из Недавно добавленных"

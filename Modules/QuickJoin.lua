@@ -1754,11 +1754,6 @@ function QuickJoin:InitializeRetailScrollBox(frame)
 
 	local view = CreateScrollBoxListLinearView()
 	view:SetElementInitializer("BetterFriendlistQuickJoinCardTemplate", function(button, elementData)
-		if not elementData or not elementData.groupInfo then
-			button.entry = nil
-			button.guid = nil
-			return
-		end
 		self:OnScrollBoxInitialize(button, elementData)
 	end)
 	view:SetElementExtentCalculator(function()
@@ -2021,7 +2016,24 @@ end
 
 -- Initialize a card in the ScrollBox
 function QuickJoin:OnScrollBoxInitialize(button, elementData)
+	-- A group can already have a new card when the old one is recycled.
+	local previous = button.guid
+	if previous and self.selectedButtons[previous] == button then
+		self.selectedButtons[previous] = nil
+	end
 	local entry = elementData
+	if not entry or not entry.groupInfo or BFL:IsSecret(entry.guid) or not entry.guid then
+		button.entry, button.guid = nil, nil
+		if button.Selected then button.Selected:Hide() end
+		button:SetScript("OnClick", nil)
+		button:SetScript("OnEnter", nil)
+		button:SetScript("OnLeave", nil)
+		if button.JoinButton then
+			button.JoinButton:SetEnabled(false)
+			button.JoinButton:SetScript("OnClick", nil)
+		end
+		return
+	end
 	local info = entry.groupInfo
 
 	-- 1. Set Icon (Activity Type)
@@ -3429,8 +3441,12 @@ function QuickJoin:InstallToastSelectionBridge()
 	end
 	hooksecurefunc(QuickJoinToastMixin, "OnClick", function(toast)
 		local displayedToast = toast and toast.displayedToast
-		local guid = displayedToast and displayedToast.guid
-		if not guid then
+		if BFL:IsSecret(displayedToast) or type(displayedToast) ~= "table"
+			or (issecrettable and issecrettable(displayedToast)) or (canaccesstable and not canaccesstable(displayedToast)) then
+			return
+		end
+		local guid = displayedToast.guid
+		if BFL:IsSecret(guid) or not guid then
 			return
 		end
 		-- ToggleQuickJoinPanel is redirected to BetterFriendlist. Blizzard 12.1
@@ -5009,13 +5025,13 @@ end
 	@param selected - true to mark selected, false to deselect
 ]]
 function QuickJoin:UpdateButtonSelection(guid, selected)
-	if self.selectedButtons[guid] then
-		local button = self.selectedButtons[guid]
-		if button.Selected then
-			button.Selected:SetShown(selected)
-		end
-		-- Don't manipulate Highlight here - it's controlled by OnEnter/OnLeave
+	local button = self.selectedButtons[guid]
+	if not button then return end
+	if button.guid ~= guid or not button.entry or BFL:IsSecret(button.entry.guid) or button.entry.guid ~= guid then
+		self.selectedButtons[guid] = nil
+		return
 	end
+	if button.Selected then button.Selected:SetShown(selected) end
 end
 
 --[[

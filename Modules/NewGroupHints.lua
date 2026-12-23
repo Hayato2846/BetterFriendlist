@@ -1,27 +1,41 @@
 local _, BFL = ...
 local NewGroupHints = BFL:RegisterModule("NewGroupHints", {})
 
-function NewGroupHints:OnCreated(friends, memberUID)
+function NewGroupHints:OnCreated(friends, assignment)
 	local hints = BFL:GetModule("FeatureHints")
 	local settings = BFL:GetModule("Settings")
 	local db = BFL:GetModule("DB")
 	if not (hints and settings and db) then return end
 
 	local hideEmpty = db:Get("hideEmptyGroups", false)
-	local member = memberUID and friends:ResolveFriendByUID(memberUID)
-	if member and BFL.IsSecret and BFL:IsSecret(member.connected) then return end
 	local hasSearch = (friends.searchText or "") ~= ""
 	local hasQuickFilter = (friends.filterMode or "all") ~= "all"
 	local quickFilters = BFL:GetModule("QuickFilters")
 	local activeTags = quickFilters and quickFilters:GetActiveTagFilterDefinitions()
 	local hasTagFilter = activeTags and #activeTags > 0
 	local hasFilter = hasQuickFilter or hasTagFilter
-	local visibleMember = member and friends:PassesFilters(member)
 	local registry = BFL:GetModule("FilterSortRegistry")
 	local keepOffline = registry and registry:KeepsOfflineGroupMatches(friends.filterMode)
-	local hiddenWithoutOnline = hideEmpty and not keepOffline and not (member and member.connected)
+	local needsOnline = hideEmpty and not keepOffline
+	-- A group can be visible even when the first assigned friend is offline
+	-- or filtered out. Resolve the whole selection against the refreshed roster.
+	local members = type(assignment) == "table" and friends:ResolveSelectionContacts(assignment)
+		or { assignment and friends:ResolveFriendByUID(assignment) }
+	local hasMember, hasOnline, hasMatch = false, false, false
+	for _, member in pairs(members) do
+		if member then
+			if BFL.IsSecret and BFL:IsSecret(member.connected) then return end
+			local matches = friends:PassesFilters(member)
+			if matches and (not needsOnline or member.connected) then return end
+			hasMember = true
+			hasOnline = hasOnline or member.connected
+			hasMatch = hasMatch or matches
+		end
+	end
+	local hiddenWithoutOnline = needsOnline and not hasOnline
 	-- Tag-only filters remove rows but keep empty headers unless Hide Empty Groups is active.
-	local hiddenByView = not visibleMember and (hasSearch or hasQuickFilter or (hideEmpty and member and hasTagFilter))
+	local hiddenByView = (not hasMatch or (needsOnline and hasOnline))
+		and (hasSearch or hasQuickFilter or (hideEmpty and hasMember and hasTagFilter))
 	if not (hiddenWithoutOnline or hiddenByView) then return end
 
 	local L = BFL.L

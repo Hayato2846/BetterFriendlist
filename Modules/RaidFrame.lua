@@ -2854,9 +2854,109 @@ end
 -- PHASE 8.2: MULTI-SELECT EVENT HANDLERS
 -- ========================================
 
---- Handle combat start - clear all multi-selections
+function RaidFrame:MoveSelectedPlayersToGroup(players, targetSubgroup)
+	-- Membership can change between Ctrl-click and drop. Use the same roster for capacity and moves.
+	local count = GetNumGroupMembers()
+	if BFL:IsSecret(count) or not count then
+		return
+	end
+	local groups, names = {}, {}
+	local freeSlots = 5
+	for i = 1, count do
+		local name, _, subgroup = GetRaidRosterInfo(i)
+		if BFL:IsSecret(subgroup) or not subgroup then
+			return
+		end
+		groups[i], names[i] = subgroup, name
+		if subgroup == targetSubgroup then
+			freeSlots = freeSlots - 1
+		end
+	end
+
+	local movers = {}
+	for _, player in ipairs(players) do
+		local index = player.raidIndex
+		if not groups[index] or ResolveRaidRosterName(player.unit, names[index]) ~= player.name then
+			return
+		end
+		if groups[index] ~= targetSubgroup then
+			table.insert(movers, player)
+		end
+	end
+	if #movers == 0 then
+		return
+	end
+	if #movers > freeSlots then
+		UIErrorsFrame:AddMessage(
+			string.format(L.RAID_ERROR_NOT_ENOUGH_SPACE, #movers, freeSlots, targetSubgroup),
+			1.0,
+			0.1,
+			0.1,
+			1.0
+		)
+		return
+	end
+
+	local movedCount = 0
+	local failedCount = 0
+	for position, player in ipairs(movers) do
+		local index = player.raidIndex
+		-- An earlier move may have reassigned the remaining raid tokens.
+		if position > 1 and not self:GetRaidMenuUnit(player, groups[index]) then
+			failedCount = failedCount + #movers - position + 1
+			break
+		end
+		local success = pcall(SetRaidSubgroup, index, targetSubgroup)
+		if success then
+			movedCount = movedCount + 1
+		else
+			failedCount = failedCount + 1
+		end
+	end
+
+	-- Success feedback
+	if movedCount > 0 then
+		UIErrorsFrame:AddMessage(
+			string.format(L.RAID_MSG_BULK_MOVE_SUCCESS, movedCount, targetSubgroup),
+			0.0,
+			1.0,
+			0.0,
+			1.0
+		)
+		-- Note: Update handled by GROUP_ROSTER_UPDATE event with throttling
+	end
+
+	-- Error feedback if any failed
+	if failedCount > 0 then
+		UIErrorsFrame:AddMessage(string.format(L.RAID_ERROR_BULK_MOVE_FAILED, failedCount), 1.0, 0.1, 0.1, 1.0)
+	end
+end
+
+-- Release only the active raid drag. A delayed mouse-up may arrive after combat or a tab change.
+function RaidFrame:CancelMemberDrag(owner)
+	local drag = BetterRaidFrame_DraggedUnit
+	if not drag or (owner and drag.owner ~= owner) then
+		return
+	end
+	BetterRaidFrame_DraggedUnit = nil
+	drag.owner:SetScript("OnUpdate", nil)
+	if drag.ghost then
+		drag.ghost:Hide()
+		drag.ghost:ClearAllPoints()
+	end
+	-- Rows can have changed units since the drag began. Only touch existing textures.
+	for _, group in pairs(self.memberButtons or {}) do
+		for _, button in pairs(group) do
+			if button.DragHighlight then
+				button.DragHighlight:Hide()
+			end
+		end
+	end
+	return drag
+end
+
 function RaidFrame:OnCombatStart()
-	-- Clear selections via global function in RaidFrameCallbacks.lua
+	self:CancelMemberDrag()
 	if BetterRaidFrame_SelectedPlayers and #BetterRaidFrame_SelectedPlayers > 0 then
 		-- Clear visual highlights
 		for _, playerData in ipairs(BetterRaidFrame_SelectedPlayers) do
@@ -4207,7 +4307,7 @@ function RaidFrame:HideSecureProxy()
 	end
 end
 
-function RaidFrame:GetRaidMenuUnit(button)
+function RaidFrame:GetRaidMenuUnit(button, expectedSubgroup)
 	if not button or BFL:IsSecret(button.pendingName) or button.pendingName or IsPendingRaidRosterName(button.name) then return end
 	local member = button.memberData
 	if BFL:IsSecret(member) or (member and (type(member) ~= "table" or (issecrettable and issecrettable(member))
@@ -4218,7 +4318,9 @@ function RaidFrame:GetRaidMenuUnit(button)
 	if not index or index < 1 or index > RAID_MEMBERS_TO_DISPLAY then return end
 	local exists = UnitExists(unit)
 	if BFL:IsSecret(exists) or not exists then return end
-	local rosterName = ResolveRaidRosterName(unit, GetRaidRosterInfo(index))
+	local name, _, subgroup = GetRaidRosterInfo(index)
+	if expectedSubgroup and (BFL:IsSecret(subgroup) or subgroup ~= expectedSubgroup) then return end
+	local rosterName = ResolveRaidRosterName(unit, name)
 	if BFL:IsSecret(rosterName) or rosterName ~= button.name then return end
 	return unit, index, rosterName
 end
