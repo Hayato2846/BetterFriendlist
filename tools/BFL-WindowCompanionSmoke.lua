@@ -778,7 +778,7 @@ do
 	local tableAddon = "BetterFriendlist_TableView"
 	local directoryAddon = "BetterFriendlist_DirectoryViews"
 	local socialAddon = "BetterFriendlist_SocialViews"
-	local function TestViews(gameType, omitRenderer, savedTable, skinBeforeViews)
+	local function TestViews(gameType, omitRenderer, savedTable, skinBeforeViews, tableFirst)
 		local owner, requests, env
 		local mainline = gameType == "mainline"
 		local namespaces, errors = {}, {}
@@ -841,6 +841,16 @@ do
 		end
 		check(#requests == 0 and not owner:GetModule("TableView") and not owner:GetModule("WhoFrame").CreateSearchBuilder,
 			"startup defers the companion and leaves the background modules available")
+
+		if tableFirst then
+			local model = owner:LoadTableView()
+			check(model and owner:LoadTableView() == model and #requests == 1 and requests[1] == tableAddon
+				and not owner.DeferredViewsReady and not env.BetterFriendsFrame and #errors == 0,
+				"loading Table for the editor does not request the friends window")
+			check(owner:LoadDeferredViews() and owner:LoadTableView() == model and #requests == 2 and requests[2] == addon
+				and not env.BetterFriendsFrame and #errors == 0, "the window can load after Table without replacing its model")
+			return
+		end
 
 		if mainline and not omitRenderer then
 			check(not env.BetterFriendsFrame and not owner.MainFrame, "cold login does not construct the root")
@@ -1030,6 +1040,7 @@ do
 	end
 	for _, flavor in ipairs({ "mainline", "vanilla", "tbc", "wrath", "cata", "mists" }) do TestViews(flavor) end
 	TestViews("mainline", false, true, true)
+	TestViews("mainline", false, false, false, true)
 	TestViews("mainline", true)
 end
 

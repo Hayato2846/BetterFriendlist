@@ -510,7 +510,7 @@ for _, header in ipairs(createdHeaders) do Check(header:GetScript("OnClick") == 
 local liveHeader = model:CreateHeader({ headerClip = parent, headers = {}, view = "friends" }, 1)
 Check(type(liveHeader:GetScript("OnClick")) == "function", "live header uses its Table callback")
 local xml = ReadFile("BetterFriendlist_DirectoryViews/Views.xml")
-local shared = ReadFile("BetterFriendlist_DeferredViews/MainWindowModern.xml")
+local shared = ReadFile("BetterFriendlist_Modern.xml")
 local sharedHeader = assert(shared:match('<Button name="' .. headerTemplate .. '".-</Button>'), "shared Who header definition is missing")
 Check(not sharedHeader:find("inherits=", 1, true) and not sharedHeader:find("mixin=", 1, true) and not sharedHeader:find("<Scripts>", 1, true), "shared header is independent of Blizzard Who templates and callbacks")
 local whoTemplate = '<Frame name="BFLWhoFrameTemplate"'
@@ -518,5 +518,5 @@ local who = assert(xml:match(whoTemplate .. '.-<!%-%- Bottom Buttons %-%->'), "W
 for _, key in ipairs({ "NameHeader", "LevelHeader", "ClassHeader" }) do
 	Check(who:find('<Button parentKey="' .. key .. '" inherits="' .. headerTemplate .. '"', 1, true), "Who and Table share the same " .. key .. " template")
 end
-Check(not xml:find('<Button name="' .. headerTemplate, 1, true), "Who reuses the template already loaded with the friends window")
+Check(not xml:find('<Button name="' .. headerTemplate, 1, true), "Who reuses the template shared with the Table editor")
 io.write("[OK] Table view: " .. checks .. " portable regression checks\n")

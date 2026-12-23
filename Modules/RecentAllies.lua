@@ -388,6 +388,29 @@ function RecentAllies:OnStreamerModeChanged()
 	if self.RefreshStreamerModeView then self:RefreshStreamerModeView() end
 end
 
+-- The Table editor also formats samples before the Recent Allies tab loads.
+function RecentAllies:GetDisplayName(characterData, useFullName)
+	-- Both row renderers receive the readable character data from NormalizeAlly.
+	if characterData.fullName
+		and (useFullName or BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled())
+	then
+		return characterData.fullName
+	end
+	return characterData.name or characterData.fullName or UNKNOWN or ""
+end
+
+function RecentAllies:GetInteractionText(interaction)
+	local text = interaction.description
+	local context = interaction.contextData or {}
+	if context.locationName and context.locationName ~= "" then
+		text = text .. " — " .. context.locationName
+	end
+	if context.activityDifficultyLevel and context.activityDifficultyLevel > 0 then
+		text = text .. " (" .. context.activityDifficultyLevel .. ")"
+	end
+	return text
+end
+
 RecentAllies.GetViewSources = function()
 	return CanUseNativeRecentAlliesSearch, INTEREST_FILTER_OPTIONS, RecentAlliesListEvents,
 		STATUS_FILTER_OPTIONS, SafeValue, TraceNativeLoad

@@ -12,11 +12,11 @@ local settingsToc = Read(repo .. "/BetterFriendlist_Settings/BetterFriendlist_Se
 local function TocPosition(path, manifest)
 	return assert((manifest or toc):find(path:gsub("/", "\\"), 1, true), "missing TOC entry: " .. path)
 end
-Check(TocPosition("## Dependencies: BetterFriendlist, BetterFriendlist_DeferredViews", tableToc), "Table inherits the already loaded core and row templates")
+Check(tableToc:match("## Dependencies: ([^\r\n]+)") == "BetterFriendlist", "Table depends only on the main addon")
 Check(TocPosition("## LoadOnDemand: 1", tableToc), "Table loads through its own on-demand companion")
 Check(TocPosition("Data/TableColumns.lua") < TocPosition("BetterFriendlist.lua"), "field catalogs load before core entry points")
 Check(TocPosition("Modules/ClassIconPacks.lua") < TocPosition("BetterFriendlist.lua"), "class icon styles load before core entry points")
-Check(TocPosition("TableView.xml", tableToc) < TocPosition("TableView.lua", tableToc), "Table templates are ready before the renderer")
+Check(TocPosition("MainWindow.xml", companionToc) < TocPosition("MainWindowModern.xml", companionToc), "window templates load before their Table rows")
 Check(TocPosition("Modules/TableSettings.lua", settingsToc) < TocPosition("Modules/SettingsTabs.lua", settingsToc), "Settings owns the Table editor")
 Check(TocPosition("UI/NativeFriendMenu.xml") < TocPosition("BetterFriendlist.xml"), "native Friend Link catch templates load before friend rows")
 for _, entry in ipairs({ { "TableView.lua", tableToc }, { "TableSettings.lua", settingsToc } }) do
@@ -26,11 +26,16 @@ for _, entry in ipairs({ { "TableView.lua", tableToc }, { "TableSettings.lua", s
 end
 Check(toc:find("BetterFriendlist_Modern.xml [AllowLoadGameType mainline]", 1, true), "Modern templates remain excluded from Classic flavors")
 local mainXML = Read(repo .. "/BetterFriendlist_DeferredViews/MainWindow.xml")
-local modernXML = Read(repo .. "/BetterFriendlist_Modern.xml") .. Read(repo .. "/BetterFriendlist_DeferredViews/MainWindowModern.xml")
-	.. Read(repo .. "/BetterFriendlist_TableView/TableView.xml")
+local sharedXML = Read(repo .. "/BetterFriendlist_Modern.xml")
+local modernXML = Read(repo .. "/BetterFriendlist_DeferredViews/MainWindowModern.xml")
+for _, name in ipairs({ "BFLWhoColumnHeaderTemplate", "BFLModernSocialCardSurfaceTemplate" }) do
+	Check(sharedXML:find('name="' .. name .. '"', 1, true), name .. " is available to the editor before the friends window loads")
+end
 for child, base in pairs({ BFLTableFriendRowTemplate = "BFLModernFriendCardTemplate", BFLTableRecentAllyRowTemplate = "BetterRecentAlliesEntryTemplate, BFLModernSocialCardSurfaceTemplate" }) do
-	Check(modernXML:find('name="' .. child .. '" inherits="' .. base .. '"', 1, true), child .. " inherits the existing BFL row and Modern surface")
-	for name in base:gmatch("[%w_]+") do Check((mainXML .. modernXML):find('name="' .. name .. '"', 1, true), name .. " is available without a Blizzard social addon") end
+	local row = modernXML:find('name="' .. child .. '" inherits="' .. base .. '"', 1, true)
+	Check(row, child .. " inherits the existing BFL row and Modern surface")
+	local parents = sharedXML .. mainXML .. modernXML:sub(1, row - 1)
+	for name in base:gmatch("[%w_]+") do Check(parents:find('name="' .. name .. '"', 1, true), name .. " is available before " .. child) end
 end
 -- Check actual Mainline startup providers in both source trees, including the
 -- Settings controls and native hyperlink layer reached indirectly by Table.
@@ -268,10 +273,17 @@ end
 env.GetClassAtlas = function(classFile) return "classicon-" .. classFile end
 Load("Locales/enUS.lua"); Load("Utils/ClassUtils.lua"); Load("Data/TableColumns.lua")
 Load("Modules/ClassIconPacks.lua"); Load("BetterFriendlist_TableView/TableView.lua"); Load("BetterFriendlist_Settings/Modules/TableSettings.lua"); Load("Modules/RecentAllies.lua")
-assert(load(Read(repo .. "/BetterFriendlist_Interactions/Modules/RecentAlliesView.lua"), "@RecentAlliesView.lua", "t", env))("BetterFriendlist_DeferredViews", { BFL = BFL })
 local model, editor, recent = modules.TableView, modules.TableSettings, modules.RecentAllies
 env.GetServerTime = function() return 100000 end
 env.SecondsToTime = function(seconds) assert(type(seconds) == "number" and seconds >= 0); return tostring(seconds) end
+
+do
+	local sample = model:PreviewRecords("recent_allies")[1]
+	local context = model:Context("recent_allies", sample)
+	Check(context.name == sample.characterData.name and context.interaction == sample.interactionData.interactions[1].description,
+		"the Table editor can preview Recent Allies before Interactions loads")
+end
+assert(load(Read(repo .. "/BetterFriendlist_Interactions/Modules/RecentAlliesView.lua"), "@RecentAlliesView.lua", "t", env))("BetterFriendlist_Interactions", { BFL = BFL })
 
 do
 	local savedLayouts = saved.tableLayouts

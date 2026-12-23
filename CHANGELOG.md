@@ -9,51 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [DRAFT]
 
-BetterFriendlist uses less memory when you log in.
-
-### WoW Retail & WoW Forever
-
-#### Improved
-
-- **Friends list** - Opening Modern builds navigation for available tabs. Legacy navigation and the Battle.net broadcast editor load on first use where available. Friend Tags and details for multiple connected accounts reuse their display controls as you scroll.
-
-#### Added
-- **Table** - Right-click a column header to hide or show its label. You can still sort, move, and resize the column.
-
-#### Fixed
-- **Battle.net party invites** - Ruleset compatibility is checked for each WoW game account, so an eligible character can still be invited when another character on the same Battle.net account has an incompatible ruleset.
-
-### WoW Retail
-
-#### Changed
-- **Contacts** - The Battle.net broadcast editor is hidden in WoW 12.2, where it is no longer available.
+BetterFriendlist uses less memory at login. You can also give each group its own header color and look up a friend's local time by city. If you run into a problem or have a suggestion, please let me know.
 
 ### All WoW Versions
 
 #### Added
-- **Groups** - Choose a background color for each group's header in Groups settings. The color follows the group when you switch between List and Table where available.
-- **Friend Local Time** - Find a city in the friend menu to see its current time and follow local clock changes automatically. You can also set the time manually or share it with a friend.
+
+- **Groups** - Choose a background color for each group's header in Groups settings. The same color appears in List and Table where available.
 
 #### Improved
-- **Startup** - BetterFriendlist loads your game language at login. The Settings window, release notes, and skins for other addons load when needed. The friends window applies your saved style and builds its secondary panels when you open them. Who, Guild, Friend Requests, Recruit A Friend, Raid and Quick Join prepare their views when you open the relevant tabs. Opening Recruit A Friend, Raid or Quick Join directly leaves the first friends list scan until you switch to Friends. The Table renderer loads when you use Table or open its editor.
-- **AddOn list** - Raid, Quick Join and Recruit A Friend share one entry. The tag editor, icon picker and first-time setup share another. Skins for other addons are grouped together. The Friends and Guild brokers are part of BetterFriendlist. You can still enable each one separately in Settings.
-- **Settings** - Switching between sections reuses their controls and reduces memory growth while browsing Settings.
-- **Friends List** - Large friends lists release older records after a short pause between updates, even while the window stays open. Closing the window frees display data. During a longer closure, it also discards cached tag displays and the previous Table comparison. Reopening shortly afterward can reuse the list when Battle.net reports unchanged friends or reorders them. If a refresh is needed, it also handles any pending status updates in the same pass. Battle.net friends keep a smaller set of game-account data, with extra details loaded for tooltips and menus. Table also frees spare records after a refresh confirms the list is unchanged. Reordering groups refreshes the display using the current friends list.
-- **Guild** - The Guild tab frees its display data when you close it or switch tabs. The Guild broker releases its copy of the guild list when its tooltip closes.
-- **Recent Allies** - The tab frees its displayed list when you leave it and rebuilds it when you return.
+
+- **Performance** - BetterFriendlist loads windows, tools and skins when needed, so you'll see more BetterFriendlist entries in the AddOns list. It also skips unnecessary friends list updates, reuses menu and Settings controls, and frees up memory when you close a window or leave a tab.
+- **Friend Local Time** - With Show Friend Local Time enabled, right-click a friend and choose Set Local Time. Search for a city to follow daylight saving time automatically, set a fixed UTC offset or share a time by copying and pasting it.
 
 #### Fixed
+
 - **Auto Raid Assist** - Selected players can receive assist inside raid instances outside combat, even if their names take a moment to load.
-- **Friend Tags** - Repeatedly opening and closing the scrollable right-click submenu uses less memory. Switching between tags in the editor reuses the same controls.
-- **Groups and Settings** - Repeatedly opening scrollable group menus and Settings dropdowns uses less memory.
-- **Contacts and Brokers** - Closed Contacts menus release their references, and refreshing an open broker tooltip keeps a single cleanup handler.
-- **Who and Table** - Switching Who layouts and editing Table columns reuses their controls.
-- **Settings** - Editing or reordering filters, sorters and other settings reuses the existing controls. Closing a profile import or export clears the text from the dialog.
+
+### WoW Retail & WoW Forever
+
+#### Added
+
+- **Table** - Show or hide individual column labels in Settings or by right-clicking a column header. You can still sort, move and resize columns with hidden labels.
+
+#### Compatibility
+
+- **Battle.net party invites** - When WoW reports ruleset compatibility, you can invite an eligible character even if another character on the same Battle.net account uses an incompatible ruleset.
 
 ### WoW Retail
 
 #### Fixed
-- **Friend Tooltip** - Friends playing WoW Forever show their localized Skyborne race name when you hover over them.
+
+- **Friend Tooltip** - Hovering over a friend playing WoW Forever now shows the localized name of their Skyborne race.
+
+#### Compatibility
+
+- **Contacts** - The Battle.net broadcast editor is hidden in WoW 12.2, where it is no longer available.
 
 ## [3.2.8]        - 2026-12-21
 

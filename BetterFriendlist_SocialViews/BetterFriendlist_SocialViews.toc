@@ -2,7 +2,7 @@
 ## Title: BetterFriendlist Social Views
 ## Notes: Raid, Raid Tools, Quick Join and Recruit A Friend views loaded on demand.
 ## Author: Hayato2846
-## Version: 3.3.0
+## Version: 3.3.0-beta1
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## Dependencies: BetterFriendlist
 ## LoadOnDemand: 1

@@ -2,7 +2,7 @@
 ## Title: BetterFriendlist Built-in Skin
 ## Notes: Built-in theme renderer for BetterFriendlist.
 ## Author: Hayato2846
-## Version: 3.3.0
+## Version: 3.3.0-beta1
 ## IconTexture: Interface\AddOns\BetterFriendlist\Textures\PortraitIcon.blp
 ## Dependencies: BetterFriendlist
 ## LoadOnDemand: 1

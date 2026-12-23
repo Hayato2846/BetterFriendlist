@@ -44,7 +44,7 @@ end
 function BFL:LoadTableView()
 	if not (self.IsMainline and self.HasModernScrollBox) then return end
 	if not self.TableViewReady then
-		if not self:LoadDeferredViews() or not self:LoadOnDemandAddOn(tableAddon) or not self.TableViewReady then return end
+		if not self:LoadOnDemandAddOn(tableAddon) or not self.TableViewReady then return end
 	end
 	return self:GetModule("TableView")
 end
