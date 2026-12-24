@@ -1,6 +1,6 @@
 ---
 name: bfl-feature
-description: Implement and hand off BetterFriendlist features and fixes, write or review player-facing changelogs, and prepare BFL releases and client deployments. Includes visual verification when the UI changes.
+description: Implement and hand off BetterFriendlist features and fixes, write or review player-facing changelogs, and prepare BFL releases and client deployments. Includes visual verification for UI changes and focused memory and performance comparisons.
 ---
 
 # BFL Feature
@@ -18,6 +18,7 @@ Read the matching reference before performing its work; skip unrelated reference
 | Task | Required reference |
 | --- | --- |
 | Create/attach/name a worktree or resolve its setup | [Worktree setup](references/worktree.md) |
+| Investigate a performance regression, change loading or cache lifetimes, or compare builds for memory or responsiveness | [Memory and performance](references/performance.md) |
 | Change visual layout, templates, textures, fonts, colors, scrolling, strata, skins/themes | [Visual UI](references/visual-ui.md) and the relevant `docs/UI_CONVENTIONS.md` sections, before editing |
 | Change BFL settings windows/editors, including the unified Settings and Friend Tag Editor | [Settings window principles](references/settings-windows.md), in addition to the visual procedure |
 | Edit public changelog/release notes, promote a version, tag/publish/correct a release | [Changelog and release](references/changelog-release.md) |
