@@ -781,10 +781,15 @@ do
 		SelectSection = function() renderTabs(); renderTabs() end,
 	}
 	BFL.modules.FriendsUI = ui
+	local widthQueues = 0
 	BFL.modules.TableView = {
 		IsActive = function() return ui.appliedStyle == "table" end,
 		OnStyleChanged = function() end,
 		Sort = function() end,
+		QueueContentWidthUpdate = function(_, target)
+			equal(target, box, "Automatic width tracks the active provider")
+			widthQueues = widthQueues + 1
+		end,
 		DeferOpeningRender = function() return false end,
 	}
 	function BFL:LoadTableView() return self:GetModule("TableView") end
@@ -806,6 +811,7 @@ do
 	context.timers[#context.timers].callback()
 	equal(context.paints(), paints + 1, "The selected style is rendered once")
 	equal(template, "BFLTableFriendRowTemplate", "The existing view acquires Table row templates")
+	equal(widthQueues, 1, "The new provider queues its automatic width update")
 	equal(box:GetView(), firstView, "The style switch keeps the bound view")
 	equal(viewCount, 1, "Changing styles creates no additional views")
 
@@ -1806,6 +1812,7 @@ for _, view in ipairs({ "Modern", "Table", "Classic", "Small" }) do
 			IsActive = function() return true end, DeferOpeningRender = function() return false end,
 			EntryHeight = function() return 24 end, Sort = function() end,
 			ReuseFriendRow = function() return true end, ReleaseWindowMeasurements = function() end,
+			QueueContentWidthUpdate = function() end,
 		}
 	end
 	if list.scrollBox then list.scrollBox.ForEachFrame = function() end end
@@ -1957,6 +1964,7 @@ do
 		EntryHeight = function() return 24 end,
 		Sort = function() end,
 		ReuseFriendRow = function() reused = reused + 1; return true end,
+		QueueContentWidthUpdate = function() end,
 	}
 	list.scrollBox.ForEachFrame = function(self, callback)
 		for _, data in self:GetDataProvider():Enumerate() do
@@ -3171,5 +3179,48 @@ do
 	env.GetRealmName = function() return "CAMWOW EU1 Realm2" end
 	name, realm, ruleset = compat.GetLocalCharacterDisplay()
 	check(not realm and not ruleset, "An unknown ruleset and internal shard are omitted")
+end
+do
+	local context = setup({})
+	local list, BFL = context.list, context.BFL
+	local realFriend = { type = "wow", name = "Real-Home", index = 1, connected = false }
+	local mockFriend = { type = "wow", name = "Preview-Home", index = 1, connected = false, _isMock = true }
+	list.friendsList = { realFriend }
+	list:ReleaseIdleRosterProjection()
+	check(list.backgroundRoster ~= nil, "preview regression starts with the compact background roster in use")
+	list.UpdateScrollBoxExtent = function() end
+	list.friendsWindowLayoutReady = context.env.BetterFriendsFrame
+	context.env.BetterFriendsFrame.GetHeight = function() return 500 end
+	local paints, paintedName = 0
+	list.RenderDisplayRows = function(self)
+		self.windowPresentationReleased, self.forceLayoutRebuild = nil, false
+		paints = paints + 1
+		paintedName = self:GetFormattedButtonText(self.friendsList[1])
+	end
+	local preview = context.execute(read("BetterFriendlist_DevTools/Modules/PreviewMode.lua"), "PreviewMode")
+	preview.enabled, preview.activeProfile, preview.activeComponents = true, "friends_plain", { friends = true }
+	preview.mockData.friends = { mockFriend }
+	list:StartChunkedFriendsListUpdate()
+	local pendingNativeScan = context.timers[#context.timers]
+	preview:ApplyMockFriendsPhase("hook", false)
+	check(preview:RenderMockFriendsNow(list, true), "the QA preview requests a first mock render")
+	check(paints == 1 and paintedName:find("Preview", 1, true) and not list.backgroundRoster,
+		"preview names render after replacing a parked real roster")
+	local firstVersion = BFL.FriendsListVersion
+	pendingNativeScan.callback()
+	check(list.friendsList[1] == mockFriend and BFL.FriendsListVersion == firstVersion,
+		"a native scan queued before preview cannot overwrite the published mock roster")
+	list:UpdateFriendsList()
+	check(paints == 1 and BFL.FriendsListVersion == firstVersion, "unchanged preview data still skips unnecessary work")
+	mockFriend.name = "Fresh-Home"
+	preview.mockFriendsRevision = preview.mockFriendsRevision + 1
+	list:UpdateFriendsList()
+	check(paints == 2 and paintedName:find("Fresh", 1, true) and BFL.FriendsListVersion > firstVersion,
+		"a changed mock name invalidates the formatted name and displayed roster caches")
+	context.setShown(false)
+	context.hooks.OnHide()
+	context.setShown(true)
+	context.hooks.OnShow()
+	check(paints == 3 and paintedName:find("Fresh", 1, true), "an unchanged preview repaints released rows on reopen")
 end
 io.write("[OK] FriendsList startup smoke: " .. assertions .. " assertions (complete production module; mocked C APIs/widgets)\n")

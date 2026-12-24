@@ -4436,6 +4436,27 @@ function FriendsList:ScheduleRosterReserveRelease()
 	timer = self.rosterReserveTimer
 end
 
+function FriendsList:PublishMockRoster(records)
+	-- A yielded native scan must not publish after Preview has taken over the list.
+	if self.chunkedFriendsListUpdate then
+		self.chunkedFriendsListUpdate, self.chunkedFriendsListIgnoreVisibility = nil, nil
+		isUpdatingFriendsList, hasPendingUpdate = false, false
+		self.pendingUpdateIgnoreVisibility = nil
+	end
+	self:InvalidateReopenRoster()
+
+	local roster, index = {}, {}
+	for position, friend in ipairs(records) do
+		roster[position] = friend
+		if friend.type == "bnet" and friend.index then index[friend.index] = friend end
+	end
+	self.friendsList, self.bnetFriendsByIndex = roster, index
+	self.backgroundRoster, self.chunkedTableSnapshot = nil, nil
+	self:DropRosterReserve()
+	self.displayNameCache, self.formattedButtonText = nil, nil
+	BFL.FriendsListVersion = (BFL.FriendsListVersion or 0) + 1
+end
+
 function FriendsList:ReleaseInactiveRoster()
 	if isUpdatingFriendsList or self.chunkedFriendsListUpdate or (BetterFriendsFrame and BetterFriendsFrame:IsShown()) then
 		return

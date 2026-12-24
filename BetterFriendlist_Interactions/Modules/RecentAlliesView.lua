@@ -482,6 +482,7 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 		local dataProvider, stateIconCount = self:BuildDataProvider()
 		if tableStyle then tableView:SetRecentAlliesStateIconCount(frame.ScrollBox, stateIconCount) end
 		frame.ScrollBox:SetDataProvider(dataProvider, retainScrollPosition)
+		if tableStyle then tableView:QueueContentWidthUpdate(frame.ScrollBox) end
 	end
 	-- A cache refresh can recycle selected rows; discard the visible snapshot.
 	if self.activityFrame then self.activityFrame:Hide() end

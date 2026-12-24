@@ -92,6 +92,10 @@ local function RegisterControls(app, controls)
 		visibleWhen = IsTagsColumn,
 		list = { truncate = L.TABLE_TAG_LAYOUT_SINGLE_LINE, wrap = L.TABLE_TAG_LAYOUT_WRAP }, orderList = { "truncate", "wrap" },
 		getValue = GetWrapMode, setValue = SetWrapMode })
+	controls.checkbox(page, { id = "table.autoWidth", group = "editor", guideKey = "TABLE_AUTO_WIDTH",
+		label = L.TABLE_AUTO_WIDTH, desc = L.TABLE_AUTO_WIDTH_DESC, order = 204,
+		getValue = function() return model:Draft().autoWidth == true end,
+		setValue = function(value) model:Draft().autoWidth = value or nil; Refresh() end })
 	controls.dropdown(page, { id = "table.alignment", group = "editor", guideKey = "TABLE_COLUMN_ALIGNMENT",
 		label = L.TABLE_COLUMN_ALIGNMENT, desc = L.TABLE_COLUMN_ALIGNMENT_DESC, order = 206,
 		list = { LEFT = L.SETTINGS_ALIGN_LEFT, CENTER = L.SETTINGS_ALIGN_CENTER, RIGHT = L.SETTINGS_ALIGN_RIGHT },
@@ -163,7 +167,7 @@ local function RegisterControls(app, controls)
 			if IsCustom() and not (draft.title and draft.title:match("%S")
 				and model:ValidateFormat(model.editorView, draft.format or "")) then return false end
 			return draft.hideHeader ~= column.hideHeader or (draft.wrap == true) ~= (column.wrap == true)
-				or model:GetAlignment(draft) ~= model:GetAlignment(column)
+				or draft.autoWidth ~= column.autoWidth or model:GetAlignment(draft) ~= model:GetAlignment(column)
 				or not model:SameColumnFont(draft, column) or draft.title ~= column.title
 				or draft.format ~= column.format or draft.sortField ~= column.sortField
 		end,

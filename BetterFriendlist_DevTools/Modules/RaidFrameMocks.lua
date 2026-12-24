@@ -725,7 +725,7 @@ function RaidFrame:ProcessMockDynamicUpdate()
 
 	if updated then
 		self:BuildDisplayList()
-		self:UpdateMemberButtons()
+		self:ApplyMockDataPhase("member_buttons")
 		self:FixMockButtonVisuals()
 		self:UpdateMockControlPanel()
 	end
@@ -837,7 +837,7 @@ function RaidFrame:SimulateRoleChanges()
 	end
 
 	self:BuildDisplayList()
-	self:UpdateMemberButtons()
+	self:ApplyMockDataPhase("member_buttons")
 	self:FixMockButtonVisuals()
 	self:UpdateMockControlPanel()
 
@@ -868,7 +868,7 @@ function RaidFrame:SimulateGroupMoves()
 	end
 
 	self:BuildDisplayList()
-	self:UpdateMemberButtons()
+	self:ApplyMockDataPhase("member_buttons")
 	self:FixMockButtonVisuals()
 
 	BFL:DebugPrint(string.format("BetterFriendlist Raid: Moved %d players to different groups", moved))

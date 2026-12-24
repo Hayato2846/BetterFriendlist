@@ -34,7 +34,7 @@ return function(roots)
 		documents[#documents + 1] = { root = root, apis = apis }
 	end
 	local points = {}; for _, value in ipairs({ "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }) do points[value] = true end
-	local scripts = {}; for _, value in ipairs({ "OnClick", "OnDragStart", "OnDragStop", "OnEnter", "OnLeave", "OnHide", "OnShow", "OnMouseDown", "OnMouseUp", "OnSizeChanged", "OnUpdate" }) do scripts[value] = true end
+	local scripts = {}; for _, value in ipairs({ "OnClick", "OnDoubleClick", "OnDragStart", "OnDragStop", "OnEnter", "OnLeave", "OnHide", "OnShow", "OnMouseDown", "OnMouseUp", "OnSizeChanged", "OnUpdate" }) do scripts[value] = true end
 	local mouseButtons = {}; for _, value in ipairs({ "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" }) do
 		mouseButtons[value], mouseButtons[value .. "Up"], mouseButtons[value .. "Down"] = true, true, true
 	end

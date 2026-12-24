@@ -279,6 +279,7 @@ do
 	local menu = {}
 	BFL.L.TABLE_TEXT_WRAP = "Wrap test"
 	BFL.L.TABLE_SHOW_COLUMN_HEADER = "Show label"
+	BFL.L.TABLE_AUTO_WIDTH = "Automatic column width"
 	BFL.CreateContextMenu = function(owner, generate)
 		generate(owner, {
 			CreateButton = function(self) return self end, CreateDivider = function() end,
@@ -552,4 +553,21 @@ for _, key in ipairs({ "NameHeader", "LevelHeader", "ClassHeader" }) do
 	Check(who:find('<Button parentKey="' .. key .. '" inherits="' .. headerTemplate .. '"', 1, true), "Who and Table share the same " .. key .. " template")
 end
 Check(not xml:find('<Button name="' .. headerTemplate, 1, true), "Who reuses the template shared with the Table editor")
+do
+	Load("Utils/IntlCompat.lua")
+	local layout = model:GetLayout("friends")
+	layout.sort = { id = "name", descending = false }
+	model:SaveLayout("friends", layout)
+	local encoded = { name = "|Kq7|k", battleTag = "Alpha#1234", type = "bnet", connected = true }
+	local ordinary = { name = "Zulu", type = "wow", connected = true }
+	local rows = { ordinary, encoded }
+	model:Sort("friends", rows)
+	Check(rows[1] == encoded, "opaque Battle.net display names sort by the readable short BattleTag")
+	Check(model:Context("friends", encoded).name == encoded.name, "sorting does not replace the displayed name")
+	private = true
+	local context = model:Context("friends", encoded, nil, nil, { fields = { name = true }, forSort = true })
+	Check(context.name == "***", "Streamer Mode keeps the configured private display name during sorting")
+	private = false
+end
+
 io.write("[OK] Table view: " .. checks .. " portable regression checks\n")

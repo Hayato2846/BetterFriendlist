@@ -119,7 +119,13 @@ for _, path in ipairs({ "BetterFriendlist_TableView/TableView.lua", "BetterFrien
 end
 local Node = {}; Node.__index = Node
 local function New(parent, kind) return setmetatable({ kind = kind or "Frame", width = parent and parent.width or 640, height = 24, scripts = {}, shown = true, parent = parent }, Node) end
-function Node:GetWidth() return self.width end
+function Node:GetWidth()
+	if self.kind == "FontString" and self.width == 0 then
+		local _, size = self:GetFont()
+		return #(self.text or "") * size / 2
+	end
+	return self.width
+end
 function Node:GetHeight() return self.height end
 function Node:GetSize() return self.width, self.height end
 function Node:GetFrameLevel() return self.frameLevel or 5 end
@@ -389,6 +395,8 @@ Check(firstPreview:GetScript("OnSizeChanged") ~= nil and firstPreview.parent ~= 
 model.editorView, model.editorID = "friends", "tags"
 editor:Build(parent, {}, function() end)
 local tagsLayout = editor.focusRows["table.tagsWrap"]
+local autoWidth = editor.focusRows["table.autoWidth"]
+Check(autoWidth and autoWidth.BFL_SettingHelpKey == "TABLE_AUTO_WIDTH", "automatic width exposes contextual settings help")
 Check(tagsLayout and tagsLayout.BFL_SettingHelpKey == "TABLE_TAG_LAYOUT" and not editor.focusRows["table.wrap"],
 	"Friend Tags have their own layout control in place of Column text")
 tagsLayout.choose("wrap")
@@ -665,10 +673,10 @@ env.StaticPopup_Show = function(which, text1, text2, data)
 	popup = { dialog = env.StaticPopupDialogs[which], data = data }
 end
 BFL.ShowInputDialog = env.StaticPopup_Show
-local menuItems
+local menuItems, menuActions
 BFL.CreateContextMenu = function(owner, generator)
 	assert(owner.kind == "Button" and type(generator) == "function")
-	menuItems = {}
+	menuItems, menuActions = {}, {}
 	local root = {
 		CreateButton = function(self, text, callback)
 			assert(type(text) == "string")
@@ -678,11 +686,13 @@ BFL.CreateContextMenu = function(owner, generator)
 				end }
 			end
 			assert(type(callback) == "function")
+			menuActions[text] = callback
 			menuItems[#menuItems + 1] = callback
 		end,
 		CreateDivider = function() end,
 		CreateCheckbox = function(_, text, selected, callback)
 			assert(type(text) == "string" and type(selected()) == "boolean" and type(callback) == "function")
+			menuActions[text] = callback
 			menuItems[#menuItems + 1] = callback
 		end,
 	}
@@ -782,6 +792,59 @@ for _, view in ipairs({ "friends", "recent_allies" }) do
 	preview:Release(); preview:Release()
 end
 Check(tooltipLines > 0, "header and resize tooltips receive readable text")
+
+do
+	local view = "friends"
+	local layout = { columns = { { id = "name", width = 90, visible = true, hideHeader = true, fontSize = 24 } } }
+	model:SaveLayout(view, layout)
+	local items = {
+		{ friend = { name = "Short", connected = true } },
+		{ friend = { name = string.rep("W", 20), connected = true } },
+	}
+	local provider = { Enumerate = function() return ipairs(items) end }
+	local box = New()
+	function box:GetDataProvider() return provider end
+	box:SetWidth(300)
+	local host = model:Configure(New(), view, box, New())
+	local header = host.headers[1]
+	local grip = header.resizeGrip
+	grip:GetScript("OnMouseDown")(grip, "LeftButton")
+	grip:GetScript("OnDoubleClick")(grip, "LeftButton")
+	Check(not host.finishInteraction and model:FindReadColumn(view, "name").width == 250,
+		"double-click fits the offscreen value with the active column font and cancels drag tracking")
+	model:SetColumnWidth(view, "name", 90)
+	header:GetScript("OnClick")(header, "RightButton")
+	menuActions[BFL.L.TABLE_FIT_WIDTH]()
+	Check(model:FindReadColumn(view, "name").width == 250, "the native column menu also fits the selected column")
+
+	model.editorView, model.editorID = view, "name"
+	model.drafts["friends:name"] = nil
+	local draft = model:Draft()
+	draft.autoWidth = true
+	Check(not model:FindReadColumn(view, "name").autoWidth and model:ApplyDraft(),
+		"automatic width waits for Apply in the editor")
+	local timer = assert(host.contentWidthTimer)
+	model:QueueContentWidthUpdate(box)
+	Check(host.contentWidthTimer == timer, "repeated row refreshes share one measurement timer")
+	timer.callback()
+	Check(host.geometry[1].width == 250 and model:FindReadColumn(view, "name").autoWidth and draft.fontSize == 24,
+		"fitting cooperates with the saved font size")
+
+	items[2] = nil
+	model:QueueContentWidthUpdate(box)
+	host.contentWidthTimer.callback()
+	Check(host.geometry[1].width == BFL.TableFields.name.min and model:FindReadColumn(view, "name").width == 250,
+		"automatic width shrinks after filtering without saving the measured size")
+	model:SetColumnWidth(view, "name", 110)
+	Check(host.geometry[1].width == 110 and not model:FindReadColumn(view, "name").autoWidth,
+		"manual resizing leaves the column at a fixed width")
+	header:GetScript("OnClick")(header, "RightButton")
+	menuActions[BFL.L.TABLE_AUTO_WIDTH]()
+	timer = assert(host.contentWidthTimer)
+	model:ReleaseWindowMeasurements()
+	Check(host.contentWidthTimer == nil and timer.cancelled, "closing clears pending column measurements")
+end
+
 
 -- Direct table interactions update the existing editor and defer work while hidden.
 do

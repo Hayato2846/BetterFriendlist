@@ -767,3 +767,31 @@ do
 	assert(#calls == 2 and calls[2] == "move 6 3", "Stable roster accepts all moves after recovery")
 end
 io.write("[OK] Raid drag cancellation and subgroup capacity\n")
+
+do
+	local callback, refreshes, paints = nil, 0, 0
+	local raid = { mockEnabled = true, raidMembers = { {}, {}, { online = true } },
+		BuildDisplayList = function() refreshes = refreshes + 1 end }
+	local mockBFL = {
+		GetModule = function() return raid end,
+		DeferredViewsSources = { RaidFrameMocks = function() return function() return false end, function() end end },
+	}
+	local mockEnv = setmetatable({
+		C_Timer = { NewTicker = function(_, tick) callback = tick; return {} end },
+		math = setmetatable({ random = function(first, last) return last == 100 and 10 or first end }, { __index = math }),
+	}, { __index = _G })
+	assert(load(read(repo .. "/BetterFriendlist_DevTools/Modules/RaidFrameMocks.lua"), "@RaidFrameMocks.lua", "t", mockEnv))(
+		"BetterFriendlist_DevTools", mockBFL)
+	raid.mockEnabled = true
+	raid.mockConfig.dynamicUpdates = true
+	raid:StartMockDynamicUpdates()
+	assert(callback, "QA raid ticking starts with no Raid view loaded")
+	callback()
+	assert(refreshes == 1 and raid.raidMembers[3].online == false, "a cold QA raid tick still updates the model")
+	raid.UpdateAllMemberButtons = function() paints = paints + 1 end
+	callback()
+	assert(refreshes == 2 and paints == 1 and raid.raidMembers[3].online == true,
+		"QA raid ticks redraw member buttons once the Raid view is loaded")
+end
+
+io.write("[OK] Cold and loaded Raid preview ticks\n")

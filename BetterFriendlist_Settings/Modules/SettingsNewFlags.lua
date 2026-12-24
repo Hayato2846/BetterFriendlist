@@ -31,6 +31,7 @@ Flags.definitions = {
 	["table.classIcons"] = { route="table", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles },
 	["rows.classIcons"] = { route="rows", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles, readKey="table.classIcons" },
 	["table.wrap"] = { route="table", key="TABLE_TEXT_DISPLAY", revision="3.2.0", column="wrap" },
+	["table.autoWidth"] = { route="table", key="TABLE_AUTO_WIDTH", revision="3.3.0" },
 	["table.showHeader"] = { route="table", key="TABLE_SHOW_COLUMN_HEADER", revision="3.3.0" },
 	["table.font"] = { route="table", key="TABLE_COLUMN_FONT", revision="3.3.0", column="font" },
 	["table.fontSize"] = { route="table", key="TABLE_COLUMN_FONT_SIZE", revision="3.3.0", column="font" },

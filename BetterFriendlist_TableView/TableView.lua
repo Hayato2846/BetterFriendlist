@@ -16,6 +16,8 @@ local CENTERED_COLUMNS = { status = true, game = true, class = true, faction = t
 local ALIGNMENTS = { LEFT = true, CENTER = true, RIGHT = true }
 local ICON_ONLY = { status = true, class = true, faction = true, favorite = true }
 local MIN_FONT_SIZE, MAX_FONT_SIZE = 8, 24
+local MAX_COLUMN_WIDTH = 800
+local GAME_ICON_SIZE, GAME_ICON_SPACING = 18, 24
 
 function TableView:CanStyleColumn(column)
 	return column ~= nil and not ICON_ONLY[column.id]
@@ -170,11 +172,12 @@ function TableView:NormalizeLayout(view, value)
 		if id and not seen[id] and (allowed[id] or custom) and #layout.columns < 64 then
 			local copy = { id = id, visible = Read(column, "visible", "boolean") ~= false }
 			copy.hideHeader = Read(column, "hideHeader", "boolean") == true or nil
+			copy.autoWidth = Read(column, "autoWidth", "boolean") == true or nil
 			copy.wrap = Read(column, "wrap", "boolean") == true and self:CanWrap(copy)
 			local alignment = Read(column, "alignment")
 			if ALIGNMENTS[alignment] then copy.alignment = alignment end
 			local width = Read(column, "width", "number")
-			if width then copy.width = math.max((fields[id] and fields[id].min) or 60, math.min(800, math.floor(width))) end
+			if width then copy.width = math.max((fields[id] and fields[id].min) or 60, math.min(MAX_COLUMN_WIDTH, math.floor(width))) end
 			if custom then
 				copy.title = LimitText(Read(column, "title"), 320)
 				copy.format = LimitText(Read(column, "format"), 500)
@@ -425,7 +428,9 @@ function TableView:SetColumnWidth(view, id, width)
 	local layout = self:GetLayout(view)
 	for _, column in ipairs(layout.columns) do
 		if column.id == id then
-			column.width = width
+			local draft = self.drafts[view .. ":" .. id]
+			if draft and draft.autoWidth == column.autoWidth then draft.autoWidth = nil end
+			column.width, column.autoWidth = width, nil
 			self:SaveLayout(view, layout, "layout")
 			return
 		end
@@ -434,8 +439,25 @@ end
 
 function TableView:ResetColumnWidths(view)
 	local layout = self:GetLayout(view)
-	for _, column in ipairs(layout.columns) do column.width = nil end
+	for _, column in ipairs(layout.columns) do
+		local draft = self.drafts[view .. ":" .. column.id]
+		if draft and draft.autoWidth == column.autoWidth then draft.autoWidth = nil end
+		column.width, column.autoWidth = nil, nil
+	end
 	self:SaveLayout(view, layout, "layout")
+end
+
+function TableView:ToggleAutoWidth(view, id)
+	local layout = self:GetLayout(view)
+	for _, column in ipairs(layout.columns) do
+		if column.id == id then
+			column.autoWidth = not column.autoWidth or nil
+			local draft = self.drafts[view .. ":" .. id]
+			if draft then draft.autoWidth = column.autoWidth end
+			self:SaveLayout(view, layout, "layout")
+			return
+		end
+	end
 end
 
 function TableView:ToggleSort(view, id)
@@ -613,7 +635,8 @@ local function FillGameFields(record, account, friends, db, connected, isBattleN
 
 	local detailsEnabled = wantsDetails and db and db:Get("showMultiAccountInfo", true)
 	if wantsGames or detailsEnabled or not projection then
-		local games, details, accounts, gameCounts = AccountSummary(record, account, detailsEnabled, wantsGames, not projection)
+		local games, details, accounts, gameCounts = AccountSummary(record, account, detailsEnabled, wantsGames,
+			not projection or projection.forWidth and Needs(requested, "game"))
 		if wantsGames then result.games = games ~= "" and games or result.game or GetGameText(record, account, friends) or "" end
 		if wantsDetails then result.accountdetails = details end
 		visual.gameCounts, visual.accounts = gameCounts, accounts
@@ -646,6 +669,14 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		end
 		local formattedSortKey = projection and projection.forSort and streamer and (streamer.maskBattleTag or streamer.maskRealID)
 		result.name = FriendNameText(friends, record, separateCharacter, formattedSortKey)
+		if isBattleNet and projection and projection.forSort then
+			local name = Text(result.name)
+			if name:find("|K[^|]*|k") then
+				local tag = not private and Read(record, "battleTag")
+				local fallback = not private and (tag and tag:match("^[^#]+") or Read(record, "characterName")) or ""
+				result.name = name:gsub("|K[^|]*|k", function() return fallback end)
+			end
+		end
 	end
 	if Needs(requested, "character") then
 		local characterName = Read(record, "characterName")
@@ -716,7 +747,7 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		local favorite = isBattleNet and Read(record, "isFavorite", "boolean") == true
 		numeric.favorite = favorite and 0 or 1
 		if not numericOnly then result.favorite = favorite and (BFL.L.FILTER_BUILDER_FIELD_FAVORITE or "") or "" end
-		if not projection then visual.favorite = favorite and db and db:Get("enableFavoriteIcon", true) end
+		if not projection or projection.forWidth then visual.favorite = favorite and db and db:Get("enableFavoriteIcon", true) end
 	end
 	if Needs(requested, "status") then
 		local program = Read(account, "clientProgram")
@@ -781,6 +812,10 @@ function TableView:Cell(column, context)
 	return (column.format:gsub("%%([%w_]+)%%", function(token) return context[token:lower()] or "" end):gsub("%%%%", "%%"))
 end
 
+local function AddFormatFields(format, requested)
+	for token in format:gmatch("%%([%w_]+)%%") do requested[token:lower()] = true end
+end
+
 function TableView:Sort(view, records, groupId, normalizedRecent, friendSortKeys)
 	if #records < 2 or not self:IsActive() then return end
 	local layout, separateCharacter = self:GetReadLayout(view)
@@ -794,7 +829,7 @@ function TableView:Sort(view, records, groupId, normalizedRecent, friendSortKeys
 	local numericOnly = column.id == "accountdetails" or (fields[sortField] and fields[sortField].numeric)
 	local requested = {}
 	if sortField == "text" and column.format then
-		for token in column.format:gmatch("%%([%w_]+)%%") do requested[token:lower()] = true end
+		AddFormatFields(column.format, requested)
 	else
 		requested[sortField] = true
 	end
@@ -908,6 +943,173 @@ local function ApplyCellFont(text, font)
 	text.tableFontPath, text.tableFontSize, text.tableFontOutline, text.tableFontShadow = path, size, flags, shadow
 end
 
+local function GetMeasureFrame(self)
+	if not self.measureFrame then
+		self.measureFrame = CreateFrame("Frame", nil, UIParent)
+		self.measureFrame:Hide()
+	end
+	return self.measureFrame
+end
+
+local function GetWidthMeasure(self, header)
+	local key = header and "headerWidthMeasure" or "cellWidthMeasure"
+	if not self[key] then
+		local font = header and "BetterFriendlistFontHighlightSmall" or "BetterFriendlistFriendsFontNormal"
+		self[key] = GetMeasureFrame(self):CreateFontString(nil, "ARTWORK", font)
+	end
+	return self[key]
+end
+
+local function MeasureWidth(text, value)
+	value = Safe(value, "string") or Safe(value, "number")
+	if not value or value == "" then return 0 end
+	text:SetWidth(0)
+	text:SetText(value)
+	-- A FontString can lay out the native Battle.net name token.
+	local width = Safe(text:GetWidth(), "number")
+	text:SetText("")
+	return width or 0
+end
+
+function TableView:MeasureHeaderWidth(column)
+	local definition = fields[column.id]
+	local title = column.hideHeader and "^" or HeaderTitle(column) .. " ^"
+	return math.min(MAX_COLUMN_WIDTH, math.max(definition and definition.min or 60,
+		math.ceil(MeasureWidth(GetWidthMeasure(self, true), title)) + 22))
+end
+
+function TableView:MeasureCellWidth(entry, context, visual, renderer, hasFavoriteColumn, connected)
+	local column = entry.column
+	local id = column.id
+	local definition = fields[id]
+	local db = renderer and renderer.settingsSampleDB or BFL:GetModule("DB")
+	local tagChips = id == "tags" and BFL:GetModule("TagChips")
+	if tagChips then
+		local _, width = tagChips:LayoutCellTags(visual.tags, MAX_COLUMN_WIDTH, false, nil, nil, nil, nil, nil, entry.chipStyle)
+		return (width or 0) + 10
+	end
+	if not self:CanStyleColumn(column) then
+		return definition and definition.min or 54
+	end
+	if id == "game" and connected == false then return 0 end
+	if id == "game" and context.game and context.game ~= "" and db and db:Get("showGameIcon", true) then
+		local count = 0
+		if db:Get("showMultiAccountInfo", true) then
+			for _ in pairs(visual.gameCounts or EMPTY_GEOMETRY) do count = count + 1 end
+		end
+		return GAME_ICON_SIZE + math.max(0, count - 1) * GAME_ICON_SPACING + 10
+	end
+	local text = GetWidthMeasure(self, false)
+	ApplyCellFont(text, entry.font)
+	local value
+	if id == "accountdetails" then
+		local count = visual.accounts and #visual.accounts or 0
+		value = count > 1 and "+" .. (count - 1) or ""
+	else
+		value = self:Cell(column, context)
+	end
+	if column.fontColor or connected == false then value = WithoutTextColor(value) end
+	return MeasureWidth(text, value) + 10 + GetFavoriteNameInset(id, MAX_COLUMN_WIDTH, visual, hasFavoriteColumn)
+end
+
+function TableView:MeasureContentWidths(host, columns, layout)
+	local widths, requested, geometry = {}, {}, {}
+	local hasFavoriteColumn, separateCharacter = false, false
+	for _, column in ipairs(layout.columns) do
+		if column.visible then
+			hasFavoriteColumn = hasFavoriteColumn or column.id == "favorite"
+			separateCharacter = separateCharacter or column.id == "character"
+		end
+	end
+	for _, column in ipairs(columns) do
+		widths[column.id] = self:MeasureHeaderWidth(column)
+		geometry[#geometry + 1] = { column = column, width = MAX_COLUMN_WIDTH }
+		if column.format then
+			AddFormatFields(column.format, requested)
+		else
+			requested[column.id] = true
+		end
+	end
+	if requested.name and not hasFavoriteColumn then requested.favorite = true end
+	if requested.game then requested.accountdetails = true end
+	local provider = host.scrollBox:GetDataProvider()
+	if not provider then return widths end
+	local view = host.view
+	local friends = BFL:GetModule("FriendsList")
+	ResolveGeometryFonts(geometry, friends)
+	local projection = { fields = requested, forWidth = true, normalizedRecent = true, separateCharacter = separateCharacter }
+	for _, entry in provider:Enumerate() do
+		local record
+		if view == "friends" then
+			record = Read(entry, "friend", "table")
+		elseif not Read(entry, "isHeader", "boolean") and not Read(entry, "isDivider", "boolean") then
+			record = Safe(entry, "table")
+		end
+		if record then
+			local context, _, visual = self:Context(view, record, Read(entry, "groupId"), friends, projection)
+			for _, measured in ipairs(geometry) do
+				local id = measured.column.id
+				if widths[id] < MAX_COLUMN_WIDTH then
+					local width = self:MeasureCellWidth(measured, context, visual, friends, hasFavoriteColumn,
+						view ~= "friends" or Read(record, "connected", "boolean") == true)
+					widths[id] = math.min(MAX_COLUMN_WIDTH, math.max(widths[id], math.ceil(width)))
+				end
+			end
+		end
+	end
+	return widths
+end
+
+local function CancelContentWidthUpdate(host)
+	if not host.contentWidthTimer then return end
+	host.contentWidthTimer:Cancel()
+	host.contentWidthTimer = nil
+end
+
+function TableView:QueueContentWidthUpdate(scrollBox)
+	local host = hosts[scrollBox]
+	if not host or host.contentWidthTimer or not host.header:IsVisible() then return end
+	local layout = self:GetReadLayout(host.view)
+	for _, column in ipairs(layout.columns) do
+		if column.visible and column.autoWidth then
+			local timer = C_Timer.NewTimer(0, function()
+				host.contentWidthTimer = nil
+				if self:IsActive() and host.header:IsVisible() and not host.interactionOwner then
+					self:UpdateContentWidths(host)
+				end
+			end)
+			host.contentWidthTimer = timer
+			return
+		end
+	end
+	host.contentWidths = nil
+end
+
+function TableView:UpdateContentWidths(host)
+	local layout = self:GetReadLayout(host.view)
+	local columns = {}
+	for _, column in ipairs(layout.columns) do
+		if column.visible and column.autoWidth then columns[#columns + 1] = column end
+	end
+	local previous = host.contentWidths
+	if #columns == 0 then host.contentWidths = nil; return end
+	local widths = self:MeasureContentWidths(host, columns, layout)
+	host.contentWidths = widths
+	for id, width in pairs(widths) do
+		if not previous or previous[id] ~= width then
+			self:LayoutHost(host)
+			return
+		end
+	end
+end
+
+function TableView:FitColumnWidth(host, column)
+	if host.interactionOwner then return end
+	if column.autoWidth then self:UpdateContentWidths(host); return end
+	local widths = self:MeasureContentWidths(host, { column }, self:GetReadLayout(host.view))
+	self:SetColumnWidth(host.view, column.id, widths[column.id])
+end
+
 function TableView:GetRowHeight(view, record, available, geometry, context, groupId, visual, renderer)
 	renderer = renderer or BFL:GetModule("FriendsList")
 	if not geometry then
@@ -950,9 +1152,7 @@ function TableView:GetRowHeight(view, record, available, geometry, context, grou
 	local cached = cacheRecord and self.heightCache[cacheRecord]
 	if cached and cached.signature == signature then return cached.height end
 	if not self.measureText then
-		self.measureFrame = CreateFrame("Frame", nil, UIParent)
-		self.measureFrame:Hide()
-		self.measureText = self.measureFrame:CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontNormal")
+		self.measureText = GetMeasureFrame(self):CreateFontString(nil, "ARTWORK", "BetterFriendlistFriendsFontNormal")
 		self.measureText:SetWordWrap(true); self.measureText:SetNonSpaceWrap(true); self.measureText:SetMaxLines(0)
 	end
 	local measure = self.measureText
@@ -973,6 +1173,10 @@ function TableView:ReleaseWindowMeasurements()
 	self.heightGeometryCache = nil
 	local measureText = self.measureText
 	if measureText then measureText:SetText("") end
+	for _, host in pairs(hosts) do
+		CancelContentWidthUpdate(host)
+		host.contentWidths = nil
+	end
 end
 
 function TableView:EntryHeight(view, record, groupId)
@@ -980,16 +1184,17 @@ function TableView:EntryHeight(view, record, groupId)
 	local box = root and (view == "friends" and root.ScrollFrame and root.ScrollFrame.ScrollBox or view == "recent_allies" and root.RecentAlliesFrame and root.RecentAlliesFrame.ScrollBox)
 	local host = box and hosts[box]
 	local available = math.max(1, (box and box:GetWidth() or 600) - (host and host.actionGutter or ACTION_GUTTER))
-	return self:GetRowHeight(view, record, available, host and host.resizing and host.geometry or nil, nil, groupId)
+	return self:GetRowHeight(view, record, available, host and (host.resizing or host.contentWidths) and host.geometry or nil, nil, groupId)
 end
 
-function TableView:Geometry(view, available, resizingID, resizingWidth, layout)
+function TableView:Geometry(view, available, resizingID, resizingWidth, layout, contentWidths)
 	layout = layout or self:GetReadLayout(view)
 	local columns, total = {}, 0
 	for _, column in ipairs(layout.columns) do
 		if column.visible then
 			local definition = fields[column.id] or { width = 130, min = 60 }
-			local fixedWidth = column.id == resizingID and resizingWidth or column.width
+			local fittedWidth = column.autoWidth and contentWidths and contentWidths[column.id]
+			local fixedWidth = (column.id == resizingID and resizingWidth) or fittedWidth or column.width
 			columns[#columns + 1] = { column = column, width = fixedWidth or definition.width, min = definition.min, auto = not fixedWidth, expand = definition.expand ~= false }
 			total = total + columns[#columns].width
 		end
@@ -1109,7 +1314,10 @@ function TableView:CreateColumn(duplicate)
 	local column = { id = "custom:" .. layout.nextID, title = source and self:Title(source) or BFL.L.TABLE_NEW_COLUMN,
 		format = source and (source.format or ("%" .. source.id .. "%")) or "%name%", sortField = source and (source.sortField or source.id) or "text", visible = true, wrap = source and source.wrap == true or false,
 		alignment = source and self:GetAlignment(source) or nil, hideHeader = source and source.hideHeader }
-	if source then CopyColumnFont(column, source) end
+	if source then
+		column.autoWidth = source.autoWidth
+		CopyColumnFont(column, source)
+	end
 	layout.nextID = layout.nextID + 1
 	layout.columns[#layout.columns + 1] = column
 	self.editorID = column.id
@@ -1222,13 +1430,30 @@ function TableView:RenderPreview(parent)
 		layingOut = true
 		caption:SetText(BFL.L.TABLE_PREVIEW .. (not draft.visible and (" - " .. BFL.L.FRIEND_TAGS_COMPACT_HIDDEN) or ""))
 		local available = math.max(120, frame:GetWidth() - ACTION_GUTTER)
-		local geometry, total = self:Geometry(view, available)
+		local layout = self:GetLayout(view)
+		for index, column in ipairs(layout.columns) do
+			if column.id == draft.id then layout.columns[index] = draft; break end
+		end
+		local fittedWidth
+		if draft.autoWidth then
+			local renderer = BFL:GetModule("FriendsList")
+			local measurement = { { column = draft, width = MAX_COLUMN_WIDTH } }
+			ResolveGeometryFonts(measurement, renderer)
+			local favorite = self:FindReadColumn(view, "favorite")
+			fittedWidth = self:MeasureHeaderWidth(draft)
+			for _, row in ipairs(rows) do
+				fittedWidth = math.max(fittedWidth, self:MeasureCellWidth(measurement[1], row.tableContext,
+					row.tableVisual, renderer, favorite and favorite.visible, row.tableConnected))
+			end
+			fittedWidth = math.min(MAX_COLUMN_WIDTH, math.ceil(fittedWidth))
+		end
+		local geometry, total = self:Geometry(view, available, nil, nil, layout, fittedWidth and { [draft.id] = fittedWidth })
 		local selected
 		for _, entry in ipairs(geometry) do
 			if entry.column.id == draft.id then entry.column = draft; selected = entry end
 		end
 		if not selected then
-			selected = { column = draft, x = total, width = draft.width or 130 }
+			selected = { column = draft, x = total, width = fittedWidth or draft.width or 130 }
 			geometry[#geometry + 1] = selected
 		end
 		local offset = math.max(0, selected.x + selected.width - available)
@@ -1394,6 +1619,17 @@ function TableView:HeaderMenu(owner, view, gamepadWidth)
 		root:CreateButton(BFL.L.TABLE_RESET_WIDTHS, function() self:ResetColumnWidths(view) end)
 		if owner.column then
 			local id = owner.column.id
+			local host = headerHosts[owner]
+			if host then
+				root:CreateButton(BFL.L.TABLE_FIT_WIDTH, function()
+					local current = self:FindReadColumn(view, id)
+					if current and current.visible then self:FitColumnWidth(host, current) end
+				end)
+			end
+			root:CreateCheckbox(BFL.L.TABLE_AUTO_WIDTH, function()
+				local current = self:FindReadColumn(view, id)
+				return current ~= nil and current.autoWidth == true
+			end, function() self:ToggleAutoWidth(view, id) end)
 			if self:CanStyleColumn(owner.column) then
 				root:CreateButton(BFL.L.TABLE_COLUMN_FONT, function() self:OpenSettings(view, id) end)
 			end
@@ -1582,6 +1818,7 @@ function TableView:Configure(parent, view, scrollBox, scrollBar, reopening)
 		host.header:SetClipsChildren(true)
 		host.header:SetScript("OnHide", function()
 			if host.finishInteraction then host.finishInteraction(false) end
+			CancelContentWidthUpdate(host)
 		end)
 		host.gear = CreateFrame("Button", nil, host.header, "BFLWhoColumnHeaderTemplate")
 		host.gear:SetSize(COLUMN_MENU_WIDTH, 24)
@@ -1610,6 +1847,7 @@ function TableView:Configure(parent, view, scrollBox, scrollBar, reopening)
 		host.header:HookScript("OnHide", function() host.slider:Hide() end)
 		host.header:HookScript("OnShow", function()
 			host.slider:SetShown(self:IsActive() and (host.maxOffset or 0) > 0)
+			self:QueueContentWidthUpdate(host.scrollBox)
 		end)
 		self:InitializeHorizontalScrollBar(host.slider)
 		local scrollbarStyle = BFL:GetModule("ScrollbarStyle")
@@ -1668,6 +1906,7 @@ local function TrackHeaderInteraction(host, owner, update, finish)
 		host.interactionOwner, host.finishInteraction = nil, nil
 		if commit then update(0) end
 		finish(commit)
+		TableView:QueueContentWidthUpdate(host.scrollBox)
 	end
 	host.header:SetScript("OnUpdate", function(_, elapsed)
 		if IsMouseButtonDown("LeftButton") then
@@ -1769,6 +2008,7 @@ function TableView:CreateHeader(host, index)
 	button:SetScript("OnEnter", function(owner) Tip(owner, self:Title(button.column), BFL.L.TABLE_HEADER_HELP) end)
 	button:SetScript("OnLeave", GameTooltip_Hide)
 	local grip = CreateFrame("Button", nil, button)
+	grip:RegisterForClicks("LeftButtonUp")
 	grip.BFL_DarkInvisibleOverlayButton = true
 	grip.BFL_SkipSkin = true
 	button.resizeGrip = grip
@@ -1808,7 +2048,7 @@ function TableView:CreateHeader(host, index)
 		grip.pendingWidth = original
 		grip:RefreshVisual()
 		TrackHeaderInteraction(host, grip, function()
-			local width = math.max(entry.min, math.min(800, math.floor(original + CursorX(grip) - start)))
+			local width = math.max(entry.min, math.min(MAX_COLUMN_WIDTH, math.floor(original + CursorX(grip) - start)))
 			if math.abs(width - grip.pendingWidth) < 1 then return end
 			grip.pendingWidth = width
 			self:LayoutHost(host, id, width)
@@ -1828,6 +2068,11 @@ function TableView:CreateHeader(host, index)
 	grip:SetScript("OnMouseUp", function(_, mouse)
 		if mouse == "LeftButton" and host.interactionOwner == grip then host.finishInteraction(true) end
 	end)
+	grip:SetScript("OnDoubleClick", function(_, mouse)
+		if mouse ~= "LeftButton" then return end
+		if host.interactionOwner == grip then host.finishInteraction(false) end
+		self:FitColumnWidth(host, button.column)
+	end)
 	grip:SetScript("OnHide", function() grip.hovered = nil end)
 	host.headers[index] = button
 	return button
@@ -1846,9 +2091,11 @@ function TableView:LayoutHost(host, resizingID, resizingWidth)
 	host.layingOut = true
 	local nameChanged = host.separateCharacter ~= nil and host.separateCharacter ~= separateCharacter
 	host.separateCharacter = separateCharacter
-	local geometry, total = self:Geometry(host.view, available, resizingID, resizingWidth, layout)
+	local measure = host.laidOutLayout ~= layout or host.fontVersion ~= (BFL:GetModule("FriendsList") or EMPTY_GEOMETRY).fontCacheVersion
+	local geometry, total = self:Geometry(host.view, available, resizingID, resizingWidth, layout, host.contentWidths)
 	local renderer = BFL:GetModule("FriendsList")
 	ResolveGeometryFonts(geometry, renderer)
+	host.fontVersion = renderer and renderer.fontCacheVersion
 	local wrappedName, wrappedNameFormat, favoriteColumn = false, false, geometry.hasFavoriteColumn
 	local showsLastOnline
 	for _, entry in ipairs(geometry) do
@@ -1895,6 +2142,7 @@ function TableView:LayoutHost(host, resizingID, resizingWidth)
 	host.laidOutLayout, host.laidOutWidth = layout, available
 	host.laidOutOffset, host.laidOutTheme = host.offset, ui and ui.currentTheme
 	host.layingOut = nil
+	if measure then self:QueueContentWidthUpdate(host.scrollBox) end
 	if changed and not host.extentTimer then
 		local timer = C_Timer.NewTimer(0, function()
 			host.extentTimer = nil
@@ -2065,9 +2313,6 @@ local function LayoutFavorite(cell, friends, db, nameText, value, wrap, alignmen
 	end
 	icon:Show()
 end
-
-local GAME_ICON_SIZE = 18
-local GAME_ICON_SPACING = 24
 
 local function ShowGameAccountBadge(cell, icon, count, accent)
 	if not count or count < 2 then return end

@@ -1065,10 +1065,7 @@ function PreviewMode:RenderMockFriendsPhase(phase, context)
 		context.shouldRenderFriends = self:ShouldRenderMockFriends(FriendsList)
 	elseif phase == "model" then
 		if context.shouldRenderFriends then
-			wipe(FriendsList.friendsList)
-			for _, friend in ipairs(self.mockData.friends) do
-				table.insert(FriendsList.friendsList, friend)
-			end
+			FriendsList:PublishMockRoster(self.mockData.friends)
 		end
 	elseif phase == "filters" then
 		if context.shouldRenderFriends then
@@ -2911,10 +2908,7 @@ function PreviewMode:ApplyMockFriendsPhase(phase, includeGroups)
 					return
 				end
 
-				wipe(self.friendsList)
-				for _, friend in ipairs(PreviewMode.mockData.friends) do
-					table.insert(self.friendsList, friend)
-				end
+				self:PublishMockRoster(PreviewMode.mockData.friends)
 				self:ApplyFilters()
 				self:ApplySort()
 				self:RenderDisplay(ignoreVisibility)
@@ -3249,6 +3243,7 @@ function PreviewMode:ShouldRenderMockFriends(FriendsList)
 	local frameWidth = BetterFriendsFrame and BetterFriendsFrame:GetWidth() or 0
 	local frameHeight = BetterFriendsFrame and BetterFriendsFrame:GetHeight() or 0
 	local changed = FriendsList.forceLayoutRebuild == true
+		or FriendsList.windowPresentationReleased == true
 		or state.revision ~= self.mockFriendsRevision
 		or state.settingsVersion ~= (BFL.SettingsVersion or 0)
 		or state.registryVersion ~= (BFL.FilterSortRegistryVersion or 0)

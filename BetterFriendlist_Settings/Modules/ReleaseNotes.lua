@@ -40,6 +40,7 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 #### Added
 
 - **Column Font** - Right-click a table header and choose Column Font to set the font, size, effects or color for that column. You can shrink long notes while keeping character names easy to read.
+- **Table** - Double-click a column edge or use its right-click menu to fit the width to its contents. Turn on Automatic Column Width to keep it fitted as the rows change.
 - **Table** - Show or hide individual column labels in Settings or by right-clicking a column header. You can still sort, move and resize columns with hidden labels.
 
 #### Improved
@@ -50,6 +51,10 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 
 - **Battle.net party invites** - When WoW reports ruleset compatibility, you can invite an eligible character even if another character on the same Battle.net account uses an incompatible ruleset.
 - **Name masking** - BetterFriendlist follows WoW's settings for hiding your BattleTag and your friends' BattleTags and Real ID names. You can still use BetterFriendlist's Streamer Mode for extra privacy.
+
+#### Fixed
+
+- **Table** - Name sorting uses the short BattleTag when WoW provides a Real ID name that can only be displayed.
 
 ### WoW Retail
 

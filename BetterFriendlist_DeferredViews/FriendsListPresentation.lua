@@ -1527,6 +1527,7 @@ function FriendsList:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnch
 			rendered.fontVersion, rendered.tagsVersion = self.fontCacheVersion, BFL.FriendTagsVersion
 			rendered.theme, rendered.skinVersion = ui and ui.currentTheme, skin and skin.activationVersion
 			self.tableRenderedDisplay = rendered
+			tableView:QueueContentWidthUpdate(self.scrollBox)
 		end
 		local structureChanged = true
 
