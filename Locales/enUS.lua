@@ -1242,6 +1242,8 @@ local function LoadEnUS()
 	L.DEBUG_DISABLED = "Debug printing DISABLED"
 	L.CONFIG_RESET = "Config reset to defaults."
 	L.SEARCH_PLACEHOLDER = "Search..."
+	L.SEARCH_FUZZY_MATCHES = "Similar names"
+	L.SEARCH_FUZZY_MATCHES_DESC = "Suggest similar names when your search has no exact matches."
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "Guild"
@@ -1331,6 +1333,7 @@ local function LoadEnUS()
 	L.FILTER_FOREVER_DESC = "Shows online WoW Forever friends."
 	L.FILTER_FOREVER_RULESET_DESC = "Shows online friends playing on your WoW Forever ruleset."
 	L.FILTER_INGAME_DESC = "Shows friends playing a game. Friends using only the Battle.net app stay out."
+	L.FILTER_INVITABLE_DESC = "Show online friends with at least one character you can invite to your group."
 	L.FILTER_ONLINE = "Online Only"
 	L.FILTER_OFFLINE = "Offline Only"
 	L.FILTER_WOW_ONLINE = "WoW Online"
@@ -1341,6 +1344,7 @@ local function LoadEnUS()
 	L.FILTER_FOREVER = "Forever Only"
 	L.FILTER_FOREVER_RULESET = "My Ruleset Only"
 	L.FILTER_INGAME = "In A Game"
+	L.FILTER_INVITABLE = "Invitable"
 	L.RECENT_ALLIES_GROUP_LEGACY = "Legacy Friends"
 	L.RECENT_ALLIES_GROUP_PINNED = "Pinned"
 	L.RECENT_ALLIES_GROUP_OTHER = "Recent Allies"
@@ -1418,6 +1422,7 @@ local function LoadEnUS()
 	L.RULESET_TYPE_PVP = "PvP"
 	L.RULESET_TYPE_RP = "RP"
 	L.RULESET_TYPE_RPPVP = "RP-PvP"
+	L.RULESET_TYPE_HARDCORE = "Hardcore"
 	L.INVITE_RESTRICTION_RULESET = "You cannot invite players from another ruleset."
 	L.CLASS_LABEL = "Class:"
 	L.FACTION_LABEL = "Faction:"

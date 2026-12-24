@@ -1203,6 +1203,8 @@ BFL:RegisterLocale("frFR", function()
 	L.DEBUG_DISABLED = "Débogage DÉSACTIVÉ"
 	L.CONFIG_RESET = "Configuration réinitialisée."
 	L.SEARCH_PLACEHOLDER = "Rechercher..."
+	L.SEARCH_FUZZY_MATCHES = "Noms similaires"
+	L.SEARCH_FUZZY_MATCHES_DESC = "Propose des noms similaires si votre recherche ne donne aucune correspondance exacte."
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "Guilde"
@@ -1294,6 +1296,7 @@ BFL:RegisterLocale("frFR", function()
 	L.FILTER_FOREVER_DESC = "Affiche les amis connectés à WoW Forever."
 	L.FILTER_FOREVER_RULESET_DESC = "Affiche les amis connectés sur votre ensemble de règles dans WoW Forever."
 	L.FILTER_INGAME_DESC = "Affiche les amis qui jouent à un jeu. Les amis utilisant uniquement l’application Battle.net sont exclus."
+	L.FILTER_INVITABLE_DESC = "Affiche les amis en ligne ayant au moins un personnage que vous pouvez inviter dans votre groupe."
 	L.FILTER_ONLINE = "En Ligne"
 	L.FILTER_OFFLINE = "Hors Ligne"
 	L.FILTER_WOW_ONLINE = "WoW en ligne"
@@ -1304,6 +1307,7 @@ BFL:RegisterLocale("frFR", function()
 	L.FILTER_FOREVER = "Forever uniquement"
 	L.FILTER_FOREVER_RULESET = "Mon ensemble de règles uniquement"
 	L.FILTER_INGAME = "En jeu"
+	L.FILTER_INVITABLE = "Invitation possible"
 	L.RECENT_ALLIES_GROUP_LEGACY = "Amis hérités"
 	L.RECENT_ALLIES_GROUP_PINNED = "Épinglés"
 	L.RECENT_ALLIES_GROUP_OTHER = "Alliés récents"
@@ -1381,6 +1385,7 @@ BFL:RegisterLocale("frFR", function()
 	L.RULESET_TYPE_PVP = "JcJ"
 	L.RULESET_TYPE_RP = "JdR"
 	L.RULESET_TYPE_RPPVP = "JdR-JcJ"
+	L.RULESET_TYPE_HARDCORE = "Extrême"
 	L.INVITE_RESTRICTION_RULESET = "Vous ne pouvez pas inviter de joueurs utilisant un autre ensemble de règles."
 	L.CLASS_LABEL = "Classe :"
 	L.FACTION_LABEL = "Faction :"

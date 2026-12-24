@@ -1198,6 +1198,8 @@ BFL:RegisterLocale("itIT", function()
 	L.DEBUG_DISABLED = "Debug DISABILITATO"
 	L.CONFIG_RESET = "Impostazioni ripristinate."
 	L.SEARCH_PLACEHOLDER = "Cerca..."
+	L.SEARCH_FUZZY_MATCHES = "Nomi simili"
+	L.SEARCH_FUZZY_MATCHES_DESC = "Suggerisce nomi simili se la ricerca non trova corrispondenze esatte."
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "Gilda"
@@ -1289,6 +1291,7 @@ BFL:RegisterLocale("itIT", function()
 	L.FILTER_FOREVER_DESC = "Mostra gli amici online in WoW Forever."
 	L.FILTER_FOREVER_RULESET_DESC = "Mostra gli amici online con il tuo set di regole di WoW Forever."
 	L.FILTER_INGAME_DESC = "Mostra gli amici che stanno giocando. Esclude chi usa solo l’app Battle.net."
+	L.FILTER_INVITABLE_DESC = "Mostra gli amici online con almeno un personaggio che puoi invitare nel tuo gruppo."
 	L.FILTER_ONLINE = "Online"
 	L.FILTER_OFFLINE = "Offline"
 	L.FILTER_WOW_ONLINE = "WoW Online"
@@ -1299,6 +1302,7 @@ BFL:RegisterLocale("itIT", function()
 	L.FILTER_FOREVER = "Solo Forever"
 	L.FILTER_FOREVER_RULESET = "Solo il mio set di regole"
 	L.FILTER_INGAME = "In gioco"
+	L.FILTER_INVITABLE = "Invitabili"
 	L.RECENT_ALLIES_GROUP_LEGACY = "Amici precedenti"
 	L.RECENT_ALLIES_GROUP_PINNED = "Fissati"
 	L.RECENT_ALLIES_GROUP_OTHER = "Alleati recenti"
@@ -1376,6 +1380,7 @@ BFL:RegisterLocale("itIT", function()
 	L.RULESET_TYPE_PVP = "PvP"
 	L.RULESET_TYPE_RP = "GdR"
 	L.RULESET_TYPE_RPPVP = "GdR-PvP"
+	L.RULESET_TYPE_HARDCORE = "Hardcore"
 	L.INVITE_RESTRICTION_RULESET = "Non puoi invitare giocatori che usano un regolamento diverso."
 	L.CLASS_LABEL = "Classe:"
 	L.FACTION_LABEL = "Fazione:"

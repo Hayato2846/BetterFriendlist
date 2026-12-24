@@ -2890,6 +2890,7 @@ local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 
 	local L = BFL.L or {}
 	local FriendsList = GetFriendsList()
+	local directOnly = FriendsList and FriendsList.filterMode == "invitable"
 	local identity = anchorButton and anchorButton.bflFriendAction
 	local friendUID = nil
 	if anchorButton and anchorButton.friendData and FriendsList and FriendsList.GetFriendUID then
@@ -2966,7 +2967,9 @@ local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 					current = fresh
 				end
 				-- Party restrictions may have changed while the picker was open.
-				if FriendsList:GetGameAccountInviteRestriction(current) ~= BFL_INVITE_RESTRICTION_NONE then return end
+				if directOnly then
+					if not FriendsList:CanInviteFilteredAccount(current) then return end
+				elseif FriendsList:GetGameAccountInviteRestriction(current) ~= BFL_INVITE_RESTRICTION_NONE then return end
 				if gameAccountID then
 					-- Use Blizzard's wrapper for proper Invite vs Request-To-Join handling.
 					if FriendsFrame_InviteOrRequestToJoin and capturedEntry.playerGuid then
@@ -2997,6 +3000,9 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 	if not friendData or friendData.connected == false then
 		return
 	end
+	local friends = GetFriendsList()
+	local directOnly = friends and friends.filterMode == "invitable"
+	if directOnly and not friends:GetInvitableFilterTarget(friendData) then return end
 	if friendData.type == "wow" then
 		if BFL.IsForever and BFL.GetForeverRulesetInviteRestriction(friendData.gameAccountInfo or friendData) then return end
 		if friendData.connected and BFL.InviteUnit and BFL.FriendActions.Resolve(identity) then
@@ -3021,6 +3027,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 	local allowAccountIDFallback = BFL.IsRetail and not BFL.IsForever
 	local inviteOrRequest = FriendsFrame_InviteOrRequestToJoin
 		or (allowAccountIDFallback and FriendsListUtil and FriendsListUtil.InviteOrRequestToJoin)
+	if directOnly and not inviteOrRequest then return end
 	if inviteOrRequest then
 		-- Check Valid Game Accounts (Ported from FriendsFrame.lua)
 		local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(actualIndex)
@@ -3095,6 +3102,7 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 			if isValid and not CanInviteByGameMode(gameAccountInfo) then
 				isValid = false
 			end
+			if isValid and directOnly then isValid = friends:CanInviteFilteredAccount(gameAccountInfo, friendData) end
 
 			if isValid then
 				local guid, id = gameAccountInfo.playerGuid, gameAccountInfo.gameAccountID
@@ -3119,7 +3127,8 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 
 		if #validGameAccounts == 1 then
 			-- Single valid account: Auto-Invite or Request Join
-			if BFL.FriendActions.ResolveInvitableGameAccount(identity, lastGameAccountID, lastGameAccountGUID) then
+			local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, lastGameAccountID, lastGameAccountGUID)
+			if current and (not directOnly or friends:CanInviteFilteredAccount(current)) then
 				inviteOrRequest(lastGameAccountGUID, lastGameAccountID)
 			end
 		elseif #validGameAccounts > 1 then
@@ -3127,7 +3136,11 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 			-- Our existing picker uses the accounts validated against live data above.
 			ShowMultiAccountInvitePicker(validGameAccounts, self)
 		elseif fallbackIsUnambiguous and fallbackGameAccountID then
-			if BFL.FriendActions.ResolveInvitableGameAccount(identity, fallbackGameAccountID) then BFL.BNInviteFriend(fallbackGameAccountID) end
+			local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, fallbackGameAccountID)
+			if current and (not directOnly or (friends:CanInviteFilteredAccount(current)
+				and (current.playerGuid == nil or current.playerGuid == ""))) then
+				BFL.BNInviteFriend(fallbackGameAccountID)
+			end
 		end
 		return
 	end
@@ -3327,7 +3340,18 @@ function BetterFriendsList_TravelPassButton_OnEnter(self)
 
 	-- Use the native helpers that read current player data, not FriendsFrame's
 	-- OnShow-initialized locals (that frame normally stays hidden with BFL).
-	local inviteInfo, restrictionText = BFL.GetBNetInviteTooltipInfo(actualIndex)
+	local inviteInfo, restrictionText
+	local friends = GetFriendsList()
+	if friends and friends.filterMode == "invitable" then
+		local eligible, game = friends:GetInvitableFilterTarget(friendData)
+		if not eligible or not game then return end
+		local faction = game.factionName
+		local playerFaction = UnitFactionGroup("player")
+		local cross = not BFL:IsSecret(playerFaction) and faction and faction ~= "" and faction ~= playerFaction
+		inviteInfo = { inviteType = cross and "INVITE_CROSS_FACTION" or "INVITE", playerGUID = game.playerGuid, factionName = faction }
+	else
+		inviteInfo, restrictionText = BFL.GetBNetInviteTooltipInfo(actualIndex)
+	end
 	if inviteInfo then
 		local inviteType, guid, factionName = inviteInfo.inviteType, inviteInfo.playerGUID, inviteInfo.factionName
 		local hasRestriction = restrictionText and restrictionText ~= ""

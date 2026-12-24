@@ -7,6 +7,7 @@ local CANDIDATE_SOURCE_PRIORITY, CanonicalContactKey, CurrentRealm, GUILD_ROSTER
 	ResolveFriendContactKey, SUGGESTION_ROW_HEIGHT, SafeTime, TARGET_ROW_HEIGHT, UsesRegionalNames =
 	AutoRaidAssist.GetEditorSources()
 AutoRaidAssist.GetEditorSources = nil
+local editor
 
 local function L(key, fallback)
 	local locale = BFL and (BFL.L or _G.BFL_L)
@@ -313,6 +314,39 @@ function AutoRaidAssist:AddCurrentGroupCandidates(candidates, seen, query, Conta
 	end
 end
 
+-- A saved display name can be a Real ID from before masking was enabled.
+-- Use the current roster formatter or the protected tag, never that fallback.
+local function GetEditorLabels(friend, kind, value, savedName)
+	local privacy = BFL.StreamerMode
+	if kind == "bnet" and privacy and (privacy:IsActive() or privacy.maskRealID or privacy:IsBattleTagMasked()) then
+		-- ContactIdentity can fall back to a numeric account ID without a tag.
+		local tag = value:match("^%d+$") and L("UNKNOWN", "Unknown") or privacy:GetDisplayBattleTag(value)
+		local list = GetFriendsList()
+		if friend and list and list.GetDisplayName and not IsSecret(friend.friendLevel)
+			and (friend.friendLevel ~= nil or not privacy.maskRealID) then
+			local name = list:GetDisplayName(friend)
+			if not IsSecret(name) and type(name) == "string" and name ~= "" and name ~= value then
+				return name, tag, true
+			end
+		end
+		return tag, tag, true
+	end
+	-- Title friends use character keys but can also carry account fields.
+	local hideAliases = friend and privacy and privacy:IsActive() and (IsSecret(friend.type) or friend.type == "bnet")
+	return friend and AutoRaidAssist:GetFriendDisplayName(friend) or savedName or value, value, hideAliases
+end
+
+function AutoRaidAssist:OnPrivacyChanged()
+	self:InvalidateCandidateCache()
+	if not editor then return end
+	if editor.parent:IsVisible() then
+		editor:RefreshSuggestions()
+		editor:RefreshTargets()
+	else
+		editor.privacyDirty = true
+	end
+end
+
 function AutoRaidAssist:BuildCandidateCache()
 	local ContactIdentity = GetContactIdentity()
 	local FriendsList = GetFriendsList()
@@ -338,7 +372,7 @@ function AutoRaidAssist:BuildCandidateCache()
 			if key and lookupKey and not seen[lookupKey] then
 				local kind, value = ContactIdentity:SplitContactKey(key)
 				local source = GetFriendCandidateSource(friend, kind)
-				local displayName = self:GetFriendDisplayName(friend) or value
+				local displayName, displayValue, private = GetEditorLabels(friend, kind, value)
 				local nicknameUID = ContactIdentity:CleanString(friend.uid)
 				if not nicknameUID and kind == "bnet" then
 					nicknameUID = "bnet_" .. tostring(value or "")
@@ -349,11 +383,13 @@ function AutoRaidAssist:BuildCandidateCache()
 				local gameAccountInfo = IsReadableTable(friend.gameAccountInfo) and friend.gameAccountInfo or nil
 				AddSearchText(parts, displayName)
 				AddSearchText(parts, nickname)
-				AddSearchText(parts, friend.accountName)
-				AddSearchText(parts, friend.battleTag)
-				AddSearchText(parts, friend.name)
+				if not private then
+					AddSearchText(parts, friend.accountName)
+					AddSearchText(parts, friend.battleTag)
+					AddSearchText(parts, friend.name)
+				end
 				AddSearchText(parts, friend.characterName)
-				AddSearchText(parts, value)
+				AddSearchText(parts, displayValue)
 				if not UsesRegionalNames() then AddSearchText(parts, friend.realmName) end
 				AddSearchText(parts, gameAccountInfo and gameAccountInfo.characterName)
 				if not UsesRegionalNames() then AddSearchText(parts, gameAccountInfo and gameAccountInfo.realmName) end
@@ -521,7 +557,7 @@ function AutoRaidAssist:GetTargetDisplay(target)
 		kind, value = ContactIdentity:SplitContactKey(target.key or target.id)
 	end
 	local friend = self:FindFriendByContactKey(target.key or target.id)
-	local displayName = friend and self:GetFriendDisplayName(friend) or target.displayName or value or target.key or ""
+	local displayName, displayValue = GetEditorLabels(friend, kind, value, target.displayName)
 	local source
 	if kind == "bnet" then
 		source = L("AUTO_RAID_ASSIST_BNET", "BattleTag")
@@ -534,7 +570,7 @@ function AutoRaidAssist:GetTargetDisplay(target)
 	else
 		source = L("AUTO_RAID_ASSIST_WOW", "WoW Friend")
 	end
-	local subtitle = source .. " - " .. tostring(value or "")
+	local subtitle = source .. " - " .. tostring(displayValue or "")
 	local location, locationKind = GetFriendLocation(friend)
 	if locationKind == "ruleset" then subtitle = subtitle .. " - " .. location end
 	return displayName, subtitle, self:GetTargetNameColor(target, friend, kind)
@@ -846,7 +882,7 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 			local candidate = candidates[index]
 			row.candidate = candidate
 			if candidate then
-				row.primary:SetText(candidate.displayName or candidate.value or "")
+				row.primary:SetText(candidate.displayName or "")
 				local classColor = candidate.classColor
 				if classColor then
 					row.primary:SetTextColor(classColor.r, classColor.g, classColor.b)
@@ -912,11 +948,16 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 	end
 
 	function handle:Refresh()
+		self.privacyDirty = nil
 		if self.enableToggle then self.enableToggle:SetValue(AutoRaidAssist:GetEnabledSetting()) end
 		self:RefreshSuggestions()
 		self:RefreshTargets()
 	end
 
+	editor = handle
+	parent:HookScript("OnShow", function()
+		if handle.privacyDirty then handle:Refresh() end
+	end)
 	handle:Refresh()
 	handle.layoutReady = true
 	return handle

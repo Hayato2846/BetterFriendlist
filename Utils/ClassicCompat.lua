@@ -1848,6 +1848,7 @@ local FOREVER_RULESET_TOKENS = { "PVP", "PVE", "RP" }
 local FOREVER_RULESET_LABEL_KEYS = {
 	PVE = "RULESET_TYPE_NORMAL", PVP = "RULESET_TYPE_PVP",
 	RP = "RULESET_TYPE_RP", RPPVP = "RULESET_TYPE_RPPVP",
+	HARDCORE = "RULESET_TYPE_HARDCORE",
 }
 local FOREVER_PRESENCE_RULESET_TOKENS = {
 	NORMAL = "PVE", PVE = "PVE", PVP = "PVP", RP = "RP",
@@ -1860,6 +1861,10 @@ BFL.INVITE_RESTRICTION_RULESET = 14
 -- Exact aliases for display. Battle.net may supply a localized ruleset from
 -- another region, so recognize it independently of the viewer's locale.
 local FOREVER_DISPLAY_RULESETS = {
+	HARDCORE = "HARDCORE", EXTREMO = "HARDCORE", ["EXTRêME"] = "HARDCORE", ["EXTRÊME"] = "HARDCORE",
+	["Героический"] = "HARDCORE", ["Героическийрежим"] = "HARDCORE", ["Хардкор"] = "HARDCORE",
+	["하드코어"] = "HARDCORE", ["专家模式"] = "HARDCORE", ["專家模式"] = "HARDCORE",
+	["硬核"] = "HARDCORE", ["專家級"] = "HARDCORE",
 	NORMAL = "PVE", PVE = "PVE", NORMALE = "PVE", ["Обычный"] = "PVE",
 	["일반"] = "PVE", ["普通"] = "PVE", ["一般"] = "PVE",
 	PVP = "PVP", JCJ = "PVP", JXJ = "PVP", ["전쟁"] = "PVP",
@@ -1924,7 +1929,8 @@ local function GetForeverPresenceRuleset(richPresence)
 		local token = FOREVER_PRESENCE_RULESET_TOKENS[ruleset:upper()]
 		if not token and BFL.L then
 			for candidate, key in pairs(FOREVER_RULESET_LABEL_KEYS) do
-				if ruleset == BFL.L[key] then token = candidate; break end
+				-- Only the original realm tokens are evidence for legacy invites.
+				if FOREVER_PRESENCE_RULESET_TOKENS[candidate] and ruleset == BFL.L[key] then token = candidate; break end
 			end
 		end
 		if token and area ~= "" and not area:find(separator, 1, true) then return token, nil, area end
@@ -2238,14 +2244,25 @@ local function ReadForeverGameRule(ruleName)
 	if ok and not (BFL.IsSecret and BFL:IsSecret(active)) and type(active) == "boolean" then return active end
 end
 
+local function IsForeverHardcoreActive()
+	local query = C_GameRules and C_GameRules.IsHardcoreActive
+	if type(query) == "function" then
+		local ok, active = pcall(query)
+		if ok and not (BFL.IsSecret and BFL:IsSecret(active)) and type(active) == "boolean" then return active end
+	end
+	return ReadForeverGameRule("HardcoreRuleset")
+end
+
 -- The local ruleset is used for social filters. Invite eligibility keeps its
 -- existing realm-based check and never consumes display-only labels.
 function Compat.GetPlayerForeverSocialRuleset()
 	if BFL.IsForever ~= true then return nil end
+	local hardcore = IsForeverHardcoreActive()
+	if hardcore then return "HARDCORE" end
 	local realmRuleset = GetPlayerForeverRuleset()
 	if realmRuleset then return realmRuleset end
 	local pvp, rp = ReadForeverGameRule("PvPRuleset"), ReadForeverGameRule("RPRuleset")
-	if pvp == nil or rp == nil or ReadForeverGameRule("HardcoreRuleset") ~= false then return nil end
+	if pvp == nil or rp == nil or hardcore == nil then return nil end
 	if pvp then return rp and "RPPVP" or "PVP" end
 	return rp and "RP" or "PVE"
 end
@@ -3905,44 +3922,28 @@ local function EnsureAddOnLoadedCompat(addOnName)
 	return IsAddOnLoadedCompat(addOnName)
 end
 
-local function RequestTitleFriendInviteConfirmation(name)
-	if not BFL.IsRetail
-		or not EventRegistry
-		or not EventRegistry.TriggerEvent
-		or not EnsureAddOnLoadedCompat("Blizzard_AddFriend")
-		or not BattleNetInviteFrame
-		or not BattleNetInviteFrame.OnTitleFriendInviteByNameRequested
-	then
-		return false
-	end
-	local ok = pcall(
-		EventRegistry.TriggerEvent,
-		EventRegistry,
-		"BattleNetInviteFrame.TitleFriendInviteByNameRequested",
-		name
-	)
-	return ok == true
+-- A missing frame can mean a load failure. Only Classic and known pre-12.1
+-- Retail clients without the confirmation UI retain the direct API path.
+local function UsesLegacyFriendInvites()
+	if BFL.IsForever then return false end
+	if BFL.IsRetail == false then return true end
+	local version = BFL.TOCVersion
+	return BFL.IsRetail == true and not BattleNetInviteFrame
+		and type(version) == "number" and version >= 100000 and version < 120100
 end
 
-local function RequestBattleTagFriendInviteByIDConfirmation(bnetIDAccount, accountName)
-	if not BFL.IsRetail
-		or not EventRegistry
-		or not EventRegistry.TriggerEvent
-		or not EnsureAddOnLoadedCompat("Blizzard_AddFriend")
-		or not BattleNetInviteFrame
-		or not BattleNetInviteFrame.OnBattleTagFriendInviteByIDRequested
-	then
-		return false
-	end
-
-	local ok = pcall(
-		EventRegistry.TriggerEvent,
-		EventRegistry,
-		"BattleNetInviteFrame.BattleTagFriendInviteByIDRequested",
-		bnetIDAccount,
-		accountName
-	)
-	return ok == true
+local function RequestFriendInviteConfirmation(event, ...)
+	if not EventRegistry or type(EventRegistry.TriggerEvent) ~= "function"
+		or not EnsureAddOnLoadedCompat("Blizzard_AddFriend") then return false end
+	local frame = BattleNetInviteFrame
+	if not frame or type(frame["On" .. event]) ~= "function" then return false end
+	-- Blizzard replaces the pending target if this frame is already open.
+	local ok, shown = pcall(frame.IsShown, frame)
+	if not ok or (BFL.IsSecret and BFL:IsSecret(shown)) or shown ~= false then return false end
+	-- The callbacks show the frame synchronously. An unhandled event can
+	-- return normally, so verify that a confirmation actually opened.
+	local dispatched = pcall(EventRegistry.TriggerEvent, EventRegistry, "BattleNetInviteFrame." .. event, ...)
+	return dispatched and SafeBooleanAPICall(frame.IsShown, false, frame)
 end
 
 -- Send a title-friend invite on Retail 12.1+ through Blizzard's confirmation
@@ -3953,9 +3954,10 @@ function Compat.SendTitleFriendInviteByName(name)
 	if not IsSafeNameValue(name) then
 		return false
 	end
-	if Compat.AreTitleFriendsEnabled() and C_BattleNet and C_BattleNet.SendTitleFriendInviteByName then
-		if RequestTitleFriendInviteConfirmation(name) then
-			return true
+	if Compat.AreTitleFriendsEnabled() then
+		if type(C_BattleNet.SendTitleFriendInviteByName) ~= "function" then return false end
+		if not UsesLegacyFriendInvites() then
+			return RequestFriendInviteConfirmation("TitleFriendInviteByNameRequested", name)
 		end
 		local ok = pcall(C_BattleNet.SendTitleFriendInviteByName, name)
 		return ok == true
@@ -3987,25 +3989,21 @@ end
 -- Upgrade a Forever Title friend through Blizzard's confirmation surface.
 -- This wrapper must be invoked from a hardware-event menu callback.
 function Compat.SendBattleTagFriendInviteByID(bnetIDAccount, accountName)
-	if bnetIDAccount == nil
-		or (BFL.IsSecret and (BFL:IsSecret(bnetIDAccount) or BFL:IsSecret(accountName)))
-	then
+	if BFL.IsSecret and (BFL:IsSecret(bnetIDAccount) or BFL:IsSecret(accountName)) then
 		return false
 	end
 	if type(bnetIDAccount) == "string" then
 		bnetIDAccount = tonumber(bnetIDAccount)
 	end
-	if type(bnetIDAccount) ~= "number" then
+	if not IsReadableAccountID(bnetIDAccount) or type(BNSendFriendInviteByID) ~= "function" then
 		return false
 	end
-	if RequestBattleTagFriendInviteByIDConfirmation(bnetIDAccount, accountName) then
-		return true
+	if not UsesLegacyFriendInvites() then
+		if not IsSafeNameValue(accountName) then return false end
+		return RequestFriendInviteConfirmation("BattleTagFriendInviteByIDRequested", bnetIDAccount, accountName)
 	end
-	if type(BNSendFriendInviteByID) == "function" then
-		local ok = pcall(BNSendFriendInviteByID, bnetIDAccount)
-		return ok == true
-	end
-	return false
+	local ok = pcall(BNSendFriendInviteByID, bnetIDAccount)
+	return ok == true
 end
 
 function Compat.AreTitleFriendCustomNamesEnabled()

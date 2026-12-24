@@ -43,7 +43,11 @@ function Registry:CreateSettingsSortPlan(chain, secondaryID, tertiaryID)
 end
 
 function Registry:GetFilterFieldCatalog()
-	return DeepCopy(FILTER_FIELDS)
+	local fields = {}
+	for _, field in ipairs(FILTER_FIELDS) do
+		if field.id ~= "invitable" or BFL.IsMainline then fields[#fields + 1] = DeepCopy(field) end
+	end
+	return fields
 end
 
 function Registry:GetSortFieldCatalog()
@@ -84,6 +88,8 @@ local function GetBuiltinFilterAST(id)
 		return { type = "group", op = "AND", children = {} }
 	elseif id == "online" then
 		return { type = "group", op = "AND", children = { { type = "condition", field = "online", op = "is", value = true } } }
+	elseif id == "invitable" then
+		return { type = "group", op = "AND", children = { { type = "condition", field = "invitable", op = "is", value = true } } }
 	elseif id == "offline" then
 		return { type = "group", op = "AND", children = { { type = "condition", field = "online", op = "is", value = false } } }
 	elseif id == "bnet" then

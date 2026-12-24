@@ -507,5 +507,98 @@ env.accounts[3].note = "Tag"
 env.notes.ObserveAcceptedWrite(stableUID, "Tag")
 Check(BetterFriendlistDB.noteSyncPendingWrites == nil, "wizard-only acknowledgement left false sync intent in the journal")
 
+-- Exercise both open windows and their reused rows through real CVar callbacks.
+do
+	env = Environment()
+	local addon, wizard, account = env.BFL, env.wizard, env.accounts[3]
+	env.accounts, env.wow = { account }, {}
+	account.friendLevel, account.accountName = 2, "Private Name"
+	addon.Modules = {}
+	addon.L.WIZARD_STATUS_FMT, addon.L.WIZARD_BACKUP_STATUS_FMT = "%d", "%d"
+	date = os.date
+	local function noop() end
+	local widget = {}
+	local function index(_, key)
+		if widget[key] then return widget[key] end
+		if key:match("^Set") or key == "EnableMouse" or key == "RegisterForDrag" or key == "ClearAllPoints" then return noop end
+	end
+	function CreateFrame() return setmetatable({ scripts = {} }, { __index = index }) end
+	widget.CreateTexture, widget.CreateFontString = CreateFrame, CreateFrame
+	function widget:GetWidth() return 720 end
+	function widget:Hide() self.shown = false end
+	function widget:Show() self.shown = true end
+	function widget:IsShown() return self.shown end
+	function widget:SetScript(key, fn) self.scripts[key] = fn end
+	function widget:GetText() return self.text end
+	function widget:SetText(text, user)
+		self.text = text
+		if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, user) end
+	end
+	local masks, callbacks = {}, {}
+	NameMaskingUtil = {
+		IsMaskingEnabled = function(key) return masks[key] end,
+		MaskName = function(name) return ({ ["Private Name"] = "7934", ["Friend#1234"] = "8821" })[name] end,
+	}
+	CVarCallbackRegistry = { RegisterCallback = function(_, key, fn, owner)
+		callbacks[key] = function(value) masks[key] = value; fn(owner) end
+	end }
+	assert(loadfile(root .. "/Modules/StreamerMode.lua"))("BetterFriendlist", addon)
+	addon.StreamerMode:Initialize()
+	wizard:Show()
+	Check(wizard:BackupNotes(), "could not back up the editor fixture")
+	wizard:ShowBackupViewer()
+	local main, backup = wizard:CreateWizardFrame(), wizard:CreateBackupViewerFrame()
+	local row, saved = main.rowFrames[1], backup.rowFrames[1]
+	local function labels(name, tag)
+		for _, current in ipairs({ row, saved }) do
+			Check(current:IsShown() and current.accountName.text == name and current.battleTag.text == tag,
+				"wizard labels expected " .. name .. " / " .. tag)
+		end
+	end
+	labels("Private Name", "Friend#1234")
+	row.cleanedInput:SetText("unsaved edit", true)
+	local capture = env.notes.CaptureSnapshot
+	env.notes.CaptureSnapshot = function() error("unfiltered masking change rescanned notes") end
+	callbacks.realIDNameMasking(true)
+	env.notes.CaptureSnapshot = capture
+	labels("7934", "Friend#1234")
+	main.searchBox:SetText("Friend#1234")
+	backup.searchBox:SetText("Friend#1234")
+	callbacks.battleTagNameMasking(true)
+	Check(not row:IsShown() and not saved:IsShown(), "masked tag still matches an existing filter")
+	main.searchBox:SetText("Private Name")
+	backup.searchBox:SetText("Private Name")
+	Check(not row:IsShown() and not saved:IsShown(), "hidden Real ID was searchable")
+	main.searchBox:SetText("8821")
+	backup.searchBox:SetText("8821")
+	labels("7934", "8821")
+	Check(row.cleanedInput.text == "unsaved edit", "privacy refresh discarded a note draft")
+	local original = BetterFriendlistDB.noteBackup["bnet_Friend#1234"]
+	Check(original.accountName == "Private Name" and original.battleTag == "Friend#1234", "backup identity changed")
+	account.note = "changed"
+	wizard:RestoreBackup()
+	env:Flush()
+	Check(#env.writes == 1 and env.writes[1].info == account and account.note == original.originalNote,
+		"masked restore targeted a different account")
+	main.searchBox:SetText("")
+	backup.searchBox:SetText("")
+	addon.StreamerMode:Toggle()
+	labels("8821", "8821")
+	callbacks.battleTagNameMasking(false)
+	labels("Friend", "Friend")
+	addon.StreamerMode:Toggle()
+	env.accounts = {}
+	wizard:ApplyBackupFilter()
+	Check(saved.accountName.text ~= "Private Name", "an unavailable backup exposed an old Real ID")
+	callbacks.realIDNameMasking(false)
+	labels("Private Name", "Friend#1234")
+	env.accounts = { account }
+	account.accountName = "|Kq123|k"
+	wizard:Show()
+	callbacks.battleTagNameMasking(true)
+	Check(row.accountName.text == "8821" and row.battleTag.text == "8821",
+		"an unreadable Real ID fell back to the unmasked BattleTag")
+end
+
 print = nativePrint
 nativePrint("Friend note helper/wizard smoke passed: " .. checks .. " checks")

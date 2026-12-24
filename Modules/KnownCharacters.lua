@@ -3,7 +3,10 @@ local _, BFL = ...
 local Known = BFL:RegisterModule("KnownCharacters", {})
 local MAX_CONTACTS, MAX_CHARACTERS = 200, 20
 local TEXT_DETAILS = { "className", "raceName", "factionName" }
-local RULESET_KEYS = { RULESET_TYPE_NORMAL = true, RULESET_TYPE_PVP = true, RULESET_TYPE_RP = true, RULESET_TYPE_RPPVP = true }
+local RULESET_KEYS = {
+	RULESET_TYPE_NORMAL = true, RULESET_TYPE_PVP = true, RULESET_TYPE_RP = true,
+	RULESET_TYPE_RPPVP = true, RULESET_TYPE_HARDCORE = true,
+}
 local searchNames = setmetatable({}, { __mode = "k" })
 local visibleTooltips = setmetatable({}, { __mode = "k" })
 local titleSubjects = setmetatable({}, { __mode = "k" })

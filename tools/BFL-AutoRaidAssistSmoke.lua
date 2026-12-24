@@ -123,7 +123,12 @@ local function fixture(regional, separator)
 		function methods:GetHeight() return self.height or 24 end
 		function methods:GetFrameLevel() return 1 end
 		function methods:SetScript(event, callback) self.scripts[event] = callback end
-		function methods:Show() self.visible = true end
+		methods.HookScript = methods.SetScript
+		function methods:IsVisible() return self.visible end
+		function methods:Show()
+			self.visible = true
+			if self.scripts.OnShow then self.scripts.OnShow(self) end
+		end
 		function methods:Hide() self.visible = false end
 		function methods:ClearFocus() if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end end
 		for _, name in ipairs({ "SetPoint", "SetJustifyH", "SetAutoFocus", "SetFontObject", "SetSize", "SetTextColor",
@@ -443,6 +448,56 @@ equal(handle.status.text, "Use Name-Realm.", "Traditional invalid-name help rema
 local foundTitle = false
 for _, value in ipairs(widgets) do if value.text == "Find Friend / Character-Realm" then foundTitle = true end end
 check(foundTitle, "Traditional editor still requests realm")
+
+do
+	local auto, _, addon, client, roster = fixture(false)
+	addon.Modules = addon.modules
+	assert(load(read(repo, "Modules/StreamerMode.lua"), "@StreamerMode", "t", client))("BetterFriendlist", addon)
+	local privacy = addon.StreamerMode
+	local friend = { type = "bnet", friendLevel = 2, battleTag = "SecretTag#1234", name = "Hidden Name",
+		accountName = "Hidden Name", characterName = "VisibleChar" }
+	roster.friends[1] = friend
+	local names = { ["Hidden Name"] = "7934", ["SecretTag#1234"] = "8821" }
+	client.NameMaskingUtil = { MaskName = function(name) return names[name] end }
+	addon.modules.FriendsList.GetDisplayName = function(_, row)
+		if privacy:IsActive() then return privacy:GetDisplayBattleTag(row.battleTag) end
+		return privacy:MaskAccountName(row.accountName, row.friendLevel)
+	end
+	check(auto:AddTargetFromFriend(friend), "Real ID target added")
+	local page = roster:render()
+	local target, suggestion = page.targetRows[1], page.suggestionRows[1]
+	page.searchFocused, page.searchText = true, "SecretTag#1234"
+	page:RefreshSuggestions()
+	check(suggestion.visible and target.primary.text == "Hidden Name", "Unmasked editor can find a BattleTag")
+	privacy.maskBattleTag = true
+	auto:OnPrivacyChanged()
+	check(not suggestion.visible and not suggestion.candidate, "Old query no longer matches the hidden tag")
+	equal(target.primary.text, "Hidden Name", "Real ID remains visible with only tag masking")
+	equal(target.secondary.text, "BattleTag - 8821", "Target subtitle updates in place")
+	page.searchText = "VisibleChar"
+	page:RefreshSuggestions()
+	privacy.maskRealID = true
+	auto:OnPrivacyChanged()
+	equal(suggestion.primary.text, "7934", "Visible suggestions update in place")
+	equal(#auto:BuildCandidateList("hidden name"), 0, "Account name and name alias stay out of masked search")
+	equal(auto:BuildCandidateList("8821")[1].key, "bnet:SecretTag#1234", "Masked search retains the original target")
+	equal(target.target.displayName, "Hidden Name", "Privacy changes never rewrite saved labels")
+	roster.friends[1] = nil
+	page:RefreshTargets()
+	equal(target.primary.text, "8821", "Unresolved targets never reveal a cached Real ID")
+	page.parent:Hide()
+	privacy.maskBattleTag, privacy.maskRealID = false, false
+	privacy:Toggle()
+	page.parent:Show()
+	equal(target.primary.text, "SecretTag", "Reused editor protects saved names in BetterFriendlist streamer mode")
+	equal(target.secondary.text, "BattleTag - SecretTag", "Streamer mode strips the tag number")
+	local numeric, subtitle = auto:GetTargetDisplay({ key = "bnet:98765", displayName = "Hidden Name" })
+	check(numeric ~= "Hidden Name" and numeric ~= "98765" and not subtitle:find("98765", 1, true),
+		"Numeric fallback IDs must not surface as BattleTags")
+	privacy:Toggle()
+	equal(target.primary.text, "Hidden Name", "Disabling protection restores the saved label")
+	equal(target.target.key, "bnet:SecretTag#1234", "Original action key retained")
+end
 
 -- A nonregional Title's name belongs to its target realm, never an implicit
 -- local-realm fallback. Two same-named raid members make misbinding observable.

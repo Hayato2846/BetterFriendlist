@@ -1166,6 +1166,8 @@ BFL:RegisterLocale("koKR", function()
 	L.DEBUG_DISABLED = "디버그 비활성화"
 	L.CONFIG_RESET = "설정을 초기화했습니다."
 	L.SEARCH_PLACEHOLDER = "친구 검색..."
+	L.SEARCH_FUZZY_MATCHES = "비슷한 이름"
+	L.SEARCH_FUZZY_MATCHES_DESC = "검색어와 정확히 일치하는 결과가 없으면 비슷한 이름을 제안합니다."
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "길드"
@@ -1257,6 +1259,7 @@ BFL:RegisterLocale("koKR", function()
 	L.FILTER_FOREVER_DESC = "WoW Forever에 접속 중인 친구를 표시합니다."
 	L.FILTER_FOREVER_RULESET_DESC = "WoW Forever에서 나와 같은 규칙 세트로 접속 중인 친구를 표시합니다."
 	L.FILTER_INGAME_DESC = "게임을 플레이 중인 친구를 표시합니다. Battle.net 앱만 사용하는 친구는 제외됩니다."
+	L.FILTER_INVITABLE_DESC = "접속 중인 친구 중 파티에 초대할 수 있는 캐릭터가 하나 이상인 친구를 표시합니다."
 	L.FILTER_ONLINE = "온라인"
 	L.FILTER_OFFLINE = "오프라인"
 	L.FILTER_WOW_ONLINE = "WoW 온라인"
@@ -1267,6 +1270,7 @@ BFL:RegisterLocale("koKR", function()
 	L.FILTER_FOREVER = "Forever만"
 	L.FILTER_FOREVER_RULESET = "내 규칙 세트만"
 	L.FILTER_INGAME = "게임 중"
+	L.FILTER_INVITABLE = "초대 가능"
 	L.RECENT_ALLIES_GROUP_LEGACY = "이전 친구"
 	L.RECENT_ALLIES_GROUP_PINNED = "고정됨"
 	L.RECENT_ALLIES_GROUP_OTHER = "최근 동료"
@@ -1330,6 +1334,7 @@ BFL:RegisterLocale("koKR", function()
 	L.RULESET_TYPE_PVP = "전쟁"
 	L.RULESET_TYPE_RP = "역할극"
 	L.RULESET_TYPE_RPPVP = "역할극-전쟁"
+	L.RULESET_TYPE_HARDCORE = "하드코어"
 	L.INVITE_RESTRICTION_RULESET = "다른 규칙을 사용하는 플레이어는 초대할 수 없습니다."
 	L.CLASS_LABEL = "직업:"
 	L.FACTION_LABEL = "진영:"

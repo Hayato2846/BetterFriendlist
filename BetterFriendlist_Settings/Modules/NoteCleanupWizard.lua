@@ -270,35 +270,32 @@ local function WriteEntry(entry, key, note, expected, kind, callback)
 end
 
 -- ========================================
--- Helper: Get streamer-safe display name
+-- Account and BattleTag display
 -- ========================================
-local function GetStreamerSafeAccountName(data)
-	if not (BFL.StreamerMode and BFL.StreamerMode:IsActive()) then
-		return data.accountName
-	end
-
-	-- In Streamer Mode, never show the Real ID (accountName)
-	local mode = BetterFriendlistDB and BetterFriendlistDB.streamerModeNameFormat or "battletag"
-
-	-- Default safe name: BattleTag (short, without #number)
-	local safeName
-	if data.battleTag and data.battleTag ~= "" then
-		safeName = data.battleTag:match("([^#]+)") or data.battleTag
-	elseif not data.isBNet then
-		-- WoW-only friends: character name is safe
-		safeName = data.characterName or data.accountName
-	else
-		safeName = "Unknown"
-	end
-
-	if mode == "note" then
+-- Use the same labels for filtering and both views. The original fields are
+-- still needed by BackupNotes and by the legacy BattleTag restore path.
+local function GetDisplayLabels(data)
+	local privacy = BFL.StreamerMode
+	if not privacy then return data.accountName, data.battleTag end
+	local tag = privacy:GetDisplayBattleTag(data.battleTag)
+	if privacy:IsActive() and BetterFriendlistDB.streamerModeNameFormat == "note" then
 		local note = data.originalNote or data.backedUpNote or ""
-		if note ~= "" then
-			safeName = note
-		end
+		if note ~= "" then return note, tag end
 	end
+	if not data.isBNet then return data.accountName, tag end
+	-- A backup may predate a friendship-level change or no longer resolve.
+	-- Its old label is then untrusted, even if the current friend is a BattleTag.
+	if privacy:IsActive() or data.accountName == data.battleTag
+		or (data.friendLevel == nil and privacy.maskRealID) then
+		return tag ~= "" and tag or L.UNKNOWN, tag
+	end
+	return privacy:MaskAccountName(data.accountName, data.friendLevel), tag
+end
 
-	return safeName
+local function SetRowLabels(row, data)
+	local name, tag = GetDisplayLabels(data)
+	row.accountName:SetText(name)
+	row.battleTag:SetText(tag)
 end
 
 -- ========================================
@@ -369,6 +366,7 @@ function NoteCleanupWizard:ScanFriends()
 			friendData[#friendData + 1] = {
 				accountName = SafeLabel(account.accountName, tag ~= "" and tag or characterName),
 				battleTag = tag,
+				friendLevel = not BFL:IsSecret(account.friendLevel) and account.friendLevel or nil,
 				identity = FriendNotes.CreateBNetIdentity(account),
 				backupKey = uid,
 				originalNote = noteText,
@@ -410,9 +408,9 @@ function NoteCleanupWizard:ApplyFilter()
 		if query == "" then
 			table.insert(filteredData, data)
 		else
-			local displayName = GetStreamerSafeAccountName(data)
+			local displayName, displayTag = GetDisplayLabels(data)
 			local matchName = displayName:lower():find(query, 1, true)
-			local matchTag = data.battleTag:lower():find(query, 1, true)
+			local matchTag = displayTag:lower():find(query, 1, true)
 			local matchNote = data.originalNote:lower():find(query, 1, true)
 			local matchCleaned = data.cleanedNote:lower():find(query, 1, true)
 			if matchName or matchTag or matchNote or matchCleaned then
@@ -783,9 +781,7 @@ function NoteCleanupWizard:RefreshRows(snapshot)
 
 		LayoutRow(row, contentWidth)
 
-		-- Set data (respect Streamer Mode for account names)
-		row.accountName:SetText(GetStreamerSafeAccountName(data))
-		row.battleTag:SetText(data.battleTag)
+		SetRowLabels(row, data)
 
 		-- Color original note: highlight the #groups part in orange
 		if data.hasGroups then
@@ -1127,7 +1123,9 @@ function NoteCleanupWizard:GetBackupData(snapshot)
 		if IsText(key) and FriendNotes.IsReadableTable(entry) and not BFL:IsSecret(entry.isBNet)
 			and type(entry.isBNet) == "boolean" and IsText(entry.originalNote)
 		then
-			local current = ReadEntry(entry, key, snapshot)
+			local account, current = ResolveEntry(entry, key, snapshot)
+			local sameName = entry.isBNet and account and IsText(account.accountName)
+				and IsText(entry.accountName) and account.accountName == entry.accountName
 			local tag = IsText(entry.battleTag) and entry.battleTag or ""
 			local timestamp = not BFL:IsSecret(entry.timestamp) and type(entry.timestamp) == "number" and entry.timestamp or 0
 			local operation = restoreOperationRows and restoreOperationRows[key]
@@ -1136,6 +1134,7 @@ function NoteCleanupWizard:GetBackupData(snapshot)
 				backupEntry = entry,
 				accountName = SafeLabel(entry.accountName, tag ~= "" and tag or SafeLabel(entry.characterName)),
 				battleTag = tag,
+				friendLevel = sameName and not BFL:IsSecret(account.friendLevel) and account.friendLevel or nil,
 				characterName = IsText(entry.characterName) and entry.characterName or nil,
 				backedUpNote = entry.originalNote,
 				currentNote = current or L.WIZARD_NOTE_UNAVAILABLE,
@@ -1163,9 +1162,9 @@ function NoteCleanupWizard:ApplyBackupFilter()
 		if query == "" then
 			table.insert(backupFilteredData, entry)
 		else
-			local displayName = GetStreamerSafeAccountName(entry)
+			local displayName, displayTag = GetDisplayLabels(entry)
 			local matchName = displayName:lower():find(query, 1, true)
-			local matchTag = entry.battleTag:lower():find(query, 1, true)
+			local matchTag = displayTag:lower():find(query, 1, true)
 			local matchBackup = entry.backedUpNote:lower():find(query, 1, true)
 			local matchCurrent = entry.currentNote:lower():find(query, 1, true)
 			if matchName or matchTag or matchBackup or matchCurrent then
@@ -1175,6 +1174,25 @@ function NoteCleanupWizard:ApplyBackupFilter()
 	end
 
 	self:RefreshBackupRows()
+end
+
+function NoteCleanupWizard:OnPrivacyChanged()
+	-- With no query only the labels change. Leave edit focus, drafts and
+	-- pending writes alone and avoid a fresh note snapshot.
+	if wizardFrame and wizardFrame:IsShown() then
+		if searchText ~= "" then
+			self:ApplyFilter()
+		else
+			for i, data in ipairs(filteredData) do SetRowLabels(rowFrames[i], data) end
+		end
+	end
+	if backupViewerFrame and backupViewerFrame:IsShown() then
+		if backupSearchText ~= "" then
+			self:ApplyBackupFilter()
+		else
+			for i, data in ipairs(backupFilteredData) do SetRowLabels(backupRowFrames[i], data) end
+		end
+	end
 end
 
 -- ========================================
@@ -1467,9 +1485,7 @@ function NoteCleanupWizard:RefreshBackupRows(snapshot)
 
 		LayoutBackupRow(row, contentWidth)
 
-		-- Set data (respect Streamer Mode for account names)
-		row.accountName:SetText(GetStreamerSafeAccountName(data))
-		row.battleTag:SetText(data.battleTag)
+		SetRowLabels(row, data)
 		row.backedUpNote:SetText(data.backedUpNote)
 
 		-- Highlight current note differently if it differs from backup
@@ -1790,7 +1806,8 @@ end
 -- ========================================
 function NoteCleanupWizard:Show()
 	local frame = self:CreateWizardFrame()
-	self:ScanFriends()
+	-- Pending writes prevent a rescan. Refilter the existing rows on reopen.
+	if self:ScanFriends() == false then self:ApplyFilter() end
 	frame:Show()
 end
 

@@ -1017,6 +1017,8 @@ BFL:RegisterLocale("zhTW", function()
 	L.DEBUG_DISABLED = "除錯已停用"
 	L.CONFIG_RESET = "設定重置。"
 	L.SEARCH_PLACEHOLDER = "搜尋好友..."
+	L.SEARCH_FUZZY_MATCHES = "相似名稱"
+	L.SEARCH_FUZZY_MATCHES_DESC = "搜尋不到完全相符的結果時，建議相似的名稱。"
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "公會"
@@ -1108,6 +1110,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.FILTER_FOREVER_DESC = "顯示在 WoW Forever 中上線的好友。"
 	L.FILTER_FOREVER_RULESET_DESC = "顯示在《魔獸世界：永恆》中使用相同規則集的線上好友。"
 	L.FILTER_INGAME_DESC = "顯示正在玩遊戲的好友。僅使用 Battle.net 應用程式的好友不顯示。"
+	L.FILTER_INVITABLE_DESC = "顯示至少有一個線上角色可邀請加入隊伍的好友。"
 	L.FILTER_ONLINE = "線上"
 	L.FILTER_OFFLINE = "離線"
 	L.FILTER_WOW_ONLINE = "WoW 線上"
@@ -1117,6 +1120,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.FILTER_FOREVER = "僅 Forever"
 	L.FILTER_FOREVER_RULESET = "僅同規則好友"
 	L.FILTER_INGAME = "遊戲中"
+	L.FILTER_INVITABLE = "可邀請"
 	L.RECENT_ALLIES_GROUP_LEGACY = "舊版好友"
 	L.RECENT_ALLIES_GROUP_PINNED = "已釘選"
 	L.RECENT_ALLIES_GROUP_OTHER = "近期盟友"
@@ -1180,6 +1184,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.RULESET_TYPE_PVP = "PvP"
 	L.RULESET_TYPE_RP = "角色扮演"
 	L.RULESET_TYPE_RPPVP = "角色扮演-PvP"
+	L.RULESET_TYPE_HARDCORE = "專家模式"
 	L.INVITE_RESTRICTION_RULESET = "你無法邀請使用不同規則集的玩家。"
 	L.CLASS_LABEL = "職業："
 	L.FACTION_LABEL = "陣營:"

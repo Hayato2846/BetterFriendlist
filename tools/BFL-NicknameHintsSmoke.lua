@@ -991,7 +991,7 @@ do
 	function groups:ToggleFriendInGroup(uid) assignedUID = uid; return true end
 	function friends:SyncGroups() end
 	function friends:ResolveFriendByUID() return member end
-	function friends:PassesFilters(friend) return friend.matches end
+	function friends:MatchesCurrentView(friend) return friend.matches end
 	function quickFilters:GetActiveTagFilterDefinitions() return selectedTags end
 	function quickFilters:ResetFilters() selectedTags, friends.filterMode = {}, "all" end
 	function BFL:ClearFriendsListSearch() friends.searchText = "" end

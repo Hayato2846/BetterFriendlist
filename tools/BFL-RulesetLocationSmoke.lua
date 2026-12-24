@@ -181,6 +181,9 @@ for _, separator in ipairs({ " - ", " · " }) do
 		{ "Juego de rol con JcJ", "RP-PvP" }, { "Interpretação JxJ", "RP-PvP" },
 		{ "Normale", "Normal" }, { "GdR-PvP", "RP-PvP" }, { "Обычный", "Normal" },
 		{ "Ролевая игра, PvP", "RP-PvP" }, { "역할극-전쟁", "RP-PvP" },
+		{ "Hardcore", "Hardcore" }, { "Extrême", "Hardcore" }, { "Extremo", "Hardcore" },
+		{ "Героический", "Hardcore" }, { "하드코어", "Hardcore" },
+		{ "专家模式", "Hardcore" }, { "專家模式", "Hardcore" },
 		{ "普通", "Normal" }, { "角色扮演-PvP", "RP-PvP" } }) do
 		local account = game(18)
 		account.realmID, account.realmName, account.realmDisplayName = 0, "", ""
@@ -334,6 +337,11 @@ local inviteAccount = { clientProgram = "WoW", wowProjectID = 18, richPresence =
 equal(select(2, BFL.GetForeverRulesetInviteRestriction(inviteAccount)), nil, "Display-only aliases do not change invite decisions")
 inviteAccount.richPresence = "Forever - RP-PvP - Ashenvale"
 equal(select(2, BFL.GetForeverRulesetInviteRestriction(inviteAccount)), "RPPVP", "Existing canonical invite evidence still works")
+inviteAccount.richPresence = "Forever - Hardcore - Ashenvale"
+equal(select(2, BFL.GetForeverRulesetInviteRestriction(inviteAccount)), nil, "Hardcore text alone cannot forbid an invitation")
+equal(select(6, BFL.GetWoWAccountLocation(inviteAccount)), "HARDCORE", "Hardcore remains available to social filters")
+equal(BFL.Compat.GetForeverRulesetSearchToken("Extrême"), "HARDCORE", "Search recognizes a different client's Hardcore label")
+equal(BFL.Compat.GetForeverRulesetSearchToken("Hardcore Valley"), nil, "A zone containing Hardcore is not a ruleset")
 inviteAccount.richPresence = "Forever - Unfamiliar Ruleset - Ashenvale"
 equal(BFL.GetForeverRulesetInviteRestriction(inviteAccount), nil, "An unfamiliar display label never affects invitations")
 location(game(18), "Fallback", "", "ruleset", "Forever friends have no invented ruleset")
@@ -426,6 +434,7 @@ for _, locale in ipairs({ "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR"
 		{ "CAMWOWEU5Realm6PvP", "RULESET_TYPE_PVP" },
 		{ "CAMWOWEU5Realm10RP", "RULESET_TYPE_RP" },
 		{ "CAMWOW EU5 Realm 9 RP PvP", "RULESET_TYPE_RPPVP" },
+		{ "CAMWOW EU5 Realm 17 Hardcore", "RULESET_TYPE_HARDCORE" },
 	}) do
 		local account = game(18)
 		account.realmName, account.realmDisplayName = example[1], nil

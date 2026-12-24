@@ -27,7 +27,9 @@ local menuSource = read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuA
 local constants = between(model, "local INVITE_RESTRICTION_NONE =", "-- Helper Functions")
 run(constants .. "local EMPTY_TABLE = {}\n"
 	.. between(model, "local function AreSafeValuesEqual(", "local function IsVisibleGameAccount(")
-	.. between(model, "local function GetClassFileFromClassName(", "local function GetInviteRestrictionTextSafe("), "production invite model")
+	.. between(model, "local function GetClassFileFromClassName(", "local function GetInviteRestrictionTextSafe(")
+	.. between(model, "function FriendsList:IsInviteTargetInGroup(", "-- Count and dispatch must choose")
+	.. between(model, "local function SelectionInviteSlots(", "local function GetSelectionInvite("), "production invite model")
 local updateStatus = run(constants .. "\nreturn function(self, friend, accountInfo, i)\nlocal reopenRoster = {}\n"
 	.. between(model, "-- PHASE 4 OPTIMIZATION: Pre-calculate Invite Status", "-- The setting is explicitly mobile-only")
 	.. "\nend", "production account availability")
@@ -135,6 +137,56 @@ local function noAction(callback, message)
 	local before = #calls; callback(); equal(#calls, before, message)
 end
 
+-- The Table focus picker receives a second projection of the compact roster.
+-- Its labels must agree with the regular picker even if live lookup fails.
+local function checkTablePicker()
+	local source = read(repo, "BetterFriendlist_TableView/TableView.lua")
+	local summary = run(between(source, "local function Safe(", "local function Text(")
+		.. between(source, "local function AccountSummary(", "local function WithoutTextColor(")
+		.. "return AccountSummary", "production Table account summaries")
+	run(between(model, "function FriendsList:ShowGameAccountPicker(", "-- Set search text"), "production account picker")
+	env.wipe = function(t) for key in pairs(t) do t[key] = nil end end
+	function FriendsList:GetDisplayName() return "Friend" end
+	function FriendsList:GetPreferredGameAccountID() return nil end
+	function BFL:GetClientEmbeddedIcon(client, size, subIcon) return subIcon or "" end
+
+	local blocked, allowed = game(401, "PvE"), game(402, "PvP", "Player-18-B")
+	blocked.wowProjectID, allowed.wowProjectID = env.WOW_PROJECT_ID, env.WOW_PROJECT_ID
+	blocked.hasCompatibleRuleSetForParty, allowed.hasCompatibleRuleSetForParty = false, true
+	blocked.subIcon, blocked.realmID = "WoWF", nil
+	local friend = setAccounts({ blocked, allowed })
+	friend.uid, friend.bflFriendAction = "bnet_" .. identity.tag, identity
+	FriendsList:CompactRosterGameAccounts(friend, false, {})
+	local _, _, snapshots = summary(friend, friend.gameAccountInfo, false, false, true)
+	equal(snapshots[1].subIcon, "WoWF", "Table keeps the title icon variant")
+	equal(snapshots[1].bflRestriction, BFL.INVITE_RESTRICTION_RULESET, "Table keeps the numeric restriction")
+	equal(snapshots[2].bflRestriction, 0, "Table keeps the unrestricted numeric value")
+	equal(snapshots[1].hasCompatibleRuleSetForParty, false, "Table preserves explicit incompatibility")
+	equal(snapshots[2].hasCompatibleRuleSetForParty, true, "Table preserves compatibility across different realm labels")
+	liveTag = "Replacement#1234"
+	FriendsList:ShowGameAccountPicker({}, friend)
+	local regular = picker
+	check(regular[4].text:find(BFL.L.INVITE_RESTRICTION_RULESET, 1, true), "The blocked account shows its reason")
+	check(not regular[5].text:find(BFL.L.INVITE_RESTRICTION_RULESET, 1, true), "The compatible account has no block")
+	FriendsList:ShowGameAccountPicker({}, friend, snapshots)
+	equal(picker[4].text, regular[4].text, "Table keeps the blocked account label without a realm ID")
+	equal(picker[5].text, regular[5].text, "Table does not invent a block for the alternate account")
+	liveTag = identity.tag
+	allowed.hasCompatibleRuleSetForParty = false
+	FriendsList:ShowGameAccountPicker({}, friend, snapshots)
+	check(picker[5].text:find(BFL.L.INVITE_RESTRICTION_RULESET, 1, true), "Live data supersedes the Table snapshot on recovery")
+	equal(#calls, 0, "Opening the focus picker never submits an invitation")
+
+	local hidden = game(403, "PvE")
+	hidden.subIcon, hidden.hasCompatibleRuleSetForParty, hidden.bflRestriction = secret, secret, secret
+	hidden.hasRealmInfo = false
+	local _, _, filtered = summary({ gameAccounts = { hidden } }, hidden, false, false, true)
+	equal(filtered[1].hasRealmInfo, false, "A numeric realm ID cannot override missing realm information")
+	check(filtered[1].subIcon == nil and filtered[1].hasCompatibleRuleSetForParty == nil and filtered[1].bflRestriction == nil,
+		"Table skips unreadable account hints")
+end
+checkTablePicker()
+
 for _, own in ipairs({ "PvE", "PvP", "RP", "RP PvP" }) do
 	playerRealm = "CAMWOW EU5 Realm 5 " .. own
 	for _, target in ipairs({ "PvE", "PvP", "RP", "RP PvP" }) do
@@ -218,6 +270,32 @@ picker[2].func(); picker[3].func()
 local actionsByID = {}; for _, action in ipairs(calls) do actionsByID[action.id] = action.kind end
 equal(actionsByID[10], "invite", "picker executes native Invite for the selected character")
 equal(actionsByID[11], "request", "picker executes native Request Join for the selected character")
+
+do
+	local previous = env.GetDisplayedInviteType
+	env.GetNumGroupMembers, env.IsInRaid = function() return 0 end, function() return false end
+	FriendsList.filterMode = "invitable"
+	setAccounts({ game(10, "PvE", "Player-18-B"), game(11, "PvE", "Player-18-A") })
+	rowClick()
+	check(not picker and #calls == 1 and calls[1].kind == "invite" and calls[1].id == 11,
+		"Filtered TravelPass targets the direct secondary instead of requesting the primary")
+	hover()
+	equal(env.BFL_Tooltip.text, "Invite", "Filtered TravelPass describes a direct invitation")
+	local previousLogin = accounts[2]
+	local replacement = game(11, "PvE", "Player-18-Replacement")
+	replacement.characterName = "Bea Byron"
+	accounts[2], fresh[11] = replacement, replacement
+	noAction(rowClick, "A new character on the secondary login cannot inherit a filtered button click")
+	accounts[2], fresh[11] = previousLogin, previousLogin
+	env.GetDisplayedInviteType = function() return "INVITE" end
+	rowClick()
+	check(picker and #picker == 3, "Two direct characters still offer a picker")
+	env.GetDisplayedInviteType = function() return "REQUEST_INVITE" end
+	noAction(picker[2].func, "A filtered picker cannot turn into a join request")
+	noAction(rowClick, "A filtered row cannot turn into a join request")
+	env.GetDisplayedInviteType, FriendsList.filterMode = previous, "all"
+	env.GetNumGroupMembers, env.IsInRaid = nil, nil
+end
 
 setAccounts({ game(10, "PvE"), game(11, "PvE", "Player-18-B") })
 local oldMenuInvite = menu()[1].callback
@@ -444,6 +522,7 @@ local function checkPTR(root, sourcePath, projectID, isForever)
 	execute(root, sourcePath .. "/FriendsListConstants.lua")
 	execute(root, sourcePath .. "/FriendsListUtil.lua")
 	playerRealm = "CAMWOW EU5 Realm 5 PvE"
+	checkTablePicker()
 	local blocked, allowed = game(401, "PvE"), game(402, "PvP", "Player-18-B")
 	blocked.wowProjectID, allowed.wowProjectID = projectID, projectID
 	equal(BFL.GetGameAccountRulesetInviteRestriction(blocked), nil, "Missing compatibility keeps matching rulesets eligible")

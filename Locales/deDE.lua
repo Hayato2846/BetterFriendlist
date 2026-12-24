@@ -1267,6 +1267,7 @@ BFL:RegisterLocale("deDE", function()
 	L.FILTER_FOREVER_DESC = "Zeigt Freunde, die in WoW Forever online sind."
 	L.FILTER_FOREVER_RULESET_DESC = "Zeigt Freunde, die auf deinem WoW-Forever-Regelset online sind."
 	L.FILTER_INGAME_DESC = "Zeigt Freunde, die ein Spiel spielen. Freunde, die nur die Battle.net-App nutzen, bleiben ausgeblendet."
+	L.FILTER_INVITABLE_DESC = "Zeigt Freunde, die mit mindestens einem Charakter online sind, den du in deine Gruppe einladen kannst."
 	L.FILTER_BNET = "Nur Battle.net"
 	L.FILTER_OFFLINE = "Nur Offline"
 	L.FILTER_ONLINE = "Nur Online"
@@ -1274,6 +1275,7 @@ BFL:RegisterLocale("deDE", function()
 	L.FILTER_FOREVER = "Nur Forever"
 	L.FILTER_FOREVER_RULESET = "Nur mein Regelset"
 	L.FILTER_INGAME = "Im Spiel"
+	L.FILTER_INVITABLE = "Einladbar"
 	L.RECENT_ALLIES_GROUP_LEGACY = "Legacy-Freunde"
 	L.RECENT_ALLIES_GROUP_PINNED = "Angeheftet"
 	L.RECENT_ALLIES_GROUP_OTHER = "Letzte Mitspieler"
@@ -1418,6 +1420,8 @@ BFL:RegisterLocale("deDE", function()
 	L.DEBUG_DISABLED = "Diagnoseausgabe DEAKTIVIERT"
 	L.CONFIG_RESET = "Konfiguration auf Standard zurückgesetzt."
 	L.SEARCH_PLACEHOLDER = "Suchen..."
+	L.SEARCH_FUZZY_MATCHES = "Ähnliche Namen"
+	L.SEARCH_FUZZY_MATCHES_DESC = "Schlägt ähnliche Namen vor, wenn deine Suche keine exakten Treffer liefert."
 
 	-- Tabs
 	L.TAB_GUILD = "Gilde"
@@ -1551,6 +1555,7 @@ BFL:RegisterLocale("deDE", function()
 	L.RULESET_TYPE_PVP = "PvP"
 	L.RULESET_TYPE_RP = "RP"
 	L.RULESET_TYPE_RPPVP = "RP-PvP"
+	L.RULESET_TYPE_HARDCORE = "Hardcore"
 	L.INVITE_RESTRICTION_RULESET = "Du kannst keine Spieler mit einem anderen Regelwerk einladen."
 	L.CLASS_LABEL = "Klasse:"
 	L.FACTION_LABEL = "Fraktion:"

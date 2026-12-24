@@ -48,7 +48,7 @@ function FriendTagHints:GetGuidance(friend, tagIds)
 		local currentFriend = friends and friends:ResolveFriendByUID(tags:GetFriendUID(friend))
 		local connected = (currentFriend or friend).connected
 		if currentFriend then
-			group = friends:PassesFilters(currentFriend)
+			group = friends:MatchesCurrentView(currentFriend)
 		end
 		if group and friends and friends.PassesDynamicTagGroupFilter then
 			group = friends:PassesDynamicTagGroupFilter(currentFriend or friend, tags:GetSetting("dynamicTagGroupFilter", "all"))

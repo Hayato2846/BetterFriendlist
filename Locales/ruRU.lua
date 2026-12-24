@@ -1179,6 +1179,8 @@ BFL:RegisterLocale("ruRU", function()
 	L.DEBUG_DISABLED = "Отладка ВЫКЛЮЧЕНА"
 	L.CONFIG_RESET = "Конфигурация сброшена"
 	L.SEARCH_PLACEHOLDER = "Поиск друзей..."
+	L.SEARCH_FUZZY_MATCHES = "Похожие имена"
+	L.SEARCH_FUZZY_MATCHES_DESC = "Предлагает похожие имена, если поиск не дал точных совпадений."
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "Гильдия"
@@ -1271,6 +1273,7 @@ BFL:RegisterLocale("ruRU", function()
 	L.FILTER_FOREVER_DESC = "Показывает друзей, находящихся в WoW Forever."
 	L.FILTER_FOREVER_RULESET_DESC = "Показывает друзей в сети в вашем наборе правил WoW Forever."
 	L.FILTER_INGAME_DESC = "Показывает друзей, которые играют. Друзья, использующие только приложение Battle.net, не отображаются."
+	L.FILTER_INVITABLE_DESC = "Показывает друзей в сети, у которых есть хотя бы один персонаж, которого можно пригласить в группу."
 	L.FILTER_ONLINE = "В сети"
 	L.FILTER_OFFLINE = "Не в сети"
 	L.FILTER_WOW_ONLINE = "WoW онлайн"
@@ -1281,6 +1284,7 @@ BFL:RegisterLocale("ruRU", function()
 	L.FILTER_FOREVER = "Только Forever"
 	L.FILTER_FOREVER_RULESET = "Только мой набор правил"
 	L.FILTER_INGAME = "В игре"
+	L.FILTER_INVITABLE = "Можно пригласить"
 	L.RECENT_ALLIES_GROUP_LEGACY = "Прежние друзья"
 	L.RECENT_ALLIES_GROUP_PINNED = "Закреплённые"
 	L.RECENT_ALLIES_GROUP_OTHER = "Недавние союзники"
@@ -1345,6 +1349,7 @@ BFL:RegisterLocale("ruRU", function()
 	L.RULESET_TYPE_PVP = "PvP"
 	L.RULESET_TYPE_RP = "РП"
 	L.RULESET_TYPE_RPPVP = "РП-PvP"
+	L.RULESET_TYPE_HARDCORE = "Героический"
 	L.INVITE_RESTRICTION_RULESET = "Вы не можете приглашать игроков с другим набором правил."
 	L.CLASS_LABEL = "Класс:"
 	L.FACTION_LABEL = "Фракция:"

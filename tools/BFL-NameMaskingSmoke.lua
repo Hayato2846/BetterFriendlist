@@ -79,7 +79,9 @@ change("realIDNameMasking", true)
 change("battleTagNameMasking", true)
 change("streamerMode", true)
 equal(name(), "Real Name (Test)", "Masking needs both master settings")
+friends.lastBuildSignature = true
 change("streamerNameMasking", true)
+equal(friends.lastBuildSignature, nil, "A privacy change must discard cached Table suggestions")
 equal(name(), "7934 (8821)", "Real ID and explicit BattleTag tokens mask independently")
 friends.settingsCache.infoFormatPreset = "custom"
 friends.settingsCache.infoFormatString = "%name% (%battletag%) %statusonline%"

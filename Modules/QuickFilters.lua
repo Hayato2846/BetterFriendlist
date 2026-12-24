@@ -568,6 +568,25 @@ function QuickFilters:PopulateMenu(rootDescription)
 	for _, filter in ipairs(GetVisibleFilters()) do
 		filterSubmenu:CreateRadio(FormatIcon(filter.icon, 16) .. " " .. filter.name, IsSelected, SetSelected, filter.id)
 	end
+	local friends = GetFriendsList()
+	if friends and friends.CanSuggestNames and friends:CanSuggestNames() then
+		local db = BFL:GetModule("DB")
+		local function enabled() return db:Get("suggestSimilarNames", true) end
+		filterSubmenu:CreateDivider()
+		local toggle = filterSubmenu:CreateCheckbox(L.SEARCH_FUZZY_MATCHES, enabled, function()
+			db:Set("suggestSimilarNames", not enabled())
+			if friends.searchText and friends.searchText ~= "" then
+				if friends.friendSelection then friends:ClearSelection() end
+				BFL:ForceRefreshFriendsList()
+			end
+		end)
+		if toggle and toggle.SetTooltip then
+			toggle:SetTooltip(function(tooltip)
+				tooltip:SetText(L.SEARCH_FUZZY_MATCHES)
+				tooltip:AddLine(L.SEARCH_FUZZY_MATCHES_DESC, 1, 1, 1, true)
+			end)
+		end
+	end
 
 	local function GetTagLabel()
 		local activeTags = self:GetActiveTagFilterDefinitions()

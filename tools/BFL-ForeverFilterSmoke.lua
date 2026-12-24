@@ -14,7 +14,8 @@ local function between(source, first, last)
 	return source:sub(start, finish - 1)
 end
 local BFL = { L = { FILTER_FOREVER = "Forever Only", FILTER_FOREVER_RULESET = "My Ruleset Only",
-	RULESET_TYPE_NORMAL = "Normal", RULESET_TYPE_PVP = "PvP", RULESET_TYPE_RP = "RP", RULESET_TYPE_RPPVP = "RP-PvP" },
+	RULESET_TYPE_NORMAL = "Normal", RULESET_TYPE_PVP = "PvP", RULESET_TYPE_RP = "RP", RULESET_TYPE_RPPVP = "RP-PvP",
+	RULESET_TYPE_HARDCORE = "Hardcore" },
 	modules = {}, BrokerUtils = {} }
 function BFL:RegisterModule(name, module) self.modules[name] = module; return module end
 function BFL:GetModule(name) return self.modules[name] end
@@ -43,8 +44,51 @@ function V:AssertEqual(actual, expected, message)
 end
 tests.Registry_ForeverQuickFilterContracts.action(V)
 tests.Registry_BuiltinFilters_MatchSecondaryBNetGameAccount.action(V)
+do
+	local previous, wasMainline = env.BetterFriendlistDB, BFL.IsMainline
+	env.BetterFriendlistDB, BFL.IsMainline = { enableBetaFeatures = true }, true
+	registry:NormalizeDB()
+	local function contains(entries, id)
+		for _, entry in ipairs(entries) do if entry.id == id then return true end end
+		return false
+	end
+	V:Assert(contains(registry:GetQuickFilters(), "invitable"), "The invite filter is available on Mainline")
+	V:Assert(contains(registry:GetFilterFieldCatalog(), "invitable"), "The builder can express invite eligibility")
+	local copyID = registry:CreateCustomQuickFilter("invitable")
+	local rules = registry:GetSettingsTemplateRules("filter", copyID)
+	V:AssertEqual(rules.children[1].field, "invitable", "Copying the filter keeps the live invite condition")
+	V:Assert(registry:QuickFilterUsesInviteState("invitable") and registry:QuickFilterUsesInviteState(copyID)
+		and not registry:QuickFilterUsesInviteState("online"), "Only invite filters need current group information")
+	local canInvite = false
+	local protected = setmetatable({}, { __index = function() error("protected custom record read") end })
+	BFL.modules.FriendsList = {
+		GetInvitableFilterTarget = function() return canInvite end,
+		IsReadableInviteRecord = function(_, value) return value ~= protected end,
+	}
+	local row = { type = "wow", name = "Test", connected = true }
+	local sample = { type = "bnet", settingsSample = true, canInvite = true, connected = true, gameAccountInfo = {} }
+	local included, game = registry:EvaluateQuickFilter("invitable", sample)
+	V:Assert(included and game == sample.gameAccountInfo and registry:EvaluateQuickFilter(copyID, sample),
+		"Settings can preview the sample even when the real group is full")
+	V:Assert(not registry:EvaluateQuickFilter(copyID, row), "The builder copy does not degrade to Online")
+	canInvite = true
+	V:Assert(registry:EvaluateQuickFilter(copyID, row), "A copied filter also rechecks group eligibility")
+	V:Assert(not registry:EvaluateQuickFilter(copyID, protected), "A copied filter skips inaccessible rows")
+	BFL.modules.FriendsList = nil
+	BFL.IsMainline, env.BetterFriendlistDB.quickFilter = false, "invitable"
+	registry:InvalidateCaches()
+	registry:NormalizeCurrentSelections()
+	V:AssertEqual(env.BetterFriendlistDB.quickFilter, "all", "Classic normalizes an unsupported selection")
+	V:Assert(not contains(registry:GetQuickFilters(true), "invitable")
+		and not contains(registry:GetQuickFilters(true), copyID)
+		and not contains(registry:GetFilterFieldCatalog(), "invitable"), "Classic omits unsupported filters and templates")
+	V:AssertEqual(registry:NormalizeQuickFilterId(copyID), "all", "Classic normalizes unsupported custom filters")
+	env.BetterFriendlistDB, BFL.IsMainline = previous, wasMainline
+	registry:InvalidateCaches()
+end
 env.BetterFriendlistDB = { quickFilter = "forever" }
-BFL.IsForever = true
+BFL.IsForever, BFL.IsMainline = true, true
+BFL.L.FILTER_INVITABLE = "Invitable"
 registry:InvalidateCaches()
 
 -- Test the real modern menu and selection, with lightweight descriptions.
@@ -63,14 +107,18 @@ menu = function()
 end
 local root = menu()
 quickFilters:PopulateMenu(root)
-local foreverRadio, ownRulesetRadio
+local foreverRadio, ownRulesetRadio, inviteRadio
 for _, radio in ipairs(root.children[1].radios) do
 	if radio.id == "forever" then foreverRadio = radio end
 	if radio.id == "foreverruleset" then ownRulesetRadio = radio end
+	if radio.id == "invitable" then inviteRadio = radio end
 end
 V:Assert(foreverRadio ~= nil, "The existing quick-filter submenu exposes Forever")
 V:Assert(foreverRadio.label:find("Forever Only", 1, true), "The submenu uses the renamed label")
 V:Assert(foreverRadio.selected("forever"), "The menu reflects a restored Forever selection")
+V:Assert(inviteRadio and inviteRadio.label:find("Invitable", 1, true), "The menu offers the localized invite filter")
+inviteRadio.select("invitable")
+V:AssertEqual(env.BetterFriendlistDB.quickFilter, "invitable", "Selecting Invitable saves the stable ID")
 env.BetterFriendlistDB.quickFilter = "all"
 foreverRadio.select("forever")
 V:AssertEqual(env.BetterFriendlistDB.quickFilter, "forever", "Selecting Forever saves the stable ID")
@@ -266,7 +314,33 @@ V:Assert(not env.FriendsList:PassesFilters(multi), "A ruleset change invalidates
 V:Assert(env.FriendsList:PassesFilters(other), "Current RP flags match the RP account")
 activeRules[3] = true
 gameRulesChanged()
-V:Assert(not env.FriendsList:PassesFilters(other), "An unsupported local ruleset cannot be mistaken for another ruleset")
+V:Assert(not env.FriendsList:PassesFilters(other), "Hardcore does not match RP even when both flags are set")
+do
+	local account = { clientProgram = "WoW", wowProjectID = 18, isOnline = true,
+		ruleSetDisplayName = "Hardcore", realmName = "CAMWOW EU5 Realm 6 PvP" }
+	local friend = { type = "bnet", connected = true, gameAccountInfo = account }
+	V:AssertEqual(registry:GetPlayerForeverRuleset(), "HARDCORE", "Older clients can use the Hardcore game rule")
+	V:Assert(env.FriendsList:PassesFilters(friend), "The current Hardcore label wins over a cached PvP shard")
+	V:Assert(registry:EvaluateQuickFilter("foreverruleset", { type = "wow", connected = true }), "Local Hardcore characters match")
+	local reads = 0
+	env.GetRealmName = function() return "CAMWOW EU5 Realm 9 RP PvP" end
+	env.C_GameRules.IsHardcoreActive = function() reads = reads + 1; return true end
+	activeRules[3] = false
+	gameRulesChanged()
+	V:AssertEqual(registry:GetPlayerForeverRuleset(), "HARDCORE", "The current Hardcore API wins over stale realm and flags")
+	V:Assert(not registry:IsOtherForeverRuleset(friend, account), "Hardcore friends keep their normal colors")
+	V:Assert(registry:IsOtherForeverRuleset(other, other.gameAccountInfo), "A different ruleset is dimmed for a Hardcore player")
+	V:AssertEqual(reads, 1, "The Hardcore state is shared across rows until invalidated")
+	env.C_GameRules.IsHardcoreActive = function() return false end
+	gameRulesChanged()
+	V:Assert(registry:IsOtherForeverRuleset(friend, account), "Leaving Hardcore invalidates the cached state")
+	env.C_GameRules.IsHardcoreActive = function() error("unavailable") end
+	env.GetRealmName = nil
+	activeRules[3] = true
+	gameRulesChanged()
+	V:AssertEqual(registry:GetPlayerForeverRuleset(), "HARDCORE", "A failed query falls back to the game rule")
+	env.C_GameRules.IsHardcoreActive = nil
+end
 activeRules[3], activeRules[1] = false, nil
 gameRulesChanged()
 V:Assert(not env.FriendsList:PassesFilters(other), "Unavailable native flags cannot invent a match")
@@ -495,5 +569,192 @@ do
 		V:AssertEqual(db.quickFilter, "all", "The Broker wraps back to All after one full cycle")
 	end
 	V:AssertEqual(searches, 0, "Startup, the menu and Broker never call the restricted Blizzard search")
+end
+-- Exercise the broker's invitation-state event gate, count cache and live tooltip
+-- projection. Registry eligibility itself is covered separately above.
+do
+	local events, timers, reads = {}, {}, {}
+	local busy, tooltipUpdates = false, 0
+	local mobileFocus = { clientProgram = "BSAp", isOnline = true }
+	local available = { isInCurrentRegion = true, playerGuid = "Player-57", clientProgram = "WoW", isOnline = true, gameAccountID = 57, characterName = "Second",
+		characterLevel = 80, areaName = "Zone", realmName = "Realm", className = "Mage" }
+	local offline = { clientProgram = "WoW", isOnline = false }
+	local logins = { { mobileFocus, available }, { offline }, { available } }
+	BFL.IsRetail, BFL.IsForever, BFL.IsMainline = true, false, true
+	BFL.modules.QuickFilters = nil
+	local secret = setmetatable({}, { __index = function() error("protected record read") end })
+	BFL.IsSecret = function(_, value) return rawequal(secret, value) end
+	execute(read("Utils/FriendActions.lua"), "Broker identity capture")
+	BFL.modules.FriendsList = env.FriendsList
+	env.GetNumGroupMembers, env.IsInRaid = function() return busy and 5 or 0 end, function() return false end
+	env.FriendsList.IsInviteTargetInGroup = function(_, _, _, guid) return guid == "Player-2" end
+	env.FriendsList.GetGameAccountInviteRestriction = function(_, game) return game == available and 0 or 1 end
+	execute("local INVITE_RESTRICTION_NONE = 0\n"
+		.. between(friendsSource, "function FriendsList:IsReadableInviteRecord(", "function FriendsList:GetGameAccountInviteRestriction(")
+		.. between(friendsSource, "function FriendsList:IsFocusedAccountMobileOnly(", "-- Sync groups from Groups module")
+		.. between(friendsSource, "local function SelectionInviteSlots(", "local function GetSelectionInvite("),
+		"Broker invitation target selection")
+	env.BetterFriendlistDB = { brokerEnabled = true, quickFilter = "invitable", brokerShowLabel = false,
+		treatMobileAsOffline = true, enableBetaFeatures = true }
+	registry:InvalidateCaches()
+	registry:NormalizeDB()
+	env.BNGetNumFriends = function() return #logins, 2 end
+	BFL.GetWoWFriendInfoByIndex = function(i) return { name = "Player" .. i, guid = "Player-" .. i, connected = true } end
+	BFL.GetBNetFriendInfo = function(i)
+		return { isFriend = true, bnetAccountID = i, battleTag = "Test#" .. i, gameAccountInfo = logins[i][1] }
+	end
+	env.C_BattleNet.GetFriendNumGameAccounts = function(i) reads[i] = (reads[i] or 0) + 1; return #logins[i] end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(i, k) return logins[i][k] end
+	function BFL:RegisterEventCallback(event, callback, _, gate) events[event] = { callback, gate } end
+	env.C_QuestSession = { Exists = function() return false end }
+	env.C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end }
+	local broker, state, label = execute(brokerSource:gsub("return Broker%s*$",
+		"dataObject = {}; return Broker, viewState, dataObject"), "Broker invitation updates")
+	broker:RegisterEvents()
+	broker:UpdateBrokerText(true)
+	V:AssertEqual(label.text, "3/5", "Broker counts the WoW GUID and two BNet contacts, including a mobile focus")
+	broker:UpdateBrokerText(true)
+	V:AssertEqual(reads[1], 1, "Cached invitation counts reuse secondary account reads")
+	V:Assert(not reads[2] and not reads[3], "No extra reads for offline contacts or a matching primary login")
+	local function fire(event)
+		local callback, gate = table.unpack(events[event])
+		if gate.active then callback() end
+	end
+	local function fireQueueChanges()
+		for _, event in ipairs({ "LFG_UPDATE", "LFG_LIST_APPLICATION_STATUS_UPDATED", "UPDATE_BATTLEFIELD_STATUS",
+			"QUEST_SESSION_CREATED", "QUEST_SESSION_DESTROYED", "QUEST_SESSION_JOINED", "QUEST_SESSION_LEFT" }) do
+			V:Assert(events[event][2] == events.GROUP_ROSTER_UPDATE[2], event .. " uses the invitation gate")
+			fire(event)
+		end
+	end
+	busy = true
+	fireQueueChanges()
+	fire("GROUP_ROSTER_UPDATE")
+	fire("SOCIAL_QUEUE_UPDATE")
+	fire("PARTY_LEADER_CHANGED")
+	V:AssertEqual(#timers, 1, "Roster/leader changes coalesce with the broker tooltip closed")
+	table.remove(timers, 1)()
+	V:AssertEqual(reads[1], 1, "A full group only reads the roster totals")
+	V:AssertEqual(label.text, "0/5", "The invitation count changes without a friend status event")
+	BFL.QTip = {}
+	state.tooltip = { IsShown = function() return true end, IsMouseOver = function() return true end }
+	broker.RefreshTooltip = function() tooltipUpdates = tooltipUpdates + 1 end
+	busy = false
+	fire("GROUP_ROSTER_UPDATE")
+	fire("PARTY_LEADER_CHANGED")
+	while #timers > 0 do table.remove(timers, 1)() end
+	V:AssertEqual(tooltipUpdates, 1, "The observed invitation tooltip refreshes once per burst")
+	V:AssertEqual(label.text, "3/5", "The count recovers without an online/offline event")
+	local project = execute(
+		between(tooltipSource, "local function ApplyGameAccountToFriend(", "local function CreateAdvancedTooltip(")
+		.. [[return function(friend)
+			local settings = BetterFriendlistDB
+			local groupsData, groupedFriends = {}, { nogroup = {} }
+			local groupCounts = { nogroup = { total = 0, online = 0 } }
+		]]
+		.. between(tooltipSource, "\t\tlocal groupIds, assignedGroups = {}, {}", "\n\t\tif sample then")
+		.. "\nProcessFriend(friend, true)\nreturn groupedFriends.nogroup[1]\nend", "Broker invite tooltip row")
+	local account = BFL.GetBNetFriendInfo(1)
+	local row = project({ type = "bnet", connected = true, gameAccountInfo = mobileFocus,
+		accountInfo = account, gameAccounts = logins[1] })
+	V:Assert(row and row.gameAccountID == 57 and row.characterName == "Second" and row.client == "WoW",
+		"Tooltip shows the eligible login rather than the focused app")
+	V:Assert(account.gameAccountInfo == mobileFocus, "The native focused login stays intact")
+	env.ApplyGameAccountToFriend = execute(between(tooltipSource, "local function ApplyGameAccountToFriend(",
+		"local function CreateAdvancedTooltip(") .. "\nreturn ApplyGameAccountToFriend", "Broker fallback login")
+	BFL.modules.Groups = {
+		GetDisplayGroups = function() return { nogroup = group } end,
+		GetDisplayOrder = function() return { group }, { nogroup = 1 } end,
+	}
+	env.FriendsList.CreateDisplayGroupContext = function() return {} end
+	env.FriendsList.CollectDisplayGroups = function(_, _, _, ids) ids[1] = "nogroup" end
+	BFL.GetSafeAccountName = function(_, _, tag) return tag end
+	BFL.NormalizeWoWFriendName = function(_, name) return name end
+	local secondaryZone = false
+	fallback({ AddLine = function() end, AddDoubleLine = function(_, left, right)
+		if left:find("Test#1", 1, true) and right == "Zone" then secondaryZone = true end
+	end })
+	V:Assert(secondaryZone, "GameTooltip fallback shows the matching login's zone")
+	local originalInfo = BFL.GetBNetFriendInfo
+	for _, unsafe in ipairs({ secret, { gameAccountInfo = secret }, { gameAccountInfo = { isOnline = secret } } }) do
+		BFL.GetBNetFriendInfo = function() return unsafe end
+		fire("SOCIAL_QUEUE_UPDATE")
+		while #timers > 0 do table.remove(timers, 1)() end
+		V:AssertEqual(label.text, "1/5", "Protected presence never counts as an invitable friend")
+	end
+	BFL.GetBNetFriendInfo = originalInfo
+	logins[1] = { mobileFocus }
+	fire("SOCIAL_QUEUE_UPDATE")
+	while #timers > 0 do table.remove(timers, 1)() end
+	V:AssertEqual(label.text, "2/5", "A standalone mobile login does not pass")
+	logins[1] = { mobileFocus, available }
+	logins[3], available.playerGuid = { available, secret }, nil
+	fire("SOCIAL_QUEUE_UPDATE")
+	while #timers > 0 do table.remove(timers, 1)() end
+	V:AssertEqual(label.text, "2/5", "Only a complete account snapshot permits a unique GUID-less Retail login")
+	logins[3], available.playerGuid = { available }, "Player-57"
+	local negative = registry:CreateCustomQuickFilter("invitable")
+	local condition = registry:GetSettingsTemplateRules("filter", negative)
+	condition.children[1].value = false
+	registry:UpdateCustomQuickFilter(negative, { ast = condition })
+	env.BetterFriendlistDB.quickFilter = negative
+	broker:UpdateBrokerText(true)
+	V:AssertEqual(label.text, "2/5", "Negating eligibility sees all game accounts before evaluation")
+	local alreadyGrouped = { type = "wow", name = "Player2", guid = "Player-2", connected = true }
+	local offlineContact = { type = "bnet", connected = false, gameAccountInfo = offline }
+	local matches = tooltipFilter(bucketFriends(negative, { row, alreadyGrouped, offlineContact })).nogroup
+	V:Assert(#matches == 2 and matches[1] == alreadyGrouped and matches[2] == offlineContact,
+		"Custom invitation rules retain offline friends until the grouped tooltip evaluates the full expression")
+	local fallbackRows = {}
+	fallback({ AddLine = function() end, AddDoubleLine = function(_, left)
+		local name = left:match("^  (%S+) ")
+		if name then fallbackRows[#fallbackRows + 1] = name end
+	end })
+	table.sort(fallbackRows)
+	V:AssertEqual(table.concat(fallbackRows, ","), "Player2,Test#2", "GameTooltip agrees with the negative invitation count")
+	V:Assert(events.GROUP_ROSTER_UPDATE[2].active, "A custom invitation rule observes roster changes")
+	env.BetterFriendlistDB.quickFilter = "online"
+	env.BetterFriendlistDB.treatMobileAsOffline = false
+	broker:UpdateBrokerText(true)
+	fire("GROUP_ROSTER_UPDATE")
+	fire("PARTY_LEADER_CHANGED")
+	fireQueueChanges()
+	V:AssertEqual(#timers, 0, "Other filters schedule no work for party changes")
+
+	-- Alt-clicking an Invitable row can only send a direct invite, even if
+	-- the player's role or the target's queue state changes while hovering.
+	local click = execute(between(tooltipSource, "local function SmartInviteOrJoin(", "local function OpenFriendContextMenu(")
+		.. "\nreturn SmartInviteOrJoin", "Broker invitation click")
+	local assistant, action, calls = true, "INVITE", {}
+	env.IsInGroup, env.IsInRaid = function() return true end, function() return true end
+	env.GetNumGroupMembers = function() return 3 end
+	env.UnitIsGroupLeader = function() return false end
+	env.UnitIsGroupAssistant = function() return assistant end
+	env.GetDisplayedInviteType = function() return action end
+	env.GetBNetFilterGameAccounts = getFilterAccounts
+	BFL.GetWoWFriendInfo = function() return BFL.GetWoWFriendInfoByIndex(1) end
+	BFL.RequestInviteFromUnit = function() error("Invitable turned a click into a join request") end
+	BFL.BNInviteFriend = function(id) calls[#calls + 1] = id end
+	BFL.InviteUnit = function(name) calls[#calls + 1] = name end
+	local wowRow = { type = "wow", fullName = "Player1", guid = "Player-1" }
+	env.BetterFriendlistDB.quickFilter = "invitable"
+	click("bnet", row)
+	click("wow", wowRow)
+	V:AssertEqual(table.concat(calls, ","), "57,Player1", "Assistant invites the displayed game account and WoW character")
+	available.playerGuid = nil
+	click("bnet", row)
+	V:AssertEqual(calls[3], 57, "The selected GUID-less Retail login is still unique at click time")
+	logins[1][3] = secret
+	click("bnet", row)
+	V:AssertEqual(#calls, 3, "An incomplete fresh snapshot cannot authorize an ambiguous account-only invite")
+	logins[1][3], available.playerGuid = nil, "Player-57"
+	assistant = false
+	click("bnet", row)
+	click("wow", wowRow)
+	assistant, action = true, "REQUEST_INVITE"
+	env.BetterFriendlistDB.quickFilter = "online"
+	click("bnet", row, true)
+	click("wow", wowRow, true)
+	V:AssertEqual(#calls, 3, "Lost permissions or a changed action cancel even an old Invitable row")
 end
 io.write("[OK] Forever filter smoke: " .. assertions .. " assertions, including real menu, list, broker count and tooltip paths\n")

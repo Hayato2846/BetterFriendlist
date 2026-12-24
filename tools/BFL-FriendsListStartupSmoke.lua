@@ -2926,12 +2926,14 @@ for _,modern in ipairs({false,true}) do
 	active.gameAccountInfo.richPresence = "永恆 - 普通 - 辛特蘭"
 	active.gameAccounts[1].realmName = ""
 	active.gameAccounts[1].richPresence = "无限 - PvP - 辛特兰"
+	active.gameAccounts[2].ruleSetDisplayName = "Hardcore"
 	list.friendsList = { active, retail }
 	db:Set("enableRulesetGroups", true)
 	render()
 	equal(list:GetFriendsForGroup(pve)[1], active, "Retail groups the primary localized Forever ruleset")
 	equal(#list:GetFriendsForGroup(pvp), 1, "Retail deduplicates online accounts and excludes stale status on Retail accounts")
 	equal(list:GetFriendsForGroup(pvp)[1], active, "Retail groups the secondary localized Forever ruleset")
+	equal(list:GetFriendsForGroup("ruleset:HARDCORE")[1], active, "Retail groups a second character with a current Hardcore label")
 	check(groups:GetDisplayGroups()[rp], "Retail can configure an empty ruleset group")
 	db:Set("enableRulesetGroups", false)
 	render()
@@ -2940,6 +2942,7 @@ for _,modern in ipairs({false,true}) do
 	db:Set("enableRulesetGroups", true)
 	groups:Initialize()
 	check(not groups:GetDisplayGroups()[pve], "Classic ignores a saved Retail ruleset setting")
+	check(not groups:GetDisplayGroups()["ruleset:HARDCORE"], "Classic does not add a Forever Hardcore group")
 end
 do
 	local context = setup({})

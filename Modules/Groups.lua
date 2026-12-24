@@ -45,11 +45,11 @@ local builtinGroups = {
 	},
 }
 
-local rulesetGroupIds = {}
-local rulesetLabels = {
+local rulesetGroupIds, rulesetLabels = {}, {
 	PVE = "RULESET_TYPE_NORMAL", PVP = "RULESET_TYPE_PVP", RP = "RULESET_TYPE_RP", RPPVP = "RULESET_TYPE_RPPVP",
+	HARDCORE = "RULESET_TYPE_HARDCORE",
 }
-for index, token in ipairs({ "PVE", "PVP", "RP", "RPPVP" }) do
+for index, token in ipairs({ "PVE", "PVP", "RP", "RPPVP", "HARDCORE" }) do
 	local id = "ruleset:" .. token
 	rulesetGroupIds[token] = id
 	builtinGroups[id] = {

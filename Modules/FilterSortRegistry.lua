@@ -460,6 +460,16 @@ local function GetFactionPriority(friend)
 	return 3
 end
 
+local function BuiltinQuickFilter_Invitable(friend)
+	local list = BFL:GetModule("FriendsList")
+	if not BFL.IsMainline or not list or not list.GetInvitableFilterTarget then return false end
+	-- The settings preview owns its example party, independent of the player's group.
+	if list:IsReadableInviteRecord(friend) and friend.settingsSample then
+		return friend.canInvite == true, friend.gameAccountInfo
+	end
+	return list:GetInvitableFilterTarget(friend)
+end
+
 local function GetFieldValue(friend, field)
 	if not friend then
 		return nil
@@ -469,6 +479,8 @@ local function GetFieldValue(friend, field)
 		return friend.type
 	elseif field == "online" then
 		return IsFriendOnline(friend)
+	elseif field == "invitable" then
+		return BuiltinQuickFilter_Invitable(friend)
 	elseif field == "status" then
 		return GetStatusValue(friend)
 	elseif field == "afk" then
@@ -593,6 +605,7 @@ end
 local FILTER_FIELDS = {
 	{ id = "type", labelKey = "FILTER_BUILDER_FIELD_TYPE", type = "enum", values = { "wow", "bnet" } },
 	{ id = "online", labelKey = "FILTER_BUILDER_FIELD_ONLINE", type = "boolean" },
+	{ id = "invitable", labelKey = "FILTER_INVITABLE", type = "boolean" },
 	{ id = "status", labelKey = "FILTER_BUILDER_FIELD_STATUS", type = "enum", values = { "online", "offline", "afk", "dnd", "mobile" } },
 	{ id = "afk", labelKey = "FILTER_BUILDER_FIELD_AFK", type = "boolean" },
 	{ id = "dnd", labelKey = "FILTER_BUILDER_FIELD_DND", type = "boolean" },
@@ -1113,6 +1126,15 @@ local BUILTIN_QUICK_FILTERS = {
 		order = 90,
 		evaluator = BuiltinQuickFilter_InGame,
 	},
+	{
+		id = "invitable",
+		labelKey = "FILTER_INVITABLE",
+		descriptionKey = "FILTER_INVITABLE_DESC",
+		icon = BFL_ICON_PREFIX .. "user-plus",
+		order = 100,
+		evaluator = BuiltinQuickFilter_Invitable,
+		isSupported = function() return BFL.IsMainline == true end,
+	},
 }
 
 local BUILTIN_QUICK_FILTER_MAP = {}
@@ -1399,8 +1421,20 @@ local function IsBuiltinQuickFilter(id)
 	return id and BUILTIN_QUICK_FILTER_MAP[id] ~= nil
 end
 
+local function UsesInviteState(node, depth)
+	if type(node) ~= "table" or depth > Registry.MAX_FILTER_DEPTH then return false end
+	if node.type == "condition" then return node.field == "invitable" end
+	if type(node.children) == "table" then
+		for _, child in ipairs(node.children) do
+			if UsesInviteState(child, depth + 1) then return true end
+		end
+	end
+	return false
+end
+
 local function IsQuickFilterSupported(entry)
 	return entry ~= nil and (not entry.isSupported or entry.isSupported() == true)
+		and (BFL.IsMainline or not UsesInviteState(entry.ast, 1))
 end
 
 local function IsBuiltinSorter(id)
@@ -1475,6 +1509,9 @@ function Registry:IsQuickFilterVisible(id)
 	if not self:AreBuilderFeaturesEnabled() then
 		return IsBuiltinQuickFilter(id)
 	end
+	if not builtin and db.customQuickFilters[id] and not IsQuickFilterSupported(db.customQuickFilters[id]) then
+		return false
+	end
 	if db.quickFilterVisibility[id] == nil then
 		return true
 	end
@@ -1532,7 +1569,7 @@ function Registry:GetQuickFilters(includeHidden)
 
 	if db and db.customQuickFilters then
 		for id, entry in pairs(db.customQuickFilters) do
-			if includeHidden or self:IsQuickFilterVisible(id) then
+			if IsQuickFilterSupported(entry) and (includeHidden or self:IsQuickFilterVisible(id)) then
 				local display = BuildDisplayEntry(entry, true)
 				display.visible = self:IsQuickFilterVisible(id)
 				display._order = orderMap[id] or 1000
@@ -1604,6 +1641,7 @@ local function GetQuickFilterPlan(registry, id)
 			isCustom = true,
 			id = entry.id,
 			ast = entry.ast,
+			usesInviteState = UsesInviteState(entry.ast, 1),
 		}
 	else
 		local evaluator = (entry and entry.evaluator) or BuiltinQuickFilter_All
@@ -1616,10 +1654,27 @@ local function GetQuickFilterPlan(registry, id)
 	return plan
 end
 
+function Registry:QuickFilterUsesInviteState(id)
+	if not BFL.IsMainline or not id then return false end
+	if BUILTIN_QUICK_FILTER_MAP[id] then return id == "invitable" end
+	return GetQuickFilterPlan(self, id).usesInviteState == true
+end
+
 function Registry:EvaluateQuickFilter(id, friend)
 	local cacheKey = tostring(id or self.FALLBACK_FILTER)
 	if cacheKey == self.FALLBACK_FILTER then
 		return true
+	end
+	-- Group membership, leadership and queue state can change independently
+	-- of a friend record. The broker also needs the matching game account.
+	if cacheKey == "invitable" then
+		return GetQuickFilterPlan(self, id).evaluator(friend)
+	end
+	local plan = GetQuickFilterPlan(self, id)
+	if plan.usesInviteState then
+		local list = BFL:GetModule("FriendsList")
+		if not list or not list:IsReadableInviteRecord(friend) then return false end
+		return EvaluateAST(plan.ast, friend)
 	end
 	if type(friend) == "table" and friend.settingsSample then
 		local entry, custom = ResolveQuickFilterEntry(self, id, false)
@@ -1629,7 +1684,6 @@ function Registry:EvaluateQuickFilter(id, friend)
 	end
 
 	local useFriendCache = type(friend) == "table"
-	local plan = GetQuickFilterPlan(self, id)
 	if useFriendCache then
 		local cacheVersion = self.cacheVersion or 0
 		local settingsVersion = BFL.SettingsVersion or 0

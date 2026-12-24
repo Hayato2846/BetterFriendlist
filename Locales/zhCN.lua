@@ -1060,6 +1060,8 @@ BFL:RegisterLocale("zhCN", function()
 	L.DEBUG_DISABLED = "除错已停用"
 	L.CONFIG_RESET = "设定重置。"
 	L.SEARCH_PLACEHOLDER = "搜索好友..."
+	L.SEARCH_FUZZY_MATCHES = "相似名称"
+	L.SEARCH_FUZZY_MATCHES_DESC = "搜索不到完全匹配的结果时，推荐相似的名称。"
 
 	-- Tabs (FriendsList)
 	L.TAB_GUILD = "公会"
@@ -1151,6 +1153,7 @@ BFL:RegisterLocale("zhCN", function()
 	L.FILTER_FOREVER_DESC = "显示在 WoW Forever 中在线的好友。"
 	L.FILTER_FOREVER_RULESET_DESC = "显示在《魔兽世界：永恒》中使用相同规则集的在线好友。"
 	L.FILTER_INGAME_DESC = "显示正在玩游戏的好友。仅使用战网应用的好友不显示。"
+	L.FILTER_INVITABLE_DESC = "显示至少有一个在线角色可邀请入队的好友。"
 	L.FILTER_ONLINE = "线上"
 	L.FILTER_OFFLINE = "离线"
 	L.FILTER_WOW_ONLINE = "WoW 在线"
@@ -1161,6 +1164,7 @@ BFL:RegisterLocale("zhCN", function()
 	L.FILTER_FOREVER = "仅 Forever"
 	L.FILTER_FOREVER_RULESET = "仅同规则好友"
 	L.FILTER_INGAME = "游戏中"
+	L.FILTER_INVITABLE = "可邀请"
 	L.RECENT_ALLIES_GROUP_LEGACY = "旧版好友"
 	L.RECENT_ALLIES_GROUP_PINNED = "已置顶"
 	L.RECENT_ALLIES_GROUP_OTHER = "近期盟友"
@@ -1224,6 +1228,7 @@ BFL:RegisterLocale("zhCN", function()
 	L.RULESET_TYPE_PVP = "PvP"
 	L.RULESET_TYPE_RP = "角色扮演"
 	L.RULESET_TYPE_RPPVP = "角色扮演-PvP"
+	L.RULESET_TYPE_HARDCORE = "专家模式"
 	L.INVITE_RESTRICTION_RULESET = "你无法邀请使用不同规则集的玩家。"
 	L.CLASS_LABEL = "职业："
 	L.FACTION_LABEL = "阵营:"

@@ -128,6 +128,7 @@ end
 env.AutoCompleteEditBox_OnTextChanged = function() return false end
 env.AutoCompleteEditBox_OnEnterPressed = function() return false end
 env.C_Glue, env.InGlue = { IsOnGlueScreen = function() return false end }, function() return false end
+env.InputUtil = { IsGamepadUIEnabled = function() return false end }
 local targetName, infoShown = nil, true
 env.GetUnitName = function() return targetName end
 env.UnitIsHumanPlayer, env.UnitIsPlayer = function() return targetName ~= nil end, function() return targetName ~= nil end
@@ -238,21 +239,92 @@ env.GenerateClosure = function(callback, ...)
 	local arguments = { ... }
 	return function() return callback(table.unpack(arguments)) end
 end
-local pendingName, pendingLevel, pendingCallback
-env.BattleNetInviteFrame = setmetatable({ ShowInviteConfirmation = function(_, name, level, callback)
-	pendingName, pendingLevel, pendingCallback = name, level, callback
-end }, { __index = env.BattleNetInviteFrameMixin })
-env.EventRegistry = { TriggerEvent = function(_, event, name)
-	equal(event, "BattleNetInviteFrame.TitleFriendInviteByNameRequested", "Unit requests retain Blizzard's confirmation event")
-	env.BattleNetInviteFrame:OnTitleFriendInviteByNameRequested(name)
-end }
-check(BFL.SendTitleFriendInviteByName("Ada-Lovelace"), "Context requests retain their native confirmation")
-equal(pendingName, "Ada-Lovelace", "Context identity is passed unchanged")
-equal(pendingLevel, 3, "Context confirmation requests Title friendship")
-before = #sentTitles
-pendingCallback()
-equal(#sentTitles, before + 1, "Confirming sends one context request")
-equal(sentTitles[#sentTitles], "Ada-Lovelace", "Context request keeps its canonical identity")
+do
+	local frame = setmetatable(widget(), { __index = env.BattleNetInviteFrameMixin })
+	frame.InviteeName, frame.InviteText = widget(), widget()
+	function frame:IsShown() return self.visible end
+	local sentIDs = {}
+	env.BNSendFriendInviteByID = function(id) sentIDs[#sentIDs + 1] = id end
+	env.BNet_GetAccountNameForDisplay = function(name) return name end
+	env.TITLE_FRIEND_REQUEST, env.BATTLE_TAG_REQUEST = "Title", "BattleTag"
+	local registry = { TriggerEvent = function(_, event, ...)
+		if event == "BattleNetInviteFrame.TitleFriendInviteByNameRequested" then
+			frame:OnTitleFriendInviteByNameRequested(...)
+		elseif event == "BattleNetInviteFrame.BattleTagFriendInviteByIDRequested" then
+			frame:OnBattleTagFriendInviteByIDRequested(...)
+		end
+	end }
+	env.BattleNetInviteFrame, env.EventRegistry = frame, registry
+	local function title() return BFL.SendTitleFriendInviteByName("Ada-Lovelace") end
+	local function upgrade() return BFL.SendBattleTagFriendInviteByID("42", "Alias") end
+	local function blocked(reason)
+		local titles, ids, characters = #sentTitles, #sentIDs, #addedLegacy
+		equal(title(), false, reason .. " blocks Title")
+		equal(upgrade(), false, reason .. " blocks BattleTag")
+		check(#sentTitles == titles and #sentIDs == ids and #addedLegacy == characters, reason .. " never sends")
+	end
+	local loaded = env.C_AddOns
+	for _, build in ipairs({ 16001, 16002, 120107, 120200 }) do
+		BFL.TOCVersion, BFL.IsForever = build, build < 100000
+		env.C_AddOns = { IsAddOnLoaded = function() return false end, LoadAddOn = function() error("Unavailable") end }
+		blocked("Blizzard_AddFriend failed to load")
+		env.C_AddOns = loaded
+		env.BattleNetInviteFrame = nil
+		blocked("Missing confirmation frame")
+		env.BattleNetInviteFrame = frame
+		env.EventRegistry = nil
+		blocked("Missing registry")
+		env.EventRegistry = { TriggerEvent = function() error("Unavailable") end }
+		blocked("Failed dispatch")
+		env.EventRegistry = { TriggerEvent = function() end }
+		blocked("No registered listener")
+		env.EventRegistry = registry
+		frame.visible = secret
+		blocked("Unreadable confirmation visibility")
+		frame.visible = false
+		frame.OnTitleFriendInviteByNameRequested, frame.OnBattleTagFriendInviteByIDRequested = false, false
+		blocked("Missing handlers")
+		frame.OnTitleFriendInviteByNameRequested, frame.OnBattleTagFriendInviteByIDRequested = nil, nil
+		check(not BFL.SendTitleFriendInviteByName(secret) and not BFL.SendBattleTagFriendInviteByID(secret, "Alias")
+			and not BFL.SendBattleTagFriendInviteByID(42, secret), "Secret identities never reach the confirmation")
+		check(not BFL.SendBattleTagFriendInviteByID(0, "Alias") and not BFL.SendBattleTagFriendInviteByID(42, ""),
+			"Invalid identity or an empty confirmation label stops the upgrade")
+		before = #sentTitles
+		check(title(), "Context requests retain their native confirmation")
+		blocked("Another confirmation is pending")
+		equal(frame.InviteeName.text, "Ada-Lovelace", "Context identity is passed unchanged")
+		equal(frame.InviteText.text, "Title", "Context confirmation requests Title friendship")
+		equal(#sentTitles, before, "Opening sends no request")
+		frame.sendInviteCallback()
+		frame:Hide()
+		frame:OnHide()
+		equal(#sentTitles, before + 1, "Confirming sends one context request")
+		equal(sentTitles[#sentTitles], "Ada-Lovelace", "Context request keeps its canonical identity")
+		before = #sentIDs
+		check(upgrade(), "Title upgrade opens Blizzard's separate BattleTag confirmation")
+		equal(frame.InviteeName.text, "Alias", "Upgrade preserves the target label")
+		equal(frame.InviteText.text, "BattleTag", "Upgrade requests BattleTag friendship")
+		frame:Hide()
+		frame:OnHide()
+		equal(#sentIDs, before, "Cancel sends no upgrade")
+		check(upgrade(), "Confirmation works again after cancellation")
+		frame.sendInviteCallback()
+		frame:Hide()
+		frame:OnHide()
+		equal(#sentIDs, before + 1, "Confirming sends exactly one BattleTag request")
+		equal(sentIDs[#sentIDs], 42, "Confirmation retains the numeric account ID")
+	end
+	env.BattleNetInviteFrame = nil
+	BFL.TOCVersion = 120007
+	before = #sentTitles
+	check(title() and #sentTitles == before + 1, "Older Retail retains its direct Title API")
+	BFL.IsRetail, BFL.TOCVersion, titleEnabled = false, 50504, false
+	before = #sentIDs
+	check(upgrade() and #sentIDs == before + 1, "Classic retains its direct BattleTag API")
+	check(title() and addedLegacy[#addedLegacy] == "Ada-Lovelace", "Classic retains its character friend API")
+	BFL.IsRetail, BFL.IsForever, BFL.TOCVersion, titleEnabled = true, nil, nil, true
+	env.BattleNetInviteFrame = frame
+end
 
 -- Global Friend Sync uses the complete Forever name for saved and live entries.
 BFL.Modules = BFL.modules

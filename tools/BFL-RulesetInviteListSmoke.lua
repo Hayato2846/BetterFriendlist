@@ -22,7 +22,8 @@ local function scenario(accounts, options)
 	local snapshot = options.battleTag and normal("Friend#1234") or title()
 	snapshot.isFavorite, snapshot.isFriend = true, true
 	snapshot.gameAccountInfo = accounts[1]
-	local c = setup({ snapshot }, { modern = true, classic = options.classic })
+	local c = setup({ snapshot }, { modern = true, classic = options.classic,
+		configure = function(BFL) BFL.IsForever = options.forever ~= false end })
 	local env, BFL, list = c.env, c.BFL, c.list
 	BFL.IsForever = options.forever ~= false
 	env.WOW_PROJECT_ID = options.project or 18
@@ -274,6 +275,170 @@ do
 	testGroup(otherRegion, nil, nil, "No compatible account")
 	testGroup(ga(11, "PvE", { clientProgram = "D3" }), eligible, 22, "A different focused game does not hide WoW")
 	testGroup(retailGame(11, "Alice", "Home"), eligible, 11, "Keep a compatible focus")
+end
+
+-- A queue or another party can change the native action per character without
+-- changing the region, project or ruleset of either login.
+do
+	local first = ga(1, "PvP")
+	local second = ga(2, "PvP", { characterName = "Bea Byron" })
+	local c = scenario({ first, second }, { battleTag = true })
+	local secondAction = "INVITE"
+	c.env.GetDisplayedInviteType = function(guid)
+		return guid == first.playerGuid and "REQUEST_INVITE" or secondAction
+	end
+	local _, unchanged = c.list:GetGroupInviteTarget(c.friend)
+	equal(unchanged, 1, "Ordinary group invites keep the focused login")
+	c.list.filterMode = "invitable"
+	local shown, selected = c.list:GetInvitableFilterTarget(c.friend)
+	check(shown and selected.gameAccountID == 2, "Only the secondary login accepts a direct invitation")
+	local identity, id, guid = c.list:GetGroupInviteTarget(c.friend)
+	check(identity and id == 2 and guid == second.playerGuid, "Filtered group action pins the matching ID and GUID")
+	equal(c.list:GetInvitableCount("favorites"), 1, "One contact with a direct secondary login")
+	c.list:InviteGroupToParty("favorites")
+	equal(table.concat(c.sent, ","), "2", "Filtered group click never invites the request-only focus")
+	secondAction = "SUGGEST_INVITE"
+	equal(c.list:GetInvitableCount("favorites"), 0, "A cached group loses a now ineligible contact")
+	c.list:InviteGroupToParty("favorites")
+	equal(#c.sent, 1, "A stale group cannot dispatch a suggestion")
+	secondAction = "INVITE"
+	local resolve = c.BFL.FriendActions.ResolveInvitableGameAccount
+	c.BFL.FriendActions.ResolveInvitableGameAccount = function(...)
+		secondAction = "REQUEST_INVITE"
+		return resolve(...)
+	end
+	c.list:InviteGroupToParty("favorites")
+	equal(#c.sent, 1, "An action change during live resolution cancels dispatch")
+end
+
+-- The filter is a read-only projection of the current list, including compact
+-- secondary logins. It must not reuse a result across changes to the party.
+do
+	local app = ga(10, "PvP", { clientProgram = "App" })
+	local play = ga(11, "PvP")
+	local c = scenario({ app, ga(12, "PvE"), play }, { battleTag = true })
+	local registry = c.BFL:GetModule("FilterSortRegistry")
+	local function matches(friend)
+		return registry:EvaluateQuickFilter("invitable", friend)
+	end
+	local shown, selected = matches(c.friend)
+	check(shown and selected and selected.gameAccountID == 11, "An eligible secondary character behind an app focus is returned")
+	local mobile = scenario({ ga(15, "PvP", { clientProgram = "BSAp" }), play }, { battleTag = true })
+	mobile.list.settingsCache.treatMobileAsOffline = true
+	mobile.list:ApplyMobileFriendState(mobile.friend, mobile.friend.gameAccountInfo)
+	local visible, secondary = mobile.BFL.FilterSortRegistry:EvaluateQuickFilter("invitable", mobile.friend)
+	check(visible and secondary.gameAccountID == 11, "Mobile offline treatment preserves a playable secondary login")
+	local identity, target = mobile.list:GetGroupInviteTarget(mobile.friend)
+	check(identity and target == secondary.gameAccountID, "Bulk action and filter resolve the same secondary account")
+	mobile.friend.canInvite = false
+	check(not mobile.BFL.FilterSortRegistry:EvaluateQuickFilter("invitable", mobile.friend),
+		"A disabled TravelPass row is not shown as invitable")
+	mobile.friend.canInvite, mobile.friend.invitableAccounts[1].isInCurrentRegion = true, false
+	check(not mobile.BFL.FilterSortRegistry:EvaluateQuickFilter("invitable", mobile.friend),
+		"A stale positive canInvite value cannot bypass region restrictions")
+	local wow = { type = "wow", name = "Ada Lovelace", connected = true, guid = play.playerGuid }
+	local eligible, game = matches(wow)
+	check(eligible and game == nil, "An online WoW friend has no Battle.net target")
+	check(not matches({ type = "wow", name = wow.name, connected = true }), "Missing required WoW character identity")
+	c.env.C_PartyInfo.IsGUIDInGroup = function(guid) return guid == play.playerGuid end
+	check(not matches(wow) and not matches(c.friend), "Group changes affect both kinds without recycling friend rows")
+	c.env.C_PartyInfo.IsGUIDInGroup = function() return false end
+	check(matches(c.friend) and matches(wow), "Leaving a group restores both candidates")
+	c.env.C_PartyInfo.IsPartyFull = function() return true end
+	check(not matches(c.friend), "A full party cannot accept another player")
+	c.env.C_PartyInfo.IsPartyFull = nil
+	c.env.C_PartyInfo.CanInvite = function() return false end
+	check(not matches(wow), "Only players with invite permission see candidates")
+	c.env.C_PartyInfo.CanInvite = function() return true end
+	for _, action in ipairs({ "SUGGEST_INVITE", "REQUEST_INVITE", protectedAccount }) do
+		c.env.GetDisplayedInviteType = function() return action end
+		check(not matches(wow) and not matches(c.friend), "Requests, suggestions and unreadable actions are excluded")
+	end
+	c.env.GetDisplayedInviteType = nil
+	c.env.UnitGUID = function() return play.playerGuid end
+	check(not matches(wow) and not matches(c.friend), "Never show the local player as an invite target")
+	c.env.UnitGUID = nil
+	for _, change in ipairs({ { connected = false }, { bflSelf = true }, { bflFriendAction = false },
+		{ connected = protectedAccount }, { guid = protectedAccount }, { name = protectedAccount } }) do
+		local row = copy(wow)
+		for key, value in pairs(change) do row[key] = value end
+		check(not matches(row), "Invalid, self and offline WoW rows cannot be invited")
+	end
+	check(not matches(protectedAccount), "An inaccessible friend is never inspected")
+	local brokerRow = { type = "bnet", connected = true, gameAccountInfo = app }
+	check(not matches(brokerRow), "An app alone is not playable")
+	brokerRow.gameAccounts = { app, play }
+	shown, selected = matches(brokerRow)
+	check(shown and selected == play, "Supplementing a broker row re-evaluates the same object")
+	for _, change in ipairs({ { isOnline = false }, { isInCurrentRegion = false }, { wowProjectID = 1 },
+		{ hasRealmInfo = false }, { factionName = "Horde" }, { classID = 14 }, { gameAccountID = 0 },
+		{ hasCompatibleRuleSetForParty = false }, { hasCompatibleRuleSetForParty = protectedAccount },
+		{ playerGuid = protectedAccount }, { isInCurrentRegion = protectedAccount }, { characterName = protectedAccount } }) do
+		brokerRow.gameAccounts[2] = ga(11, "PvP", change)
+		check(not matches(brokerRow), "An unavailable secondary game account cannot qualify: " .. next(change))
+	end
+	brokerRow.gameAccounts[2] = ga(11, "PvE", { hasCompatibleRuleSetForParty = true })
+	check(matches(brokerRow), "The native flag overrides the older Forever realm fallback")
+	brokerRow.gameAccounts[2].playerGuid = nil
+	check(not matches(brokerRow), "Forever cannot invite an unidentified character")
+	brokerRow.gameAccounts = protectedAccount
+	check(not matches(brokerRow), "An inaccessible login list cannot be iterated")
+	c.list.filterMode, c.list.lastBuildSignature = "invitable", "previous"
+	c.setShown(false)
+	c.events.GROUP_ROSTER_UPDATE()
+	check(not c.list.lastBuildSignature, "A party change invalidates display reuse with an unchanged roster")
+	for _, event in ipairs({ "PARTY_LEADER_CHANGED", "SOCIAL_QUEUE_UPDATE", "LFG_UPDATE",
+		"LFG_LIST_APPLICATION_STATUS_UPDATED", "UPDATE_BATTLEFIELD_STATUS" }) do
+		c.list.filterMode, c.list.lastBuildSignature = "invitable", "previous"
+		c.events[event]()
+		check(not c.list.lastBuildSignature, event .. " invalidates the displayed invite action")
+		c.list.filterMode, c.list.lastBuildSignature = "online", "previous"
+		c.events[event]()
+		equal(c.list.lastBuildSignature, "previous", event .. " preserves other filters' display cache")
+	end
+	equal(#c.sent, 0, "Filtering never invites anyone")
+	equal(c.fresh, 0, "Filtering never performs a live invite lookup")
+
+	local retail = scenario({ ga(2, "PvE", { wowProjectID = 1, realmName = "Home", characterName = "Alex" }) },
+		{ forever = false, project = 1, battleTag = true })
+	local retailRegistry = retail.BFL:GetModule("FilterSortRegistry")
+	check(retailRegistry:EvaluateQuickFilter("invitable", retail.friend), "Retail supports inviting a WoW character")
+	local withoutGUID = ga(23, "PvE", { wowProjectID = 1, realmName = "Home", characterName = "Bea" })
+	withoutGUID.playerGuid = nil
+	local retailRow = { type = "bnet", connected = true, gameAccountInfo = withoutGUID }
+	check(not retailRegistry:EvaluateQuickFilter("invitable", retailRow), "A focused login alone cannot prove uniqueness")
+	retailRow.gameAccounts = { withoutGUID }
+	check(retailRegistry:EvaluateQuickFilter("invitable", retailRow), "Retail supports a single eligible login without GUID")
+	retailRow.gameAccounts[2] = copy(withoutGUID)
+	retailRow.gameAccounts[2].gameAccountID = 24
+	check(not retailRegistry:EvaluateQuickFilter("invitable", retailRow), "Retail cannot choose between two GUID-less logins")
+	retailRow.gameAccounts[2].playerGuid = "Player-1-Bea"
+	local accepted, pinned = retailRegistry:EvaluateQuickFilter("invitable", retailRow)
+	check(accepted and pinned == retailRow.gameAccounts[2], "A verified character takes priority over an ambiguous login")
+	retail.env.UnitNameUnmodified = function(unit) if unit == "player" then return "Alex", "Home" end end
+	check(not retailRegistry:EvaluateQuickFilter("invitable", retail.friend), "Self detection also works by full name")
+end
+
+do
+	local other = ga(1, "PvE", { wowProjectID = 1, factionName = "Horde", realmName = "Home", characterName = "Bea" })
+	local c = scenario({ other }, { forever = false, project = 1, battleTag = true, crossFaction = true })
+	local active = false
+	c.env.C_QuestSession.Exists = function() return active end
+	local function change(entering, first, second)
+		active = entering
+		c.events[first]()
+		local timer = assert(c.list.scheduledRefreshTimer, "Quest sessions refresh the collected roster")
+		c.events[second]()
+		equal(c.list.scheduledRefreshTimer, timer, "Quest events coalesce")
+		check(not c.list.scheduledRefreshRenderOnly, "Quest sessions must rebuild the account restrictions")
+		timer.callback()
+		equal(c.list.friendsList[1].canInvite, not entering, "Cross-faction account eligibility follows quest sessions")
+	end
+	c.events.QUEST_SESSION_CREATED()
+	check(not c.list.scheduledRefreshTimer, "An unrelated filter ignores quest-session updates")
+	c.list.filterMode = "invitable"
+	change(true, "QUEST_SESSION_CREATED", "QUEST_SESSION_JOINED")
+	change(false, "QUEST_SESSION_LEFT", "QUEST_SESSION_DESTROYED")
 end
 
 -- Multi-selection is a direct invite to the current group, never a request,

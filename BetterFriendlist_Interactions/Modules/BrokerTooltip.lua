@@ -14,7 +14,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		GetFactionIcon, GetFilterSortRegistry, GetFilteredFriendCounts, GetPreviewFriendCounts,
 		GetQuickFilters, GetStatusIcon, GetTitleFriendCustomName, IsForeverFilter, IsPreviewFriendOnline, L,
 		MAX_TOOLTIP_HEIGHT, ReleaseDetailTooltip, RemoveElvUISkin, brokerTooltipEventGate,
-		tooltipKey = sources()
+		tooltipKey, GetBrokerBNetFriend = sources()
 	local CreateDetailTooltip
 	local GetFriendDisplayName
 	local RenderBasicQTipTooltip
@@ -25,7 +25,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	end
 
 	local function IsWoWRosterFilter(id)
-		return id == "wow" or id == "wowonline"
+		return id == "wow" or id == "wowonline" or id == "invitable"
 	end
 
 	local function GetFriendsList()
@@ -89,14 +89,16 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	end
 
 	-- Helper: Smart invite - either invite to group or request to join their group
-	local function SmartInviteOrJoin(friendType, data)
+	local function SmartInviteOrJoin(friendType, data, directOnly)
 		if not data then
 			return
 		end
 		local identity = BFL.FriendActions.Capture(data)
 
-		local playerInGroup = IsInGroup(LE_PARTY_CATEGORY_HOME)
-		local isLeader = UnitIsGroupLeader("player") or not playerInGroup
+		-- An Invitable row promises a direct invitation. Recheck the live
+		-- target and permissions, including assistants, before dispatch.
+		directOnly = directOnly or (BetterFriendlistDB and BetterFriendlistDB.quickFilter == "invitable")
+		local sendInvite = directOnly or UnitIsGroupLeader("player") or not IsInGroup(LE_PARTY_CATEGORY_HOME)
 
 		if friendType == "bnet" then
 			-- BNet friend - must be in WoW
@@ -114,7 +116,22 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				if not allowed or not currentGameInfo or currentGameInfo.gameAccountID ~= data.gameAccountID then return end
 			end
 
-			if isLeader then
+			if directOnly then
+				if not friends or not friends:CanInviteFilteredAccount(currentGameInfo)
+					or currentGameInfo.playerGuid ~= guid then return end
+				if not guid or guid == "" then
+					-- An unpinned account must still be the sole eligible login.
+					local _, index = BFL.FriendActions.ResolveBNetIndex(identity)
+					if not index then return end
+					local allowed, selected = friends:GetInvitableFilterTarget({
+						type = "bnet", connected = true, gameAccountInfo = currentGameInfo,
+						gameAccounts = GetBNetFilterGameAccounts(index, true),
+					})
+					if not allowed or not selected or selected.gameAccountID ~= data.gameAccountID
+						or selected.playerGuid ~= guid then return end
+				end
+			end
+			if sendInvite then
 				BFL.BNInviteFriend(data.gameAccountID)
 			else
 				local targetName = currentGameInfo and currentGameInfo.characterName or data.characterName
@@ -129,14 +146,21 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				end
 			end
 		elseif friendType == "wow" then
-			if not BFL.FriendActions.Resolve(identity) then return end
+			local current = BFL.FriendActions.Resolve(identity)
+			if not current then return end
+			if directOnly then
+				local friends = BFL:GetModule("FriendsList")
+				if not friends or not friends:GetInvitableFilterTarget({
+					type = "wow", name = current.name, connected = current.connected, guid = current.guid,
+				}) then return end
+			end
 			if BFL.IsForever and BFL.GetForeverRulesetInviteRestriction(data.gameAccountInfo or data) then return end
-			local targetName = data.fullName or data.characterName
+			local targetName = directOnly and identity.name or data.fullName or data.characterName
 			if not targetName then
 				return
 			end
 
-			if isLeader then
+			if sendInvite then
 				BFL.InviteUnit(targetName)
 			else
 				BFL.RequestInviteFromUnit(targetName)
@@ -160,7 +184,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	end
 
 	-- Main click handler for friend lines in LibQTip tooltip
-	local function OnFriendLineClick(cell, data, mouseButton)
+	local function OnFriendLineClick(cell, data, mouseButton, directOnly)
 		if not data then
 			return
 		end
@@ -169,7 +193,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local actualButton = mouseButton or (cell and cell.bflLastMouseButton) or (GetMouseButtonClicked and GetMouseButtonClicked())
 
 		if IsAltKeyDown() then
-			SmartInviteOrJoin(data.type, data)
+			SmartInviteOrJoin(data.type, data, directOnly)
 		elseif IsShiftKeyDown() then
 			if data.characterName and (data.type == "wow" or (data.client == "WoW" and data.characterName ~= "")) then
 				AddNameToEditBox(data.characterName, data.realmName)
@@ -329,6 +353,11 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local registry = GetFilterSortRegistry()
 		local filter = registry and registry:NormalizeQuickFilterId(BetterFriendlistDB and BetterFriendlistDB.quickFilter)
 		local filterWoW = IsWoWRosterFilter(filter)
+		local inviteFilter = filter == "invitable"
+		local inviteState = inviteFilter or (registry and registry.QuickFilterUsesInviteState
+			and registry:QuickFilterUsesInviteState(filter))
+		local customInviteFilter = inviteState and not inviteFilter
+		local tagFilter = inviteState and GetBrokerTagFilter()
 		gameTooltip:AddLine(L("BROKER_TITLE"), GetAccentColor(1, 0.82, 0, 1))
 		gameTooltip:AddLine(" ")
 
@@ -350,9 +379,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
 			local numBNetTotal, numBNetOnline = BNGetNumFriends()
 			local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
-			for i = 1, numBNetOnline do
-				local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
-				if accountInfo and accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline then
+			for i = 1, inviteState and numBNetTotal or numBNetOnline do
+				local accountInfo, identity = GetBrokerBNetFriend(i, inviteState)
+				if accountInfo and accountInfo.gameAccountInfo and (customInviteFilter or accountInfo.gameAccountInfo.isOnline) then
 					local friendUID = (accountInfo.battleTag and accountInfo.battleTag ~= "")
 							and ("bnet_" .. accountInfo.battleTag)
 						or ("bnet_" .. tostring(accountInfo.bnetAccountID))
@@ -365,6 +394,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 						id = friendUID,
 						type = "bnet",
 						index = i,
+						bnetAccountID = accountInfo.bnetAccountID,
+						bflFriendAction = identity,
 						gameAccountInfo = gameInfo,
 						accountInfo = accountInfo,
 						battleTag = accountInfo.battleTag,
@@ -377,7 +408,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 						friendTags = friendTagsEnabled and CopyFriendTags(accountInfo.friendTags) or nil,
 						client = gameInfo.clientProgram or "App",
 						wowProjectID = gameInfo.wowProjectID,
-						connected = true,
+						connected = gameInfo.isOnline == true,
 						info = {
 							name = name,
 							level = gameInfo.characterLevel or "??",
@@ -392,7 +423,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
 		for i = 1, numWoWFriends do
 			local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
-			if friendInfo and (friendInfo.connected or filter == "wow") then
+			if friendInfo and (friendInfo.connected or filter == "wow" or customInviteFilter) then
 				local fullName = friendInfo.name or ""
 				local normalizedName = BFL:NormalizeWoWFriendName(fullName)
 				local friendUID = normalizedName and ("wow_" .. normalizedName) or ("wow_" .. fullName)
@@ -401,6 +432,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 					type = "wow",
 					index = i,
 					name = fullName,
+					fullName = fullName,
+					guid = friendInfo.guid,
 					client = "WoW",
 					realmName = BFL.SplitPlayerName and select(2, BFL.SplitPlayerName(normalizedName or fullName)),
 					connected = friendInfo.connected,
@@ -419,13 +452,25 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker")
 		local context = roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
 		local groupedFriends, groupIds, assignedGroups = {}, {}, {}
-		local needAccounts = filterWoW or context.rulesets
+		local needAccounts = filterWoW or inviteState or context.rulesets
 			or (tagGroupIds and next(tagGroupIds) and context.tagFilter == "same_flavor_online")
 		for _, friend in ipairs(friends) do
-			if needAccounts and friend.type == "bnet" then
-				friend.gameAccounts = GetBNetFilterGameAccounts(friend.index)
+			if needAccounts and friend.type == "bnet" and friend.connected then
+				local mobileFocus = customInviteFilter and BetterFriendlistDB.treatMobileAsOffline
+					and friend.client == "BSAp" and friend.gameAccountInfo
+				local alsoPlaying
+				friend.gameAccounts, alsoPlaying = GetBNetFilterGameAccounts(friend.index, inviteState, mobileFocus)
+				if mobileFocus then friend.connected = alsoPlaying == true end
 			end
-			if not filterWoW or registry:EvaluateQuickFilter(filter, friend) then
+			local include, selected = true, nil
+			if filterWoW or inviteState then include, selected = registry:EvaluateQuickFilter(filter, friend) end
+			if include and (not tagFilter or tagFilter(friend)) then
+				if inviteFilter and selected then
+					ApplyGameAccountToFriend(friend, selected)
+					friend.info.level = selected.characterLevel or "??"
+					friend.info.className = selected.className or "UNKNOWN"
+					friend.info.area = selected.areaName or "Unknown"
+				end
 				roster:CollectDisplayGroups(friend, context, groupIds, assignedGroups)
 				for _, id in ipairs(groupIds) do
 					local bucket = groupedFriends[id]
@@ -486,7 +531,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		end
 
 		if displayedCount == 0 then
-			gameTooltip:AddLine(L("BROKER_NO_FRIENDS_ONLINE"), 0.7, 0.7, 0.7)
+			gameTooltip:AddLine(L(inviteState and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE"), 0.7, 0.7, 0.7)
 			gameTooltip:AddLine(" ")
 		end
 
@@ -1278,19 +1323,39 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			if filterRegistry then filterMode = filterRegistry:NormalizeQuickFilterId(filterMode) end
 			local showOffline = filterMode == "offline"
 			local keepOfflineWoW = filterMode == "wow"
+			local inviteFilter = filterMode == "invitable"
+			local inviteState = inviteFilter or (filterRegistry and filterRegistry.QuickFilterUsesInviteState
+				and filterRegistry:QuickFilterUsesInviteState(filterMode))
+			local customInviteFilter = inviteState and not inviteFilter
 
-			local function ProcessFriend(friend)
+			local function ProcessFriend(friend, liveBNet)
+				local isOnline
+				if inviteFilter then
+					-- An account can belong to several groups. Choose the visible
+					-- login once, before grouping, without touching saved preferences.
+					local selected
+					isOnline, selected = filterRegistry:EvaluateQuickFilter(filterMode, friend)
+					if selected and liveBNet then
+						ApplyGameAccountToFriend(friend, selected)
+						friend.isAFK = friend.accountInfo.isAFK or selected.isAFK or selected.isGameAFK
+						friend.isDND = friend.accountInfo.isDND or selected.isDND or selected.isGameBusy
+					end
+				elseif inviteState and liveBNet then
+					isOnline = friend.connected
+				else
+					isOnline = IsPreviewFriendOnline(friend, treatMobileAsOffline)
+				end
 				if context then
 					roster:CollectDisplayGroups(friend, context, groupIds, assignedGroups)
 				else
 					groupIds[1] = friend.type == "bnet" and friend.isFavorite and groupsData.favorites and "favorites" or "nogroup"
 				end
-				local isOnline = IsPreviewFriendOnline(friend, treatMobileAsOffline)
 				for _, groupId in ipairs(groupIds) do
 					local counts = groupCounts[groupId]
 					counts.total = counts.total + 1
 					if isOnline then counts.online = counts.online + 1 end
-					if isOnline ~= showOffline or (keepOfflineWoW and friend.type == "wow") then
+					-- A custom condition can explicitly match offline friends.
+					if customInviteFilter or isOnline ~= showOffline or (keepOfflineWoW and friend.type == "wow") then
 						table.insert(groupedFriends[groupId], friend)
 					end
 				end
@@ -1310,14 +1375,14 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 					local numBNetTotal = BNGetNumFriends()
 					local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
 					for i = 1, numBNetTotal do
-						local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
+						local accountInfo, identity = GetBrokerBNetFriend(i, inviteState)
 						if accountInfo then
 							local gameInfo = accountInfo.gameAccountInfo or {}
 							local isOnline = gameInfo.isOnline or false
 							local client = gameInfo.clientProgram or "App"
 
 							local isMobile = (client == "BSAp")
-							if treatMobileAsOffline and isMobile then
+							if treatMobileAsOffline and isMobile and not inviteFilter then
 								isOnline = false
 							end
 
@@ -1328,6 +1393,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 							local friend = {
 								id = friendUID,
 								bnetAccountID = accountInfo.bnetAccountID,
+								bflFriendAction = identity,
 								battleTag = accountInfo.battleTag,
 								type = "bnet",
 								accountName = accountInfo.accountName,
@@ -1347,7 +1413,12 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 							ApplyGameAccountToFriend(friend, gameInfo)
 
-							if isOnline and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo then
+							if inviteState and gameInfo.isOnline then
+								local alsoPlaying
+								friend.gameAccounts, alsoPlaying = GetBNetFilterGameAccounts(i, true, not isOnline and gameInfo)
+								if alsoPlaying then friend.connected = true end
+								friend.numGameAccounts = friend.gameAccounts and #friend.gameAccounts
+							elseif isOnline and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo then
 								local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(i) or 0
 								if numGameAccounts > 1 then
 									local gameAccounts = {}
@@ -1365,20 +1436,6 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 									friend.gameAccounts = gameAccounts
 									friend.numGameAccounts = #gameAccounts
-
-									local FriendsList = GetFriendsList()
-									local prefID = FriendsList
-										and FriendsList.GetPreferredGameAccountID
-										and FriendsList:GetPreferredGameAccountID(friendUID)
-									if prefID then
-										for _, account in ipairs(gameAccounts) do
-											if account.gameAccountID == prefID then
-												ApplyGameAccountToFriend(friend, account)
-												friend.hasPreferredAccountOverride = true
-												break
-											end
-										end
-									end
 								else
 									friend.numGameAccounts = numGameAccounts
 								end
@@ -1386,11 +1443,23 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 								friend.numGameAccounts = isOnline and 1 or 0
 							end
 
+							if friend.gameAccounts and roster and roster.GetPreferredGameAccountID then
+								local prefID = roster:GetPreferredGameAccountID(friendUID)
+								if prefID then
+									for _, account in ipairs(friend.gameAccounts) do
+										if account.gameAccountID == prefID then
+											ApplyGameAccountToFriend(friend, account)
+											friend.hasPreferredAccountOverride = true
+											break
+										end
+									end
+								end
+							end
 							if settings and IsForeverFilter(settings.quickFilter) and not friend.gameAccounts then
 								friend.gameAccounts = GetBNetFilterGameAccounts(i)
 							end
 
-							ProcessFriend(friend)
+							ProcessFriend(friend, true)
 						end
 					end
 				end
@@ -1449,13 +1518,16 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			local useRegistryFilter = resolvedFilter
 				and (resolvedFilter.isCustom or IsForeverFilter(currentFilter) or IsWoWRosterFilter(currentFilter))
 			local tagFilter = not sample and not viewState.previewData and GetBrokerTagFilter()
-			if currentFilter ~= "all" or tagFilter then
+			if (currentFilter ~= "all" and not inviteFilter) or tagFilter then
 				for groupId, groupFriends in pairs(groupedFriends) do
 					local filteredFriends = {}
 					for _, friend in ipairs(groupFriends) do
 						local include = false
 
-						if useRegistryFilter and Registry and Registry.EvaluateQuickFilter then
+						if inviteFilter then
+							-- ProcessFriend already applied the live invitation predicate.
+							include = true
+						elseif useRegistryFilter and Registry and Registry.EvaluateQuickFilter then
 							include = Registry:EvaluateQuickFilter(currentFilter, friend)
 						elseif currentFilter == "all" or currentFilter == "online" then
 							include = true
@@ -1758,7 +1830,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 					frame.bflPressedFriend = friend
 				end)
 				row:SetScript("OnMouseUp", function(frame, button)
-					if not viewState.previewData and frame.bflPressedFriend == friend then OnFriendLineClick(frame, friend, button) end
+					if not viewState.previewData and frame.bflPressedFriend == friend then
+						OnFriendLineClick(frame, friend, button, inviteFilter)
+					end
 					frame.bflLastMouseButton = nil
 					frame.bflPressedFriend = nil
 				end)
@@ -1784,6 +1858,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				local counts = groupCounts[groupId]
 
 				if groupFriends and #groupFriends > 0 then
+					if inviteState then counts.online = #groupFriends end
 					local groupInfo = groupsData[groupId]
 					if not groupInfo and groupId == "nogroup" then
 						groupInfo = { name = L("GROUP_NO_GROUP"), color = { r = 0.5, g = 0.5, b = 0.5 }, builtin = true }
@@ -1913,7 +1988,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				emptyCell:SetColSpan(numColumns)
 				BFL.BrokerUtils.SizeSettingsComparisonCell(emptyCell, comparison, numColumns, true)
 				emptyCell:SetJustifyH("CENTER")
-				emptyCell:SetText(C("gray", L((showOffline or keepOfflineWoW or tagFilter) and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE")))
+				emptyCell:SetText(C("gray", L((showOffline or keepOfflineWoW or tagFilter or inviteState) and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE")))
 			end
 
 			BFL.BrokerUtils.ApplyBrokerFontToTooltip(tt, nil, settings)

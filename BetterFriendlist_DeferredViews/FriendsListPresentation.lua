@@ -134,6 +134,7 @@ local function BuildDisplayList(self)
 	local db = GetDB()
 	local showSelf = db and db:Get("showSelfInFriendsList", false) and searchText == "" or false
 	local knownCharactersVersion = searchText ~= "" and (BFL.KnownCharactersSearchVersion or 0) or 0
+	local nicknameVersion = searchText ~= "" and (BFL.NicknameCacheVersion or 0) or 0
 	local inputs = self.lastBuildInputs
 	if
 		self.lastBuildSignature ~= nil
@@ -148,6 +149,7 @@ local function BuildDisplayList(self)
 		and inputs.searchText == searchText
 		and inputs.showSelf == showSelf
 		and inputs.knownCharactersVersion == knownCharactersVersion
+		and inputs.nicknameVersion == nicknameVersion
 		and inputs.buttonWidth == buttonWidthForSignature
 		and inputs.numInvites == numInvitesForSignature
 		and inputs.invitesCollapsed == invitesCollapsed
@@ -217,9 +219,11 @@ local function BuildDisplayList(self)
 	for groupId in pairs(displayGroups) do groupedFriends[groupId] = {} end
 
 	local friendGroupIds, assignedGroups = {}, {}
+	local anyMatch = false
 	for _, friend in ipairs(self.friendsList) do
 		self:CollectDisplayGroups(friend, context, friendGroupIds, assignedGroups)
 		local passesFilters = self:PassesFilters(friend)
+		if passesFilters then anyMatch = true end
 		for _, groupId in ipairs(friendGroupIds) do
 			totalGroupCounts[groupId] = (totalGroupCounts[groupId] or 0) + 1
 			if friend.connected then onlineGroupCounts[groupId] = (onlineGroupCounts[groupId] or 0) + 1 end
@@ -227,6 +231,15 @@ local function BuildDisplayList(self)
 		end
 	end
 
+	local suggestedNames = false
+	if not anyMatch and searchText ~= "" then
+		local suggestions = self:FindSimilarNames(self.friendsList)
+		suggestedNames = #suggestions > 0
+		for _, friend in ipairs(suggestions) do
+			self:CollectDisplayGroups(friend, context, friendGroupIds, assignedGroups)
+			for _, groupId in ipairs(friendGroupIds) do table.insert(groupedFriends[groupId], friend) end
+		end
+	end
 	local hasActiveFilter = filterMode ~= "all" or searchText ~= ""
 	local hideGroupsWithoutOnline = self.settingsCache.hideEmptyGroups
 		and not (Registry and Registry:KeepsOfflineGroupMatches(filterMode))
@@ -291,8 +304,10 @@ local function BuildDisplayList(self)
 	inputs.registryVersion = registryVersion
 	inputs.filterMode = filterMode
 	inputs.searchText = searchText
+	inputs.suggestedNames = suggestedNames
 	inputs.showSelf = showSelf
 	inputs.knownCharactersVersion = knownCharactersVersion
+	inputs.nicknameVersion = nicknameVersion
 	inputs.buttonWidth = buttonWidthForSignature
 	inputs.numInvites = numInvitesForSignature
 	inputs.invitesCollapsed = invitesCollapsed

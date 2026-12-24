@@ -345,7 +345,9 @@ env.BNGetNumFriends = function() return 1 end
 BFL.IsBattleNetFriendsListEnabled = function() return true end
 BFL.GetBNetFriendInfo = function() return { bnetAccountID = 42 } end
 local mainSource = read(repo, "BetterFriendlist.lua")
-execute(between(mainSource, "local BFL_INVITE_RESTRICTION_NONE =", "-- Display state")
+BFL.modules.FriendsList = env.FriendsList
+execute(between(mainSource, "local function GetFriendsList()", "local function GetWhoFrame()")
+	.. between(mainSource, "local BFL_INVITE_RESTRICTION_NONE =", "-- Display state")
 	.. between(mainSource, "local CLASS_ID_TO_GAME_MODE =", "-- Multi-Game-Account Invite Picker")
 	.. between(mainSource, "local inviteTypeToButtonText =", "-- Button OnClick Handler (matching Blizzard"), "BFL travel pass tooltip")
 local button = { friendData = { type = "bnet", bnetAccountID = 42, friendLevel = 3, connected = true } }

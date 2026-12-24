@@ -72,8 +72,8 @@
     {
       "Type": "DEBUG-PRINT",
       "Path": "ClassicCompat.lua",
-      "Line": 2898,
-      "Signature": "DEBUG-PRINT|ClassicCompat.lua|2898"
+      "Line": 2915,
+      "Signature": "DEBUG-PRINT|ClassicCompat.lua|2915"
     },
     {
       "Type": "DEBUG-PRINT",

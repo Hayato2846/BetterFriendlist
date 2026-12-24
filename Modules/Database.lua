@@ -20,6 +20,7 @@ local NON_PERSISTED_FRIEND_GROUPS = {
 	["ruleset:PVP"] = true,
 	["ruleset:RP"] = true,
 	["ruleset:RPPVP"] = true,
+	["ruleset:HARDCORE"] = true,
 }
 
 -- Default values
@@ -159,7 +160,8 @@ local defaults = {
 	enableTertiarySort = false,
 	tertiarySort = "none",
 	-- Filter Settings
-	quickFilter = "all", -- Quick filter mode: all, online, offline, wowonline, wow, bnet, hideafk, retail, ingame (default: all)
+	quickFilter = "all",
+	suggestSimilarNames = true,
 	quickFilterTags = {}, -- Selected Friend Tag facets: { [tagId] = true }
 	customQuickFilters = {}, -- User-created QuickFilter definitions (account-wide)
 	quickFilterVisibility = {}, -- {filterId: boolean}; nil means visible

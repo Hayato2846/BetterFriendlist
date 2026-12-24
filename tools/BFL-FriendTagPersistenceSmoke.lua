@@ -662,7 +662,7 @@ do
 	equal(Assign().entries[1].control, "friendTags.showRowChips", "a hidden dynamic group does not suppress the hint")
 	BFL.modules.FriendsList = {
 		ResolveFriendByUID = function() return friend end,
-		PassesFilters = function() return true end,
+		MatchesCurrentView = function() return true end,
 		cachedDisplayList = { { groupId = "tag:" .. tagId, onlineCount = 1 } },
 	}
 	equal(Assign(), nil, "an offline friend can join an already visible dynamic group")

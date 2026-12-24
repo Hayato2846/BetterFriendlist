@@ -1136,7 +1136,7 @@ if feedbackScene then
 			end
 			error("Missing built-in filter " .. id)
 		end
-		for _, id in ipairs({ "all", "online", "offline", "wowonline", "wow", "bnet", "hideafk", "retail", "forever", "ingame" }) do
+		for _, id in ipairs({ "all", "online", "offline", "wowonline", "wow", "bnet", "hideafk", "retail", "forever", "ingame", "invitable" }) do
 			local entry = registry:ResolveQuickFilter(id, false)
 			local row = FindFilterRow(id)
 			assert(entry.description and row.BFL_SettingGuide[2][2]:find(entry.description, 1, true),

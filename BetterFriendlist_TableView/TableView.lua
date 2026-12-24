@@ -516,12 +516,13 @@ local function AccountSummary(record, primary, showDetails, includeGames, includ
 					richPresence = presence, characterName = Read(account, "characterName"), areaName = Read(account, "areaName"),
 					factionName = Read(account, "factionName"), className = Read(account, "className"), classFilename = Read(account, "classFilename"),
 					classID = Read(account, "classID", "number"), wowProjectID = Read(account, "wowProjectID", "number"),
-					subIcon = Read(account, "subIcon", "number"), playerGuid = Read(account, "playerGuid"),
+					subIcon = Read(account, "subIcon"), playerGuid = Read(account, "playerGuid"),
 					_previewTitleIcon = Read(account, "_previewTitleIcon", "number") or Read(account, "_previewTitleIcon"),
 					realmName = Read(account, "realmName"), realmDisplayName = Read(account, "realmDisplayName"), realmID = Read(account, "realmID", "number"),
+					hasRealmInfo = Read(account, "hasRealmInfo", "boolean"), isInCurrentRegion = Read(account, "isInCurrentRegion", "boolean"),
 					ruleSetDisplayName = Read(account, "ruleSetDisplayName"),
-					isInCurrentRegion = Read(account, "isInCurrentRegion", "boolean"),
-					bflIsInvitable = Read(account, "bflIsInvitable", "boolean"), bflRestriction = Read(account, "bflRestriction"),
+					hasCompatibleRuleSetForParty = Read(account, "hasCompatibleRuleSetForParty", "boolean"),
+					bflIsInvitable = Read(account, "bflIsInvitable", "boolean"), bflRestriction = Read(account, "bflRestriction", "number"),
 				}
 			end
 			if newAccount and details and account ~= primary and (not primaryID or id ~= primaryID) then

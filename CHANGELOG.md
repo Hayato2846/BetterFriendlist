@@ -29,18 +29,20 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 - **Friends** - If a friend appeared in several groups, their name could stay highlighted in one group after you selected someone else.
 - **Guild** - Two members could appear selected at the same time after the guild roster changed order.
 - **Auto Raid Assist** - Selected players can receive assist inside raid instances outside combat, even if their names take a moment to load.
+- **Streamer Mode** - The Note Cleanup Wizard, note backups and Auto Raid Assist could reveal a friend's Real ID name or full BattleTag in rows and search results.
 
 ### WoW Retail & WoW Forever
 
 #### Added
 
+- **Invitable** - Choose Invitable in the filter menu to show online friends with a character you can invite. BetterFriendlist also checks other characters logged in on the same Battle.net account.
 - **Column Font** - Right-click a table header and choose Column Font to set the font, size, effects or color for that column. You can shrink long notes while keeping character names easy to read.
 - **Table** - Double-click a column edge or use its right-click menu to fit the width to its contents. Turn on Automatic Column Width to keep it fitted as the rows change.
 - **Table** - Show or hide individual column labels in Settings or by right-clicking a column header. You can still sort, move and resize columns with hidden labels.
 
 #### Improved
 
-- **Ruleset** - When WoW provides a ruleset name for a Battle.net friend, you'll see it in the friends list, Table, tooltips and broker. Their zone stays separate.
+- **Ruleset** - When WoW provides a ruleset name for a Battle.net friend, you'll see it separately from their zone in the friends list, Table, tooltips and broker. Ruleset groups, search and filters now recognize WoW Forever Hardcore.
 
 #### Compatibility
 
@@ -50,11 +52,14 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 #### Fixed
 
 - **Table** - Name sorting uses the short BattleTag when WoW provides a Real ID name that can only be displayed.
+- **Table** - When choosing a character to invite, you could lose the game icon or the reason you couldn't invite them while Battle.net was updating.
+- **Friend Requests** - If WoW can't open the confirmation for a Title Friend or BattleTag request, BetterFriendlist leaves the request unsent.
 
 ### WoW Retail
 
 #### Added
 
+- **Similar names** - In WoW 12.2, if your friends list search finds nothing, it suggests names with similar spelling. You can turn this off in the filter menu.
 - **Recent Allies** - In WoW 12.2, right-click an eligible online ally to request a BattleTag friendship. WoW asks you to confirm before sending the request.
 
 #### Improved

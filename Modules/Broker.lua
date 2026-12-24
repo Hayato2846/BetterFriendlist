@@ -49,6 +49,7 @@ local tooltipKey = "BetterFriendlistBrokerTT"
 -- Keep tooltip-only event callbacks out of the hidden broker path entirely.
 local brokerTooltipEventGate = { active = false }
 local filteredCountEventGate = { active = false }
+local inviteFilterEventGate = { active = false }
 
 -- ========================================
 -- Helper Functions
@@ -364,7 +365,22 @@ local function BuildFriendCountsCacheSignature(currentFilter)
 	}, "|")
 end
 
-local function GetBNetFilterGameAccounts(friendIndex)
+-- The invite filter shares the roster's identity and readability checks.
+-- Capturing an identity is local and never resolves or dispatches an action.
+local function GetBrokerBNetFriend(index, inviteState)
+	local account = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(index)
+	if not inviteState then return account end
+	local friends = BFL:GetModule("FriendsList")
+	if not friends or not friends:IsReadableInviteRecord(account)
+		or BFL:IsSecret(account.battleTag) or BFL:IsSecret(account.bnetAccountID) then return end
+	local game = account.gameAccountInfo
+	if not friends:IsReadableInviteRecord(game) or BFL:IsSecret(game.isOnline)
+		or BFL:IsSecret(game.clientProgram) or BFL:IsSecret(game.gameAccountID) then return end
+	if not game.isOnline then return account, false end
+	return account, BFL.FriendActions.CaptureBNetAccount(account) or false
+end
+
+local function GetBNetFilterGameAccounts(friendIndex, inviteState, mobileFocus)
 	local countAPI = (C_BattleNet and C_BattleNet.GetFriendNumGameAccounts) or BNGetNumFriendGameAccounts
 	if type(countAPI) ~= "function" or not BFL.GetBNetFriendGameAccountInfo then
 		return nil
@@ -376,11 +392,24 @@ local function GetBNetFilterGameAccounts(friendIndex)
 		return nil
 	end
 	local accounts = {}
+	local friends = inviteState and BFL:GetModule("FriendsList")
 	for accountIndex = 1, count do
 		local infoOK, info = pcall(BFL.GetBNetFriendGameAccountInfo, friendIndex, accountIndex)
-		if infoOK and type(info) == "table" then accounts[#accounts + 1] = info end
+		if infoOK and type(info) == "table" and (not friends or (friends:IsReadableInviteRecord(info)
+			and not BFL:IsSecret(info.isOnline) and not BFL:IsSecret(info.clientProgram)
+			and not BFL:IsSecret(info.gameAccountID))) then
+			accounts[#accounts + 1] = info
+		end
 	end
-	return accounts
+	-- A partial result cannot establish that a GUID-less Retail login is
+	-- unique. Keep only targets that can still be identified individually.
+	if friends and #accounts < count then
+		for i = #accounts, 1, -1 do
+			local guid = friends:GetReadableInviteField(accounts[i], "playerGuid")
+			if type(guid) ~= "string" or guid == "" then table.remove(accounts, i) end
+		end
+	end
+	return accounts, mobileFocus and friends and not friends:IsFocusedAccountMobileOnly(mobileFocus, accounts)
 end
 
 local function NormalizeTagSearch(value)
@@ -430,16 +459,28 @@ local function GetFilteredFriendCounts()
 
 	local resolvedFilter = Registry and Registry.ResolveQuickFilter and Registry:ResolveQuickFilter(currentFilter, true)
 	local foreverFilter = IsForeverFilter(currentFilter)
-	local useRegistryFilter = resolvedFilter and (resolvedFilter.isCustom or foreverFilter)
+	local inviteFilter = currentFilter == "invitable"
+	local inviteState = inviteFilter or (Registry and Registry.QuickFilterUsesInviteState
+		and Registry:QuickFilterUsesInviteState(currentFilter))
+	local inviteList = inviteFilter and BFL:GetModule("FriendsList")
+	local useRegistryFilter = resolvedFilter and (resolvedFilter.isCustom or foreverFilter or inviteFilter)
 	local tagFilter = GetBrokerTagFilter()
 	local useSimpleCounts = not useRegistryFilter and not tagFilter and (currentFilter == "all" or currentFilter == "online")
 	filteredCountEventGate.active = not useSimpleCounts and not viewState.previewData
+	inviteFilterEventGate.active = inviteState and not viewState.previewData
 
 	local wowFiltered, wowTotal, bnetFiltered, bnetTotal
 	if viewState.previewData and viewState.previewData.friends then
 		wowFiltered, wowTotal, bnetFiltered, bnetTotal = GetPreviewFriendCounts(currentFilter)
 	elseif useSimpleCounts then
 		wowFiltered, wowTotal, bnetFiltered, bnetTotal = GetFriendCounts()
+	elseif inviteFilter and not (inviteList and inviteList.HasInviteFilterCapacity and inviteList:HasInviteFilterCapacity()) then
+		-- No group slots or permissions. Only the two denominators can change.
+		wowFiltered, wowTotal = 0, BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0
+		bnetFiltered, bnetTotal = 0, 0
+		if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
+			bnetTotal = BNGetNumFriends() or 0
+		end
 	else
 		local treatMobileAsOffline = BetterFriendlistDB and BetterFriendlistDB.treatMobileAsOffline
 		local BNET_CLIENT_WOW_LOCAL = BNET_CLIENT_WOW or "WoW"
@@ -452,7 +493,7 @@ local function GetFilteredFriendCounts()
 		wowTotal = numWoWFriends
 		for i = 1, numWoWFriends do
 			local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
-			if friendInfo then
+			if friendInfo and (not inviteFilter or friendInfo.connected) then
 				local connected = friendInfo.connected
 				local passes = false
 				local friendForRegistry
@@ -462,6 +503,8 @@ local function GetFilteredFriendCounts()
 						type = "wow",
 						index = i,
 						name = friendInfo.name,
+						fullName = friendInfo.name,
+						guid = friendInfo.guid,
 						characterName = friendInfo.name,
 						connected = connected,
 						level = friendInfo.level,
@@ -510,21 +553,29 @@ local function GetFilteredFriendCounts()
 			local nativeTags = tagFilter and BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
 
 			for i = 1, bnetTotal do
-				local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
-				if accountInfo then
+				local accountInfo, identity = GetBrokerBNetFriend(i, inviteState)
+				if accountInfo and (not inviteFilter or identity) then
 					local gameInfo = accountInfo.gameAccountInfo or {}
 					local isOnline = gameInfo.isOnline or false
 					local client = gameInfo.clientProgram or "App"
 					local isMobile = (client == "BSAp")
 
-					if treatMobileAsOffline and isMobile then
+					-- An online mobile focus can coexist with an invitable WoW login.
+					if treatMobileAsOffline and isMobile and not inviteFilter then
 						isOnline = false
 					end
 
 					local passes = false
 					local friendForRegistry
 
-					if useRegistryFilter or tagFilter then
+					if inviteFilter and not tagFilter then
+						-- No labels, notes or tags are needed for eligibility alone.
+						friendForRegistry = {
+							type = "bnet", index = i, connected = true, gameAccountInfo = gameInfo,
+							bnetAccountID = accountInfo.bnetAccountID, battleTag = accountInfo.battleTag,
+							friendLevel = accountInfo.friendLevel,
+						}
+					elseif useRegistryFilter or tagFilter then
 						friendForRegistry = {
 							type = "bnet",
 							index = i,
@@ -532,6 +583,7 @@ local function GetFilteredFriendCounts()
 							accountName = accountInfo.accountName,
 							titleCustomName = GetTitleFriendCustomName(accountInfo),
 							battleTag = accountInfo.battleTag,
+							friendLevel = accountInfo.friendLevel,
 							connected = isOnline,
 							isAFK = accountInfo.isAFK,
 							isDND = accountInfo.isDND,
@@ -548,12 +600,26 @@ local function GetFilteredFriendCounts()
 							numGameAccounts = accountInfo.numGameAccounts,
 							friendTags = nativeTags and CopyFriendTags(accountInfo.friendTags) or nil,
 						}
-						if foreverFilter then
-							friendForRegistry.gameAccounts = GetBNetFilterGameAccounts(i)
+						-- Custom rules can negate eligibility. Supply all logins
+						-- before evaluating the expression, even behind a mobile focus.
+						if foreverFilter or (inviteState and not inviteFilter and gameInfo.isOnline) then
+							local alsoPlaying
+							friendForRegistry.gameAccounts, alsoPlaying = GetBNetFilterGameAccounts(i, inviteState,
+								inviteState and not isOnline and gameInfo)
+							if alsoPlaying then friendForRegistry.connected = true end
 						end
 					end
 					if useRegistryFilter then
+						friendForRegistry.bflFriendAction = identity
 						passes = Registry:EvaluateQuickFilter(currentFilter, friendForRegistry)
+						-- Counts only need one match. Read additional game accounts
+						-- only when the focused login could not satisfy the filter.
+						if inviteFilter and not passes then
+							friendForRegistry.gameAccounts = GetBNetFilterGameAccounts(i, true)
+							if friendForRegistry.gameAccounts and #friendForRegistry.gameAccounts > 0 then
+								passes = Registry:EvaluateQuickFilter(currentFilter, friendForRegistry)
+							end
+						end
 					elseif currentFilter == "all" or currentFilter == "online" then
 						passes = isOnline
 					elseif currentFilter == "offline" then
@@ -1015,7 +1081,7 @@ local TooltipSources = function()
 		utils.GetFactionIcon, GetFilterSortRegistry, GetFilteredFriendCounts, GetPreviewFriendCounts,
 		GetQuickFilters, utils.GetStatusIcon, GetTitleFriendCustomName, IsForeverFilter, IsPreviewFriendOnline, L,
 		MAX_TOOLTIP_HEIGHT, ReleaseDetailTooltip, utils.RemoveElvUISkin, brokerTooltipEventGate,
-		tooltipKey
+		tooltipKey, GetBrokerBNetFriend
 end
 local function EnsureTooltipRenderer()
 	if not CreateLibQTipTooltip and BFL:LoadInteractions() then
@@ -1165,6 +1231,25 @@ function Broker:RegisterEvents()
 	end
 	BFL:RegisterEventCallback("BN_FRIEND_INFO_CHANGED", RefreshFilteredCount, nil, filteredCountEventGate)
 	BFL:RegisterEventCallback("BN_INFO_CHANGED", RefreshFilteredCount, nil, filteredCountEventGate)
+
+	if BFL.IsMainline then
+		local function RefreshInviteFilter()
+			Broker:ScheduleBrokerTextUpdate()
+			Broker:ScheduleObservedTooltipRefresh()
+		end
+		BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", RefreshInviteFilter, nil, inviteFilterEventGate)
+		BFL:RegisterEventCallback("PARTY_LEADER_CHANGED", RefreshInviteFilter, nil, inviteFilterEventGate)
+		BFL:RegisterEventCallback("SOCIAL_QUEUE_UPDATE", RefreshInviteFilter, nil, inviteFilterEventGate)
+		BFL:RegisterEventCallback("LFG_UPDATE", RefreshInviteFilter, nil, inviteFilterEventGate)
+		BFL:RegisterEventCallback("LFG_LIST_APPLICATION_STATUS_UPDATED", RefreshInviteFilter, nil, inviteFilterEventGate)
+		BFL:RegisterEventCallback("UPDATE_BATTLEFIELD_STATUS", RefreshInviteFilter, nil, inviteFilterEventGate)
+		if not BFL.IsForever and C_QuestSession and C_QuestSession.Exists then
+			BFL:RegisterEventCallback("QUEST_SESSION_CREATED", RefreshInviteFilter, nil, inviteFilterEventGate)
+			BFL:RegisterEventCallback("QUEST_SESSION_DESTROYED", RefreshInviteFilter, nil, inviteFilterEventGate)
+			BFL:RegisterEventCallback("QUEST_SESSION_JOINED", RefreshInviteFilter, nil, inviteFilterEventGate)
+			BFL:RegisterEventCallback("QUEST_SESSION_LEFT", RefreshInviteFilter, nil, inviteFilterEventGate)
+		end
+	end
 
 	local function RegisterObservedTooltipEvent(event, invalidateBattleNet)
 		BFL:RegisterEventCallback(event, function()

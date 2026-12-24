@@ -9494,10 +9494,10 @@ local function RegisterBuiltInTests()
 		end,
 	})
 
-	TS:RegisterTest("integration", "TitleFriendInvite_UsesConfirmationWithFallback", {
-		description = "Retail title-friend invites use Blizzard's confirmation event and retain the direct fallback",
+	TS:RegisterTest("integration", "TitleFriendInvite_RequiresConfirmation", {
+		description = "Modern Title friend invites stop if Blizzard's confirmation is unavailable",
 		condition = function()
-			return BFL.IsRetail and BFL.SendTitleFriendInviteByName ~= nil
+			return BFL.IsRetail and (BFL.IsForever or (BFL.TOCVersion or 0) >= 120100) and BFL.SendTitleFriendInviteByName ~= nil
 		end,
 		action = function(V)
 			local oldBattleNet = C_BattleNet
@@ -9525,12 +9525,12 @@ local function RegisterBuiltInTests()
 				}
 				EventRegistry = {
 					TriggerEvent = function(_, name, target)
-						eventName = name
-						eventTarget = target
+						eventName, eventTarget = name, target
 					end,
 				}
 				BattleNetInviteFrame = {
 					OnTitleFriendInviteByNameRequested = function() end,
+					IsShown = function() return eventName ~= nil end,
 				}
 
 				V:Assert(BFL.SendTitleFriendInviteByName("Jaina-Proudmoore"), "Confirmation request should succeed")
@@ -9543,8 +9543,8 @@ local function RegisterBuiltInTests()
 				V:AssertEqual(directCalls, 0, "Confirmation path must not send before the user accepts")
 
 				BattleNetInviteFrame = nil
-				V:Assert(BFL.SendTitleFriendInviteByName("Anduin-Stormwind"), "Direct fallback should succeed")
-				V:AssertEqual(directCalls, 1, "Older clients should retain exactly one direct API call")
+				V:Assert(not BFL.SendTitleFriendInviteByName("Anduin-Stormwind"), "Missing confirmation must stop the request")
+				V:AssertEqual(directCalls, 0, "A missing frame must never trigger a direct invite")
 			end)
 
 			C_BattleNet = oldBattleNet

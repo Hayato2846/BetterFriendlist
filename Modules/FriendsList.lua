@@ -394,8 +394,21 @@ local function EventCallback_BNetDisconnected()
 	BFL.FriendsList:OnFriendListUpdate()
 end
 
--- GROUP_ROSTER_UPDATE affects invite button availability - refresh friendlist
+local function InvalidateInviteFilter()
+	local list = BFL.FriendsList
+	if list.filterMode == "all" then return false end
+	local registry = GetFilterSortRegistry()
+	if registry and registry.QuickFilterUsesInviteState and registry:QuickFilterUsesInviteState(list.filterMode) then
+		-- An identical table snapshot can have a different set of invite targets.
+		list.lastBuildSignature = nil
+		return true
+	end
+	return false
+end
+
+-- Group membership also affects the regular invite buttons.
 local function EventCallback_GroupRosterUpdate()
+	InvalidateInviteFilter()
 	BFL.FriendsList:OnFriendListUpdate()
 end
 
@@ -3304,6 +3317,27 @@ end
 	BFL:RegisterEventCallback("BN_CONNECTED", EventCallback_BNetConnected, 10)
 	BFL:RegisterEventCallback("BN_DISCONNECTED", EventCallback_BNetDisconnected, 10)
 	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", EventCallback_GroupRosterUpdate, 10)
+	if BFL.IsMainline then
+		-- GetDisplayedInviteType can change without a new Battle.net snapshot.
+		local function RefreshInviteFilter()
+			if InvalidateInviteFilter() then self:ScheduleRefresh("filter", 0.1) end
+		end
+		BFL:RegisterEventCallback("PARTY_LEADER_CHANGED", RefreshInviteFilter, 10)
+		BFL:RegisterEventCallback("SOCIAL_QUEUE_UPDATE", RefreshInviteFilter, 10)
+		BFL:RegisterEventCallback("LFG_UPDATE", RefreshInviteFilter, 10)
+		BFL:RegisterEventCallback("LFG_LIST_APPLICATION_STATUS_UPDATED", RefreshInviteFilter, 10)
+		BFL:RegisterEventCallback("UPDATE_BATTLEFIELD_STATUS", RefreshInviteFilter, 10)
+		if not BFL.IsForever and C_QuestSession and C_QuestSession.Exists then
+			-- Cross-faction eligibility also changes the collected account list.
+			local function RefreshInviteAccounts()
+				if InvalidateInviteFilter() then self:ScheduleRefresh("quest-session", 0.1) end
+			end
+			BFL:RegisterEventCallback("QUEST_SESSION_CREATED", RefreshInviteAccounts, 10)
+			BFL:RegisterEventCallback("QUEST_SESSION_JOINED", RefreshInviteAccounts, 10)
+			BFL:RegisterEventCallback("QUEST_SESSION_LEFT", RefreshInviteAccounts, 10)
+			BFL:RegisterEventCallback("QUEST_SESSION_DESTROYED", RefreshInviteAccounts, 10)
+		end
+	end
 	BFL:RegisterEventCallback("PLAYER_ENTERING_WORLD", function()
 		self:InvalidateReopenRoster()
 		if self.RefreshVisibleSelfRow then self:RefreshVisibleSelfRow() end
@@ -5877,9 +5911,61 @@ function FriendsList:MatchesRulesetSearch(friend, query)
 	return false
 end
 
--- Check if friend passes current filters
-function FriendsList:PassesFilters(friend) -- Search text filter
-	if self.searchText and self.searchText ~= "" then
+function FriendsList:CanSuggestNames()
+	return BFL.IsMainline and not BFL.IsForever and type(FuzzySearch) == "table"
+		and type(FuzzySearch.CreateMatcher) == "function" and type(FuzzySearch.Contains) == "function"
+end
+
+-- A second pass runs only if no regular match passed the active filters.
+-- Reuse the normalized fields from that pass and discard the matcher after this build.
+function FriendsList:FindSimilarNames(roster)
+	if not self:CanSuggestNames() or not GetDB():Get("suggestSimilarNames", true) then return EMPTY_TABLE end
+	local query = BFL:StripAccents(GetNormalizedSearchText(self))
+	-- Blizzard counts bytes, so leave untransliterated scripts to WoW's exact collation.
+	if not query or #query < 4 or #query > 48 or not query:match("^%a[%a '%-]*$") then return EMPTY_TABLE end
+	local ok, matcher = pcall(FuzzySearch.CreateMatcher, query)
+	if not ok or BFL:IsSecret(matcher) or type(matcher) ~= "table" or (issecrettable and issecrettable(matcher)) then
+		return EMPTY_TABLE
+	end
+	local function matches(name)
+		if not name or name == "" or #name > 128 then return false end
+		if name:find("[\128-\255]") then name = BFL:StripAccents(name) end
+		local success, found = pcall(FuzzySearch.Contains, name, matcher)
+		return success and not BFL:IsSecret(found) and found == true
+	end
+	local privacy = BFL.StreamerMode
+	local private = self:IsStreamerModeActive() or (privacy and (privacy.maskBattleTag or privacy.maskRealID))
+	local function matchesName(friend)
+		if friend.type == "wow" then
+			local name = friend._bfl_search_name
+			return matches(name and name:match("^[^-]+"))
+		end
+		if matches(friend._bfl_search_characterName) then return true end
+		if not private then
+			local tag = friend._bfl_search_battleTag
+			if matches(friend._bfl_search_accountName) or matches(friend._bfl_search_titleCustomName)
+				or matches(friend._bfl_search_nickname) or matches(tag and tag:match("^[^#]+")) then return true end
+		end
+		local readable = BFL.IsReadableGameAccountInfo
+		if readable(friend.gameAccounts) then
+			for _, account in ipairs(friend.gameAccounts) do
+				if readable(account) and matches(NormalizeSearchValue(account.characterName)) then return true end
+			end
+		end
+		return false
+	end
+	local results = {}
+	for _, friend in ipairs(roster) do
+		if self:PassesFilters(friend, matchesName) then results[#results + 1] = friend end
+	end
+	return results
+end
+
+-- Suggestions replace just the text predicate. Tags and quick filters still apply.
+function FriendsList:PassesFilters(friend, matchesName)
+	if matchesName then
+		if not matchesName(friend) then return false end
+	elseif self.searchText and self.searchText ~= "" then
 		local searchNormalized = GetNormalizedSearchText(self)
 		local found = false
 		RefreshFriendSearchCache(self, friend)
@@ -6032,6 +6118,22 @@ function FriendsList:PassesFilters(friend) -- Search text filter
 	end
 
 	return true
+end
+
+-- Group and tag hints run after the roster refresh. Use the actual suggestions
+-- from that render without retaining a second list of contacts or a matcher.
+function FriendsList:MatchesCurrentView(friend)
+	local inputs = self.lastBuildInputs
+	if inputs and inputs.suggestedNames and self.lastBuildSignature and self.groupedFriends
+		and inputs.searchText == self.searchText and inputs.filterMode == (self.filterMode or "all") then
+		for _, members in pairs(self.groupedFriends) do
+			for _, member in ipairs(members) do
+				if member == friend then return true end
+			end
+		end
+		return false
+	end
+	return self:PassesFilters(friend)
 end
 
 -- Get friend UID (public helper)
@@ -6390,16 +6492,25 @@ function FriendsList:GetFriendsForGroup(targetGroupId)
 	if not DB then return groupFriends end
 	local context = self:GetRosterDisplayGroupContext(DB)
 	local ids, assigned = {}, {}
-	for _, friend in ipairs(self:GetFriendsForBackground()) do
-		if self:PassesFilters(friend) then
-			self:CollectDisplayGroups(friend, context, ids, assigned)
-			for _, id in ipairs(ids) do
-				if id == targetGroupId then
-					groupFriends[#groupFriends + 1] = friend
-					break
-				end
+	local roster = self:GetFriendsForBackground()
+	local function addMember(friend)
+		self:CollectDisplayGroups(friend, context, ids, assigned)
+		for _, id in ipairs(ids) do
+			if id == targetGroupId then
+				groupFriends[#groupFriends + 1] = friend
+				break
 			end
 		end
+	end
+	local anyMatch = false
+	for _, friend in ipairs(roster) do
+		if self:PassesFilters(friend) then
+			anyMatch = true
+			addMember(friend)
+		end
+	end
+	if not anyMatch and self.searchText and self.searchText ~= "" then
+		for _, friend in ipairs(self:FindSimilarNames(roster)) do addMember(friend) end
 	end
 	return groupFriends
 end
@@ -6724,6 +6835,14 @@ end
 -- Count and dispatch must choose the same eligible character. Prefer the
 -- focused login, then consider other compatible logins on the same account.
 function FriendsList:GetGroupInviteTarget(friend)
+	if self.filterMode == "invitable" then
+		local eligible, game = self:GetInvitableFilterTarget(friend)
+		if not eligible then return end
+		local identity = BFL.FriendActions.Capture(friend)
+		if identity and identity.kind == "wow" and not game then return identity end
+		if identity and identity.kind == "bnet" and game then return identity, game.gameAccountID, game.playerGuid end
+		return
+	end
 	if not friend.connected then return end
 	local identity = BFL.FriendActions.Capture(friend)
 	if not identity then return end
@@ -6752,8 +6871,8 @@ end
 do
 	-- A selection can only invite to the current group. It cannot convert the
 	-- party or turn a direct invite into a request to join another player's group.
-	local function SelectionInviteSlots()
-		if not GetNumGroupMembers or not IsInRaid or (InCombatLockdown and InCombatLockdown()) then return 0 end
+	local function SelectionInviteSlots(readOnly)
+		if not GetNumGroupMembers or not IsInRaid or (not readOnly and InCombatLockdown and InCombatLockdown()) then return 0 end
 		local members = GetNumGroupMembers(LE_PARTY_CATEGORY_HOME)
 		local raid = IsInRaid(LE_PARTY_CATEGORY_HOME)
 		if BFL:IsSecret(members) or BFL:IsSecret(raid) or type(members) ~= "number"
@@ -6787,6 +6906,82 @@ do
 		if type(name) ~= "string" or name == "" then return end
 		if not BFL.IsForever and (not realm or realm == "") and not name:find("-", 1, true) then return end
 		return BFL.NormalizePlayerIdentityName(name, realm)
+	end
+
+	-- A filter uses only the supplied roster or broker snapshot. Never resolve
+	-- live identities or start the action/confirmation path during a list scan.
+	local function IsFilterTarget(list, name, guid)
+		if type(name) ~= "string" or name == "" or BFL:IsSecret(guid) then return false end
+		if guid ~= nil then
+			if type(guid) ~= "string" or guid == "" then return false end
+			local player = UnitGUID and UnitGUID("player")
+			if BFL:IsSecret(player) or guid == player then return false end
+		end
+		return CanSendSelectionInvite(list, name, nil, guid)
+	end
+
+	local function IsFilterAccount(list, game)
+		if list:GetGameAccountInviteRestriction(game) ~= INVITE_RESTRICTION_NONE
+			or game.isInCurrentRegion ~= true or BFL:IsSecret(game.hasCompatibleRuleSetForParty)
+			or BFL:IsSecret(game.realmName) then return false end
+		local guid = game.playerGuid ~= "" and game.playerGuid or nil
+		return IsFilterTarget(list, SelectionGameName(list, game), guid), guid
+	end
+
+	function FriendsList:HasInviteFilterCapacity()
+		return SelectionInviteSlots(true) > 0
+	end
+
+	function FriendsList:CanInviteFilteredAccount(game, displayedFriend)
+		if not self:HasInviteFilterCapacity() or not IsFilterAccount(self, game) then return false end
+		if not displayedFriend then return true end
+		-- A fresh login must not inherit the click on a previously displayed character.
+		local accounts = self:GetReadableInviteField(displayedFriend, "invitableAccounts")
+		if not self:IsReadableInviteRecord(accounts) then return false end
+		for _, shown in ipairs(accounts) do
+			if self:GetReadableInviteField(shown, "gameAccountID") == game.gameAccountID
+				and not BFL:IsSecret(shown.playerGuid) and shown.playerGuid == game.playerGuid then return true end
+		end
+		return false
+	end
+
+	function FriendsList:GetInvitableFilterTarget(friend)
+		if not self:IsReadableInviteRecord(friend) or BFL:IsSecret(friend.connected) or friend.connected ~= true
+			or BFL:IsSecret(friend.bflSelf) or friend.bflSelf or BFL:IsSecret(friend.bflFriendAction)
+			or friend.bflFriendAction == false or BFL:IsSecret(friend.type) or not self:HasInviteFilterCapacity() then return false end
+		if friend.type == "wow" then
+			local name = self:GetReadableInviteField(friend, "fullName") or self:GetReadableInviteField(friend, "name")
+			local guid = self:GetReadableInviteField(friend, "guid")
+			return guid ~= nil and IsFilterTarget(self, name, guid)
+		end
+		if friend.type ~= "bnet" or BFL:IsSecret(friend.canInvite) or friend.canInvite == false then return false end
+		-- The roster has already narrowed the list. A broker row can instead
+		-- carry raw game accounts, or just a single focused presence.
+		local accounts = friend.invitableAccounts
+		if BFL:IsSecret(accounts) then return false end
+		if accounts == nil then accounts = friend.gameAccounts end
+		if BFL:IsSecret(accounts) then return false end
+		local primary = friend.gameAccountInfo
+		if accounts == nil then
+			local allowed, guid = IsFilterAccount(self, primary)
+			if allowed and (guid or self:GetReadableInviteField(friend, "numGameAccounts") == 1) then return true, primary end
+		elseif self:IsReadableInviteRecord(accounts) then
+			local primaryID = self:GetReadableInviteField(primary, "gameAccountID")
+			local unpinned, count = nil, 0
+			for pass = 1, 2 do
+				for _, game in ipairs(accounts) do
+					local id = self:GetReadableInviteField(game, "gameAccountID")
+					if id and (id == primaryID) == (pass == 1) then
+						local allowed, guid = IsFilterAccount(self, game)
+						if allowed and guid then return true, game end
+						if allowed then unpinned, count = game, count + 1 end
+					end
+				end
+			end
+			-- Retail also permits a single unambiguous account-only invitation.
+			if count == 1 then return true, unpinned end
+		end
+		return false
 	end
 
 	local function GetSelectionInvite(list, friend, preview)
@@ -6913,6 +7108,7 @@ end
 
 function FriendsList:InviteGroupToParty(groupId)
 	if not GetDB() then return end
+	local directOnly = self.filterMode == "invitable"
 	local inviteCandidates = {}
 	for _, friend in ipairs(self:GetFriendsForGroup(groupId)) do
 		local identity, gameID, guid = self:GetGroupInviteTarget(friend)
@@ -6969,13 +7165,20 @@ function FriendsList:InviteGroupToParty(groupId)
 				local allowed, _, fresh = BFL.ValidateForeverInviteTarget(current)
 				current = allowed and fresh or nil
 			end
-			if current and self:GetGameAccountInviteRestriction(current) == INVITE_RESTRICTION_NONE then
+			if current and directOnly and (not self:CanInviteFilteredAccount(current)
+				or current.playerGuid ~= candidate.guid) then current = nil end
+			if current and (directOnly or self:GetGameAccountInviteRestriction(current) == INVITE_RESTRICTION_NONE) then
 				BFL.BNInviteFriend(current.gameAccountID)
 				inviteCount = inviteCount + 1
 			end
-		elseif BFL.FriendActions.Resolve(identity) then
-			BFL.InviteUnit(identity.name)
-			inviteCount = inviteCount + 1
+		else
+			local current = BFL.FriendActions.Resolve(identity)
+			if current and (not directOnly or self:GetInvitableFilterTarget({
+				type = "wow", name = current.name, connected = current.connected, guid = current.guid,
+			})) then
+				BFL.InviteUnit(identity.name)
+				inviteCount = inviteCount + 1
+			end
 		end
 	end
 

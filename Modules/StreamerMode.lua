@@ -61,6 +61,13 @@ function StreamerMode:GetDisplayAccountName(name, battleTag, friendLevel)
 	return self:MaskAccountName(name, friendLevel)
 end
 
+-- Settings editors need a display label separate from their full contact key.
+function StreamerMode:GetDisplayBattleTag(tag)
+	local label = self:MaskAccountName(tag) or ""
+	if self:IsActive() then return label:match("^[^#]+") or "" end
+	return label
+end
+
 function StreamerMode:GetRequestDisplayName(name, friendLevel)
 	-- A Real ID request has no safe nickname or character to substitute.
 	local levels = Enum and Enum.BattleNetFriendLevel
@@ -92,6 +99,11 @@ local function RefreshAccountSurfaces()
 	if ui and ui.ScheduleRequestsRefresh then ui:ScheduleRequestsRefresh() end
 	local raf = BFL:GetModule("RAF")
 	if raf and raf.RefreshRecruitList then raf:RefreshRecruitList() end
+	-- Never load Settings just to refresh privacy labels.
+	local wizard = BFL.NoteCleanupWizard
+	if wizard and wizard.OnPrivacyChanged then wizard:OnPrivacyChanged() end
+	local assist = BFL:GetModule("AutoRaidAssist")
+	if assist and assist.OnPrivacyChanged then assist:OnPrivacyChanged() end
 	RefreshQuickJoin()
 end
 
@@ -102,6 +114,8 @@ local function RefreshNativeNames(self)
 	local friends = BFL:GetModule("FriendsList")
 	if friends then
 		friends.displayNameCache, friends.formattedButtonText = nil, nil
+		-- An unchanged Table roster can still have different search results.
+		friends.lastBuildSignature = nil
 		friends:InvalidateReopenRoster()
 	end
 	RefreshAccountSurfaces()

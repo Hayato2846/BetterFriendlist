@@ -100,6 +100,10 @@
       "checks": ["source-identical", "english-language"],
       "reason": "Discord is a product name."
     },
+    {"locale": "deDE", "key": "RULESET_TYPE_HARDCORE", "value": "Hardcore", "checks": ["source-identical"], "reason": "Blizzard uses Hardcore in the German WoW Forever ruleset announcement (24319210)."},
+    {"locale": "esES", "key": "RULESET_TYPE_HARDCORE", "value": "Hardcore", "checks": ["source-identical"], "reason": "Blizzard uses Hardcore in the European Spanish WoW Forever ruleset announcement (24319210)."},
+    {"locale": "itIT", "key": "RULESET_TYPE_HARDCORE", "value": "Hardcore", "checks": ["source-identical"], "reason": "Blizzard uses Hardcore in the Italian WoW Forever ruleset announcement (24319210)."},
+    {"locale": "ptBR", "key": "RULESET_TYPE_HARDCORE", "value": "Hardcore", "checks": ["source-identical"], "reason": "Blizzard uses Hardcore in the Brazilian Portuguese WoW Forever ruleset announcement (24319210)."},
     {
       "locale": "deDE",
       "key": "RULESET_TYPE_NORMAL",

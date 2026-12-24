@@ -2,6 +2,8 @@
 
 For user-requested runtime implementations/fixes, deploy a fresh `CleanCopy` before handoff so the maintainer can test. Skip only if the user opts out or deployment is blocked; report the exact command and reason. Documentation and read-only reviews alone need no deployment.
 
+Use `CleanCopy` without `-QABuild` by default, including for in-game QA and memory measurements. Add `-QABuild` only when the requested test explicitly needs developer features such as `/bfl test`, `/bfl preview`, `/bfl locale` or `/bfllvldiag`. The developer build retains all eleven languages for switching at runtime.
+
 Run in the active worktree and deploy its complete deployable state, rather than selecting changed files. All clients targeted by that operation receive the same source state. Normal deploy exclusions still apply.
 
 ```powershell

@@ -25,7 +25,7 @@ function NewGroupHints:OnCreated(friends, assignment)
 	for _, member in pairs(members) do
 		if member then
 			if BFL.IsSecret and BFL:IsSecret(member.connected) then return end
-			local matches = friends:PassesFilters(member)
+			local matches = friends:MatchesCurrentView(member)
 			if matches and (not needsOnline or member.connected) then return end
 			hasMember = true
 			hasOnline = hasOnline or member.connected
