@@ -67,6 +67,9 @@ docs/
 !Utils/pre-commit-check.py
 !tools/BFL-BuildForeverFeatureConcept.py
 !tools/bfl_smoke.py
+!tools/bfl_performance.py
 !tools/tests/test_smoke_runner.py
+!tools/tests/test_performance.py
+!tools/tests/test_memory_report.py
 __pycache__/
 *.pyc

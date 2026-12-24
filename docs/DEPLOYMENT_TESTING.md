@@ -212,6 +212,56 @@ without `-QABuild` to return to the release configuration.
 .\tools\BFL-Deploy.ps1 -Mode CleanCopy -Client retail -Source . -QABuild
 ```
 
+### Automated offline performance checks
+
+Portable and Full smoke runs include `BFL-PerformanceSmoke.lua` and
+`BFL-WindowCompanionSmoke.lua`. These tests fail on unnecessary roster work at startup,
+duplicate publications, missed changes, broken warm reuse, retained presentation data
+after idle, or unexpected broker work. They also exercise event bursts, tooltip reuse
+and guild roster invalidation. The checks use production Lua with mocked APIs.
+No client, SavedVariables, addon installation or contact data is needed.
+
+Use Python 3.10+ and Lua 5.4 from the repository root. Choose a new output directory
+outside the checkout for each run. Only use trusted checkouts and revisions, since
+the benchmark executes their Lua code.
+
+```powershell
+python -m unittest discover -s tools/tests -p "test_*.py" -v
+python tools/bfl_performance.py run --output ../perf-before
+python tools/bfl_performance.py run --baseline-ref HEAD --output ../perf-paired
+python tools/bfl_performance.py compare ../perf-before ../perf-paired
+```
+
+By default, each simulated Modern scenario (Retail and Forever) uses 100 contacts,
+25 unchanged scans per sample and three blocks. Tune with `--scenario`, `--contacts`,
+`--scans` and `--blocks`. Each sample starts a fresh Lua process. Standalone runs
+record the working files as B. Supplying `--baseline-ref` or `--baseline <checkout>`
+adds A and runs A1, B1, B2, A2 in each block using the same fixture and frozen input
+files. Both sources must support that fixture and its module layout.
+
+- `results.json` stores the run ID, workload, interpreter, platform, revisions,
+  normalized file hashes and raw samples. Check hashes for uncommitted changes.
+- `summary.md` shows medians and ranges. Paired runs include B1 minus A1 and
+  B2 minus A2. Percentages use the A median. Mixed signs or small changes within
+  the spread are inconclusive. The `compare` command compares only B from two
+  distinct compatible archives without pairing. Use the same hardware and load.
+- KiB measure retained Lua heap relative to the fixture before setup, after forced
+  collection outside timed intervals. Checkpoints cover startup, first open, warm
+  reopen after one simulated second and 16 simulated seconds after closing.
+  `os.clock` timings include fixture work and module loading. `scan_ms` is the mean
+  per sweep. After the final idle checkpoint and an untimed rebuild, `warm_cycle_ms`
+  averages 100 close and reopen cycles spaced 100 simulated milliseconds apart.
+  Cycle counts cover all 100 cycles and exclude clearing the provider on close.
+  Read counts cover `GetFriendAccountInfo` only, summed across sweeps
+  for `scan_reads`. Paints count data provider publications. Zero clock intervals
+  are below resolution. Use a client run for actual addon memory and frame times.
+
+Review CI saves a standalone archive as `bfl-performance-<sha>`. Timings and heap
+sizes are advisory. Deterministic regressions fail the smoke run. To include a
+local benchmark in a full QA run, add `-PerformanceOutput ../perf-qa` and optionally
+`-PerformanceBaselineRef HEAD` to `BFL-ReadyForQA.ps1`. Both options leave deployment
+disabled by default.
+
 ### Retail memory comparison
 
 Use the same character, profile, client build and enabled addons for both builds.
@@ -235,6 +285,23 @@ export for that run and writes `summary.tsv` beside the raw measurement.
 
 Compare runs of the same mode in paired order with
 `python tools/BFL-MemoryReport.py --baseline <run dirs> --candidate <run dirs>`.
+
+To reanalyze existing Memory Probe archives without accessing the client, pass
+one directory per export containing the standard `summary.tsv`. Use four distinct
+run IDs in acquisition order for a mirrored comparison. The optional JSON output
+must be a new file.
+
+```powershell
+python tools/BFL-MemoryReport.py --single $a1
+python tools/BFL-MemoryReport.py --abba $a1 $b1 $b2 $a2 --json ../probe-comparison.json
+```
+
+Treat two paired blocks as preliminary. Check population and event warnings,
+confirm the client and profile were unchanged, and verify run order against the
+original session. `StartupTiming` reports elapsed intervals and `StartupRetained`
+uses the settled post-GC checkpoint. Historical sample-only probes include a
+warning about their limited scope. Analyze custom window traces and Perfy
+startup traces with their original tools. Offline JSON uses a separate format.
 
 `Clean` measures at startup and after closing with 30 seconds for ordinary
 garbage collection. It samples the open window five seconds after it is ready.

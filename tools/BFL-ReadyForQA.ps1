@@ -6,11 +6,20 @@ param(
     [string]$ReferenceRoot = $env:BFL_REFERENCES_ROOT,
     [switch]$SkipPackageCheck,
     [switch]$SkipPreCommitDelta,
-    [switch]$SkipBranchTriage
+    [switch]$SkipBranchTriage,
+    [string]$PerformanceOutput,
+    [string]$PerformanceBaselineRef
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($PerformanceBaselineRef -and -not $PerformanceOutput) {
+    throw '-PerformanceBaselineRef requires -PerformanceOutput.'
+}
+if ($PerformanceOutput) {
+    $PerformanceOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PerformanceOutput)
+    if (Test-Path -LiteralPath $PerformanceOutput) { throw "Performance output already exists: $PerformanceOutput" }
+}
 
 $repoRootOutput = @(& git rev-parse --show-toplevel 2>$null)
 if ($LASTEXITCODE -ne 0 -or $repoRootOutput.Count -eq 0) {
@@ -69,6 +78,14 @@ Invoke-BFLStep 'Review check' {
         & $reviewScript -BaseRef $BaseRef -SkipPackageCheck -SmokeMode Full -ReferenceRoot $ReferenceRoot
     } else {
         & $reviewScript -SkipPackageCheck -SmokeMode Full -ReferenceRoot $ReferenceRoot
+    }
+}
+
+if ($PerformanceOutput) {
+    Invoke-BFLStep 'Offline performance' {
+        $benchmarkArgs = @('tools/bfl_performance.py', 'run', '--output', $PerformanceOutput)
+        if ($PerformanceBaselineRef) { $benchmarkArgs += @('--baseline-ref', $PerformanceBaselineRef) }
+        & python @benchmarkArgs
     }
 }
 

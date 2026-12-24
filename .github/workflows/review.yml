@@ -36,8 +36,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y lua5.4
 
-      - name: Test smoke runner failure handling
-        run: python -m unittest discover -s tools/tests -p 'test_smoke_runner.py' -v
+      - name: Test smoke and performance tooling
+        run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
+
+      - name: Record offline performance baseline
+        run: python tools/bfl_performance.py run --output "$RUNNER_TEMP/bfl-performance"
+
+      - name: Archive offline performance baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: bfl-performance-${{ github.sha }}
+          path: ${{ runner.temp }}/bfl-performance
+          if-no-files-found: error
 
       - name: Cache pinned Blizzard UI sources
         uses: actions/cache@v4

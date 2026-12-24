@@ -3,6 +3,7 @@
 -- rows are real. Blizzard C APIs, frame geometry and painting are mocked.
 local repo = assert(arg[1], "repository root is required")
 local function read(path)
+	if arg[2] == "--performance-fixture" and arg[3] then arg[3](path) end
 	local file = assert(io.open(repo .. "/" .. path, "rb"))
 	local content = file:read("*a"); file:close(); return content
 end
@@ -118,6 +119,7 @@ local function setup(accounts, options)
 	}
 	env.BNGetNumFriends = function() return options.count or #accounts, #accounts, 0 end
 	env.C_FriendList = { GetNumFriends = function() return 0 end }
+	if options.configure then options.configure(BFL, env) end
 	local function execute(content, label) return assert(load(content, "@" .. label, "t", env))("BetterFriendlist", BFL) end
 	execute(read("Locales/enUS.lua"), "Locales/enUS.lua")
 	execute(read("Data/ClassColors.lua"), "Data/ClassColors.lua")
@@ -162,6 +164,8 @@ local function setup(accounts, options)
 		rows = function() return options.modern and list.scrollBox:GetDataProvider().rows or list.classicDisplayList end,
 	}
 end
+-- Reuse the same harness against either benchmark source tree.
+if arg[2] == "--performance-fixture" then return setup, normal, title end
 do
 	local context = setup({}, { classic = true, closedAtStartup = true })
 	local calls = 0

@@ -426,6 +426,27 @@ do
 		owner.L, owner.EventCallbacks = {}, {}
 		assert(load(events, "@Core.lua event callbacks", "t", env))()
 		owner:RegisterModule("DB", {})
+		local idle = missingLibrary or not (friends or guild)
+		local firstOperation
+		if idle then
+			-- Even transient work (such as a timer or a roster request in a
+			-- protected call) can be invisible in the final callback table.
+			local function watch(operation)
+				return function()
+					firstOperation = firstOperation or operation
+					return 0, 0
+				end
+			end
+			local friendsRead, guildRead = watch("friends count"), watch("guild count")
+			local createFrame = env.CreateFrame
+			env.CreateFrame = function(...)
+				firstOperation = firstOperation or "broker frame"
+				return createFrame(...)
+			end
+			owner.GetNumWoWFriends, owner.GetNumOnlineWoWFriends = friendsRead, friendsRead
+			owner.GuildRoster, env.GetNumGuildMembers = watch("guild roster request"), guildRead
+			env.C_Timer = { After = watch("After"), NewTimer = watch("NewTimer"), NewTicker = watch("NewTicker") }
+		end
 		for _, path in ipairs({ "Utils/BrokerUtils.lua", "Modules/Interactions.lua", "Modules/Broker.lua", "Modules/GuildBroker.lua" }) do
 			Run(path, "BetterFriendlist", owner)
 		end
@@ -445,6 +466,19 @@ do
 		now, online = now + 1, 3
 		owner:FireEventCallbacks("FRIENDLIST_UPDATE")
 		owner:FireEventCallbacks("GUILD_ROSTER_UPDATE")
+		if idle then
+			local broker, guildBroker = owner:GetModule("Broker"), owner:GetModule("GuildBroker")
+			for _ = 1, 10 do
+				owner:FireEventCallbacks("BN_FRIEND_ACCOUNT_ONLINE", 1, false)
+				owner:FireEventCallbacks("GUILD_ROSTER_UPDATE")
+				broker:ScheduleBrokerTextUpdate()
+				broker:ScheduleObservedTooltipRefresh(true)
+				guildBroker:UpdateBrokerText(true)
+				guildBroker:CollectGuildRoster()
+			end
+			check(not firstOperation and #requests == 0,
+				"inactive broker startup or refresh did live work: " .. tostring(firstOperation or requests[1]))
+		end
 		return owner, requests, env, objects
 	end
 
@@ -549,6 +583,66 @@ do
 		if not friends and not guild then
 			check(not next(objects) and not next(callbacks), "late previews and toggles cannot activate disabled brokers")
 		end
+	end
+
+	-- Drive the published data object through the production event callbacks.
+	do
+		local owner, requests, env, objects = Start(true, false)
+		local pending, reads, online = {}, 0, 4
+		local friends = objects.BetterFriendlist
+		env.C_Timer = { After = function(_, callback) pending[#pending + 1] = callback end }
+		owner.GetNumOnlineWoWFriends = function() reads = reads + 1 return online end
+		for _ = 1, 10 do
+			owner:FireEventCallbacks("BN_FRIEND_ACCOUNT_ONLINE", 1, false)
+			owner:FireEventCallbacks("BN_FRIEND_LIST_SIZE_CHANGED")
+		end
+		check(#pending == 1 and reads == 0, "a broker event burst queues one deferred count")
+		table.remove(pending, 1)()
+		check(reads == 1 and friends.text == "4/4", "one live count refreshes the broker after the burst")
+		online = 2
+		owner:FireEventCallbacks("BN_FRIEND_ACCOUNT_OFFLINE", 1, false)
+		check(#pending == 1 and reads == 1, "a later status change can queue another count")
+		table.remove(pending, 1)()
+		check(reads == 2 and friends.text == "2/4" and #pending == 0 and #requests == 0,
+			"the later count reaches the label without loading tooltips or queuing extra work")
+
+		local draws = 0
+		local function Record(anchor)
+			draws = draws + 1
+			return { anchorFrame = anchor, IsShown = function() return true end }
+		end
+		local anchor = { Record = Record }
+		for _ = 1, 10 do friends.OnEnter(anchor) end
+		check(draws == 1 and #requests == 1 and requests[1] == interactionAddon,
+			"repeated enters on the visible broker tooltip load and render once")
+		friends.OnEnter({ Record = Record })
+		check(draws == 2 and #requests == 1, "a new anchor renders again without reloading interactions")
+	end
+
+	-- The guild roster is shared by repeated consumers until a roster event.
+	do
+		local owner, requests = Start(false, true)
+		local guild = owner:GetModule("GuildBroker")
+		local scans, online = 0, true
+		owner:RegisterModule("GuildRosterData", {
+			HasBaseRosterAPI = function() return true end,
+			CollectRoster = function()
+				scans = scans + 1
+				return { { name = "Member", online = online } }
+			end,
+		})
+		local cached = guild:CollectGuildRoster()
+		for _ = 1, 10 do guild:CollectGuildRoster() end
+		check(scans == 1 and cached[1].online, "repeated guild roster reads share one scan")
+		local previous = setmetatable({ cached, cached[1] }, { __mode = "v" })
+		cached = nil
+		online = false
+		owner:FireEventCallbacks("GUILD_ROSTER_UPDATE")
+		local refreshed = guild:CollectGuildRoster()
+		check(scans == 2 and refreshed[1].online == false and #requests == 0,
+			"a guild change refreshes the data once without loading views")
+		collectgarbage("collect")
+		check(not next(previous), "the guild broker releases the replaced roster and member records")
 	end
 
 	-- Another feature can load QTip before either renderer has been installed.
