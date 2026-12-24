@@ -5,6 +5,14 @@ assert(BFL:LoadOnDemandAddOn(BFL.DEVTOOLS_ADDON), "BetterFriendlist_DevTools cou
 local preview = assert(BFL:GetModule("PreviewMode"))
 local settings = assert(BFL:GetModule("FrameSettings"))
 local frame = assert(BetterFriendsFrame or BFL:EnsureFriendsWindow())
+-- The Settings-only profiles reuse the standard friend data at both widths.
+local smartScene = (profile == "smart_groups" or profile == "smart_group_manage" or profile == "smart_group_confirm") and profile
+if smartScene then profile = "friends_headers_i18n" end
+local quickFilterScene
+if profile == "quickfilter_draft" or profile == "quickfilter_excluded" or profile == "quickfilter_advanced" then
+	assert(feedbackScene == "filters", "Use a QuickFilter profile with settings_feedback and filters or filters-narrow")
+	quickFilterScene, profile = profile, "friends_headers_i18n"
+end
 local profileID, profileDefinition = preview:GetProfileDefinition(profile)
 assert(profileDefinition, "Unknown BFL preview profile: " .. profile)
 
@@ -67,6 +75,19 @@ if profileDefinition.components and profileDefinition.components.recent_allies t
 		recentAllies:OnLoad(frame.RecentAlliesFrame)
 	end
 end
+-- Explicitly provide the missing capabilities only for their isolated
+-- preview profiles. Keep the real section selection and rendering paths.
+if profileID == "quick_join" then
+	C_SocialQueue = C_SocialQueue or {}
+	C_SocialQueue.IsSystemSupported = function() return true end
+	C_SocialQueue.IsSystemEnabled = function() return true end
+	-- Refresh the availability cached during the simulator's login before
+	-- the on-demand frame decides whether to initialize its ScrollBox.
+	BFL:GetModule("QuickJoin"):Initialize()
+elseif profileID == "guild" then
+	BetterFriendlistDB.enableBetaFeatures = true
+	BetterFriendlistDB.enableGuildTab = true
+end
 local layout = settings:GetLayoutKey()
 local defaultWidth, height = settings:GetDefaultSize(layout)
 -- Let the production size handler clamp the narrow variant to its supported minimum.
@@ -83,6 +104,43 @@ end
 assert(preview.activeProfile == profileID and not preview.activationInProgress and not preview.activationTrace,
 	"BFL preview did not finish: " .. profile)
 assert(frame:IsVisible(), "BFL friends frame is hidden")
+if profileID == "quick_join" then
+	local quickJoin = BFL:GetModule("QuickJoin")
+	assert(quickJoin._lastEntries and #quickJoin._lastEntries > 0
+		and #quickJoin._lastEntries == #quickJoin.availableGroups, "Missing Quick Join preview cards")
+end
+local smartFilter, smartID = "custom_filter_7", "smart:custom_filter_7"
+if smartScene and feedbackScene ~= "filters" then
+	-- A saved, menu-hidden QuickFilter must work before the Settings addon loads.
+	local db, registry = BFL:GetModule("DB"), BFL:GetModule("FilterSortRegistry")
+	db:Set("enableBetaFeatures", true)
+	local saved = registry:EnsureDB()
+	saved.customQuickFilters[smartFilter] = {
+		id = smartFilter, name = narrow and "Online und verfügbar" or "Online and available", smartGroup = true,
+		icon = registry:GetQuickFilterIcon("online"),
+		ast = { type = "group", op = "AND", children = {
+			{ type = "condition", field = "online", op = "is", value = true },
+			{ type = "condition", field = "afk", op = "is", value = false },
+			{ type = "condition", field = "dnd", op = "is", value = false },
+		} },
+	}
+	saved.quickFilterVisibility[smartFilter] = false
+	saved.quickFilterOrder[#saved.quickFilterOrder + 1] = smartFilter
+	db:Set("groupOrder", { "favorites", smartID, "nogroup" })
+	registry:InvalidateCaches()
+	local list = BFL:GetModule("FriendsList")
+	list:RenderDisplay(true)
+	for _ = 1, 12 do A_Admin.AdvanceTime(0.016) end
+	assert(not registry:IsQuickFilterVisible(smartFilter), "Smart Group forced a visible menu filter")
+	local matches = list:GetFriendsForGroup(smartID)
+	assert(#matches > 0, "No friends in the smart group")
+	for _, friend in ipairs(matches) do
+		local game = friend.gameAccountInfo
+		assert(not (game and (game.isAFK or game.isGameAFK or game.isDND or game.isGameBusy)),
+			"Available friends include an away or busy login")
+	end
+	assert(not BFL:GetModule("Groups"):Get(smartID), "Smart Group entered manual group management")
+end
 assert(not narrow or frame:GetWidth() < defaultWidth, "Narrow capture did not shrink the frame")
 if profileDefinition.section then
 	assert(preview.activeSection == profileDefinition.section, "BFL preview did not open " .. profileDefinition.section)
@@ -816,6 +874,20 @@ if feedbackScene then
 		review:ClearFocus()
 		review.scroll:SetVerticalScroll(0)
 		Advance()
+		if smartScene then
+			local smart = FindGroup(smartID)
+			assert(smart and smart.backgroundColorButton and smart.renameButton and not smart.deleteButton and not smart.colorButton,
+				"Smart group should have background and edit controls only")
+			smart.renameButton:Click()
+			Advance()
+			local draft = assert(settingsUI:GetQuickFilterDraft(), "Editing a group did not open its QuickFilter")
+			assert(review.route == "filters" and draft.id == smartFilter and draft.smartGroup and not draft.visible,
+				"Wrong filter or visibility after editing from Group Order")
+			review:Navigate("headers")
+			Advance()
+			review:PreviewGroup(smartID)
+			Advance()
+		end
 	elseif feedbackScene == "groups" then
 		review:Navigate("automatic")
 		Advance()
@@ -1153,6 +1225,94 @@ if feedbackScene then
 		assert(review.pinnedGuideID and review.guideEntry[2]:find(registry:ResolveQuickFilter("wow", false).description, 1, true),
 			"The filter purpose did not pin in Setting details")
 		Advance()
+		if smartScene then
+			review:ToggleSettingHelpPin(row, 2)
+			local saved = registry:EnsureDB()
+			settingsUI:ShowFilterSortCreateDialog("filter", "qf:available")
+			Advance()
+			local function Click(label)
+				local control = assert(FindRow(label))
+				control.BFL_SettingSlotRects[1]:Click()
+				Advance()
+			end
+			Click(BFL.L.QF_MENU)
+			Click(BFL.L.QF_SMART_SHOW)
+			local draft = assert(settingsUI:GetQuickFilterDraft())
+			assert(draft.smartGroup and not draft.visible and not next(saved.customQuickFilters), "Draft modified live groups")
+			assert(FindButton(panel, BFL.L.FILTER_BUILDER_CREATE)):Click()
+			Advance()
+			local id, stored = next(saved.customQuickFilters)
+			assert(stored and stored.smartGroup and not registry:IsQuickFilterVisible(id), "Missing independent Smart Group")
+			local linked = FindFilterRow(id)
+			assert(linked.bflSmartGroup and linked.bflSmartGroup:IsVisible(), "Missing linked filter status")
+			local function AssertInView(region)
+				local offset = review.content:GetTop() - region:GetTop() - review.scroll:GetVerticalScroll()
+				assert(offset >= -1 and offset + region:GetHeight() <= review.scroll:GetHeight() + 1,
+					"Saved QuickFilter or Smart Group confirmation is outside the viewport")
+			end
+			AssertInView(linked)
+			if smartScene == "smart_group_confirm" then
+				linked.bflDelete:Click()
+				Advance()
+				assert(saved.customQuickFilters[id] == stored, "Deleted a Smart Group without confirming")
+				AssertInView(linked)
+				AssertInView(assert(linked.bflDeleteWarning))
+			elseif smartScene ~= "smart_group_manage" then
+				assert(settingsUI:OpenSmartGroupFilter(id), "Cannot reopen hidden filter from group")
+				Advance()
+				local smart = FindRow(BFL.L.QF_SMART_SHOW)
+				assert(smart.BFL_SettingSlotRects[1]:GetChecked(), "Missing Smart Group selection after apply")
+				review:ShowSettingHelp(smart, 1)
+				assert(review.guideEntry[2]:find(BFL.L.QF_SMART_HELP, 1, true), "Smart Group guide is missing")
+				Advance()
+			end
+		elseif quickFilterScene then
+			review:ToggleSettingHelpPin(row, 2)
+			local saved = registry:EnsureDB()
+			local nextID, active = saved.nextCustomQuickFilterId, saved.quickFilter
+			local order = table.concat(saved.quickFilterOrder, ",")
+			assert(not next(saved.customQuickFilters), "QuickFilter fixture requires a clean profile")
+			settingsUI:ShowFilterSortCreateDialog("filter", "qf:available")
+			Advance()
+			local draft = assert(settingsUI:GetQuickFilterDraft(), "The availability template did not open a draft")
+			if quickFilterScene == "quickfilter_advanced" then
+				local mode
+				for _, control in ipairs(panel.components) do
+					if control.BFL_SearchLabels and control.BFL_SearchLabels[1] == BFL.L.SETTINGS_TAB_ADVANCED then
+						mode = control.BFL_SettingSlotRects[1]
+					end
+				end
+				assert(mode, "Missing advanced control")
+				mode:Click()
+				Advance()
+				assert(settingsUI:GetFilterSortTabHost().bflQuickSession.advanced, "Advanced controls did not open")
+			end
+			assert(draft.ast and not draft.invalid and review.route == "filters", "Invalid QuickFilter draft")
+			assert(review.filterSampleLabel:IsVisible() and review.filterSampleLabel:GetText():find(BFL.L.QF_DRAFT, 1, true),
+				"The preview did not identify the unsaved draft")
+			-- PreviewMode supplies fictional friends and must never produce a live count.
+			assert(registry:CountQuickFilterDraft(draft.ast) == nil, "Mock friends contributed to the live count")
+			assert(review.filterMatches:IsVisible() and review.filterExcluded:IsVisible(), "Missing sample selectors")
+			local function CheckSample(excluded)
+				local widget = review.sampleWidgets[1]
+				assert(widget and widget:IsVisible(), "The draft preview has no visible sample")
+				local friend = widget.BFL_SettingsSampleData.friend
+				assert(friend.settingsSample and registry:EvaluateSettingsFilterAST(draft.ast, friend) == not excluded,
+					"The displayed sample does not belong to the selected result set")
+			end
+			CheckSample(false)
+			if quickFilterScene == "quickfilter_excluded" then
+				review.filterExcluded:Click()
+				Advance()
+				assert(review.filterShowExcluded and review.previewNote:IsVisible()
+					and review.previewNote:GetText():find(BFL.L.QF_UNMET .. " · ", 1, true),
+					"The excluded sample has no explanation")
+				CheckSample(true)
+			end
+			assert(not next(saved.customQuickFilters) and saved.nextCustomQuickFilterId == nextID
+				and saved.quickFilter == active and table.concat(saved.quickFilterOrder, ",") == order,
+				"Previewing a draft created or applied a filter")
+		end
 	elseif feedbackScene == "performance" then
 		review:Navigate("automatic")
 		Advance()
@@ -1165,7 +1325,7 @@ if feedbackScene then
 		for _, route in ipairs({ "rows", "automatic", "layout", "tags", "theme", "filters", "raid", "rows", "automatic" }) do
 			review:Navigate(route)
 			for _, row in ipairs(review.controlRows) do
-				for _, field in ipairs({ "Input", "DropDown", "RightDropdown", "Slider", "checkBox", "LeftCheckbox" }) do
+				for _, field in ipairs({ "Input", "DropDown", "RightDropdown", "Slider", "checkBox", "LeftCheckbox", "RightCheckbox" }) do
 					local control = row[field]
 					if control and control:IsVisible() then
 						assert(engine:IsMSUFControl(control) or control.BFL_DarkBackdrop and control.BFL_DarkBackdrop:IsShown(),

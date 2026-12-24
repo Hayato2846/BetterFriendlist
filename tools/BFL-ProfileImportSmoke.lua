@@ -378,6 +378,26 @@ local function flavor(name, channel)
 end
 local flavorNames = { "retail", "forever", "classic-era", "classic-tbc", "classic-wrath", "classic-cata", "classic-mists" }
 local backups = {}
+BFL.L.IMPORT_KEEP, BFL.L.IMPORT_OVERWRITE = "%s keep %d", "%s replace %d -> %d"
+do
+	local transfer = Settings.ProfileTransfer
+	flavor("retail"); db = reset()
+	check(not transfer.PreviewImport(Settings, "invalid"), "Bad transport is rejected before confirmation")
+	local original = db.customGroups
+	local legacy = hex(assert(Settings:SerializeTable({ customGroups = {}, friendGroups = {}, version = 1 })))
+	local review = assert(transfer.PreviewImport(Settings, legacy))
+	check(review.replace[1] and not review.replace[2] and not review.replace[3] and not review.replace[5], "Legacy preview limits scope to groups")
+	local full = assert(Settings:ExportSettings())
+	local contacts = db.contactMemory.contacts
+	contacts.test = { privateNote = "hidden-text" }
+	local preview = assert(transfer.PreviewImport(Settings, full))
+	check(preview.before[3] == 1 and preview.after[3] == 0 and not preview.text:find("hidden-text", 1, true), "Preview only exposes private note counts")
+	check(db.customGroups == original and contacts.test.privateNote == "hidden-text", "Dropping the preview leaves the profile untouched")
+	contacts.other = { privateNote = "new note" }
+	local ok, _, changed = transfer.ImportSettings(Settings, full, preview)
+	check(not ok and changed.before[3] == 2 and db.customGroups == original, "Stale counts require review again")
+	check(transfer.ImportSettings(Settings, full, changed) and not db.contactMemory.contacts.other, "Confirm the current scope")
+end
 for _, name in ipairs(flavorNames) do
 	flavor(name); db = reset()
 	db.GlobalFriends = { Alliance = { [name] = { notes = "source note", deleted = true, deletedTime = 42 } }, Horde = {} }
@@ -392,6 +412,9 @@ for _, destination in ipairs(flavorNames) do
 		db.GlobalFriends = { Alliance = {}, Horde = { destination = { notes = "keep destination", deleted = false } } }
 		db.globalFriendsMigrated, db.enableGlobalSync, db.enableGlobalSyncDeletion = true, false, false
 		local localFriends = db.GlobalFriends
+		local impact = assert(Settings.ProfileTransfer.PreviewImport(Settings, backups[source]))
+		check(impact.replace[5] == (source == destination) and impact.before[5] == 1 and impact.after[5] == 1
+			and db.GlobalFriends == localFriends, "Sync preview matches flavor without applying")
 		check(Settings:ImportSettings(backups[source]), source .. " profile imports in " .. destination)
 		if source == destination then
 			check(db.GlobalFriends ~= localFriends and db.GlobalFriends.Alliance[source].notes == "source note"

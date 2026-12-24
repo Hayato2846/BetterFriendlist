@@ -2668,6 +2668,190 @@ for _,project in ipairs({1,18,2,5,11,14,19}) do
 	check(not list:PassesDynamicTagGroupFilter(hidden,mode),"secret project IDs are never compared")
 end
 
+-- Smart groups use the same presentation path on Classic and ScrollBox,
+-- without writing friend assignments or requiring Settings to be loaded.
+for _, modern in ipairs({ false, true }) do
+	local context = setup({}, { modern = modern })
+	local BFL, list, saved = context.BFL, context.list, context.env.BetterFriendlistDB
+	context.execute(read("Modules/Groups.lua"), "production Smart Group ordering")
+	local db, groups, registry = BFL.modules.DB, BFL.Groups, BFL:GetModule("FilterSortRegistry")
+	local manual = { id = "manual", name = "Raid team", order = 50 }
+	groups.groups = { manual = manual, nogroup = { id = "nogroup", name = "Others", builtin = true } }
+	saved.enableBetaFeatures, saved.groupStates, saved.customGroups = true, {}, { manual = manual }
+	saved.groupHeaderBackgrounds = {}
+	local onlineID, favoriteID = "smart:custom_filter_7", "smart:custom_filter_8"
+	local order = { onlineID, "manual", favoriteID, "nogroup" }
+	saved.groupOrder = order
+	db:Set("groupOrder", order)
+	db:Set("groupHeaderBackgrounds", saved.groupHeaderBackgrounds)
+	db.SetGroupState = function(_, id, flag) saved.groupStates[id] = flag end
+	local assignments = { "manual" }
+	db.GetFriendGroups = function(_, uid) return uid == "bnet_A" and assignments or {} end
+	local function rule(id, name, field)
+		return { id = id, name = name, smartGroup = true, ast = { type = "group", op = "AND",
+			children = { {type = "condition", field = field, op = "is", value = true} } } }
+	end
+	local online = rule("custom_filter_7", "Available", "online")
+	local favorite = rule("custom_filter_8", "Regulars", "favorite")
+	saved.customQuickFilters = { [online.id] = online, [favorite.id] = favorite }
+	saved.quickFilterVisibility = { [online.id] = false }
+	registry:NormalizeDB()
+	local function friend(id, connected, starred)
+		return { type = "bnet", uid = "bnet_" .. id, battleTag = id, accountName = id, connected = connected,
+			isFavorite = starred, gameAccountInfo = { clientProgram = "WoW", wowProjectID = 18, isOnline = connected } }
+	end
+	local a, b, c = friend("A", true, true), friend("B", true, false), friend("C", false, false)
+	list.friendsList = { a, b, c }
+	function BFL:ForceRefreshFriendsList()
+		list.lastBuildSignature = nil
+		list:RenderDisplay(true)
+	end
+	if list.scrollBox then list.scrollBox.ForEachFrame = function() end end -- no visible widgets in this fixture
+	local checks, evaluate = 0, registry.EvaluateSmartGroup
+	registry.EvaluateSmartGroup = function(self, ...)
+		checks = checks + 1
+		return evaluate(self, ...)
+	end
+	local function header(id)
+		for _, row in ipairs(context.rows()) do
+			if row.groupId == id and not row.friend then return row end
+		end
+	end
+	local function render()
+		BFL.SettingsVersion = (BFL.SettingsVersion or 0) + 1
+		list:RenderDisplay(true)
+	end
+	render()
+	equal(checks, 6, "each enabled rule runs once per record")
+	list:RenderDisplay(true)
+	equal(checks, 6, "cached rendering does not evaluate smart filters again")
+	check(not groups:Get(onlineID) and not groups:GetAll()[onlineID], "smart groups cannot be assigned or used as manual drop targets")
+	equal(header(onlineID).smartFilterId, online.id, "menu-hidden source remains linked")
+	equal(header(onlineID).totalCount, 2, "smart group total")
+	equal(header(onlineID).onlineCount, 2, "smart group online count")
+	equal(#list:GetFriendsForGroup("manual"), 1, "keeps manual placement")
+	equal(#list:GetFriendsForGroup(favoriteID), 1, "one friend may match multiple independent smart groups")
+	equal(list:GetFriendsForGroup("nogroup")[1], c, "only non-matches reach the fallback")
+	local function menu(button)
+		local items
+		BFL.OpenSimpleContextMenu = function(_, _, choices) items = choices end
+		list:UpdateGroupHeaderButton(button, header(onlineID))
+		button:OnClick("RightButton")
+		return assert(items)
+	end
+	local opened
+	local fake = { dropHighlight = {}, SetScript = function(self, key, fn) self[key] = fn end,
+		RegisterForClicks = function() end, Show = function() end }
+	BFL.modules.Settings = { LoadReview = function() return true end, OpenSmartGroupFilter = function(_, id) opened = id end }
+	local actions = menu(fake)
+	for _, action in ipairs(actions) do
+		if action.text == BFL.L.QF_SMART_EDIT then action.func() end
+	end
+	equal(opened, online.id, "smart header opens the owning QuickFilter by stable ID")
+	fake:OnClick("LeftButton")
+	check(header(onlineID).collapsed and saved.groupStates[onlineID], "smart collapse survives redraw")
+	fake:OnClick("LeftButton")
+	check(not header(onlineID).collapsed, "smart expansion works")
+	for _, action in ipairs(actions) do
+		if action.text == BFL.L.MENU_COLLAPSE_ALL then action.func() end
+	end
+	check(saved.groupStates[onlineID] and saved.groupStates[favoriteID] and manual.collapsed, "collapse-all includes smart groups")
+	list.settingsCache.accordionGroups = true
+	list:ToggleGroup(onlineID)
+	list:ToggleGroup(favoriteID)
+	check(header(onlineID).collapsed and not header(favoriteID).collapsed, "accordion switches between smart groups")
+	list:ToggleGroup("manual")
+	check(header(favoriteID).collapsed and not manual.collapsed, "accordion can switch back to a normal group")
+	list.settingsCache.accordionGroups = false
+	for _, action in ipairs(actions) do
+		if action.text == BFL.L.MENU_EXPAND_ALL then action.func() end
+	end
+	check(not header(onlineID).collapsed and not header(favoriteID).collapsed, "expand-all restores smart groups")
+	db:Set("highestGroupOnly", true)
+	render()
+	check(#list:GetFriendsForGroup(onlineID) == 2 and #list:GetFriendsForGroup("manual") == 0
+		and not header(favoriteID), "highest-only uses the shared order and hides empty smart groups")
+	db:Set("groupOrder", { "manual", onlineID, favoriteID, "nogroup" })
+	render()
+	check(list:GetFriendsForGroup("manual")[1] == a and list:GetFriendsForGroup(onlineID)[1] == b,
+		"moving a manual group ahead of a smart one changes only effective placement")
+	db:Set("highestGroupOnly", false)
+	list.filterMode = "offline"
+	render()
+	check(not header(onlineID) and list:GetFriendsForGroup("nogroup")[1] == c, "global filters still intersect smart groups")
+	list.filterMode = "all"
+	a.connected, b.connected = false, false
+	render()
+	check(not header(onlineID) and #list:GetFriendsForGroup("nogroup") == 2, "logout removes empty groups and restores fallback")
+	a.connected = true
+	render()
+	check(header(onlineID) and header(onlineID).count == 1, "login restores the matching group")
+	local baseline = checks
+	saved.enableBetaFeatures = false
+	render()
+	check(not header(onlineID) and checks == baseline and #assignments == 1 and assignments[1] == "manual",
+		"beta opt-out has no smart evaluation or stored assignment side effects")
+	saved.enableBetaFeatures = true
+	render()
+	check(header(onlineID) ~= nil, "re-enabling beta restores saved groups")
+	context.execute(read("BetterFriendlist_Settings/Modules/FilterSortEditor.lua"), "Smart group editor")
+	saved.groupHeaderBackgrounds[onlineID] = { r = 0, g = 1, b = 0 }
+	saved.groupStates[onlineID] = true
+	local edited = { ast = saved.customQuickFilters[online.id].ast, name = "Renamed", smartGroup = true, visible = false }
+	equal(registry:SaveQuickFilterDraft(online.id, edited), online.id, "edit keeps the same id")
+	render()
+	check(header(onlineID).name == "Renamed" and header(onlineID).collapsed, "rename retains collapse and order")
+	edited.smartGroup = false
+	registry:SaveQuickFilterDraft(online.id, edited)
+	render()
+	check(not header(onlineID) and saved.groupStates[onlineID] and saved.groupOrder[1] == onlineID,
+		"temporary disable preserves preferences and the filter")
+	check(registry:DeleteCustomQuickFilter(online.id), "remove the hidden filter")
+	check(saved.groupStates[onlineID] == nil and not saved.groupHeaderBackgrounds[onlineID] and saved.groupOrder[1] == "manual"
+		and saved.groupOrder[2] == favoriteID, "deleting an owner removes only its display state")
+	context.env.GetServerTime = function() return 1700000000 end
+	c.lastOnlineTime=1700000000-45*86400
+	b.connected = true
+	local away = rule("custom_filter_9","Offline 30-90","online")
+	away.ast.children[1].value=false
+	away.ast.children[2]={type="condition",field="lastOnline",op="between",value={30,90}}
+	saved.customQuickFilters[away.id]=away
+	saved.quickFilterVisibility[away.id]=true
+	registry:NormalizeDB()
+	registry:InvalidateCaches()
+	local id = "smart:" .. away.id
+	for _, hide in ipairs({ false, true }) do
+		db:Set("hideEmptyGroups",hide)
+		for _, mode in ipairs({ "all", away.id, "offline" }) do
+			list:UpdateSettingsCache()
+			list.filterMode = mode
+			render()
+			check(registry:EvaluateQuickFilter(away.id, c), "45-day contact failed the 30–90 day rule")
+			check(header(id) and header(id).count == 1, "An explicit offline smart group must remain visible")
+			local displayed
+			for _, row in ipairs(context.rows()) do
+				if row.friend == c and row.groupId == id then displayed = true end
+			end
+			check(displayed, "45-day match was silently hidden")
+		end
+	end
+	saved.customQuickFilters[away.id] = nil
+	registry:InvalidateCaches()
+	list.filterMode = "all"
+	list.searchText = "C"
+	local matches = list.PassesFilters
+	list.PassesFilters = function(_, friend) return friend == c end
+	render()
+	local notice = context.rows()[1]
+	check(notice.hiddenCount == 1, "Only eligible hidden matches should be counted")
+	list:ShowOfflineMatchesOnce()
+	check(header("nogroup") and list.settingsCache.hideEmptyGroups, "One-time reveal changed the saved group preference")
+	list.searchText = "C2"
+	render()
+	check(context.rows()[1].hiddenCount == 1, "One-time reveal leaked into a different search")
+	list.PassesFilters = matches
+end
+
 for _,modern in ipairs({false,true}) do
 	local context=setup({}, {modern=modern})
 	local list,BFL=context.list,context.BFL

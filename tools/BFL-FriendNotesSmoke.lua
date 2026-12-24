@@ -598,6 +598,52 @@ do
 	callbacks.battleTagNameMasking(true)
 	Check(row.accountName.text == "8821" and row.battleTag.text == "8821",
 		"an unreadable Real ID fell back to the unmasked BattleTag")
+	-- Use production search boxes, both dialogs and writer acknowledgements.
+	local popup
+	StaticPopupDialogs = {}
+	StaticPopup_Show = function(id) popup = assert(StaticPopupDialogs[id]) end
+	for _, case in ipairs({ { "unknown-key", 0 }, { "Alice", 1 }, { "", 4 }, { "Bob", 1, true } }) do
+		local data = Environment()
+		local editor, labels = data.wizard, data.BFL.L
+		labels.WIZARD_STATUS_FMT, labels.WIZARD_BACKUP_STATUS_FMT = "%d", "%d"
+		labels.WIZARD_APPLY_CONFIRM, labels.WIZARD_RESTORE_CONFIRM = "apply %d keep %d", "restore %d keep %d"
+		labels.WIZARD_ALL_CHANGES = "all %d"
+		editor:Show()
+		Check(editor:BackupNotes(), "scope fixture backup failed")
+		local window = editor:CreateWizardFrame()
+		window.searchBox:SetText(case[1])
+		window.applyButton.scripts.OnClick()
+		Check(popup.text == "apply " .. case[2] .. " keep " .. (4 - case[2]), "cleanup count disagrees with filter")
+		local expected = case[3] and 4 or case[2]
+		if case[3] then
+			Check(popup.button3 == "all 4", "missing explicit all scope")
+			popup.OnAlt()
+			Check(popup.text == "apply 4 keep 0" and #data.writes == 0, "all needs a second confirmation")
+		end
+		popup.OnAccept()
+		data:Flush()
+		Check(#data.writes == expected, "cleanup reached hidden notes")
+		if expected == 1 then
+			Check(data.accounts[1].note == "Alice" and data.accounts[2].note == "Bob#PvP", "wrong cleanup identity")
+		end
+		editor:ShowBackupViewer()
+		local viewer = editor:CreateBackupViewerFrame()
+		viewer.searchBox:SetText(case[1])
+		viewer.restoreButton.scripts.OnClick()
+		Check(popup.text == "restore " .. case[2] .. " keep " .. (4 - case[2]), "restore count disagrees with filter")
+		if case[3] then popup.OnAlt() end
+		popup.OnAccept()
+		data:Flush()
+		Check(#data.writes == 2 * expected and data.accounts[1].note == "Alice#Raid" and data.accounts[2].note == "Bob#PvP",
+			"restore did not preserve the selected scope")
+		editor:ScanFriends()
+		window.searchBox:SetText("Alice")
+		window.applyButton.scripts.OnClick()
+		window.searchBox:SetText("Bob")
+		popup.OnAccept()
+		data:Flush()
+		Check(#data.writes == 2 * expected, "a different result with the same count bypassed confirmation")
+	end
 end
 
 print = nativePrint

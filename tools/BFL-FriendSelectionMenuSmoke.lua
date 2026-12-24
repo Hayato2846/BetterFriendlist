@@ -181,6 +181,9 @@ check(team.mixed() and not team.checked() and team.text == "Team (1/3)", "Groups
 check(team.iconProfile == nil, "Group checkboxes have no icon")
 local visible = friends.activeProviderDisplayList
 toggle(team, { visible[2] })
+calls.invited = nil
+invite.func()
+check(not calls.invited, "a hidden selection must not receive invites from the open menu")
 check(#friends.activeProviderDisplayList == 1, "Group changes redraw the list immediately")
 check(calls.kind == "addGroup" and calls.changed == 3 and team.checked() and not team.mixed() and team.text == "Team (3/3)",
 	"A normal mixed click fills the missing assignments")

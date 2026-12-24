@@ -261,7 +261,8 @@ local clock, L = modules.FriendLocalTime, BFL.L
 check(not clock:IsEnabled() and clock:GetTooltipText("sample") == nil, "The clock is hidden by default")
 check(dialogs:ShowFriendLocalTime("sample") == nil and not ticker and loads == 0, "Disabled clocks load no UI or zone data")
 clock:SetEnabled(true)
-local editor = dialogs:ShowFriendLocalTime("sample")
+local editor = dialogs:ShowFriendLocalTime("sample", "Masked")
+check(editor.contactTitle:GetText() == L.MENU_FRIEND_LOCAL_TIME .. " · Masked", "Clock title uses the provided display label")
 check(editor.manualInput:GetText() == "+05:30" and editor.state.mode == "offset", "Migrated entries reopen as fixed offsets")
 check(editor.settingsChrome and editor.state.view == "manual" and loads == 0,
 	"Fixed offsets use the Settings editor without loading zone data")
@@ -360,6 +361,8 @@ editor.save:Click()
 check(clock:GetEntry("another").id == "Europe/Berlin" and ticker.cancelled, "Saving applies the chosen resolution")
 dialogs:ShowFriendLocalTime("another")
 editor.remove:Click()
+dialogs:ShowFriendLocalTime("sample", "Another")
+check(editor.state.key == "another" and editor.state.remove, "Switching contacts cannot silently discard the pending removal")
 check(clock:GetEntry("another").id == "Europe/Berlin" and editor.save:IsEnabled() and not editor.copy:IsShown(),
 	"Remove changes the draft and keeps the saved value until Save")
 editor.remove:Click()

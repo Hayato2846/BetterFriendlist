@@ -79,6 +79,7 @@ for _, modern in ipairs({ false, true }) do
 	list.filterMode = "online"
 	rows = search("Marlin")
 	check(#rows == 1 and rows[1] == main, "A filtered-out exact hit does not suppress visible suggestions")
+	check(list.cachedDisplayList[1].similar and list.cachedDisplayList[1].reset, "Suggestion requires an explanation and filter reset before the first row")
 	list.filterMode = "all"
 	check(search("Alyxsa")[1] == main, "Character names participate")
 	check(search("Sienne")[1] == main, "BattleTag names participate")

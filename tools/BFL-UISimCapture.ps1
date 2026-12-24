@@ -7,11 +7,19 @@ param(
     [string]$Scenario = 'friends',
 [ValidateSet('normal', 'narrow', 'modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded', 'settings', 'settings-dark-de', 'narrow-dark-de', 'stacked', 'tag-picker', 'custom', 'custom-picker', 'groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')]
     [string]$Variant,
+    [ValidateSet(0,500,550,599,600)]
+    [int]$StressCount = 0,
+    [switch]$StressInteractions,
+    [ValidateSet('enUS','deDE','frFR','itIT','esES','esMX','ptBR','ruRU','koKR','zhCN','zhTW')]
+    [string]$StressLocale = 'enUS',
+    [ValidateRange(75,115)][int]$StressScale = 100,
+    [ValidateRange(0,100)][int]$StressScroll = 0,
     [string]$SimulatorHome,
     [string]$WowRoot,
     [string]$AddonSource,
     [string]$OutputDirectory,
     [string[]]$ExtraAddonPath = @(),
+    [switch]$CheckRuntime,
     [switch]$RawTextAlignment,
     [ValidateSet('left', 'right')]
     [string]$SideTabPosition,
@@ -154,6 +162,42 @@ foreach ($extraPath in $ExtraAddonPath) {
     Add-Content -LiteralPath $enableFile -Value "$($extra.Name): enabled" -Encoding utf8NoBOM
 }
 $scene = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'BFL-UISimCapture.lua') -Raw
+if ($CheckRuntime) {
+    # Compile every staged Lua file, including the optional QA modules and the
+    # bridge (normally omitted from screenshots). Never execute their source here.
+    $files = @(Get-ChildItem -LiteralPath $addons, (Join-Path $source '!BetterFriendlist_MenuBridge') -Recurse -File -Filter '*.lua')
+    if (-not $files.Count) { throw 'Empty BFL runtime check.' }
+    $checks = [Text.StringBuilder]::new()
+    foreach ($file in $files) {
+        $code = [IO.File]::ReadAllText($file.FullName)
+        $delimiter = '===='
+        while ($code.Contains("]$delimiter]")) { $delimiter += '=' }
+        $name = $file.FullName.Replace('\', '/').Replace("'", "\'")
+        [void]$checks.AppendLine("assert(loadstring([${delimiter}[$code]${delimiter}], '@$name'))")
+    }
+    [void]$checks.AppendLine('BetterFriendlistDB.brokerEnabled = false')
+    [void]$checks.AppendLine('assert(BFL:LoadInteractions(true) and BFL.InteractionsReady, "Missing interaction providers")')
+    [void]$checks.AppendLine("local bflCheckedFiles = $($files.Count)")
+    $scene += "`nassert(bflCheckedFiles == $($files.Count))`nCreateFrame('Frame', 'BFLRuntimeCheckOK$($files.Count)', frame):Hide()"
+    $scene = $checks.ToString() + $scene
+}
+if ($StressCount) {
+    if (-not $scene.Contains('local smartFilter, smartID') -or -not $scene.Contains('assert(not narrow or frame:GetWidth()')) {
+        throw 'Missing stress fixture insertion point in BFL-UISimCapture.lua.'
+    }
+    $fixture = Get-Content -LiteralPath "$PSScriptRoot/BFL-StressScene.lua" -Raw
+    $post = Get-Content -LiteralPath "$PSScriptRoot/BFL-StressScroll.lua" -Raw
+    if ($StressInteractions) {
+        $post += "`n" + (Get-Content -LiteralPath "$PSScriptRoot/BFL-StressInteractions.lua" -Raw)
+    }
+    $scene = $scene.Replace('local smartFilter, smartID', "do`n$fixture`nend`nlocal smartFilter, smartID")
+    $scene = $scene.Replace('assert(not narrow or frame:GetWidth()', "$post`nassert(not narrow or frame:GetWidth()")
+    $scene = "local stressCount,stressScale,stressScroll = $StressCount,$StressScale/100,$StressScroll/100`n$scene"
+    if ($StressLocale -ne 'enUS') {
+        $localeText = Get-Content -LiteralPath "$source/Locales/$StressLocale.lua" -Raw
+        $scene = "BFL_LOCALE={}; BFL.ConfiguredLocale='$StressLocale'; BFL.Locales={}; assert(loadstring([==[$localeText]==]))('BetterFriendlist',BFL)`n$scene"
+    }
+}
 $germanLocale = Get-Content -LiteralPath (Join-Path $source 'Locales\deDE.lua') -Raw
 foreach ($captureVariant in $variants) {
     $narrow = ($captureVariant -eq 'skin-hover' -or $captureVariant -eq 'narrow' -or $captureVariant.EndsWith('-narrow')).ToString().ToLowerInvariant()
@@ -262,6 +306,15 @@ foreach ($captureVariant in $variants) {
         [IO.File]::WriteAllText($log, "$($stderr.GetAwaiter().GetResult())`n$($stdout.GetAwaiter().GetResult())")
         if (-not $finished) {
             throw "The $captureVariant capture timed out after three minutes. See '$log'."
+        }
+        $failure = Select-String -LiteralPath $log -Pattern '^Lua error:|^\[exec-lua\] error:' | Select-Object -First 1
+        if ($failure) { throw "Simulator Lua error in '$log'. $($failure.Line)" }
+        if ($CheckRuntime) {
+            $result = "BFLRuntimeCheckOK$($files.Count)"
+            if (-not (Select-String -LiteralPath $log -SimpleMatch $result -Quiet)) {
+                throw "Runtime check did not complete. See '$log'."
+            }
+            Write-Host "[BFL UI] $result"
         }
         $frame = Select-String -LiteralPath $log -Pattern "^$targetFrame \[Frame\] .* visible " | Select-Object -First 1
         if ($capture.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $png) -or -not $frame -or

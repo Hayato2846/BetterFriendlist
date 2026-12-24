@@ -139,8 +139,8 @@ change("streamerMode", false)
 equal(name(), "Real Name (Test)", "Restoring unmasked display clears stale caches")
 equal(brokerDisplay(row), "Real Name (Test)", "Broker displays unmasked names again")
 -- Recruit names deliberately mask in the reverse of their alphabetical order.
-local process = context.execute(read("BetterFriendlist_SocialViews/RAF.lua")
-	.. "\nreturn ProcessAndSortRecruits", "RAF")
+local process, raf = context.execute(read("BetterFriendlist_SocialViews/RAF.lua")
+	.. "\nreturn ProcessAndSortRecruits, RAF", "RAF")
 local recruits = {
 	{ bnetAccountID = 10, battleTag = "Bravo#0001" },
 	{ bnetAccountID = 20, battleTag = "Alpha#0001" },
@@ -159,13 +159,46 @@ for _, connected in ipairs({ true, false }) do
 	change("streamerMode", false)
 	local visible = process(recruits)
 	equal(visible[1].bnetAccountID, 20, "RAF alphabetical control")
+	check(raf:MatchesSearch(visible[1], "alpha"), "RAF unmasked BattleTag search")
 	change("streamerMode", true)
 	local masked = process(recruits)
 	equal(masked[1].bnetAccountID, 20, "RAF sort keeps the same target under masking")
 	equal(masked[1].nameText, connected and "9999" or "9000", "RAF name remains masked")
 	equal(masked[1].plainName, masked[1].nameText, "RAF plain name remains masked")
+	check(not raf:MatchesSearch(masked[1], "alpha"), "RAF hidden BattleTag is not a search oracle")
+	check(raf:MatchesSearch(masked[1], masked[1].plainName), "RAF displayed alias remains searchable")
+	env.BetterFriendlistDB.streamerModeActive = true
+	check(not raf:MatchesSearch(masked[1], "alpha"), "RAF respects both privacy settings")
+	env.BetterFriendlistDB.streamerModeActive = false
 	for _, value in pairs(masked[1]) do
 		check(value ~= "Alan", "Raw Real ID sort key is absent from the returned record")
+	end
+end
+-- The privacy state survives button visibility changes, including while hidden.
+do
+	local shown
+	local button = { Hide = function() shown = false end, Show = function() shown = true end }
+	privacy.toggleButton = button
+	privacy.UpdateAdjacentButtonAnchors = function() end
+	privacy.ApplyToggleButtonVisualState = function() end
+	env.BFL_Tooltip = { GetOwner = function() return nil end }
+	env.BetterFriendlistDB.streamerModeActive = false
+	for _, visible in ipairs({ true, false, true }) do
+		env.BetterFriendlistDB.showStreamerModeButton = visible
+		local previous = privacy:IsActive()
+		privacy:UpdateState()
+		equal(shown, visible, "Button follows the visibility preference")
+		equal(privacy:IsActive(), previous, "Hiding the button changed active privacy")
+		for _ = 1, 3 do
+			local old = privacy:IsActive()
+			privacy:Toggle()
+			equal(privacy:IsActive(), not old, "Privacy toggles independently from the button")
+			equal(shown, visible, "Privacy toggle changed header visibility")
+			if privacy:IsActive() then
+				local _, unmasked = header()
+				equal(unmasked, nil, "Hidden button exposed private copy data")
+			end
+		end
 	end
 end
 io.write("[OK] Native account masking: " .. count() .. " checks\n")

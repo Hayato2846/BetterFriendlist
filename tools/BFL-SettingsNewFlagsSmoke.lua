@@ -380,6 +380,19 @@ packLoaded = true
 openRoute("rows")
 checkNewRow("TABLE_CLASS_ICON_STYLE", "rows.classIcons")
 check(review.subButtons[1].BFL_NewBadgeShown, "class style marks Display Options")
+local oldSettings = profile.settingsNewReadState
+local oldValue = profile.showSelfInFriendsList
+local revision = flags.definitions["rows.classIcons"].revision
+flags:MarkPageRead(review)
+check(not flags:IsUnread("rows.classIcons") and flags:IsUnread("table.classIcons"), "reading a page preserves the other route for a shared option")
+check(profile.showSelfInFriendsList == oldValue, "only read state changed")
+local acknowledged = profile.settingsNewReadState
+flags:MarkPageRead(review)
+check(acknowledged == profile.settingsNewReadState, "no second write on an acknowledged page")
+flags.definitions["rows.classIcons"].revision = "next"
+check(flags:IsUnread("rows.classIcons"), "a later revision shows again")
+flags.definitions["rows.classIcons"].revision = revision
+profile.settingsNewReadState = oldSettings
 openRoute("table")
 checkNewRow("TABLE_CLASS_ICON_STYLE", "table.classIcons")
 openRoute("rows")
@@ -439,7 +452,11 @@ do
 			"clicking a font control records its own read revision")
 	end
 	profile.settingsNewReadState["table.font"] = nil
+	openRoute("table")
+	checkNewRow("TABLE_COLUMN_FONT", "table.font")
 	column = { id = "status" }
+	flags:MarkPageRead(review)
+	check(flags:IsUnread("table.font"), "recheck the availability of the selected column on click")
 	check(not flags:IsAvailable(flags.definitions["table.font"], review), "an icon-only column has no font badge")
 	check(flags:RouteUnread("table", review), "table navigation retains the badge while other columns can be styled")
 	tableActive = false

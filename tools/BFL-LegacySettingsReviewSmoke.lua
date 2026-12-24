@@ -210,6 +210,14 @@ end
 for _, locale in ipairs(locales) do
 	BFL:SetLocale(locale)
 	local L = BFL.L
+	assert(FindResult(L.QF_SMART_GROUP, "FILTER_BUILDER_ADD_FILTER").smart, locale .. ": smart group shortcut")
+	assert(FindResult("Smart Groups", "FILTER_BUILDER_ADD_FILTER").route == "filters")
+	if locale == "deDE" then
+		assert(FindResult("Gruppe erstellen", "MENU_CREATE_GROUP").route == "automatic")
+		assert(FindResult("Privatnotiz", "CONTACT_MEMORY_SETTINGS_ENABLE").route == "contacts")
+		assert(FindResult("Ortszeit", "SETTINGS_SHOW_FRIEND_LOCAL_TIME").route == "rows")
+		assert(FindResult("Gruppe verschieben", "SETTINGS_GROUP_ORDER").route == "headers")
+	end
 	local format = FindResult(L.SETTINGS_INFO_FORMAT_CUSTOM_LABEL, "SETTINGS_INFO_FORMAT_TOOLTIP")
 	assert(format and format.section == "SETTINGS_INFO_FORMAT_HEADER", locale .. ": old info label")
 	local known = FindResult(L.KC_AUTO, "KC_AUTO")
@@ -234,6 +242,7 @@ function review.settings:GetLegacyTabAvailability(tabID)
 	if tabID == 11 or tabID == 12 then return false, "beta" end
 	return available(self, tabID)
 end
+assert(FindResult("Smart Group", "SETTINGS_BETA_FEATURES_ENABLE").route == "advanced")
 for _, result in ipairs(Search(BFL.L.SETTINGS_TAB_FILTER_SORT)) do
 	assert(result.settingHit.route ~= "filters", "Disabled QuickFilter & Sorter appears in search")
 end

@@ -63,6 +63,8 @@ local function retained()
 	return collectgarbage("count")
 end
 
+if arg.fixture then return setup, roster, scheduler, retained end
+
 local function run(scenario, count, scans)
 	local accounts, online = roster(scenario, count)
 	local options = { closedAtStartup = true, modern = true }
@@ -202,7 +204,7 @@ if benchmark then
 	local scenario = arg[3]
 	local count, scans = math.tointeger(arg[4]), math.tointeger(arg[5])
 	assert(scenario == "retail" or scenario == "forever", "invalid benchmark scenario")
-	assert(count and count >= 1 and count <= 500, "expected 1 to 500 contacts")
+	assert(count and count >= 1 and count <= 601, "expected 1 to 601 contacts")
 	assert(scans and scans >= 1 and scans <= 1000, "expected 1 to 1000 scans")
 	local metrics = run(scenario, count, scans)
 	local fields = {}

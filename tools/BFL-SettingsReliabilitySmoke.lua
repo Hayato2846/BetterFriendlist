@@ -267,6 +267,18 @@ db:Set("guildTabFilterMode", "online")
 db:Set("guildTabSortMode", "rank")
 local guild = BFL.modules.GuildFrame
 guild:Initialize()
+do
+	local member = { name = "Ada", fullName = "Ada-Realm", online = true, settingsSample = true, sampleNickname = "Klee" }
+	local visible = true
+	guild.settingsSampleDB = { Get = function() return visible end }
+	guild.searchText = "klee"
+	assert(guild:PassesFilter(member), "Visible nickname must match")
+	visible = false
+	assert(not guild:PassesFilter(member), "Disabled nicknames stay out of search")
+	guild.searchText = "ada"
+	assert(guild:PassesFilter(member), "Character names still match")
+	guild.settingsSampleDB, guild.searchText = nil, ""
+end
 -- Execute the real legacy UI wiring, capturing native-independent callbacks.
 local settingsFile = assert(io.open(root .. "/BetterFriendlist_Settings/Modules/SettingsTabs.lua", "rb"))
 local settingsSource = settingsFile:read("*a"):gsub("\r\n", "\n"); settingsFile:close()

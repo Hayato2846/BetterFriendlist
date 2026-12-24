@@ -38,6 +38,14 @@ class BenchmarkTests(unittest.TestCase):
             raise AssertionError(result.stdout + result.stderr)
         return result.stderr if fail else result.stdout
 
+    def test_stress_boundary(self):
+        for size in (600, 601):
+            out = self.root / str(size)
+            self.invoke("run", "--output", out, "--blocks", "1", "--contacts", str(size), "--scans", "1")
+            data = perf.read_run(out)
+            self.assertEqual(data["config"]["contacts"], size)
+        self.invoke("run", "--output", self.root / "large", "--contacts", "602", fail=True)
+
     def test_real_modules_and_order(self):
         self.assertEqual(self.data["sources"]["A"]["files"], self.data["sources"]["B"]["files"])
         self.assertEqual([s["label"] for s in self.data["samples"]], list(perf.ABBA) * 2)

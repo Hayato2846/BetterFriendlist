@@ -37,6 +37,21 @@ function V:Assert(value, message)
 	assertions = assertions + 1
 	assert(value, message)
 end
+do
+	local owner = {
+		RegisterEvent = function() return false end,
+		IsEventRegistered = function(_, event) return event == "PLAYER_REGEN_ENABLED" or event == "ADDON_LOADED" end,
+	}
+	V:Assert(BFL.Compat.RegisterEvent(owner, "PLAYER_REGEN_ENABLED"), "combat unlock already bound on core")
+	V:Assert(BFL.Compat.RegisterEvent(owner, "ADDON_LOADED"), "late addon notifications already bound")
+	V:Assert(not BFL.Compat.RegisterEvent(owner, "GROUP_ROSTER_UPDATE"), "unbound event remains unavailable")
+	owner.IsEventRegistered = function() error("restricted") end
+	V:Assert(not BFL.Compat.RegisterEvent(owner, "ADDON_LOADED"), "restricted ownership fails closed")
+	owner.IsEventRegistered = nil
+	V:Assert(not BFL.Compat.RegisterEvent(owner, "ADDON_LOADED"), "cannot infer ownership on older clients")
+	owner.RegisterEvent = function() end
+	V:Assert(BFL.Compat.RegisterEvent(owner, "ADDON_LOADED"), "older void return remains supported")
+end
 function V:AssertEqual(actual, expected, message)
 	self:Assert(actual == expected, message .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end

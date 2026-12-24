@@ -392,6 +392,11 @@ function Install-BFLCleanCopy {
 $clients = Resolve-BFLClients $Client
 $rootPath = Resolve-BFLRoot $Root
 $sourceRoot = [System.IO.Path]::GetFullPath($Source)
+if ($Mode -in 'CleanCopy', 'Link') {
+    # Run once before touching the first client. This exercises the WoW Lua
+    # compiler and the actual load-on-demand path with brokers disabled.
+    & "$PSScriptRoot/BFL-UISimCapture.ps1" -AddonSource $sourceRoot -WowRoot $WowRoot -CheckRuntime -Profile friend_requests -Variant normal
+}
 foreach ($clientName in $clients) {
     $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot -IncludeRetiredCompanions
 

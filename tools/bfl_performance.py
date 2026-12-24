@@ -103,8 +103,8 @@ def snapshot(root, destination, inputs, ref=None):
 
 def run(args):
     check(not args.output.exists(), f"Output already exists: {args.output}")
-    check(1 <= args.contacts <= 500 and 1 <= args.scans <= 1000 and 1 <= args.blocks <= 100,
-          "Expected 1..500 contacts, 1..1000 scans and 1..100 blocks")
+    check(1 <= args.contacts <= 601 and 1 <= args.scans <= 1000 and 1 <= args.blocks <= 100,
+          "Expected 1..601 contacts, 1..1000 scans and 1..100 blocks")
     check(1 <= args.timeout <= 600, "Expected timeout in 1..600 seconds")
     version = command([args.lua, "-v"])
     lua_version = (version.stdout + version.stderr).decode().strip()
@@ -148,7 +148,7 @@ def read_run(folder):
     config = run["config"]
     check(config["scenarios"] in (["retail"], ["forever"], list(SCENARIOS)), "Invalid scenarios")
     check(1 <= run["blocks"] <= 100 and set(run["sources"]) in ({"B"}, {"A", "B"}), "Invalid series")
-    check(1 <= config["contacts"] <= 500 and 1 <= config["scans"] <= 1000, "Invalid workload")
+    check(1 <= config["contacts"] <= 601 and 1 <= config["scans"] <= 1000, "Invalid workload")
     check(set(config["harness"]) == set(HARNESS) and config["platform"] and config["lua"], "Missing context")
     for source in run["sources"].values():
         check("Modules/FriendsList.lua" in source["files"] and source["source"] in ("commit", "files"),
