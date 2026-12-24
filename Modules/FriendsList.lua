@@ -458,8 +458,14 @@ end
 -- Bound method for UpdateFriendsList throttle timer
 local function Timer_UpdateFriendsList()
 	if BFL.FriendsList then
-		BFL.FriendsList.updateTimer = nil
-		BFL.FriendsList:UpdateFriendsList()
+		local list = BFL.FriendsList
+		local noteIndex = list.pendingNoteIndex
+		list.updateTimer, list.pendingNoteIndex = nil, nil
+		if noteIndex then
+			if list:TryRefreshFriendNote(noteIndex) then return end
+			list:InvalidateReopenRoster()
+		end
+		list:UpdateFriendsList()
 	end
 end
 
@@ -485,6 +491,7 @@ local function Timer_ScheduledFriendsListRefresh()
 	local ignoreVisibility = self.scheduledRefreshIgnoreVisibility == true
 	local renderOnly = self.scheduledRefreshRenderOnly == true
 	self.scheduledRefreshTimer = nil
+	self.scheduledIncompleteOnly = nil
 	self.scheduledRefreshIgnoreVisibility = nil
 	self.scheduledRefreshRenderOnly = nil
 	self.scheduledRefreshNextFrame = nil
@@ -3779,7 +3786,10 @@ function FriendsList:HasBNetFriendInfoChanged(friendIndex)
 	if not ok then return true end
 	local changed, tagsChanged, indexChanged = self:CompareBNetFriendSnapshot(friendIndex, friend, accountInfo)
 	self.lastBNetFriendInfoEventTagsChanged = tagsChanged
-	return changed, indexChanged
+	local noteChanged = changed and tagsChanged == false and friend.bflFriendAction and friend.bflFriendAction.tag
+		and BFL.FriendNotes.IsReadableString(accountInfo.note) and not BFL:IsSecret(friend.rawNote)
+		and friend.rawNote ~= accountInfo.note
+	return changed, indexChanged, noteChanged
 end
 
 function FriendsList:CompareBNetFriendSnapshot(friendIndex, friend, accountInfo, favoriteCount)
@@ -3887,8 +3897,45 @@ function FriendsList:GetLastBNetFriendInfoEventTagsChanged(friendIndex)
 	return self.lastBNetFriendInfoEventTagsChanged, friend, self.bnetFriendTagSnapshotComplete == true
 end
 
+-- Only a single event on a fresh, visible roster can use a local note update.
+-- Keep the original snapshot age. Index, ID, tag and all other fields must
+-- still match after the event burst, including the order of game accounts.
+function FriendsList:TryRefreshFriendNote(index)
+	local privacy = BFL.StreamerMode
+	if (privacy and (privacy.maskBattleTag or privacy.maskRealID)) or not BetterFriendsFrame
+		or not BetterFriendsFrame:IsShown() or self:DeferRosterRefreshForOtherView()
+		or self.chunkedTableSnapshot or self.bnetSnapshotTimer or self.scheduledRefreshTimer
+		or self:IsStreamerModeActive() or not self:IsRosterCurrentForReuse() then return false end
+	local friend = self.bnetFriendsByIndex[index]
+	local identity = friend and friend.bflFriendAction
+	if not identity or not identity.tag or friend.index ~= index or friend.uid ~= "bnet_" .. identity.tag then return false end
+	local ok, account = pcall(BFL.GetBNetFriendInfo, index)
+	if not ok or not self:IsReadableInviteRecord(account) or not BFL.IsTitleFriend or BFL.IsTitleFriend(account)
+		or not AreSafeValuesEqual(identity.id, account.bnetAccountID)
+		or not AreSafeValuesEqual(identity.tag, account.battleTag)
+		or not BFL.FriendNotes.IsReadableString(account.note) then return false end
+
+	local candidate = setmetatable({ rawNote = account.note }, { __index = friend })
+	if self:CompareBNetFriendSnapshot(index, candidate, account, self.reopenRoster.bnetFavorites)
+		or not self:IsRosterCurrentForReuse() then return false end
+
+	friend.rawNote, friend.note = account.note, BFL.FriendNotes.GetBNetDisplayNote(account)
+	if self.formattedButtonText then self.formattedButtonText[friend] = nil end
+	local chips = self.tagChips or BFL:GetModule("TagChips")
+	if chips and chips.transientRowDataByFriend then chips.transientRowDataByFriend[friend] = nil end
+	friend.displayName = self:GetDisplayName(friend, false) or "Unknown"
+	friend._sort_displayName = GetLocaleSortKey(friend.displayName)
+	BFL.FriendsListVersion = BFL.FriendsListVersion + 1
+	self.reopenRoster.rosterVersion = BFL.FriendsListVersion
+	self:ApplySort()
+	self:RenderDisplay()
+	self:UpdateSendMessageButton()
+	return true
+end
+
 function FriendsList:OnBNetFriendInfoChanged(friendIndex)
 	friendIndex = BNetFriendEventIndex(friendIndex)
+	if self.pendingNoteIndex then self:InvalidateReopenRoster() end
 	-- FriendTags consumes this result after FriendsList. Unknown events keep
 	-- its conservative fallback, while a closed list can use a valid index.
 	self.lastBNetFriendInfoEventIndex = friendIndex
@@ -3903,8 +3950,14 @@ function FriendsList:OnBNetFriendInfoChanged(friendIndex)
 	if self.bnetSnapshotTimer then return end
 
 	if friendIndex then
-		local changed, indexChanged = self:HasBNetFriendInfoChanged(friendIndex)
+		local changed, indexChanged, noteChanged = self:HasBNetFriendInfoChanged(friendIndex)
 		if not changed then return end
+		if noteChanged and not self.updateTimer and not self.rosterChanged and not self.backgroundRoster
+			and BetterFriendsFrame and BetterFriendsFrame:IsShown() and not self:DeferRosterRefreshForOtherView() then
+			self.pendingNoteIndex = friendIndex
+			self.updateTimer = C_Timer.NewTimer(0.1, Timer_UpdateFriendsList)
+			return
+		end
 		if not indexChanged then
 			self:OnFriendListUpdate()
 			return
@@ -3988,6 +4041,7 @@ function FriendsList:HasWoWFriendListGrown()
 end
 
 function FriendsList:CancelStatusUpdate()
+	if self.pendingNoteIndex then self:InvalidateReopenRoster() end
 	if self.updateTimer then
 		self.updateTimer:Cancel()
 		self.updateTimer = nil
@@ -4037,6 +4091,7 @@ function FriendsList:CancelScheduledRefresh()
 		self.scheduledRefreshTimer:Cancel()
 	end
 	self.scheduledRefreshTimer = nil
+	self.scheduledIncompleteOnly = nil
 	self.scheduledRefreshIgnoreVisibility = nil
 	self.scheduledRefreshRenderOnly = nil
 	self.scheduledRefreshNextFrame = nil
@@ -4058,6 +4113,8 @@ function FriendsList:ScheduleRefresh(reason, delay, ignoreVisibility)
 	end
 	self.scheduledRefreshIgnoreVisibility = self.scheduledRefreshIgnoreVisibility or ignoreVisibility == true
 	if self.scheduledRefreshTimer then
+		-- A shared timer also owns the other request, even a render-only one.
+		if reason ~= "bnet-data-incomplete" then self.scheduledIncompleteOnly = nil end
 		self.scheduledRefreshRenderOnly = self.scheduledRefreshRenderOnly and renderOnly
 		if not nextFrame or self.scheduledRefreshNextFrame then
 			return
@@ -4065,6 +4122,7 @@ function FriendsList:ScheduleRefresh(reason, delay, ignoreVisibility)
 		self.scheduledRefreshTimer:Cancel()
 	else
 		self.scheduledRefreshRenderOnly = renderOnly
+		self.scheduledIncompleteOnly = reason == "bnet-data-incomplete"
 	end
 	self.scheduledRefreshNextFrame = nextFrame
 	delay = delay or 0.05
@@ -4391,6 +4449,7 @@ local sortNumericKey = {
 
 -- Update the friends list from WoW API
 function FriendsList:InvalidateReopenRoster()
+	self.pendingNoteIndex = nil
 	self.rosterChanged = true
 	self:CancelBNetSnapshotCheck()
 end
@@ -4790,6 +4849,13 @@ function FriendsList:FinishRosterRefresh(ignoreVisibility)
 	if snapshot and snapshot.readable and not self.rosterChanged and not hasPendingUpdate then
 		snapshot.rosterVersion = BFL.FriendsListVersion
 		snapshot.completedAt = GetTime()
+		-- Only a fully published, readable scan supersedes a pending data retry.
+		if self.scheduledIncompleteOnly and not self.bnetRosterIncomplete and not self.updateTimer
+			and self.bnetIncompleteRetryAttempts == 0 and self.bnetFriendTagSnapshotComplete ~= false
+			and snapshot.settingsVersion == BFL.SettingsVersion and snapshot.registryVersion == BFL.FilterSortRegistryVersion
+			and snapshot.locale == BFL.ConfiguredLocale then
+			self:CancelScheduledRefresh()
+		end
 	end
 
 	-- A request received after collection starts can include data already read.
@@ -5846,14 +5912,15 @@ local function SearchCacheContains(normalizedText, searchNormalized)
 	end
 	local compat = BFL.IntlCompat
 	if compat and compat.Contains then
-		return normalizedText ~= nil and compat.Contains(normalizedText, searchNormalized)
+		return normalizedText ~= nil and compat.Contains(normalizedText, searchNormalized, true)
 	end
 	return normalizedText and normalizedText:find(searchNormalized, 1, true) ~= nil
 end
 
 local function GetNormalizedSearchText(self)
 	local searchText = self.searchText or ""
-	if self._normalizedSearchTextRaw ~= searchText then
+	if self._normalizedSearchTextRaw ~= searchText or self._normalizedSearchLocale ~= BFL.ConfiguredLocale then
+		self._normalizedSearchLocale = BFL.ConfiguredLocale
 		self._normalizedSearchTextRaw = searchText
 		local compat = BFL.IntlCompat
 		self._normalizedSearchText = compat and compat.NormalizeForSearch and compat.NormalizeForSearch(searchText)
@@ -6721,26 +6788,14 @@ function FriendsList:ToggleGroup(groupId)
 	end
 
 	-- Toggle the target group, suppress native update
-	if Groups:Toggle(groupId, true) then
-		if needsFullRefresh then
-			BFL:ForceRefreshFriendsList()
-			return
-		end
-
-		-- Try optimized update first
-		local group = Groups:Get(groupId)
-		local expanding = not group.collapsed
-
-		if self:OptimizedGroupToggle(groupId, expanding) then
-			-- Optimization successful!
-			return
-		end
-
-		-- Fallback to full refresh
-		BFL:ForceRefreshFriendsList()
-	elseif needsFullRefresh then
-		-- Target group didn't change but others did (Accordion)
-		BFL:ForceRefreshFriendsList()
+	local toggled = Groups:Toggle(groupId, true)
+	if toggled and not needsFullRefresh and self:OptimizedGroupToggle(groupId, not Groups:Get(groupId).collapsed) then
+		return
+	end
+	if toggled or needsFullRefresh then
+		-- Collapse state affects rows only. Core verifies freshness before reuse.
+		self.lastBuildSignature = nil
+		BFL:ForceRefreshFriendsList(true)
 	end
 end
 

@@ -2221,7 +2221,11 @@ function Registry:CreateSortPlan(primaryId, secondaryId, includeHidden, tertiary
 			tertiary = nil
 		end
 	end
+	local chain = primary and primary.chain
+	local step = chain and chain[1]
 	return {
+		simpleNickname = step and not chain[2] and step.field == "nickname"
+			and step.direction == "asc" and step.empty == "last",
 		primary = primary,
 		secondary = secondary,
 		tertiary = tertiary,
@@ -2235,7 +2239,20 @@ function Registry:CompareFriendsWithSortPlan(a, b, plan)
 	local primary = plan.primary
 	local secondary = plan.secondary
 	local tertiary = plan.tertiary
-	local result = primary and CompareChain(primary.chain, a, b, plan)
+	local result
+	if plan.simpleNickname then
+		-- String keys are prepared once per sort. Ties use the same remaining
+		-- chain as every other sorter, including the tertiary favorite rule.
+		local left = GetLocationOrNicknameSortKey(a, "nickname", plan)
+		local right = GetLocationOrNicknameSortKey(b, "nickname", plan)
+		if left ~= right then
+			if left == "" then return false end
+			if right == "" then return true end
+			result = CompareRawValues(left, right, SORT_FIELD_MAP.nickname)
+		end
+	elseif primary then
+		result = CompareChain(primary.chain, a, b, plan)
+	end
 	if result ~= nil then
 		return result
 	end

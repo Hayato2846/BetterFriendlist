@@ -80,7 +80,7 @@ function IntlCompat.NormalizeForSearch(value)
 	return GetFallbackSearchText(text)
 end
 
-function IntlCompat.Contains(textValue, queryValue)
+function IntlCompat.Contains(textValue, queryValue, alreadyNormalized)
 	local text = GetSafeText(textValue, "")
 	local query = GetSafeText(queryValue, "")
 	if not text or not query then
@@ -96,6 +96,10 @@ function IntlCompat.Contains(textValue, queryValue)
 		if ok and not IsSecretValue(matches) and type(matches) == "table" then
 			return next(matches) ~= nil
 		end
+	elseif alreadyNormalized then
+		-- The roster cache already folded both operands with this fallback.
+		-- A failed native search above still needs accent folding.
+		return text:find(query, 1, true) ~= nil
 	end
 
 	local normalizedText = GetFallbackSearchText(text)
