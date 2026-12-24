@@ -339,6 +339,7 @@ end
 function AutoRaidAssist:OnPrivacyChanged()
 	self:InvalidateCandidateCache()
 	if not editor then return end
+	editor.selectedIndex, editor.selectedKey = nil, nil
 	if editor.parent:IsVisible() then
 		editor:RefreshSuggestions()
 		editor:RefreshTargets()
@@ -467,6 +468,13 @@ function AutoRaidAssist:BuildCandidateCache()
 	return self.candidateCache
 end
 
+local function IsExactName(candidate, query)
+	if query == "" then return false end
+	local name = candidate.sortKey or ""
+	return name == query or (candidate.kind == "player" and (name:match("^[^-]+") == query
+		or (candidate.value or ""):lower() == query))
+end
+
 function AutoRaidAssist:BuildCandidateList(query, limit)
 	local ContactIdentity = GetContactIdentity()
 	if not ContactIdentity then
@@ -483,15 +491,21 @@ function AutoRaidAssist:BuildCandidateList(query, limit)
 		return cache.results[resultKey]
 	end
 
-	local results = {}
+	-- Stable priority within each bucket. Exact characters can be beyond the
+	-- first five account matches, so apply the display cap after ranking.
+	local results, partial = {}, {}
 	for _, candidate in ipairs(cache.candidates or {}) do
 		if query == "" or (candidate.haystack and candidate.haystack:find(query, 1, true)) then
-			results[#results + 1] = candidate
-			if #results >= limit then
-				break
+			if IsExactName(candidate, query) then
+				results[#results + 1] = candidate
+				if #results >= limit then break end
+			elseif #partial < limit then
+				partial[#partial + 1] = candidate
+				if query == "" and #partial >= limit then break end
 			end
 		end
 	end
+	for i = 1, math.min(#partial, limit - #results) do results[#results + 1] = partial[i] end
 	if cache.results then
 		cache.results[resultKey] = results
 	end
@@ -649,6 +663,7 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 		L("AUTO_RAID_ASSIST_SEARCH_LABEL", "Find Friend") .. " / " .. NameLocale("AUTO_RAID_ASSIST_MANUAL_LABEL", "Character-Realm", "First name-Last name"),
 		"BetterFriendlistFontNormal"
 	)
+	local searchLabel = searchTitle:GetText()
 	Add(searchTitle, 18)
 
 	local searchRow = CreateFrame("Frame", nil, parent)
@@ -661,6 +676,7 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 	searchBox:SetFontObject("BetterFriendlistFontHighlightSmall")
 
 	local addButton = CreateSmallButton(searchRow, L("AUTO_RAID_ASSIST_ADD", "Add"), 76, buttonOptions)
+	handle.searchBox, handle.addButton = searchBox, addButton
 	addButton:SetPoint("RIGHT", searchRow, "RIGHT", 0, 0)
 	local actions = buttonOptions.variant == "legacy" and { addButton }
 	if handle.guideRows then
@@ -715,7 +731,7 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 					searchBox:ClearFocus()
 					handle:HideSuggestions()
 				end
-				handle:RefreshTargets()
+				handle:RefreshTargets(ok)
 				handle:RefreshSuggestions()
 			end
 		end)
@@ -733,10 +749,26 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 
 	local targetsTitle = CreateLabel(parent, L("AUTO_RAID_ASSIST_TARGETS", "Targets"), "BetterFriendlistFontNormal")
 	Add(targetsTitle, 18)
+	local nextPage = CreateSmallButton(parent, ">", 30, buttonOptions)
+	local previousPage = CreateSmallButton(parent, "<", 30, buttonOptions)
+	nextPage:SetPoint("RIGHT", targetsTitle, "RIGHT", 0, 0)
+	previousPage:SetPoint("RIGHT", nextPage, "LEFT", -4, 0)
+	if actions then
+		actions[#actions + 1] = previousPage
+		actions[#actions + 1] = nextPage
+	end
 
 	local targetsFrame = CreateFrame("Frame", nil, parent)
 	targetsFrame:SetHeight(math.max(24, math.min(math.max(self:GetTargetCount(), 1), MAX_TARGET_ROWS) * TARGET_ROW_HEIGHT))
 	handle.targetsFrame = Add(targetsFrame, targetsFrame:GetHeight())
+
+	function handle:ScrollTargets(delta)
+		self.offset = (self.offset or 0) + delta
+		self:RefreshTargets()
+	end
+	previousPage:SetScript("OnClick", function() handle:ScrollTargets(-MAX_TARGET_ROWS) end)
+	nextPage:SetScript("OnClick", function() handle:ScrollTargets(MAX_TARGET_ROWS) end)
+	targetsFrame:SetScript("OnMouseWheel", function(_, delta) handle:ScrollTargets(-delta) end)
 
 	for index = 1, MAX_TARGET_ROWS do
 		local row = CreateFrame("Frame", nil, targetsFrame, "BackdropTemplate")
@@ -792,15 +824,21 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 		end
 
 		local candidates = AutoRaidAssist:BuildCandidateList(query, MAX_SUGGESTIONS)
-		if candidates[1] then
-			local ok, reason = AutoRaidAssist:AddTargetFromCandidate(candidates[1])
+		local selected = candidates[handle.selectedIndex or 1]
+		if (handle.selectedKey or candidates[2]) and (not selected or handle.selectedKey ~= selected.key) then
+			searchBox:SetFocus()
+			handle:RefreshSuggestions()
+			return
+		end
+		if selected then
+			local ok, reason = AutoRaidAssist:AddTargetFromCandidate(selected)
 			handle:SetStatus(ok and "" or reason)
 			if ok then
 				searchBox:SetText("")
 				searchBox:ClearFocus()
 				handle:HideSuggestions()
 			end
-			handle:RefreshTargets()
+			handle:RefreshTargets(ok)
 			handle:RefreshSuggestions()
 			return
 		end
@@ -812,12 +850,14 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 			searchBox:ClearFocus()
 			handle:HideSuggestions()
 		end
-		handle:RefreshTargets()
+		handle:RefreshTargets(ok)
 		handle:RefreshSuggestions()
 	end
 
 	addButton:SetScript("OnClick", AddSearchInput)
 	searchBox:SetScript("OnTextChanged", function(editBox)
+		handle.selectedIndex, handle.selectedKey = nil, nil
+		handle:SetStatus("")
 		handle.searchText = editBox:GetText() or ""
 		handle:RefreshSuggestions()
 	end)
@@ -837,10 +877,16 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 			handle:HideSuggestions()
 		end
 	end)
-	searchBox:SetScript("OnEnterPressed", function(editBox)
-		AddSearchInput()
-		editBox:ClearFocus()
+	searchBox:SetScript("OnArrowPressed", function(_, key)
+		if (key ~= "DOWN" and key ~= "UP") or handle.searchText == "" then return end
+		local candidates = AutoRaidAssist:BuildCandidateList(handle.searchText, MAX_SUGGESTIONS)
+		if #candidates == 0 then return end
+		local step = key == "DOWN" and 1 or -1
+		local index = ((handle.selectedIndex or (step == 1 and 0 or 1)) + step - 1) % #candidates + 1
+		handle.selectedIndex, handle.selectedKey = index, candidates[index].key
+		handle:RefreshSuggestions()
 	end)
+	searchBox:SetScript("OnEnterPressed", AddSearchInput)
 	searchBox:SetScript("OnEscapePressed", function(editBox)
 		editBox:ClearFocus()
 		handle:HideSuggestions()
@@ -861,7 +907,19 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 		end
 	end
 
+	local function ShowTargetList(visible)
+		targetsFrame:SetShown(visible)
+		targetsTitle:SetShown(visible)
+		status:SetShown(visible)
+		local showArrows = visible and AutoRaidAssist:GetTargetCount() > MAX_TARGET_ROWS
+		previousPage:SetShown(showArrows)
+		nextPage:SetShown(showArrows)
+	end
+
 	function handle:HideSuggestions()
+		ShowTargetList(true)
+		self.selectedIndex, self.selectedKey = nil, nil
+		searchTitle:SetText(searchLabel)
 		if self.suggestionsFrame then
 			self.suggestionsFrame:Hide()
 		end
@@ -878,18 +936,24 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 		end
 
 		local candidates = AutoRaidAssist:BuildCandidateList(query, MAX_SUGGESTIONS)
+		local selected = candidates[self.selectedIndex]
+		if not selected or selected.key ~= self.selectedKey then self.selectedIndex, self.selectedKey = nil, nil end
+		searchTitle:SetText(candidates[2] and L("AUTO_RAID_ASSIST_CHOOSE", "Choose a target with the mouse or arrow keys") or searchLabel)
 		for index, row in ipairs(self.suggestionRows) do
 			local candidate = candidates[index]
 			row.candidate = candidate
 			if candidate then
-				row.primary:SetText(candidate.displayName or "")
+				row.primary:SetText((self.selectedIndex == index and "> " or "") .. (candidate.displayName or ""))
 				local classColor = candidate.classColor
 				if classColor then
 					row.primary:SetTextColor(classColor.r, classColor.g, classColor.b)
 				else
 					row.primary:SetTextColor(1, 1, 1)
 				end
-				row.secondary:SetText(candidate.subtitle or "")
+				local scope = candidate.kind == "bnet" and L("AUTO_RAID_ASSIST_ACCOUNT", "Battle.net account")
+					or L("AUTO_RAID_ASSIST_CHARACTER", "Character only")
+				row.secondary:SetText(scope .. " · " .. (candidate.subtitle or ""))
+				row.secondary:SetTextColor(0.85, 0.85, 0.85)
 				row:Show()
 			else
 				row:Hide()
@@ -902,14 +966,23 @@ function AutoRaidAssist:RenderSettingsPage(parent, options)
 			self.noSuggestions:Hide()
 			self.suggestionsFrame:SetHeight((math.min(#candidates, MAX_SUGGESTIONS) * SUGGESTION_ROW_HEIGHT) + 8)
 		end
+		ShowTargetList(false)
 		self.suggestionsFrame:Show()
 	end
 
-	function handle:RefreshTargets()
+	function handle:RefreshTargets(revealLast)
 		local targets = AutoRaidAssist:GetTargets()
 		local visibleTargets = math.min(#targets, MAX_TARGET_ROWS)
+		local last = #targets - visibleTargets
+		self.offset = revealLast and last or math.min(last, math.max(0, self.offset or 0))
+		targetsFrame:EnableMouseWheel(last > 0)
+		ShowTargetList(not self.searchFocused or (self.searchText or "") == "")
+		previousPage:SetEnabled(self.offset > 0)
+		nextPage:SetEnabled(self.offset < last)
+		local range = last > 0 and string.format("%d–%d / ", self.offset + 1, self.offset + visibleTargets) or ""
+		targetsTitle:SetText(L("AUTO_RAID_ASSIST_TARGETS", "Targets") .. " · " .. range .. #targets)
 		for index, row in ipairs(self.targetRows) do
-			local target = targets[index]
+			local target = targets[self.offset + index]
 			row.target = target
 			if target then
 				local primary, secondary, nameColor = AutoRaidAssist:GetTargetDisplay(target)

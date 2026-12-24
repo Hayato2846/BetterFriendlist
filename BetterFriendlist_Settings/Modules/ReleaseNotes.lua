@@ -14,17 +14,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [DRAFT]
 
-BetterFriendlist uses less memory at login. You can also give each group its own header color and look up a friend's local time by city. If you run into a problem or have a suggestion, please let me know.
+Build a QuickFilter, preview who matches and turn it into a Smart Group. BetterFriendlist also uses less memory at login and explains when a filter hides friends. Please let me know what works for you and where you run into trouble.
 
 ### All WoW Versions
 
 #### Added
 
+- **QuickFilters** - With Beta Features on, open Filters & sorting to start from a template or build your own filter. Check which sample friends match, see why others are excluded and apply or discard your changes.
+- **Smart Groups** - Select "Also show as Smart Group" in the QuickFilter editor to group matching friends automatically. You can hide the filter from the menu, reorder the group or right-click its header to edit the rules. Your manual group assignments stay unchanged.
 - **Show Your Character** - Turn this on in Friends List display options to see your own character in a regular row above your groups. Your row shows details like your level, zone and WoW Forever ruleset while keeping the friend count the same.
-- **Groups** - In Group Order, click the last color swatch on a group's row to set its header background in List and Table. Right-click it to restore the theme or tag color.
+- **Groups** - In Order & colors, click the last color swatch on a group's row to set its header background in List and Table. Right-click it to restore the theme or tag color.
 
 #### Improved
 
+- **Friends** - See how many filters and tags are active and clear them together. If a visibility setting hides matching friends, you can show them once. Broker tooltips distinguish filter matches from friends online.
+- **Selection** - When you select several friends, you can see the count, available actions and how many can be invited. You can open pending requests even if you normally hide that tab.
+- **Settings** - Help takes you to the controls for missing friends, sorting and Streamer Mode. Mark new items on the current page as read without changing their values. Long labels and raid shortcuts adapt to the space available.
+- **Tags** - Compare your tag on light and dark rows, choose a contrasting text color and see why a tag is hidden in tooltips or the broker.
+- **Notes and backups** - Check how many notes a cleanup will change and what a profile import will replace or keep. You can cancel a private note edit or undo a pending deletion before saving.
+- **Privacy** - Hiding the Streamer Mode button keeps your protection setting. Turning off Global Sync stops pending changes. You can review whether removing a saved friend will also remove them from your friends list.
+- **Ignore list** - Confirm who to unblock. If you use both Global Ignore List and EnhanceQoL, the globe opens a menu with both choices.
+- **Who and Guild** - See how many searches will be deleted before clearing history. You can find guild members by their displayed nicknames.
+- **Raid** - Choose between similar names in Auto Raid Assist and browse all saved targets. Raid Tools waits for rank changes before reporting promotions and keeps your damage balancing preference when no meter is available.
 - **Performance** - BetterFriendlist loads windows, tools and skins when needed, so you'll see more BetterFriendlist entries in the AddOns list. It also skips unnecessary friends list updates, reuses menu and Settings controls, and frees up memory when you close a window or leave a tab.
 - **AddOns** - If WoW can't load part of BetterFriendlist when you open it, you'll see the reason in chat when available.
 - **Friend Local Time** - With Show Friend Local Time enabled, right-click a friend and choose Set Local Time. Search for a city to follow daylight saving time automatically, set a fixed UTC offset or share a time by copying and pasting it.
@@ -47,6 +58,8 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 
 #### Improved
 
+- **Table** - The header menu separates actions for one column from actions for the entire table. Resetting all widths and automatic sizing asks for confirmation.
+- **Recent Allies and Recruit A Friend** - Clear a search that found no matches directly from the empty list. Quick Join tells you when combat blocks a request.
 - **Ruleset** - When WoW provides a ruleset name for a Battle.net friend, you'll see it separately from their zone in the friends list, Table, tooltips and broker. Ruleset groups, search and filters now recognize WoW Forever Hardcore.
 
 #### Compatibility
@@ -64,7 +77,7 @@ BetterFriendlist uses less memory at login. You can also give each group its own
 
 #### Added
 
-- **Similar names** - In WoW 12.2, if your friends list search finds nothing, it suggests names with similar spelling. You can turn this off in the filter menu.
+- **Similar names** - In WoW 12.2, if your friends list search finds nothing, it labels similar names as suggestions. You can turn this off in the filter menu.
 - **Recent Allies** - In WoW 12.2, right-click an eligible online ally to request a BattleTag friendship. WoW asks you to confirm before sending the request.
 
 #### Improved

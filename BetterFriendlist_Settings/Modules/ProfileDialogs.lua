@@ -119,51 +119,67 @@ function Frames.CreateImportFrame(self)
 		frame:Hide()
 	end)
 	frame.pasteBuffer = BFL.BufferedEditBox.Attach(editBox)
-	frame:SetScript("OnHide", function(owner)
-		owner.pasteBuffer:SetText("")
-	end)
 	scrollFrame:SetScrollChild(editBox)
 	scrollFrame.editBox = editBox
 
-	-- Import button
+	local exportButton = Components:CreateButton(frame, L.BUTTON_EXPORT, function()
+		Settings:ShowExportDialog()
+		if Settings.exportFrame then Settings.exportFrame:Raise() end
+	end, L.SETTINGS_EXPORT_TOOLTIP)
+	exportButton:SetPoint("BOTTOM", -153, 15)
+	exportButton:SetSize(144, 25)
+
+	local preview, reviewedText
 	local importButton = CreateFrame("Button", nil, frame, Components:GetActionButtonTemplate("GameMenuButtonTemplate"))
-	importButton:SetPoint("BOTTOM", -65, 15)
-	importButton:SetSize(120, 25)
-	importButton:SetText(L.SETTINGS_IMPORT_BTN)
+	frame.importButton = importButton
+	importButton:SetPoint("BOTTOM", 0, 15)
+	importButton:SetSize(144, 25)
 	importButton:SetNormalFontObject("BetterFriendlistFontNormal")
 	importButton:SetHighlightFontObject("BetterFriendlistFontHighlight")
+	frame.info:SetWordWrap(true)
+	frame.info:SetSpacing(4)
+	function frame:ResetPreview()
+		preview, reviewedText = nil, nil
+		self.info:SetText(L.SETTINGS_IMPORT_INFO)
+		scrollFrame:Show()
+		importButton:SetText(L.FILTER_BUILDER_PREVIEW_APPLY)
+	end
+	frame:SetScript("OnHide", function(owner)
+		owner.pasteBuffer:SetText("")
+		owner:ResetPreview()
+	end)
+	local function Review(impact, text)
+		preview, reviewedText = impact, text
+		editBox:ClearFocus()
+		scrollFrame:Hide()
+		frame.info:SetText(impact.text)
+		importButton:SetText(L.SETTINGS_IMPORT_BTN)
+	end
 	importButton:SetScript("OnClick", function()
-		local importString = frame.pasteBuffer:GetText()
-		local success, err = Settings:ImportSettings(importString)
-
-		if success then
-			BFL:DebugPrint(L.SETTINGS_IMPORT_SUCCESS)
-			frame:Hide()
+		local text = frame.pasteBuffer:GetText()
+		local result, err, changed
+		if preview and text == reviewedText then
+			result, err, changed = Settings.ProfileTransfer.ImportSettings(Settings, text, preview)
+			if changed then Review(changed, text); return end
+			if result then
+				DEFAULT_CHAT_FRAME:AddMessage(L.SETTINGS_IMPORT_SUCCESS .. "\n" .. preview.summary)
+				frame:Hide()
+				return
+			end
 		else
-			BFL:DebugPrint(L.SETTINGS_IMPORT_FAILED .. (err or "Unknown error"))
-			-- Show error in UI
-			StaticPopupDialogs["BETTERFRIENDLIST_IMPORT_ERROR"] = {
-				text = L.SETTINGS_IMPORT_FAILED .. (err or "Unknown error"),
-				button1 = "OK",
-				timeout = 0,
-				whileDead = true,
-				hideOnEscape = true,
-				preferredIndex = 3,
-			}
-			StaticPopup_Show("BETTERFRIENDLIST_IMPORT_ERROR")
+			result, err = Settings.ProfileTransfer.PreviewImport(Settings, text)
+			if result then Review(result, text); return end
 		end
+		frame:ResetPreview()
+		StaticPopupDialogs["BETTERFRIENDLIST_IMPORT_ERROR"] = {
+			text = "%s", button1 = OK, timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+		}
+		StaticPopup_Show("BETTERFRIENDLIST_IMPORT_ERROR", L.SETTINGS_IMPORT_FAILED .. (err or L.ERROR_EXPORT_STRUCTURE))
 	end)
 
-	-- Cancel button
-	local cancelButton = CreateFrame("Button", nil, frame, Components:GetActionButtonTemplate("GameMenuButtonTemplate"))
-	cancelButton:SetPoint("BOTTOM", 65, 15)
-	cancelButton:SetSize(120, 25)
-	cancelButton:SetText(L.SETTINGS_IMPORT_CANCEL)
-	cancelButton:SetNormalFontObject("BetterFriendlistFontNormal")
-	cancelButton:SetHighlightFontObject("BetterFriendlistFontHighlight")
-	cancelButton:SetScript("OnClick", function()
-		frame:Hide()
-	end)
-
+	local cancelButton = Components:CreateButton(frame, L.SETTINGS_IMPORT_CANCEL, function() frame:Hide() end)
+	cancelButton:SetPoint("BOTTOM", 153, 15)
+	cancelButton:SetSize(144, 25)
+	frame:ResetPreview()
 	self.importFrame = frame
 end

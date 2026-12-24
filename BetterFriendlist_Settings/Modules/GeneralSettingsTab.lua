@@ -962,10 +962,81 @@ local function AppendGroupOptions(self, tab, allFrames, DB)
 		table.insert(allFrames, modeDropdown)
 	end
 
+	-- Recently Added Group checkbox
+	local recentlyAddedDisplayName =
+		BuildBuiltinDisplayName("recentlyadded", L.GROUP_RECENTLY_ADDED or "Recently Added")
+	local recentlyAddedLabel = string.format(showGroupFmt, recentlyAddedDisplayName)
+	local recentlyAddedEnabled = DB:Get("enableRecentlyAddedGroup", false)
+	local recentlyAddedCheckbox = Components:CreateCheckbox(tab, {
+		label = recentlyAddedLabel,
+		initialValue = recentlyAddedEnabled,
+		callback = function(val)
+			self:OnEnableRecentlyAddedGroupChanged(val)
+		end,
+		tooltipTitle = recentlyAddedLabel,
+		tooltipDesc = string.format(showGroupDescFmt, recentlyAddedDisplayName),
+	})
+	table.insert(recentlyAddedCheckbox.BFL_SearchLabels, L.GROUP_RECENTLY_ADDED)
+	table.insert(allFrames, recentlyAddedCheckbox)
+
+	if recentlyAddedEnabled then
+		-- Duration Unit dropdown
+		local unitOptions = {
+			labels = {
+				L.SETTINGS_DURATION_DAYS or "Days",
+				L.SETTINGS_DURATION_HOURS or "Hours",
+				L.SETTINGS_DURATION_MINUTES or "Minutes",
+			},
+			values = { "days", "hours", "minutes" },
+		}
+		local durationDropdown = Components:CreateDropdown(
+			tab,
+			L.SETTINGS_RECENTLY_ADDED_DURATION_UNIT or "   Duration Unit:",
+			unitOptions,
+			function(val)
+				return val == DB:Get("recentlyAddedDurationUnit", "days")
+			end,
+			function(val)
+				self:OnRecentlyAddedDurationUnitChanged(val)
+			end
+		)
+		durationDropdown:SetTooltip(
+			L.SETTINGS_RECENTLY_ADDED_DURATION_UNIT_TOOLTIP or "Duration Unit",
+			L.SETTINGS_RECENTLY_ADDED_DURATION_UNIT_DESC
+		)
+		table.insert(allFrames, durationDropdown)
+
+		-- Duration Value input
+		local durationInput = Components:CreateInput(
+			tab,
+			L.SETTINGS_RECENTLY_ADDED_DURATION_VALUE or "   Duration Value:",
+			tostring(DB:Get("recentlyAddedDurationValue", 7)),
+			function(val, editBox)
+				local num = tonumber(val)
+				if not num or num < 1 then
+					num = 1
+				end
+				num = math.floor(num)
+				if editBox then
+					editBox:SetText(tostring(num))
+				end
+				self:OnRecentlyAddedDurationValueChanged(num)
+			end
+		)
+		CenterNumericInput(durationInput.Input)
+		durationInput.Input:SetNumeric(true)
+		durationInput:SetTooltip(
+			L.SETTINGS_RECENTLY_ADDED_DURATION_VALUE_TOOLTIP or "Duration Value",
+			L.SETTINGS_RECENTLY_ADDED_DURATION_VALUE_DESC
+		)
+		table.insert(allFrames, durationInput)
+	end
+
 	if IsLegacyReviewActive() then
 		local FriendsList = BFL:GetModule("FriendsList")
 		local Registry = BFL:GetModule("FilterSortRegistry")
 		if FriendsList and Registry then
+			table.insert(allFrames, Components:CreateHeader(tab, L.SETTINGS_LIST_DEFAULTS))
 			local function BuildSortChoices(includeNone, primaryId, secondaryId)
 				local choices = { labels = {}, values = {} }
 				if includeNone then
@@ -1037,76 +1108,6 @@ local function AppendGroupOptions(self, tab, allFrames, DB)
 			filter:SetTooltip(L.SETTINGS_QUICK_FILTER, L.SETTINGS_QUICK_FILTER_DESC)
 			table.insert(allFrames, filter)
 		end
-	end
-
-	-- Recently Added Group checkbox
-	local recentlyAddedDisplayName =
-		BuildBuiltinDisplayName("recentlyadded", L.GROUP_RECENTLY_ADDED or "Recently Added")
-	local recentlyAddedLabel = string.format(showGroupFmt, recentlyAddedDisplayName)
-	local recentlyAddedEnabled = DB:Get("enableRecentlyAddedGroup", false)
-	local recentlyAddedCheckbox = Components:CreateCheckbox(tab, {
-		label = recentlyAddedLabel,
-		initialValue = recentlyAddedEnabled,
-		callback = function(val)
-			self:OnEnableRecentlyAddedGroupChanged(val)
-		end,
-		tooltipTitle = recentlyAddedLabel,
-		tooltipDesc = string.format(showGroupDescFmt, recentlyAddedDisplayName),
-	})
-	table.insert(recentlyAddedCheckbox.BFL_SearchLabels, L.GROUP_RECENTLY_ADDED)
-	table.insert(allFrames, recentlyAddedCheckbox)
-
-	if recentlyAddedEnabled then
-		-- Duration Unit dropdown
-		local unitOptions = {
-			labels = {
-				L.SETTINGS_DURATION_DAYS or "Days",
-				L.SETTINGS_DURATION_HOURS or "Hours",
-				L.SETTINGS_DURATION_MINUTES or "Minutes",
-			},
-			values = { "days", "hours", "minutes" },
-		}
-		local durationDropdown = Components:CreateDropdown(
-			tab,
-			L.SETTINGS_RECENTLY_ADDED_DURATION_UNIT or "   Duration Unit:",
-			unitOptions,
-			function(val)
-				return val == DB:Get("recentlyAddedDurationUnit", "days")
-			end,
-			function(val)
-				self:OnRecentlyAddedDurationUnitChanged(val)
-			end
-		)
-		durationDropdown:SetTooltip(
-			L.SETTINGS_RECENTLY_ADDED_DURATION_UNIT_TOOLTIP or "Duration Unit",
-			L.SETTINGS_RECENTLY_ADDED_DURATION_UNIT_DESC
-		)
-		table.insert(allFrames, durationDropdown)
-
-		-- Duration Value input
-		local durationInput = Components:CreateInput(
-			tab,
-			L.SETTINGS_RECENTLY_ADDED_DURATION_VALUE or "   Duration Value:",
-			tostring(DB:Get("recentlyAddedDurationValue", 7)),
-			function(val, editBox)
-				local num = tonumber(val)
-				if not num or num < 1 then
-					num = 1
-				end
-				num = math.floor(num)
-				if editBox then
-					editBox:SetText(tostring(num))
-				end
-				self:OnRecentlyAddedDurationValueChanged(num)
-			end
-		)
-		CenterNumericInput(durationInput.Input)
-		durationInput.Input:SetNumeric(true)
-		durationInput:SetTooltip(
-			L.SETTINGS_RECENTLY_ADDED_DURATION_VALUE_TOOLTIP or "Duration Value",
-			L.SETTINGS_RECENTLY_ADDED_DURATION_VALUE_DESC
-		)
-		table.insert(allFrames, durationInput)
 	end
 
 	-- Spacer before next section

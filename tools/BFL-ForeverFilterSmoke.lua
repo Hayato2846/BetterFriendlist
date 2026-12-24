@@ -175,8 +175,8 @@ V:Assert(not env.FriendsList:PassesFilters({ type = "bnet", connected = true, ga
 local tooltipFilter = execute(between(brokerSource, "local function IsForeverFilter(", "local function GetQuickFilters(")
 	.. between(tooltipSource, "local function IsWoWRosterFilter(", "local function GetFriendsList(")
 	.. "local function GetBrokerTagFilter() end\nlocal viewState = {}\n"
-	.. "return function(groupedFriends, sample)\nlocal settings = sample and sample.settings or BetterFriendlistDB\n"
-	.. between(tooltipSource, "\t\t-- Apply the roster filter and the shared tag selections.", "\t\t-- Apply current sort mode")
+	.. "return function(groupedFriends, sample)\nlocal settings = sample and sample.settings or BetterFriendlistDB\nlocal filterRegistry = GetFilterSortRegistry()\nlocal filterMode = filterRegistry:NormalizeQuickFilterId(settings.quickFilter or 'all')\n"
+	.. between(tooltipSource, "-- Apply the roster filter and the shared tag selections.", "-- Apply current sort mode")
 	.. "\nreturn groupedFriends\nend", "Broker grouped tooltip filter")
 local grouped = tooltipFilter({ nogroup = { multi, { type = "bnet", connected = true, gameAccountInfo = focused } } })
 V:AssertEqual(#grouped.nogroup, 1, "Broker tooltip rejects Retail-only and retains secondary Forever")
@@ -194,7 +194,7 @@ local bucketFriends = execute(
 		local groupedFriends = { nogroup = {} }
 		local groupCounts = { nogroup = { total = 0, online = 0 } }
 	]]
-	.. between(tooltipSource, "\t\tlocal groupIds, assignedGroups = {}, {}", "\n\t\tif sample then")
+	.. between(tooltipSource, "\tlocal groupIds, assignedGroups = {}, {}", "\n\tif sample then")
 	.. "\nfor _, friend in ipairs(friends) do ProcessFriend(friend) end\nreturn groupedFriends\nend",
 	"Broker grouped tooltip presence gate")
 local offlineCharacter = { type = "wow", connected = false }
@@ -262,7 +262,156 @@ for _, isForever in ipairs({ false, true }) do
 		V:AssertEqual(names.OfflineWoW == true, filter == "wow", "Offline characters appear only under WoW Only")
 	end
 end
-env.BNConnected, BFL.GetWoWFriendInfoByIndex = savedConnected, savedFriendInfo
+env.BNConnected = savedConnected
+do
+	local previous, savedAccount, oldTime = env.BetterFriendlistDB, BFL.GetBNetFriendInfo, env.GetServerTime
+	local savedSplit = BFL.SplitPlayerName
+	BFL.SplitPlayerName = function(name) return name end
+	local getCount, scans = env.C_BattleNet.GetFriendNumGameAccounts, 0
+	env.C_BattleNet.GetFriendNumGameAccounts = function(i) scans = scans + 1; return getCount(i) end
+	env.BetterFriendlistDB = { enableBetaFeatures = true }
+	registry:NormalizeDB()
+	env.GetServerTime = function() return 200 * 86400 end
+	local safeName = BFL.GetSafeAccountName
+	BFL.GetSafeAccountName = function(_, name) return name end
+	BFL.GetBNetFriendInfo = function(index)
+		local info = savedAccount(index)
+		info.accountName, info.battleTag = "B" .. index, "T" .. index
+		info.isFavorite, info.lastOnlineTime = index == 1, 50 * 86400
+		return info
+	end
+	local inactivity = registry:CreateCustomQuickFilter("offline")
+	local ast = registry:GetSettingsTemplateRules("filter", inactivity)
+	ast.children[2] = { type = "condition", field = "lastOnline", op = "gte", value = 90 }
+	ast.children[3] = { type = "condition", field = "favorite", op = "is", value = false }
+	registry:UpdateCustomQuickFilter(inactivity, { ast = ast })
+	env.BetterFriendlistDB.quickFilter = inactivity
+	V:AssertEqual(select(3, getCounts()), 1, "The broker counts offline non-favorites with a known last login")
+	local function FallbackName()
+		local names = {}
+		fallback({ AddLine = function() end, AddDoubleLine = function(_, left)
+			local name = left:match("^  (%w+) ")
+			if name then names[#names + 1] = name end
+		end })
+		table.sort(names)
+		return table.concat(names, ",")
+	end
+	V:AssertEqual(FallbackName(), "B2", "GameTooltip keeps the offline match")
+	local inactive = { type = "bnet", connected = false, lastOnlineTime = 50 * 86400 }
+	V:AssertEqual(#tooltipFilter(bucketFriends(inactivity, { inactive })).nogroup, 1, "Grouped tooltip keeps the offline match")
+	ast.children[1].value, ast.children[3].value = true, true
+	registry:UpdateCustomQuickFilter(inactivity, { ast = ast })
+	V:AssertEqual(select(3, getCounts()), 1, "A custom favorite rule sees the account favorite flag")
+	local db = BFL.modules.DB
+	BFL.modules.DB = { GetFriendGroups = function(_, uid)
+		return uid == "bnet_T3" and { "custom_raid" } or {}
+	end }
+	ast.children = { { type = "condition", field = "group", op = "is", value = "custom_raid" } }
+	registry:UpdateCustomQuickFilter(inactivity, { ast = ast })
+	V:AssertEqual(select(3, getCounts()), 1, "Custom groups resolve by the same BattleTag key as the friends list")
+	BFL.modules.DB = db
+	V:AssertEqual(scans, 0, "Age, favorites and groups require no game-account enumeration")
+	local copied = registry:CreateCustomQuickFilter("forever")
+	env.BetterFriendlistDB.quickFilter = copied
+	V:AssertEqual(select(3, getCounts()), 1, "A copied preset counts the secondary Forever login")
+	V:AssertEqual(FallbackName(), "B1,OnlineWoW", "The fallback checks secondary logins for a copied preset")
+	-- The detailed broker uses the display groups, independently of menu
+	-- visibility and the active label filter. Exercise both live row builders.
+	local groupedTooltip = execute(
+		between(brokerSource, "-- Modules/Broker.lua", "-- Tooltip Functions (GameTooltip fallback)")
+			.. between(tooltipSource, "local function IsWoWRosterFilter(", "local function GetRosterComparator(")
+			.. between(tooltipSource, "local function ApplyGameAccountToFriend(", "local function CreateAdvancedTooltip(")
+			.. [[return function()
+				local settings, observeInviteGroups = BetterFriendlistDB
+				local GetRealmName, UnitFactionGroup, GetGuildInfo = function() return "Home" end, function() end, function() end
+			]]
+			.. between(tooltipSource, "local Groups = not sample and GetGroups()", "-- Apply current sort mode")
+			.. "\nreturn groupedFriends\nend", "Broker smart group rows")
+	local oldTotal, oldRoster, oldGroups = env.BNGetNumFriends, BFL.modules.FriendsList, BFL.modules.Groups
+	env.BNGetNumFriends = function() return #allAccounts, 2 end
+	BFL.modules.DB = {
+		Get = function(_, _, default) return default end,
+		GetFriendGroups = function() return {} end,
+	}
+	local smart = { id = "smart:" .. copied, name = "Smart" }
+	local groupSource = read("Modules/Groups.lua")
+	BFL.modules.Groups = execute([[
+		local Groups = { GetAll = function() return { nogroup = { id = "nogroup", name = "Friends" } } end }
+		function Groups:GetRulesetGroupId() return "ruleset:PVE" end
+	]] .. between(groupSource, "function Groups:GetDisplayGroups(", "function Groups:OpenSmartGroupFilter(")
+		.. between(groupSource, "function Groups:GetDisplayOrder(", "function Groups:MoveOrderEntry(")
+		.. "\nreturn Groups", "Broker smart display groups")
+	BFL.modules.FriendsList = execute([[
+		local FriendsList = {}
+		local function GetGroups() return BFL:GetModule("Groups") end
+	]] .. between(friendsSource, "function FriendsList:CollectDisplayGroups(", "function FriendsList:GetRosterDisplayGroupContext(")
+		.. "\nreturn FriendsList", "Broker smart display context")
+	local function smartNames()
+		local names, collecting, header = {}, false, false
+		fallback({ AddLine = function(_, text)
+			collecting = text:find(smart.name, 1, true) ~= nil
+			header = header or collecting
+		end, AddDoubleLine = function(_, left)
+			if collecting then names[#names + 1] = left:match("^  (%w+) ") end
+		end })
+		table.sort(names)
+		return table.concat(names, ","), header
+	end
+	local settings = env.BetterFriendlistDB
+	settings.quickFilter, settings.quickFilterVisibility[copied] = "all", false
+	settings.customQuickFilters[copied].smartGroup, settings.customQuickFilters[copied].name = true, smart.name
+	settings.groupStates = {}
+	registry:InvalidateCaches()
+	scans = 0
+	V:AssertEqual(select(3, getCounts()), 2, "A hidden smart filter cannot change the active label count")
+	V:AssertEqual(scans, 0, "A smart group never enumerates logins while updating the label")
+	V:AssertEqual(smartNames(), "B1,OnlineWoW", "GameTooltip sees the hidden group's secondary login")
+	V:AssertEqual(scans, 2, "GameTooltip scans once per online account for a hidden presence rule")
+	local rows = groupedTooltip()[smart.id]
+	V:AssertEqual(#rows, 2, "The grouped broker includes the same hidden smart group matches")
+	V:AssertEqual(scans, 4, "The grouped tooltip reuses its login scan for smart membership")
+	settings.groupStates[smart.id] = true
+	local names, header = smartNames()
+	V:Assert(header and names == "", "A collapsed smart group keeps its header and hides its friends")
+	settings.groupStates[smart.id], settings.quickFilter, settings.hideEmptyGroups = false, "offline", true
+	settings.customQuickFilters[copied].ast = { type = "group", op = "AND", children = {
+		{ type = "condition", field = "lastOnline", op = "gte", value = 90 },
+	} }
+	registry:InvalidateCaches()
+	scans = 0
+	V:AssertEqual(smartNames(), "B2", "A standalone offline filter keeps the smart group's age match")
+	V:AssertEqual(scans, 0, "Age rules do not require new account reads")
+	local offlineRows = groupedTooltip()[smart.id]
+	V:AssertEqual(#offlineRows, 1, "The grouped tooltip supplies last login outside a custom selection")
+	V:AssertEqual(offlineRows[1].id, "bnet_T2", "Both tooltips group the same offline account")
+	settings.quickFilter = "all"
+	settings.customQuickFilters[copied].ast.children[1] = { type = "condition", field = "favorite", op = "is", value = true }
+	registry:InvalidateCaches()
+	V:AssertEqual(smartNames(), "B1", "A favorite group can use the live account field")
+	settings.customQuickFilters[copied].ast.children[1].field = "dnd"
+	registry:InvalidateCaches()
+	V:Assert(not select(2, smartNames()), "A smart group with no matches does not leave an empty header")
+	for key, field in pairs({ isGameBusy = "dnd", isDND = "dnd", isGameAFK = "afk", isAFK = "afk" }) do
+		focused[key] = true
+		settings.customQuickFilters[copied].ast.children[1].field = field
+		registry:InvalidateCaches()
+		V:AssertEqual(smartNames(), "B1", "GameTooltip smart membership sees focused " .. key)
+		V:AssertEqual(#groupedTooltip()[smart.id], 1, "The grouped broker sees focused " .. key)
+		settings.quickFilter, settings.quickFilterVisibility[copied] = copied, true
+		registry:InvalidateCaches()
+		V:AssertEqual(select(3, getCounts()), 1, "A custom label sees focused " .. key)
+		settings.quickFilter, settings.quickFilterVisibility[copied] = "hideafk", false
+		registry:InvalidateCaches()
+		V:AssertEqual(select(3, getCounts()), 1, "Hide AFK removes focused " .. key .. " from the label")
+		V:AssertEqual(FallbackName(), "B3,OnlineWoW", "Hide AFK removes focused " .. key .. " from GameTooltip")
+		V:AssertEqual(#groupedTooltip()[smart.id], 0, "Hide AFK removes focused " .. key .. " from the grouped tooltip")
+		focused[key], settings.quickFilter = nil, "all"
+	end
+	env.BNGetNumFriends, BFL.modules.FriendsList, BFL.modules.Groups, BFL.modules.DB = oldTotal, oldRoster, oldGroups, db
+	BFL.GetWoWFriendInfoByIndex, BFL.SplitPlayerName = savedFriendInfo, savedSplit
+	BFL.GetSafeAccountName, env.C_BattleNet.GetFriendNumGameAccounts = safeName, getCount
+	env.BetterFriendlistDB, BFL.GetBNetFriendInfo, env.GetServerTime = previous, savedAccount, oldTime
+end
 BFL.NormalizeWoWFriendName = savedNormalize
 BFL.modules.Groups, BFL.modules.FriendsList = savedGroups, savedFriends
 env.BetterFriendlistDB.quickFilter = beforeFilter
@@ -308,8 +457,19 @@ V:AssertEqual(bnetOnline, 1, "The broker matches a secondary account on the play
 grouped = tooltipFilter({ nogroup = { multi, other } })
 V:AssertEqual(#grouped.nogroup, 1, "The broker tooltip agrees with the friends list for own ruleset")
 V:AssertEqual(grouped.nogroup[1], multi, "The combined ruleset retains the right contact")
-activeRules[1] = false
-assert(gameRulesChanged)()
+do
+	local db, broker = env.BetterFriendlistDB, BFL.modules.Broker
+	env.BetterFriendlistDB = { enableBetaFeatures = true }
+	registry:NormalizeDB()
+	env.BetterFriendlistDB.quickFilter = registry:CreateCustomQuickFilter("foreverruleset")
+	local updates = 0
+	BFL.modules.Broker = { ScheduleBrokerTextUpdate = function() updates = updates + 1 end }
+	activeRules[1] = false
+	assert(gameRulesChanged)()
+	V:AssertEqual(updates, 1, "A copied My Ruleset filter refreshes the broker on rule changes")
+	env.BetterFriendlistDB, BFL.modules.Broker = db, broker
+	registry:InvalidateCaches()
+end
 V:Assert(not env.FriendsList:PassesFilters(multi), "A ruleset change invalidates cached filter results")
 V:Assert(env.FriendsList:PassesFilters(other), "Current RP flags match the RP account")
 activeRules[3] = true
@@ -652,7 +812,7 @@ do
 			local groupsData, groupedFriends = {}, { nogroup = {} }
 			local groupCounts = { nogroup = { total = 0, online = 0 } }
 		]]
-		.. between(tooltipSource, "\t\tlocal groupIds, assignedGroups = {}, {}", "\n\t\tif sample then")
+		.. between(tooltipSource, "\tlocal groupIds, assignedGroups = {}, {}", "\n\tif sample then")
 		.. "\nProcessFriend(friend, true)\nreturn groupedFriends.nogroup[1]\nend", "Broker invite tooltip row")
 	local account = BFL.GetBNetFriendInfo(1)
 	local row = project({ type = "bnet", connected = true, gameAccountInfo = mobileFocus,
@@ -700,6 +860,10 @@ do
 	env.BetterFriendlistDB.quickFilter = negative
 	broker:UpdateBrokerText(true)
 	V:AssertEqual(label.text, "2/5", "Negating eligibility sees all game accounts before evaluation")
+	BFL.L.BROKER_MATCHING_FRIENDS = "matching %d/%d"
+	V:AssertEqual(broker:FormatFilterCount(negative, 2, 5, "BROKER_ONLINE_FRIENDS_COUNT"), "matching 2/5", "mixed results")
+	V:AssertEqual(broker:FormatFilterCount("offline", 3, 5, "BROKER_ONLINE_FRIENDS_COUNT"), "matching 3/5", "offline results")
+	V:AssertEqual(broker:FormatFilterCount("online", 2, 5, "BROKER_ONLINE_FRIENDS_COUNT"), "2/5", "online count")
 	local alreadyGrouped = { type = "wow", name = "Player2", guid = "Player-2", connected = true }
 	local offlineContact = { type = "bnet", connected = false, gameAccountInfo = offline }
 	local matches = tooltipFilter(bucketFriends(negative, { row, alreadyGrouped, offlineContact })).nogroup
@@ -720,6 +884,49 @@ do
 	fire("PARTY_LEADER_CHANGED")
 	fireQueueChanges()
 	V:AssertEqual(#timers, 0, "Other filters schedule no work for party changes")
+	local previousUpdates = tooltipUpdates
+	broker:SetObservingInviteGroups(true)
+	broker:UpdateBrokerText(true)
+	fire("GROUP_ROSTER_UPDATE")
+	fireQueueChanges()
+	V:AssertEqual(#timers, 1, "An observed smart invitation group schedules only a tooltip update")
+	table.remove(timers, 1)()
+	V:AssertEqual(tooltipUpdates, previousUpdates + 1, "Invite state refreshes the group even under the online filter")
+	broker:SetObservingInviteGroups(false)
+	fire("GROUP_ROSTER_UPDATE")
+	V:AssertEqual(#timers, 0, "Closing the smart group tooltip restores the inactive event gate")
+	-- A hidden invitation group must not switch the clicked row to another
+	-- login, nor lose the offline contact when no game record is available.
+	local hidden = registry:CreateCustomQuickFilter("invitable")
+	local db = env.BetterFriendlistDB
+	db.quickFilterVisibility[hidden], db.customQuickFilters[hidden].smartGroup = false, true
+	registry:InvalidateCaches()
+	local plan = assert(registry:GetSmartGroupPlans())[1]
+	local inviteGroup = { id = "smart:" .. hidden, virtualSmartGroup = true, name = "Eligible", smartPlan = plan }
+	local groups, list = BFL.modules.Groups, BFL.modules.FriendsList
+	groups.GetDisplayGroups = function() return { [inviteGroup.id] = inviteGroup, nogroup = group } end
+	groups.GetDisplayOrder = function() return { inviteGroup, group }, {} end
+	list.CreateDisplayGroupContext = function() return { smartGroups = { inviteGroup }, smartUsesInviteState = plan.usesInviteState } end
+	list.CollectDisplayGroups = function(_, friend, _, ids)
+		ids[1] = registry:EvaluateSmartGroup(plan, friend) and inviteGroup.id or "nogroup"
+	end
+	db.treatMobileAsOffline = true
+	local matches, currentGroup = {}, ""
+	fallback({ AddLine = function(_, text) currentGroup = text end, AddDoubleLine = function(_, text)
+		if currentGroup == inviteGroup.name then matches[#matches + 1] = text:match("^  (%S+) ") end
+	end })
+	table.sort(matches)
+	V:AssertEqual(table.concat(matches, ","), "Player1,Test#1,Test#3", "An invite group sees the playable login behind mobile")
+	V:Assert(logins[1][1] == mobileFocus and db.quickFilter == "online", "The invitation group leaves the focused login and active filter alone")
+	local hadOffline = false
+	db.quickFilter, logins[2] = "offline", {}
+	fallback({ AddLine = function() end, AddDoubleLine = function(_, text)
+		if text:find("Test#2", 1, true) then hadOffline = true end
+	end })
+	V:Assert(hadOffline, "An unrelated invite group preserves offline friends without a game record")
+	db.quickFilter, db.treatMobileAsOffline, logins[2] = "online", false, { offline }
+	db.customQuickFilters[hidden].smartGroup = nil
+	registry:InvalidateCaches()
 
 	-- Alt-clicking an Invitable row can only send a direct invite, even if
 	-- the player's role or the target's queue state changes while hovering.

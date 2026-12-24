@@ -503,6 +503,18 @@ function GuildFrame:SetSearchText(text, skipRefresh)
 	end
 end
 
+local function GetRosterNickname(member)
+	if member.settingsSample then
+		return member.sampleNickname
+	end
+	if BFL.IsSecret and BFL:IsSecret(member.fullName) then return nil end
+	local DB = GetDB()
+	if not DB then return nil end
+	local nickname = DB:GetGuildNickname(member.fullName)
+	if BFL.IsSecret and BFL:IsSecret(nickname) then return nil end
+	return nickname
+end
+
 function GuildFrame:PassesFilter(member)
 	-- Filter mode
 	if self.filterMode == FILTER_ONLINE then
@@ -521,6 +533,8 @@ function GuildFrame:PassesFilter(member)
 	-- Search text
 	if self.searchText ~= "" then
 		local s = self.searchText
+		local nickname = ShouldUseGuildNicknames(self.settingsSampleDB) and GetRosterNickname(member)
+		if type(nickname) == "string" and nickname:lower():find(s, 1, true) then return true end
 		if (member.name or ""):lower():find(s, 1, true) then return true end
 		if (member.fullName or ""):lower():find(s, 1, true) then return true end
 		if (member.rank or ""):lower():find(s, 1, true) then return true end
@@ -563,14 +577,6 @@ function GuildFrame:SetSort(mode, skipToggle)
 	if self.RefreshSortDropdown then self:RefreshSortDropdown() end
 	if self.RefreshHeaderControls then self:RefreshHeaderControls() end
 	self:Refresh()
-end
-
-local function GetRosterNickname(member)
-	if member.settingsSample then
-		return member.sampleNickname
-	end
-	local DB = GetDB()
-	return DB and DB:GetGuildNickname(member.fullName) or nil
 end
 
 function GuildFrame:SortMembers(list)

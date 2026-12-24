@@ -12,7 +12,20 @@ local L = setmetatable({}, { __index = function(_, key) return key end })
 BFL.L = L
 local settings, exported, imported = {}, string.rep("A", 193708), nil
 function settings:ExportSettings() return exported end
-function settings:ImportSettings(text) imported = text; return not self.reject, "test rejection" end
+local checked, message
+settings.ProfileTransfer = {
+	PreviewImport = function(self, text)
+		checked = text
+		if self.reject then return nil, "test rejection" end
+		return { text = "review", summary = "scope" }
+	end,
+	ImportSettings = function(_, text, preview)
+		equal(preview.text, "review", "only a reviewed import can commit")
+		imported = text
+		return true
+	end,
+}
+env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) message = line end }
 BFL.DebugPrint = function() end
 env.StaticPopupDialogs, env.UIParent = {}, {}
 local errors = 0
@@ -21,7 +34,7 @@ local function Widget(kind, parent)
 	local widget = EditBox(""); widget.kind, widget.children, widget.parent = kind, {}, parent
 	if parent and parent.children then parent.children[#parent.children + 1] = widget end
 	for _, name in ipairs({ "SetSize", "SetPoint", "SetFrameStrata", "EnableMouse", "SetMovable", "RegisterForDrag", "SetJustifyH",
-		"SetMultiLine", "SetFontObject", "SetWidth", "SetAutoFocus", "SetNormalFontObject", "SetHighlightFontObject", "StartMoving", "StopMovingOrSizing" }) do
+		"SetWordWrap", "SetSpacing", "SetMultiLine", "SetFontObject", "SetWidth", "SetAutoFocus", "SetNormalFontObject", "SetHighlightFontObject", "StartMoving", "StopMovingOrSizing" }) do
 		widget[name] = function() end
 	end
 	function widget:SetMaxLetters(value) self.maxLetters = value end
@@ -38,6 +51,12 @@ local function Widget(kind, parent)
 end
 env.CreateFrame = function(kind, _, parent) return Widget(kind, parent) end
 env.Components = { GetActionButtonTemplate = function(_, fallback) return fallback end }
+function env.Components:CreateButton(frame, label, callback)
+	local button = Widget("Button", frame)
+	button:SetText(label)
+	button:SetScript("OnClick", callback)
+	return button
+end
 BFL.SettingsComponents = env.Components
 BFL.UI = { CONSTANTS = { SPACING_MEDIUM = 15 } }
 BFL.OPTIONS_ADDON = "BetterFriendlist_Settings"
@@ -86,7 +105,11 @@ equal(importBox.maxBytes, 0, "import has no independent native byte limit")
 equal(importFrame.pasteBuffer ~= exportFrame.pasteBuffer, true, "dialogs own independent controllers")
 Paste(importBox, exported, nil, true)
 equal(importBox.maxInserted <= 256, true, "actual import dialog paste keeps native intermediate buffer bounded")
+Button(importFrame, L.FILTER_BUILDER_PREVIEW_APPLY):Fire("OnClick")
+equal(checked, exported, "Preview reads the complete import")
+equal(imported, nil, "Preview does not commit")
 Button(importFrame, L.SETTINGS_IMPORT_BTN):Fire("OnClick")
+equal(message, L.SETTINGS_IMPORT_SUCCESS .. "\nscope", "Successful import reports scope")
 equal(imported, exported, "actual import callback reads all 193708 bytes before deferred finish")
 equal(importFrame:IsShown(), false, "successful import callback still closes its dialog")
 equal(importFrame.pasteBuffer:GetText(), "", "closing import releases the serialized profile")
@@ -99,7 +122,8 @@ Paste(importBox, string.rep("i", 600), nil, true)
 Button(exportFrame, L.SETTINGS_EXPORT_BTN):Fire("OnClick")
 equal(exportBox.text, string.rep("e", 513), "Copy All callback finishes buffered export before selecting")
 equal(exportBox.selection[2], 513, "Copy All highlights complete committed text")
-Button(importFrame, L.SETTINGS_IMPORT_BTN):Fire("OnClick"); Flush()
+Button(importFrame, L.FILTER_BUILDER_PREVIEW_APPLY):Fire("OnClick"); Flush()
+Button(importFrame, L.SETTINGS_IMPORT_BTN):Fire("OnClick")
 equal(imported, string.rep("i", 600), "independent import callback sees only its own chunks")
 equal(exportBox:GetScript("OnKeyUp"), originalCopy, "Attach/reuse never replaces the copy script")
 equal(exportBox:GetScript("OnEscapePressed"), originalEscape, "Attach/reuse never replaces Escape")
@@ -118,10 +142,15 @@ settings:ShowExportDialog(); Paste(exportBox, string.rep("z", 300), nil, true)
 exported = "replacement export"
 settings:ShowExportDialog(); Flush()
 equal(exportBox.text, exported, "programmatic export reuse supersedes old pending input")
+settings:ShowImportDialog()
+Paste(importBox, "another")
+Button(importFrame, L.FILTER_BUILDER_PREVIEW_APPLY):Fire("OnClick")
+Button(importFrame, L.SETTINGS_IMPORT_CANCEL):Fire("OnClick")
+equal(imported, string.rep("i", 600), "Cancel does not apply the preview")
 settings:ShowImportDialog(); settings.reject = true
 Paste(importBox, "short profile")
-Button(importFrame, L.SETTINGS_IMPORT_BTN):Fire("OnClick")
-equal(imported, "short profile", "KeyUp finishes before the real import reader")
+Button(importFrame, L.FILTER_BUILDER_PREVIEW_APPLY):Fire("OnClick")
+equal(checked, "short profile", "KeyUp finishes before the real import reader")
 equal(errors, 1, "existing import validation error popup remains connected")
 io.write("[OK] Profile dialogs smoke: " .. checks .. " checks using production Create/Show/button callbacks\n")
 ]=]

@@ -231,6 +231,7 @@ for _, backend in ipairs({ forever, classic, false }) do
 		ResolveContactKeyFromFriend = function(_, contact) return contact.uid end,
 		UpsertContact = function(_, _, record) stored = record.displayName end,
 		GetContact = function() end,
+		CanDisplayPrivateData = function() return true end,
 		ShowNoteDialog = function(_, _, name) noteLabel = name end,
 	})
 	context.execute('local ContactMemory = BFL:GetModule("ContactMemory")\n'

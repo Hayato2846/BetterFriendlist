@@ -1105,30 +1105,37 @@ function Components:CreateDoubleCheckbox(parent, leftData, rightData)
 
 	-- Dynamic Resizing Handler
 	BindBuildScript(holder, "OnSizeChanged", function(self, width, height)
-		-- Divide into two columns
-		-- Left Checkbox at 50% width
-		-- Right Checkbox at 100% width
-
-		-- Position Left Pair
+		local available = width - (self.BFL_ReserveNewColumn and 50 or 0)
+		local split = available / 2
+		local stack = wrap and leftLabel and rightLabel and
+			(leftLabel:GetUnboundedStringWidth() + 46 > split or rightLabel:GetUnboundedStringWidth() + 66 > split)
+		self.BFL_StackedChecks = stack
+		local line = 33
+		if stack then
+			local maxWidth = math.max(1, available - 46)
+			leftLabel:SetWidth(maxWidth)
+			rightLabel:SetWidth(maxWidth)
+			line = math.max(line, leftLabel:GetStringHeight() + 6, rightLabel:GetStringHeight() + 6)
+		end
+		local wanted = stack and line * 2 or wrap and 33 or COMPONENT_HEIGHT
+		if height ~= wanted then self:SetHeight(wanted) end
+		local offset = stack and line / 2 or 0
 		if leftLabel and leftCheck then
 			leftCheck:ClearAllPoints()
-			-- Center of Left Column (width/2) -> Right Align relative to that center point?
-			-- User wants alignment.
-			-- If "Right" Checkbox is at Right Edge + Offset, Left Checkbox should be at Center + Offset?
-			leftCheck:SetPoint("RIGHT", self, "LEFT", (width / 2) + CHECKBOX_X_OFFSET, 0)
-
+			if stack then
+				leftCheck:SetPoint("RIGHT", self, "RIGHT", CHECKBOX_X_OFFSET, offset)
+			else
+				leftCheck:SetPoint("RIGHT", self, "LEFT", split + CHECKBOX_X_OFFSET, 0)
+			end
 			leftLabel:ClearAllPoints()
-			leftLabel:SetPoint("LEFT", self, "LEFT", 0, 0)
+			leftLabel:SetPoint("LEFT", self, "LEFT", 0, offset)
 			leftLabel:SetPoint("RIGHT", leftCheck, "LEFT", -CONTROL_GAP - CHECKBOX_X_OFFSET, 0)
 		end
-
-		-- Position Right Pair
 		if rightLabel and rightCheck then
 			rightCheck:ClearAllPoints()
-			rightCheck:SetPoint("RIGHT", self, "RIGHT", CHECKBOX_X_OFFSET, 0)
-
+			rightCheck:SetPoint("RIGHT", self, "RIGHT", CHECKBOX_X_OFFSET, -offset)
 			rightLabel:ClearAllPoints()
-			rightLabel:SetPoint("LEFT", self, "LEFT", (width / 2) + (CONTROL_GAP * 2), 0)
+			rightLabel:SetPoint("LEFT", self, "LEFT", stack and 0 or split + CONTROL_GAP * 2, -offset)
 			rightLabel:SetPoint("RIGHT", rightCheck, "LEFT", -CONTROL_GAP - CHECKBOX_X_OFFSET, 0)
 		end
 	end)

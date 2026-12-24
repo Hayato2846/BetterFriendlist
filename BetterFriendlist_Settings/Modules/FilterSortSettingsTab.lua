@@ -3,12 +3,12 @@ local _, BFL = ...
 local L = BFL.L or BFL_L
 local Components = BFL.SettingsComponents
 local Settings = BFL:GetModule("Settings")
+local Drafts = Settings.QuickFilterDrafts
 local internals = Settings.internals
 local BeginControlBuild = internals.BeginControlBuild
 local BindBuildScript = internals.BindBuildScript
 local BuildFrame = internals.BuildFrame
 local BuildRegion = internals.BuildRegion
-local CenterNumericInput = internals.CenterNumericInput
 local FinishControlBuild = internals.FinishControlBuild
 local GetAccentColor = internals.GetAccentColor
 local GetDB = internals.GetDB
@@ -20,7 +20,6 @@ local SafeResetVerticalScroll = internals.SafeResetVerticalScroll
 local EDITOR_WIDTH = 470
 local EDITOR_CONTENT_WIDTH = 420
 local EDITOR_SIDE_PADDING = 18
-local EDITOR_MAX_DEPTH = 2
 local EDITOR_FORM_LABEL_WIDTH = 86
 
 local function ApplyBuilderButtonStyle(button, state)
@@ -170,10 +169,6 @@ local function CreateSmallButton(parent, text, width, onClick)
 	return button
 end
 
-local function GetEditorIndent(depth)
-	return EDITOR_SIDE_PADDING + math.min(depth or 0, EDITOR_MAX_DEPTH) * 12
-end
-
 local function CreateEditorRow(parent, role, height, leftOffset, rightOffset)
 	local template = not parent.BFL_ModernReviewBuilder and not parent.BFL_FlatBuilder and BackdropTemplateMixin and "BackdropTemplate" or nil
 	local row = BuildFrame(role, "Frame", nil, parent, template)
@@ -202,49 +197,6 @@ local function CreateEditorFormRow(parent, role, labelText, height)
 	label:SetWordWrap(false)
 	label:SetText(labelText or "")
 	return row, label
-end
-
-local function ValueToText(value)
-	if type(value) == "table" then
-		local parts = {}
-		for _, item in ipairs(value) do
-			table.insert(parts, tostring(item))
-		end
-		return table.concat(parts, ",")
-	elseif value == true then
-		return "true"
-	elseif value == false then
-		return "false"
-	end
-	return tostring(value or "")
-end
-
-local function ParseFilterValue(fieldDef, op, text)
-	text = text or ""
-	if op == "empty" or op == "notempty" then
-		return nil
-	end
-	if op == "between" then
-		local left, right = strsplit(",", text)
-		return { tonumber(left) or 0, tonumber(right) or tonumber(left) or 0 }
-	end
-	if op == "in" or op == "notin" then
-		local values = {}
-		for value in string.gmatch(text, "([^,]+)") do
-			value = strtrim(value)
-			if value ~= "" then
-				table.insert(values, value)
-			end
-		end
-		return values
-	end
-	if fieldDef and fieldDef.type == "boolean" then
-		local lower = text:lower()
-		return lower == "true" or lower == "1" or lower == "yes" or lower == "on"
-	elseif fieldDef and fieldDef.type == "number" then
-		return tonumber(text) or 0
-	end
-	return text
 end
 
 local bflFilterSortDropdownCounter = 0
@@ -354,36 +306,6 @@ local function BuildCatalogOptions(catalog, getLabel)
 		table.insert(values, field.id)
 	end
 	return CreateOptions(labels, values)
-end
-
-local function BuildValueOptions(fieldDef)
-	if not fieldDef then
-		return nil
-	end
-	if fieldDef.type == "boolean" then
-		return CreateOptions({
-			L.FILTER_BUILDER_VALUE_TRUE or "True",
-			L.FILTER_BUILDER_VALUE_FALSE or "False",
-		}, { true, false })
-	elseif fieldDef.values then
-		local labels = {}
-		local values = {}
-		for _, value in ipairs(fieldDef.values) do
-			table.insert(labels, tostring(value))
-			table.insert(values, value)
-		end
-		return CreateOptions(labels, values)
-	end
-	return nil
-end
-
-local function GetDefaultValueForField(fieldDef)
-	if fieldDef and fieldDef.type == "boolean" then
-		return true
-	elseif fieldDef and fieldDef.values and fieldDef.values[1] ~= nil then
-		return fieldDef.values[1]
-	end
-	return ""
 end
 
 local function GetSorterFieldDefaultDirection(fieldDef)
@@ -574,6 +496,32 @@ function Settings:UpdateFilterSortEditorHeight(frames, frame)
 	frame.Content:SetHeight(math.max(500, height))
 end
 
+local function OpenFilterDraft(settings, tab, templateId, existing)
+	tab.bflBuilderKind, settings.filterSortBuilderKind = "filter", "filter"
+	if existing then tab.bflSelectedFilterId = templateId end
+	Drafts:Start(tab, templateId, existing)
+	tab.bflFilterSortCreate = nil
+	local review = IsLegacyReviewActive() and BFL:GetModule("LegacySettingsReview")
+	if review and review.route == "filters" then review:ResetScroll() end
+	settings:RefreshFilterSortTab()
+	settings:RequestFilterSortLayout()
+	if review and review.route == "filters" then review:QueueSample() end
+end
+
+function Settings:OpenSmartGroupFilter(id)
+	if not BetterFriendlistDB or not BetterFriendlistDB.enableBetaFeatures or type(id) ~= "string"
+		or not Drafts:IsSmartGroup(id) then return false end
+	-- A group can remain visible when its QuickFilter is hidden from the menu.
+	local entry = BFL:GetModule("FilterSortRegistry"):ResolveQuickFilter(id, false)
+	if not entry or not entry.isCustom or entry.id ~= id then return false end
+	self:ShowLegacy(BFL.LegacySettingsCatalog.pages.filters[1])
+	local tab = self:GetFilterSortTabHost()
+	if not tab then return false end
+	OpenFilterDraft(self, tab, id, true)
+	local draft = self:GetQuickFilterDraft()
+	return draft ~= nil and draft.id == id
+end
+
 function Settings:ShowFilterSortCreateDialog(kind, templateId)
 	kind = kind == "sorter" and "sorter" or "filter"
 	local tab = self:GetFilterSortTabHost()
@@ -581,6 +529,10 @@ function Settings:ShowFilterSortCreateDialog(kind, templateId)
 		return
 	end
 
+	if kind == "filter" then
+		if not BetterFriendlistDB or not BetterFriendlistDB.enableBetaFeatures then return end
+		return OpenFilterDraft(self, tab, templateId, false)
+	end
 	tab.bflBuilderKind = kind
 	self.filterSortBuilderKind = kind
 	tab.bflFilterSortCreate = {
@@ -668,12 +620,13 @@ function Settings:RefreshFilterSortTab()
 	if not tab or not Registry then
 		return
 	end
-	Registry:NormalizeDB()
+	Registry:EnsureDB()
 
 	HideComponentList(tab)
 	tab.bflBuilderKind = tab.bflBuilderKind or self.filterSortBuilderKind or "filter"
 
 	local selectedKind = tab.bflBuilderKind
+	local session = selectedKind == "filter" and BetterFriendlistDB and BetterFriendlistDB.enableBetaFeatures and Drafts:Session(tab)
 	self.filterSortBuilderKind = selectedKind
 	local selectedId = selectedKind == "filter" and tab.bflSelectedFilterId or tab.bflSelectedSorterId
 	local allEntries = selectedKind == "filter" and Registry:GetQuickFilters(true) or Registry:GetSorters(true)
@@ -704,11 +657,7 @@ function Settings:RefreshFilterSortTab()
 	tab.BFL_ModernReviewBuilder = modernReview
 	local filterFields = Registry:GetFilterFieldCatalog()
 	local sortFields = Registry:GetSortFieldCatalog()
-	local fieldById = {}
 	local sortFieldById = {}
-	for _, field in ipairs(filterFields) do
-		fieldById[field.id] = field
-	end
 	for _, field in ipairs(sortFields) do
 		sortFieldById[field.id] = field
 	end
@@ -723,6 +672,16 @@ function Settings:RefreshFilterSortTab()
 	local editorPanel = not isSettingsCenterOverview and self:EnsureFilterSortEditorPanel(inlineReview and tab) or nil
 	local editorContent = editorPanel and editorPanel.Content
 	local editorFrames = {}
+	local draft, draftContext
+	if session and editorContent and tab.bflFilterSortCreate and tab.bflFilterSortCreate.kind == "filter" then
+		Drafts:Start(tab, tab.bflFilterSortCreate.templateId)
+		tab.bflFilterSortCreate = nil
+	elseif session and isSettingsCenterEditor and not session.active and db.customQuickFilters[selectedId] then
+		Drafts:Start(tab, selectedId, true)
+	end
+	if session and session.active and editorContent then
+		draft, draftContext = Drafts:Build(tab, filterFields, allEntries)
+	end
 	if isSettingsCenterOverview then
 		self:HideFilterSortEditorPanel()
 	end
@@ -733,9 +692,39 @@ function Settings:RefreshFilterSortTab()
 	BeginControlBuild(tab)
 	if editorContent then BeginControlBuild(editorContent) end
 
-	local function Refresh()
+	local function Refresh(revealID)
 		self:RefreshFilterSortTab()
 		self:RequestFilterSortLayout()
+		if not inlineReview then return end
+		review:QueueSample()
+		-- A new filter follows all presets. Keep the saved row or its
+		-- confirmation in view even when Settings has a short viewport.
+		if type(revealID) == "string" then
+			for _, frame in ipairs(tab.components) do
+				if frame.entryId == revealID then
+					review:Focus(frame.bflDeleteWarning or frame)
+					break
+				end
+			end
+		end
+	end
+
+	local function ConfirmSorterRemoval(entry)
+		local id = entry.id
+		local original = db.customSorters and db.customSorters[id]
+		if not original then return end
+		StaticPopupDialogs.BFL_REMOVE_SORTER = StaticPopupDialogs.BFL_REMOVE_SORTER or {
+			text = L.QF_SORTER_DELETE, button1 = L.FILTER_BUILDER_DELETE, button2 = L.BUTTON_CANCEL,
+			timeout = 0, whileDead = true, hideOnEscape = true,
+			OnAccept = function(_, remove) remove() end,
+		}
+		local name = original.name
+		StaticPopup_Show("BFL_REMOVE_SORTER", name, nil, function()
+			if not BetterFriendlistDB.enableBetaFeatures or BetterFriendlistDB.customSorters[id] ~= original or original.name ~= name then return end
+			Registry:DeleteCustomSorter(id)
+			if tab.bflSelectedSorterId == id then tab.bflSelectedSorterId = nil end
+			if tab:IsShown() then Refresh() end
+		end)
 	end
 
 	local function OpenEntryEditor(kind, entryID, templateID)
@@ -765,6 +754,12 @@ function Settings:RefreshFilterSortTab()
 		tab.bflFilterSortCreate = nil
 		if kind == "filter" then
 			tab.bflSelectedFilterId = id
+			if session and db.customQuickFilters[id] then
+				Drafts:Start(tab, id, true)
+				if inlineReview then review:ResetScroll() end
+			elseif session then
+				Drafts:Close(tab)
+			end
 		else
 			tab.bflSelectedSorterId = id
 		end
@@ -780,9 +775,7 @@ function Settings:RefreshFilterSortTab()
 		return (field and (L[field.labelKey] or field.id)) or "?"
 	end
 
-	local filterFieldOptions = BuildCatalogOptions(filterFields, GetFieldLabel)
 	local sortFieldOptions = BuildCatalogOptions(sortFields, GetFieldLabel)
-	local groupOperatorOptions = CreateOptions({ "AND", "OR" }, { "AND", "OR" })
 	local directionOptions = CreateOptions({
 		L.FILTER_BUILDER_DIRECTION_ASC or "ASC",
 		L.FILTER_BUILDER_DIRECTION_DESC or "DESC",
@@ -951,10 +944,12 @@ function Settings:RefreshFilterSortTab()
 			end
 		)
 		if inlineReview then
-			createButton:SetPoint("BOTTOMRIGHT", 0, 1)
+			local flags = selectedKind == "filter" and BFL:GetModule("SettingsNewFlags")
+			local reserve = flags and flags:IsUnread("quickFilterEditor") and 42 or 0
+			createButton:SetPoint("BOTTOMRIGHT", -reserve, 1)
 			GuideSlot(row, filterButton, filterButton:GetText(), "show-filters", "SETTINGS_GUIDE_FILTER_MODES")
 			GuideSlot(row, sorterButton, sorterButton:GetText(), "show-sorters", "SETTINGS_GUIDE_FILTER_MODES")
-			GuideSlot(row, createButton, createButton:GetText(), "new-" .. selectedKind, "SETTINGS_COMPARE_EDITOR_NEW")
+			GuideSlot(row, createButton, createButton:GetText(), "new-" .. selectedKind, selectedKind == "filter" and "QF_SMART_HELP" or "SETTINGS_COMPARE_EDITOR_NEW")
 		else
 			createButton:SetPoint("RIGHT", isSettingsCenterInline and -12 or 0, 0)
 		end
@@ -1001,7 +996,7 @@ function Settings:RefreshFilterSortTab()
 		name:SetPoint("LEFT", iconButton, "RIGHT", 8, 0)
 		name:SetPoint("RIGHT", row, "RIGHT", -130, 0)
 		name:SetJustifyH("LEFT")
-		name:SetWordWrap(false)
+		name:SetWordWrap(true)
 
 		local copy = CreateSmallButton(row, "", 48)
 		local delete = CreateSmallButton(row, "", 58)
@@ -1028,8 +1023,30 @@ function Settings:RefreshFilterSortTab()
 		row.orderText:SetText(orderIndex)
 		check:SetChecked(entry.visible ~= false)
 		iconButton.icon:SetText(Registry:FormatIcon(entry.icon, 24))
-		copy:SetText(L.FILTER_BUILDER_DUPLICATE or "Copy")
-		delete:SetText(entry.isCustom and (L.FILTER_BUILDER_DELETE or "Delete") or (L.FILTER_BUILDER_RESET or "Reset"))
+		local confirming = session and session.confirmDelete == entry.id
+		local smart = session and entry.isCustom and Drafts:IsSmartGroup(entry.id)
+		-- The status uses its own line so the filter name keeps its full width.
+		if smart and not row.bflSmartGroup then
+			local status = row:CreateFontString(nil, "OVERLAY", "BetterFriendlistFontNormalSmall")
+			status:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+			status:SetPoint("TOPRIGHT", name, "BOTTOMRIGHT", 0, -2)
+			status:SetJustifyH("LEFT")
+			status:SetWordWrap(false)
+			row.bflSmartGroup = status
+		end
+		if row.bflSmartGroup then
+			row:SetHeight(smart and 44 or isSettingsCenterInline and 38 or 34)
+			name:SetPoint("LEFT", iconButton, "RIGHT", 8, smart and 8 or 0)
+			name:SetPoint("RIGHT", copy, "LEFT", -8, smart and 8 or 0)
+			if smart then
+				row.bflSmartGroup:SetText(L.QF_SMART_GROUP)
+				row.bflSmartGroup:Show()
+			else
+				row.bflSmartGroup:Hide()
+			end
+		end
+		copy:SetText(confirming and L.BUTTON_CANCEL or L.FILTER_BUILDER_DUPLICATE or "Copy")
+		delete:SetText(confirming and L.QF_CONFIRM or entry.isCustom and (L.FILTER_BUILDER_DELETE or "Delete") or (L.FILTER_BUILDER_RESET or "Reset"))
 		SetEntryRowBackground(row, false)
 		row:SetScript("OnClick", function(selfRow)
 			if selfRow.bflHandledMouseUp and GetTime() - selfRow.bflHandledMouseUp < 0.15 then
@@ -1054,6 +1071,7 @@ function Settings:RefreshFilterSortTab()
 		check:SetScript("OnClick", function(self)
 			if selectedKind == "filter" then
 				Registry:SetQuickFilterVisibility(entry.id, self:GetChecked())
+				if session and session.drafts[entry.id] then session.drafts[entry.id].visible = self:GetChecked() == true end
 			else
 				Registry:SetSorterVisibility(entry.id, self:GetChecked())
 			end
@@ -1062,13 +1080,21 @@ function Settings:RefreshFilterSortTab()
 		iconButton:SetScript("OnClick", function()
 			SelectEntry(selectedKind, entry.id)
 		end)
-		local displayName = entry.name
-		if not entry.isCustom then
-			displayName = displayName .. " |cff888888(Built-in)|r"
+		local pending = session and session.drafts[entry.id]
+		local displayName = (pending and pending.dirty and "* " or "") .. entry.name
+		if confirming then
+			displayName = "|cffffaa66" .. entry.name .. "?|r"
+		elseif not entry.isCustom then
+			local separator = inlineReview and "\n" or " "
+			displayName = displayName .. separator .. "|cffaaaaaa(" .. (L.QF_BUILTIN or "Built-in") .. ")|r"
 		end
+		name:SetWordWrap(not smart)
+		name:SetMaxLines(smart and 1 or 2)
+		name:SetHeight(smart and 14 or 28)
 		name:SetText((selectedId == entry.id and "|cffffffff" or "") .. displayName)
 
 		copy:SetScript("OnClick", function()
+			if confirming then session.confirmDelete = nil; Refresh(); return end
 			if not OpenEntryEditor(selectedKind, nil, entry.id) then
 				self:ShowFilterSortCreateDialog(selectedKind, entry.id)
 			end
@@ -1076,11 +1102,17 @@ function Settings:RefreshFilterSortTab()
 		delete:SetScript("OnClick", function()
 			if entry.isCustom then
 				if selectedKind == "filter" then
+					if not session or not BetterFriendlistDB.enableBetaFeatures or session.source ~= BetterFriendlistDB.customQuickFilters then return end
+					if not confirming or session.confirmDelete ~= entry.id or smart ~= Drafts:IsSmartGroup(entry.id) then
+						session.confirmDelete = entry.id
+						Refresh(entry.id)
+						return
+					end
+					session.drafts[entry.id], session.confirmDelete = nil, nil
 					Registry:DeleteCustomQuickFilter(entry.id)
 					tab.bflSelectedFilterId = nil
 				else
-					Registry:DeleteCustomSorter(entry.id)
-					tab.bflSelectedSorterId = nil
+					return ConfirmSorterRemoval(entry)
 				end
 			else
 				if selectedKind == "filter" then
@@ -1100,8 +1132,8 @@ function Settings:RefreshFilterSortTab()
 			row.BFL_SettingSlotCount = 4
 			row.BFL_SettingSlotRects = { check, name, copy, delete }
 			row.BFL_SettingsExactSlots = true
-			row.BFL_SettingDescriptions = { false, entry.description, L.SETTINGS_COMPARE_FILTER_COPY,
-				entry.isCustom and L.SETTINGS_COMPARE_FILTER_REMOVE or L.SETTINGS_COMPARE_FILTER_RESET }
+			row.BFL_SettingDescriptions = { false, entry.description, confirming and L.SETTINGS_COMPARE_EDITOR_CANCEL or L.SETTINGS_COMPARE_FILTER_COPY,
+				smart and L.QF_SMART_REMOVE or confirming and L.QF_REMOVE or entry.isCustom and L.SETTINGS_COMPARE_FILTER_REMOVE or L.SETTINGS_COMPARE_FILTER_RESET }
 			local helpOnly = entry.isCustom and selectedKind == "filter"
 			row.BFL_Comparison = {
 				{ "visible", binary = true, filterEditor = selectedKind, entryID = entry.id,
@@ -1203,6 +1235,13 @@ function Settings:RefreshFilterSortTab()
 		row:Show()
 		table.insert(entryListItems, row)
 		table.insert(listFrames, row)
+		row.bflDeleteWarning = nil
+		if confirming and smart then
+			local warning = Components:CreateLabel(listParent, "|cffffaa66" .. L.QF_SMART_REMOVE .. "|r", true)
+			warning:SetHeight(math.max(38, warning:GetStringHeight() + 6))
+			row.bflDeleteWarning = warning
+			table.insert(listFrames, warning)
+		end
 	end
 
 	local function AddEditorNavigationRow()
@@ -1235,10 +1274,7 @@ function Settings:RefreshFilterSortTab()
 	end
 
 	local function AddNameAndIconEditor(entry)
-		local customTable = entry and entry.isCustom and (
-			selectedKind == "filter" and db.customQuickFilters and db.customQuickFilters[entry.id]
-				or db.customSorters and db.customSorters[entry.id]
-		)
+		local customTable = entry and entry.isCustom and db.customSorters and db.customSorters[entry.id]
 		if not customTable then
 			local row = CreateEditorRow(editorContent, "builtin-hint", 54)
 			local label = BuildRegion("filter-editor.label", row, "FontString", nil, "OVERLAY", "BetterFriendlistFontHighlightSmall")
@@ -1270,11 +1306,7 @@ function Settings:RefreshFilterSortTab()
 				return
 			end
 			savedName = value
-			if selectedKind == "filter" then
-				Registry:UpdateCustomQuickFilter(entry.id, { name = value })
-			else
-				Registry:UpdateCustomSorter(entry.id, { name = value })
-			end
+			Registry:UpdateCustomSorter(entry.id, { name = value })
 			Refresh()
 		end
 		BindBuildScript(nameBox, "OnEnterPressed", function(selfBox)
@@ -1286,7 +1318,6 @@ function Settings:RefreshFilterSortTab()
 			nameRow.BFL_SearchLabels = { L.FILTER_BUILDER_NAME }
 			nameRow.BFL_Comparison = { {
 				"name", outcome = "filterMenu", entry = entry, identity = entry.id .. "/name",
-				helpOnly = selectedKind == "filter",
 				help = "SETTINGS_COMPARE_FILTER_NAME", examples = { L.SETTINGS_LEGACY_SAMPLE_ZONE, L.FILTER_BUILDER_FILTERS },
 			} }
 		end
@@ -1296,11 +1327,7 @@ function Settings:RefreshFilterSortTab()
 		local iconButton = CreateSmallButton(iconRow, BFL.FormatIcon(customTable.icon, 18) .. " " .. (L.ICON_SELECTOR_TITLE or "Select Icon"), 170, function(selfButton)
 			if BFL.ShowIconSelector then
 				BFL.ShowIconSelector(selfButton, customTable.icon, function(iconRef)
-					if selectedKind == "filter" then
-						Registry:UpdateCustomQuickFilter(entry.id, { icon = iconRef })
-					else
-						Registry:UpdateCustomSorter(entry.id, { icon = iconRef })
-					end
+					Registry:UpdateCustomSorter(entry.id, { icon = iconRef })
 					Refresh()
 				end)
 			end
@@ -1310,7 +1337,6 @@ function Settings:RefreshFilterSortTab()
 			iconRow.BFL_SearchLabels = { L.FILTER_BUILDER_ICON }
 			iconRow.BFL_Comparison = { {
 				"icon", outcome = "filterMenu", entry = entry, identity = entry.id .. "/icon", icon = true,
-				helpOnly = selectedKind == "filter",
 				help = "SETTINGS_COMPARE_FILTER_ICON", read = function() return customTable.icon or entry.icon end,
 				examples = { "Interface\\AddOns\\BetterFriendlist\\Icons\\filter-all",
 					"Interface\\AddOns\\BetterFriendlist\\Icons\\sliders" },
@@ -1320,7 +1346,7 @@ function Settings:RefreshFilterSortTab()
 		return customTable
 	end
 
-	local function AddPreviewRow(entry, matches, total)
+	local function AddPreviewRow(entry)
 		local row = CreateEditorRow(editorContent, "preview-row", 58)
 		local isActive = self:IsFilterSortPreviewActive(selectedKind, entry.id)
 
@@ -1329,11 +1355,7 @@ function Settings:RefreshFilterSortTab()
 		label:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -11)
 		label:SetJustifyH("LEFT")
 		label:SetWordWrap(false)
-		if selectedKind == "filter" then
-			label:SetText(string.format(L.FILTER_BUILDER_PREVIEW_COUNT or "Preview: %d / %d friends match", matches or 0, total or 0))
-		else
-			label:SetText(L.FILTER_BUILDER_PREVIEW_SORTER or "Preview selected sorter")
-		end
+		label:SetText(L.FILTER_BUILDER_PREVIEW_SORTER or "Preview selected sorter")
 
 		local previewButton = CreateSmallButton(row, L.FILTER_BUILDER_PREVIEW_APPLY or "Preview", 92, function()
 			self:ApplyFilterSortPreview(selectedKind, entry.id)
@@ -1365,15 +1387,7 @@ function Settings:RefreshFilterSortTab()
 			90,
 			function()
 				if entry.isCustom then
-					if selectedKind == "filter" then
-						Registry:DeleteCustomQuickFilter(entry.id)
-						tab.bflSelectedFilterId = nil
-					else
-						Registry:DeleteCustomSorter(entry.id)
-						tab.bflSelectedSorterId = nil
-					end
-				elseif selectedKind == "filter" then
-					Registry:SetQuickFilterVisibility(entry.id, true)
+					return ConfirmSorterRemoval(entry)
 				else
 					Registry:SetSorterVisibility(entry.id, true)
 				end
@@ -1384,19 +1398,14 @@ function Settings:RefreshFilterSortTab()
 		table.insert(editorFrames, row)
 	end
 
-	local function AddCreateEditor(kind, templateId)
-		kind = kind == "sorter" and "sorter" or "filter"
-		local entries = kind == "filter" and Registry:GetQuickFilters(true) or Registry:GetSorters(true)
+	local function AddCreateSorterEditor(templateId)
+		local kind = "sorter"
+		local entries = Registry:GetSorters(true)
 		local selectedTemplate = templateId or "__blank"
 		local templateEntry = selectedTemplate ~= "__blank"
-			and (kind == "filter" and Registry:ResolveQuickFilter(selectedTemplate, false)
-				or Registry:ResolveSorter(selectedTemplate, false, Registry.FALLBACK_PRIMARY_SORT))
-			or nil
-		local iconRef = templateEntry and templateEntry.icon
-			or (kind == "filter" and "Interface\\AddOns\\BetterFriendlist\\Icons\\filter-all"
-				or "Interface\\AddOns\\BetterFriendlist\\Icons\\sliders")
-		local defaultName = kind == "filter" and (L.FILTER_BUILDER_NEW_FILTER or "Custom Filter")
-			or (L.FILTER_BUILDER_NEW_SORTER or "Custom Sorter")
+			and Registry:ResolveSorter(selectedTemplate, false, Registry.FALLBACK_PRIMARY_SORT) or nil
+		local iconRef = templateEntry and templateEntry.icon or "Interface\\AddOns\\BetterFriendlist\\Icons\\sliders"
+		local defaultName = L.FILTER_BUILDER_NEW_SORTER or "Custom Sorter"
 		local fallbackName = defaultName
 		if templateEntry then
 			defaultName = templateEntry.name .. " " .. (L.FILTER_BUILDER_COPY_SUFFIX or "Copy")
@@ -1416,7 +1425,6 @@ function Settings:RefreshFilterSortTab()
 			local draft = "draft/" .. kind
 			GuideSlot(nameRow, nameBox, L.FILTER_BUILDER_NAME, draft .. "/name", "SETTINGS_COMPARE_FILTER_NAME", {
 				"name", outcome = "filterMenu", readEntry = ReadDraftEntry, help = "SETTINGS_COMPARE_FILTER_NAME",
-				helpOnly = kind == "filter",
 				fallbackName = fallbackName, examples = { L.SETTINGS_LEGACY_SAMPLE_ZONE, fallbackName },
 			})
 		end
@@ -1434,16 +1442,14 @@ function Settings:RefreshFilterSortTab()
 			CreateInlineDropdown(templateRow, CreateOptions(templateLabels, templateValues), selectedTemplate, function(value)
 				selectedTemplate = value
 				local selectedEntry = value ~= "__blank"
-					and (kind == "filter" and Registry:ResolveQuickFilter(value, false)
-						or Registry:ResolveSorter(value, false, Registry.FALLBACK_PRIMARY_SORT))
+					and Registry:ResolveSorter(value, false, Registry.FALLBACK_PRIMARY_SORT)
 					or nil
 				if selectedEntry then
 					iconRef = selectedEntry.icon or iconRef
 					nameBox:SetText(selectedEntry.name .. " " .. (L.FILTER_BUILDER_COPY_SUFFIX or "Copy"))
 				else
-					iconRef = kind == "filter" and "Interface\\AddOns\\BetterFriendlist\\Icons\\filter-all"
-						or "Interface\\AddOns\\BetterFriendlist\\Icons\\sliders"
-					nameBox:SetText(kind == "filter" and (L.FILTER_BUILDER_NEW_FILTER or "Custom Filter") or (L.FILTER_BUILDER_NEW_SORTER or "Custom Sorter"))
+					iconRef = "Interface\\AddOns\\BetterFriendlist\\Icons\\sliders"
+					nameBox:SetText(fallbackName)
 				end
 				if editorPanel and editorPanel.iconButton then
 					editorPanel.iconButton:SetText(BFL.FormatIcon(iconRef, 18) .. " " .. (L.ICON_SELECTOR_TITLE or "Select Icon"))
@@ -1453,7 +1459,6 @@ function Settings:RefreshFilterSortTab()
 		GuideSlot(templateRow, templateDropdown, L.FILTER_BUILDER_TEMPLATE, "draft/" .. kind .. "/template",
 			"SETTINGS_COMPARE_EDITOR_TEMPLATE", {
 				"template", control = templateDropdown, filterEditor = kind,
-				helpOnly = kind == "filter",
 				read = function() return selectedTemplate end,
 				patch = function(value)
 					return Registry:GetSettingsTemplateRules(kind, value ~= "__blank" and value or nil)
@@ -1473,7 +1478,6 @@ function Settings:RefreshFilterSortTab()
 		iconButton:SetPoint("RIGHT", iconRow, "RIGHT", -12, 0)
 		GuideSlot(iconRow, iconButton, L.FILTER_BUILDER_ICON, "draft/" .. kind .. "/icon", "SETTINGS_COMPARE_FILTER_ICON", {
 			"icon", outcome = "filterMenu", icon = true, read = function() return iconRef end,
-			helpOnly = kind == "filter",
 			readEntry = function() return { name = nameBox:GetText(), icon = iconRef } end,
 			fallbackName = fallbackName,
 			examples = { "Interface\\AddOns\\BetterFriendlist\\Icons\\filter-all", "Interface\\AddOns\\BetterFriendlist\\Icons\\sliders" },
@@ -1486,21 +1490,10 @@ function Settings:RefreshFilterSortTab()
 		local actions = CreateEditorRow(editorContent, "create-actions", 42)
 		local createButton = CreateSmallButton(actions, L.FILTER_BUILDER_CREATE or "Create", 100, function()
 			local sourceId = selectedTemplate ~= "__blank" and selectedTemplate or nil
-			local id
-			if kind == "filter" then
-				id = Registry:CreateCustomQuickFilter(sourceId)
-				if id then
-					Registry:UpdateCustomQuickFilter(id, { name = nameBox:GetText(), icon = iconRef })
-					tab.bflSelectedFilterId = id
-				end
-			else
-				id = Registry:CreateCustomSorter(sourceId)
-				if id then
-					Registry:UpdateCustomSorter(id, { name = nameBox:GetText(), icon = iconRef })
-					tab.bflSelectedSorterId = id
-				end
-			end
+			local id = Registry:CreateCustomSorter(sourceId)
 			if id then
+				Registry:UpdateCustomSorter(id, { name = nameBox:GetText(), icon = iconRef })
+				tab.bflSelectedSorterId = id
 				tab.bflBuilderKind = kind
 				self.filterSortBuilderKind = kind
 				tab.bflFilterSortCreate = nil
@@ -1519,205 +1512,6 @@ function Settings:RefreshFilterSortTab()
 
 		nameBox:SetFocus()
 		nameBox:HighlightText()
-	end
-
-	local function FilterSlot(row, rect, control, label, filter, path, key, help, binary, change)
-		if not inlineReview then return end
-		local identity = selectedId .. "/rule/" .. table.concat(path, ".") .. "/" .. key
-		return GuideSlot(row, rect, label, identity, help, {
-			key, control = control, binary = binary, help = help, filterEditor = "filter",
-			helpOnly = true,
-			identity = identity,
-			patch = function(value)
-				local ast = CopyTable(filter.ast)
-				local node = ast
-				for _, index in ipairs(path) do node = node.children[index] end
-				if change then change(node, value) else node[key] = value end
-				return ast
-			end,
-		})
-	end
-
-	local function SaveFilterAST(filter, structureChanged)
-		if inlineReview and structureChanged then review:InvalidateEditorRuleComparison() end
-		Registry:UpdateCustomQuickFilter(selectedId, { ast = filter.ast })
-		BFL:ForceRefreshFriendsList()
-	end
-
-	local function AddFilterNodeRows(filter, parentNode, depth, ownerChildren, ownerIndex, path)
-		depth, path = depth or 0, path or {}
-		parentNode.children = parentNode.children or {}
-		local canDeleteGroup = ownerChildren and ownerIndex
-
-		local groupRow = CreateEditorRow(editorContent, "condition-group", 58, GetEditorIndent(depth), EDITOR_SIDE_PADDING)
-		local title = BuildRegion("filter-editor.title", groupRow, "FontString", nil, "OVERLAY", "BetterFriendlistFontHighlightSmall")
-		title:SetPoint("TOPLEFT", groupRow, "TOPLEFT", 10, -12)
-		title:SetWidth(46)
-		title:SetJustifyH("LEFT")
-		title:SetText((L.FILTER_BUILDER_GROUP or "Group") .. ":")
-		local opDropdown = CreateInlineDropdown(groupRow, groupOperatorOptions, parentNode.op == "OR" and "OR" or "AND", function(value)
-			parentNode.op = value == "OR" and "OR" or "AND"
-			SaveFilterAST(filter)
-			Refresh()
-		end, 66)
-		opDropdown:SetPoint("LEFT", title, "RIGHT", 8, 0)
-		local notButton = CreateSmallButton(groupRow, parentNode.negate and "NOT" or "not", 44, function()
-			parentNode.negate = not parentNode.negate
-			SaveFilterAST(filter)
-			Refresh()
-		end)
-		notButton:SetPoint("TOPRIGHT", groupRow, "TOPRIGHT", -10, -7)
-		FilterSlot(groupRow, opDropdown, opDropdown, L.FILTER_BUILDER_GROUP, filter, path, "op", "SETTINGS_COMPARE_RULE_GROUP")
-		FilterSlot(groupRow, notButton, notButton, NOT or "NOT", filter, path, "negate", "SETTINGS_COMPARE_RULE_NEGATE", true)
-		local addCondition = CreateSmallButton(groupRow, L.FILTER_BUILDER_ADD_CONDITION or "Add Condition", 112, function()
-			table.insert(parentNode.children, { type = "condition", field = "online", op = "is", value = true })
-			SaveFilterAST(filter, true)
-			Refresh()
-		end)
-		local addGroup = CreateSmallButton(groupRow, L.FILTER_BUILDER_ADD_GROUP or "Add Group", 82, function()
-			table.insert(parentNode.children, { type = "group", op = "AND", children = {} })
-			SaveFilterAST(filter, true)
-			Refresh()
-		end)
-		addGroup:SetPoint("BOTTOMRIGHT", groupRow, "BOTTOMRIGHT", -10, 7)
-		addCondition:SetPoint("RIGHT", addGroup, "LEFT", -8, 0)
-		local groupIdentity = selectedId .. "/rule/" .. table.concat(path, ".")
-		GuideSlot(groupRow, addCondition, addCondition:GetText(), groupIdentity .. "/add-condition", "SETTINGS_COMPARE_RULE_ADD_CONDITION")
-		GuideSlot(groupRow, addGroup, addGroup:GetText(), groupIdentity .. "/add-group", "SETTINGS_COMPARE_RULE_ADD_GROUP")
-		if canDeleteGroup then
-			local deleteGroup = CreateSmallButton(groupRow, L.FILTER_BUILDER_DELETE or "Delete", 58, function()
-				table.remove(ownerChildren, ownerIndex)
-				SaveFilterAST(filter, true)
-				Refresh()
-			end)
-			deleteGroup:SetPoint("RIGHT", addCondition, "LEFT", -8, 0)
-			GuideSlot(groupRow, deleteGroup, deleteGroup:GetText(), groupIdentity .. "/delete-group", "SETTINGS_COMPARE_RULE_DELETE_GROUP")
-		end
-		table.insert(editorFrames, groupRow)
-
-		for index, node in ipairs(parentNode.children) do
-			local nodePath = { unpack(path) }
-			nodePath[#nodePath + 1] = index
-			if node.type == "group" then
-				AddFilterNodeRows(filter, node, depth + 1, parentNode.children, index, nodePath)
-			else
-				local row = CreateEditorRow(editorContent, "condition", 64, GetEditorIndent(depth) + 14, EDITOR_SIDE_PADDING)
-				local fieldDef = fieldById[node.field] or filterFields[1]
-				node.field = fieldDef.id
-				local fieldDropdown = CreateInlineDropdown(row, filterFieldOptions, node.field, function(value)
-					local nextField = fieldById[value] or filterFields[1]
-					node.field = nextField.id
-					node.op = Registry:GetOperatorsForField(node.field)[1]
-					node.value = GetDefaultValueForField(nextField)
-					SaveFilterAST(filter)
-					Refresh()
-				end, 112)
-				fieldDropdown:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -10)
-				FilterSlot(row, fieldDropdown, fieldDropdown, fieldDef.label or L.FILTER_BUILDER_GROUP, filter, nodePath, "field",
-					"SETTINGS_COMPARE_RULE_FIELD", false, function(sample, value)
-						local nextField = fieldById[value] or filterFields[1]
-						sample.field = nextField.id
-						sample.op = Registry:GetOperatorsForField(sample.field)[1]
-						sample.value = GetDefaultValueForField(nextField)
-					end)
-				local operatorOptions = BuildOperatorOptions(Registry:GetOperatorsForField(node.field))
-				local opDropdown = CreateInlineDropdown(row, operatorOptions, node.op or "is", function(value)
-					node.op = value
-					SaveFilterAST(filter)
-					Refresh()
-				end, 88)
-				opDropdown:SetPoint("LEFT", fieldDropdown, "RIGHT", 6, 0)
-				FilterSlot(row, opDropdown, opDropdown, fieldDef.label or L.FILTER_BUILDER_GROUP, filter, nodePath, "op", "SETTINGS_COMPARE_RULE_OPERATOR")
-
-				local valueHolder = BuildFrame("filter-editor.valueHolder", "Frame", nil, row)
-				valueHolder:SetSize(106, 24)
-				valueHolder:SetPoint("LEFT", opDropdown, "RIGHT", 6, 0)
-				if node.op == "empty" or node.op == "notempty" then
-					local emptyText = BuildRegion("filter-editor.emptyText", valueHolder, "FontString", nil, "OVERLAY", "BetterFriendlistFontDisableSmall")
-					emptyText:SetPoint("CENTER")
-					emptyText:SetText("-")
-				else
-					local valueOptions = BuildValueOptions(fieldDef)
-					if valueOptions then
-						if fieldDef.type == "boolean" and type(node.value) ~= "boolean" then
-							node.value = GetDefaultValueForField(fieldDef)
-						end
-						local valueDropdown = CreateInlineDropdown(valueHolder, valueOptions, node.value, function(value)
-							node.value = value
-							SaveFilterAST(filter)
-							Refresh()
-						end, 106)
-						valueDropdown:SetPoint("LEFT", 0, 0)
-						FilterSlot(row, valueDropdown, valueDropdown, fieldDef.label or L.FILTER_BUILDER_GROUP, filter, nodePath, "value", "SETTINGS_COMPARE_RULE_VALUE")
-					else
-						local valueBox = BuildFrame("filter-editor.valueBox", "EditBox", nil, valueHolder, "InputBoxTemplate")
-						valueBox:SetSize(106, 20)
-						valueBox:SetAutoFocus(false)
-						if fieldDef.type == "number" then
-							CenterNumericInput(valueBox)
-						else
-							valueBox:SetJustifyH("LEFT")
-						end
-						valueBox:SetText(ValueToText(node.value))
-						valueBox:SetPoint("LEFT", 0, 0)
-						local guide = FilterSlot(row, valueBox, { Input = valueBox }, fieldDef.label or L.FILTER_BUILDER_GROUP,
-							filter, nodePath, "value", "SETTINGS_COMPARE_RULE_VALUE")
-						if guide then
-							guide.read = function() return node.value end
-							guide.examples = fieldDef.type == "number" and { 20, 60 } or { L.SETTINGS_LEGACY_SAMPLE_ONLINE, L.SETTINGS_LEGACY_SAMPLE_ZONE }
-							guide.parse = function(value) return ParseFilterValue(fieldDef, node.op, value) end
-						end
-						BindBuildScript(valueBox, "OnEnterPressed", function(selfBox)
-							node.value = ParseFilterValue(fieldDef, node.op, selfBox:GetText())
-							selfBox:ClearFocus()
-							SaveFilterAST(filter)
-						end)
-						BindBuildScript(valueBox, "OnEditFocusLost", function(selfBox)
-							node.value = ParseFilterValue(fieldDef, node.op, selfBox:GetText())
-							SaveFilterAST(filter)
-						end)
-					end
-				end
-				local notButton = CreateSmallButton(row, node.negate and "NOT" or "not", 46, function()
-					node.negate = not node.negate
-					SaveFilterAST(filter)
-					Refresh()
-				end)
-				notButton:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 10, 8)
-				FilterSlot(row, notButton, notButton, NOT or "NOT", filter, nodePath, "negate", "SETTINGS_COMPARE_RULE_NEGATE", true)
-				local up = CreateSmallButton(row, L.FILTER_BUILDER_UP or "Up", 36, function()
-					if index > 1 then
-						parentNode.children[index], parentNode.children[index - 1] =
-							parentNode.children[index - 1], parentNode.children[index]
-						SaveFilterAST(filter, true)
-						Refresh()
-					end
-				end)
-				up:SetEnabled(index > 1)
-				local down = CreateSmallButton(row, L.FILTER_BUILDER_DOWN or "Down", 48, function()
-					if index < #parentNode.children then
-						parentNode.children[index], parentNode.children[index + 1] =
-							parentNode.children[index + 1], parentNode.children[index]
-						SaveFilterAST(filter, true)
-						Refresh()
-					end
-				end)
-				down:SetEnabled(index < #parentNode.children)
-				local delete = CreateSmallButton(row, "X", 28, function()
-					table.remove(parentNode.children, index)
-					SaveFilterAST(filter, true)
-					Refresh()
-				end)
-				delete:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -10, 8)
-				down:SetPoint("RIGHT", delete, "LEFT", -4, 0)
-				up:SetPoint("RIGHT", down, "LEFT", -4, 0)
-				local identity = selectedId .. "/rule/" .. table.concat(nodePath, ".")
-				GuideSlot(row, up, up:GetText(), identity .. "/up", "SETTINGS_COMPARE_RULE_MOVE")
-				GuideSlot(row, down, down:GetText(), identity .. "/down", "SETTINGS_COMPARE_RULE_MOVE")
-				GuideSlot(row, delete, L.FILTER_BUILDER_DELETE, identity .. "/delete", "SETTINGS_COMPARE_RULE_DELETE_CONDITION")
-				table.insert(editorFrames, row)
-			end
-		end
 	end
 
 	local function SaveSorter(sorter, structureChanged)
@@ -1837,31 +1631,44 @@ function Settings:RefreshFilterSortTab()
 		table.insert(editorFrames, addStep)
 	end
 
-	if not isSettingsCenterInline then
-		table.insert(allFrames, Components:CreateHeader(tab, L.SETTINGS_TAB_FILTER_SORT or "QuickFilter & Sorter", "SETTINGS_TAB_FILTER_SORT"))
-		table.insert(
-			allFrames,
-			Components:CreateLabel(
-				tab,
-				L.FILTER_BUILDER_DESC
-					or "Choose which entries appear in menus, change their order, and create custom filters or sorter chains.",
-				true
-			)
-		)
-		local intro = allFrames[#allFrames]
-		intro:SetHeight(math.max(32, intro:GetStringHeight()))
-	end
-	if not isSettingsCenterEditor then
-		AddModeRow()
-
+	if not draft then
 		if not isSettingsCenterInline then
-			table.insert(allFrames, Components:CreateHeader(tab, selectedKind == "filter" and (L.FILTER_BUILDER_FILTERS or "QuickFilters") or (L.FILTER_BUILDER_SORTERS or "Sorters")))
+			table.insert(allFrames, Components:CreateHeader(tab, L.SETTINGS_TAB_FILTER_SORT or "QuickFilter & Sorter", "SETTINGS_TAB_FILTER_SORT"))
+			local hint = selectedKind == "sorter" and L.QF_SORTER_SAVE or tab.bflSmartHelp and L.SETTINGS_SMART_START or L.QF_MENU_HELP
+			local intro = Components:CreateLabel(tab, hint, true)
+			intro:SetHeight(math.max(38, intro:GetStringHeight()))
+			table.insert(allFrames, intro)
 		end
-		for i, entry in ipairs(allEntries) do
-			AddEntryRow(entry, i)
+		if not isSettingsCenterEditor then
+			AddModeRow()
+			if session then
+				for i = 1, session.serial do
+					local id = "new:" .. i
+					local pending = session.drafts[id]
+					if pending then
+						local row = CreateEditorRow(listParent, "qf-resume", 32)
+						local text = L.QF_DRAFT .. " · " .. (pending.name ~= "" and pending.name or L.FILTER_BUILDER_NEW_FILTER)
+						local resume = CreateSmallButton(row, text, 240, function()
+							session.active, session.template, session.confirmDelete = id, pending.template, nil
+							if inlineReview then review:ResetScroll() end
+							Refresh()
+						end)
+						resume:SetPoint("LEFT", 4, 0)
+						resume:SetPoint("RIGHT", -4, 0)
+						GuideSlot(row, resume, text, "resume/" .. id, "QF_NEW_HELP")
+						table.insert(allFrames, row)
+					end
+				end
+			end
+			if not isSettingsCenterInline then
+				table.insert(allFrames, Components:CreateHeader(tab, selectedKind == "filter" and (L.FILTER_BUILDER_FILTERS or "QuickFilters") or (L.FILTER_BUILDER_SORTERS or "Sorters")))
+			end
+			for i, entry in ipairs(allEntries) do
+				AddEntryRow(entry, i)
+			end
+		else
+			AddEditorNavigationRow()
 		end
-	else
-		AddEditorNavigationRow()
 	end
 
 	for _, rows in pairs(rowPools) do
@@ -1896,36 +1703,29 @@ function Settings:RefreshFilterSortTab()
 	local entry = GetEntry(selectedKind, selectedId)
 	local createState = tab.bflFilterSortCreate
 	if editorPanel and editorContent then
-		if createState then
-			editorPanel.title:SetText(
-				createState.kind == "filter" and (L.FILTER_BUILDER_CREATE_FILTER_TITLE or "Create QuickFilter")
-					or (L.FILTER_BUILDER_CREATE_SORTER_TITLE or "Create Sorter")
-			)
-			AddCreateEditor(createState.kind, createState.templateId)
+		if draft then
+			editorPanel.title:SetText(L.FILTER_BUILDER_FILTERS .. " · " .. L.QF_DRAFT)
+			self:BuildQuickFilterForm({
+				session = session, tab = tab, review = inlineReview and review, row = CreateEditorRow,
+				button = CreateSmallButton, content = editorContent, frames = editorFrames, guide = GuideSlot,
+				refresh = Refresh, dropdown = CreateInlineDropdown, operators = BuildOperatorOptions, entries = allEntries,
+			}, draft, draftContext)
+		elseif selectedKind == "filter" then
+			editorPanel:Hide()
+		elseif createState then
+			editorPanel.title:SetText(L.FILTER_BUILDER_CREATE_SORTER_TITLE or "Create Sorter")
+			AddCreateSorterEditor(createState.templateId)
 		elseif entry and inlineReview and not entry.isCustom then
 			editorPanel:Hide()
 		elseif entry then
 			editorPanel.title:SetText((L.FILTER_BUILDER_EDITOR or "Editor") .. ": " .. entry.name)
-			if not inlineReview then
-				if selectedKind == "filter" then
-					local matches, total = Registry:CountQuickFilterMatches(entry.id)
-					AddPreviewRow(entry, matches, total)
-				else
-					AddPreviewRow(entry)
-				end
-			end
+			if not inlineReview then AddPreviewRow(entry) end
 			if isSettingsCenterEditor then
 				AddEntryActionsRow(entry)
 			end
 
 			local customTable = AddNameAndIconEditor(entry)
-			if selectedKind == "filter" then
-				if customTable then
-					AddFilterNodeRows(customTable, customTable.ast, 0)
-				end
-			elseif customTable then
-				AddSorterRows(customTable)
-			end
+			if customTable then AddSorterRows(customTable) end
 		else
 			editorPanel:Hide()
 		end
@@ -1937,8 +1737,8 @@ function Settings:RefreshFilterSortTab()
 			self:UpdateFilterSortEditorHeight(editorFrames, editorPanel)
 			if inlineReview then
 				editorPanel.BFL_ReviewChildren = editorFrames
-				local insertIndex = 4
-				if not createState then
+				local insertIndex = draft and (#allFrames + 1) or 4
+				if not draft and not createState then
 					for index, row in ipairs(allFrames) do
 						if row.entryId == selectedId then
 							insertIndex = index + 1

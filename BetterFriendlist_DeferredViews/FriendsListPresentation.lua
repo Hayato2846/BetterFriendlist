@@ -10,7 +10,7 @@ local BUTTON_TYPE_FRIEND = bindings.buttonTypeFriend
 local BUTTON_TYPE_GROUP_HEADER = bindings.buttonTypeGroupHeader
 local BUTTON_TYPE_INVITE = bindings.buttonTypeInvite
 local BUTTON_TYPE_INVITE_HEADER = bindings.buttonTypeInviteHeader
-local BUTTON_TYPE_SEARCH = bindings.buttonTypeSearch
+local BUTTON_TYPE_VIEW_NOTICE = bindings.buttonTypeViewNotice
 local BUTTON_TYPE_SELF = bindings.buttonTypeSelf
 local Button_OnDragStart = bindings.Button_OnDragStart
 local Button_OnDragStop = bindings.Button_OnDragStop
@@ -102,11 +102,16 @@ local function BuildDisplayList(self)
 		and FriendTags:GetSetting("enableDynamicTagGroups", false) == true
 	local tagAssignmentsAffectDisplay = (self.searchText or "") ~= "" or enableDynamicTagGroups == true
 	local QuickFilters = BFL:GetModule("QuickFilters")
-	if not tagAssignmentsAffectDisplay and QuickFilters and QuickFilters.GetActiveTagFilterDefinitions then
-		local activeTagFilters = QuickFilters:GetActiveTagFilterDefinitions()
-		tagAssignmentsAffectDisplay = #activeTagFilters > 0
-	end
+	local activeTags = QuickFilters and QuickFilters.GetActiveTagFilterDefinitions and QuickFilters:GetActiveTagFilterDefinitions()
+	local hasTags = activeTags and #activeTags > 0
+	if hasTags then tagAssignmentsAffectDisplay = true end
 	local Registry = GetFilterSortRegistry()
+	local smartPlans = Registry and Registry.GetSmartGroupPlans and Registry:GetSmartGroupPlans()
+	if smartPlans and not tagAssignmentsAffectDisplay then
+		for _, plan in ipairs(smartPlans) do
+			if plan.usesTags then tagAssignmentsAffectDisplay = true; break end
+		end
+	end
 	if not tagAssignmentsAffectDisplay and Registry and Registry.ResolveQuickFilter then
 		local resolvedFilter = Registry:ResolveQuickFilter(self.filterMode or "all", true)
 		tagAssignmentsAffectDisplay = resolvedFilter and resolvedFilter.isCustom == true
@@ -134,7 +139,7 @@ local function BuildDisplayList(self)
 	local db = GetDB()
 	local showSelf = db and db:Get("showSelfInFriendsList", false) and searchText == "" or false
 	local knownCharactersVersion = searchText ~= "" and (BFL.KnownCharactersSearchVersion or 0) or 0
-	local nicknameVersion = searchText ~= "" and (BFL.NicknameCacheVersion or 0) or 0
+	local nicknameVersion = (searchText ~= "" or smartPlans) and (BFL.NicknameCacheVersion or 0) or 0
 	local inputs = self.lastBuildInputs
 	if
 		self.lastBuildSignature ~= nil
@@ -174,19 +179,6 @@ local function BuildDisplayList(self)
 
 	local context, orderedGroups = self:GetRosterDisplayGroupContext(DB)
 	local displayGroups = context.groups
-
-	-- Feature: Embedded Search Box (Simple Mode)
-	-- REFACTORED (Phase 21): Use Persistent SearchBox instead of ScrollBox row
-	-- Logic moved to UpdateLayout / UpdateScrollBoxExtent
-	-- local simpleMode = DB:Get("simpleMode", false)
-	-- local showSearch = DB:Get("simpleModeShowSearch", true)
-
-	-- if simpleMode and showSearch then
-	-- 	table.insert(displayList, {
-	-- 		buttonType = BUTTON_TYPE_SEARCH,
-	-- 		searchText = self.searchText or ""
-	-- 	})
-	-- end
 
 	-- Legacy keeps friend requests inline. Retail Modern owns a separate request provider.
 	local numInvites = numInvitesForSignature
@@ -240,8 +232,16 @@ local function BuildDisplayList(self)
 			for _, groupId in ipairs(friendGroupIds) do table.insert(groupedFriends[groupId], friend) end
 		end
 	end
-	local hasActiveFilter = filterMode ~= "all" or searchText ~= ""
-	local hideGroupsWithoutOnline = self.settingsCache.hideEmptyGroups
+	local restricted = filterMode ~= "all" or hasTags
+	local hasActiveFilter = restricted or searchText ~= ""
+	local reveal = self.revealOfflineMatches
+	if reveal and (reveal.mode ~= filterMode or reveal.query ~= searchText or reveal.version ~= settingsVersion
+		or reveal.registry ~= registryVersion) then
+		self.revealOfflineMatches, reveal = nil, nil
+	end
+	local noticeIndex = #displayList + 1
+	local hidden, visible, hasResults
+	local hideGroupsWithoutOnline = self.settingsCache.hideEmptyGroups and not reveal
 		and not (Registry and Registry:KeepsOfflineGroupMatches(filterMode))
 
 	local tableView = BFL:GetModule("TableView")
@@ -253,8 +253,8 @@ local function BuildDisplayList(self)
 			if friendSortKeys then tableView:Sort("friends", groupFriends, groupData.id, nil, friendSortKeys) end
 			local shouldSkip = false
 			if #groupFriends == 0 then
-				shouldSkip = hasActiveFilter or hideGroupsWithoutOnline or groupData.virtualTagGroup or groupData.ruleset
-			elseif hideGroupsWithoutOnline then
+				shouldSkip = hasActiveFilter or hideGroupsWithoutOnline or groupData.virtualTagGroup or groupData.virtualSmartGroup or groupData.ruleset
+			elseif hideGroupsWithoutOnline and not (groupData.smartPlan and groupData.smartPlan.keepsOffline) then
 				shouldSkip = true
 				for _, friend in ipairs(groupFriends) do
 					if friend.connected then
@@ -264,6 +264,15 @@ local function BuildDisplayList(self)
 				end
 			end
 
+			if #groupFriends > 0 then
+				if not shouldSkip then hasResults = true end
+				-- Count only eligible matches absent from *every* visible group.
+				if hasActiveFilter and hideGroupsWithoutOnline then
+					if shouldSkip then hidden = hidden or {} else visible = visible or {} end
+					local set = shouldSkip and hidden or visible
+					for _, friend in ipairs(groupFriends) do set[friend] = true end
+				end
+			end
 			if not shouldSkip then
 				-- Add group header
 				local groupHeader = AppendDisplayBuildEntry(displayList)
@@ -276,6 +285,8 @@ local function BuildDisplayList(self)
 				groupHeader.onlineOnly = groupData.onlineOnly
 				groupHeader.collapsed = groupData.collapsed
 				groupHeader.ruleset = groupData.ruleset
+				groupHeader.smartFilterId = groupData.smartFilterId
+				groupHeader.smartIcon = groupData.virtualSmartGroup and groupData.icon or nil
 				groupHeader.virtualTagGroup = groupData.virtualTagGroup
 				groupHeader.tagId = groupData.tagId
 				groupHeader.tagProfile = groupData.tagProfile
@@ -292,6 +303,22 @@ local function BuildDisplayList(self)
 				end
 			end
 		end
+	end
+
+	local hiddenCount = 0
+	if hidden then
+		for friend in pairs(hidden) do
+			if not visible or not visible[friend] then hiddenCount = hiddenCount + 1 end
+		end
+	end
+	if not self.settingsSample and ((suggestedNames and hasResults) or hiddenCount > 0 or (restricted and not hasResults)) then
+		local notice = AppendDisplayBuildEntry(displayList)
+		notice.buttonType, notice.hiddenCount = BUTTON_TYPE_VIEW_NOTICE, hiddenCount
+		notice.similar, notice.reset = suggestedNames, restricted == true
+		notice.height = (hiddenCount > 0 and suggestedNames and 64 or 34)
+			+ ((notice.reset or hiddenCount > 0) and 26 or 0)
+		table.remove(displayList)
+		table.insert(displayList, noticeIndex, notice)
 	end
 
 	-- PERFY OPTIMIZATION (Phase 2B): Cache built display list
@@ -454,6 +481,56 @@ end
 
 -- Create element factory for ScrollBox button creation
 -- Returns a factory function that creates buttons based on elementData.buttonType
+function FriendsList:ShowOfflineMatchesOnce()
+	local inputs = self.lastBuildInputs
+	if not inputs then return end
+	self.revealOfflineMatches = { query = inputs.searchText, mode = inputs.filterMode,
+		version = inputs.settingsVersion, registry = inputs.registryVersion }
+	self.lastBuildSignature = nil
+	self:RenderDisplay(true)
+end
+
+local function InitViewNotice(row, data)
+	if not row.message then
+		local message = row:CreateFontString(nil, "ARTWORK", "BetterFriendlistFontNormalSmall")
+		message:SetPoint("TOPLEFT", 5, -3)
+		message:SetPoint("TOPRIGHT", -5, -3)
+		message:SetWordWrap(true)
+		message:SetJustifyH("CENTER")
+		row.message = message
+		row.reset = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+		row.reset:SetHeight(22)
+		row.reset:SetText(L.QUICK_FILTER_RESET_ALL)
+		row.reset:SetScript("OnClick", function() BFL:GetModule("QuickFilters"):ResetFilters() end)
+		row.reveal = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+		row.reveal:SetHeight(22)
+		row.reveal:SetText(L.QUICK_FILTER_REVEAL)
+		row.reveal:SetScript("OnClick", function() FriendsList:ShowOfflineMatchesOnce() end)
+	end
+	local hidden = data.hiddenCount > 0
+	local text = data.similar and L.SEARCH_SIMILAR_ONLY or ""
+	if hidden then
+		text = text .. (data.similar and "\n" or "") .. string.format(L.QUICK_FILTER_HIDDEN, data.hiddenCount)
+	elseif not data.similar then
+		text = L.QUICK_FILTER_NO_RESULTS
+	end
+	row.message:SetText(text)
+	row.reset:SetShown(data.reset)
+	row.reveal:SetShown(hidden)
+	row.reset:ClearAllPoints()
+	row.reveal:ClearAllPoints()
+	if data.reset and hidden then
+		row.reveal:SetSize(112, 22)
+		row.reveal:SetPoint("BOTTOMLEFT", 2, 3)
+		row.reset:SetPoint("BOTTOMLEFT", row.reveal, "BOTTOMRIGHT", 3, 0)
+		row.reset:SetPoint("BOTTOMRIGHT", -2, 3)
+	else
+		local action = hidden and row.reveal or row.reset
+		action:SetWidth(255)
+		action:SetPoint("BOTTOM", 0, 3)
+	end
+end
+
 function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList reference in closure
 	local self = friendsList
 
@@ -543,8 +620,8 @@ function FriendsList.CreateElementFactory(friendsList) -- Capture friendsList re
 		elseif buttonType == BUTTON_TYPE_GROUP_HEADER then
 			factory(modern and "BFLModernGroupHeaderTemplate" or "BetterFriendsGroupHeaderTemplate", InitGroupHeader)
 
-		-- elseif buttonType == BUTTON_TYPE_SEARCH then
-		-- 	factory("BetterFriendsSearchBoxTemplate", InitSearchBox)
+		elseif buttonType == BUTTON_TYPE_VIEW_NOTICE then
+			factory("BFLRosterNoticeTemplate", InitViewNotice)
 		else -- BUTTON_TYPE_FRIEND
 			local tableView = BFL:GetModule("TableView")
 			local tableMode = self.sampleTableHost or (not self.settingsSample and tableView and tableView:IsActive())
@@ -573,8 +650,8 @@ function FriendsList.CreateExtentCalculator(self)
 			return 34
 		elseif elementData.buttonType == BUTTON_TYPE_DIVIDER then
 			return 8
-		elseif elementData.buttonType == BUTTON_TYPE_SEARCH then
-			return 30
+		elseif elementData.buttonType == BUTTON_TYPE_VIEW_NOTICE then
+			return elementData.height
 		elseif elementData.buttonType == BUTTON_TYPE_FRIEND or elementData.buttonType == BUTTON_TYPE_SELF then
 			if elementData.buttonType == BUTTON_TYPE_SELF and self.sampleTableHost then
 				local display = self:CreateSelfRowDisplayData()
@@ -725,6 +802,7 @@ function FriendsList:RenderClassicButtons()
 	local dividerIndex = 1
 
 	-- Hide all buttons and headers first
+	if self.classicViewNotice then self.classicViewNotice:Hide() end
 	if self.classicSelfRow then self.classicSelfRow:Hide() end
 	for _, button in ipairs(self.classicButtonPool) do
 		button:Hide()
@@ -756,7 +834,11 @@ function FriendsList:RenderClassicButtons()
 
 			-- Use appropriate button type
 			local button
-			if elementData.buttonType == BUTTON_TYPE_SELF then
+			if elementData.buttonType == BUTTON_TYPE_VIEW_NOTICE then
+				self.classicViewNotice = self.classicViewNotice or CreateFrame("Frame", nil, self.classicScrollFrame.ContentFrame)
+				button = self.classicViewNotice
+				InitViewNotice(button, elementData)
+			elseif elementData.buttonType == BUTTON_TYPE_SELF then
 				if not self.classicSelfRow then
 					self.classicSelfRow = CreateFrame("Frame", nil, self.classicScrollFrame.ContentFrame, "BFLSelfRowTemplate")
 				end
@@ -1454,6 +1536,7 @@ end
 
 function FriendsList:ReleaseWindowPresentation()
 	self.windowPresentationReleased = true
+	if self.revealOfflineMatches then self.revealOfflineMatches, self.lastBuildSignature = nil, nil end
 	self.formattedButtonText, self.displayNameCache = nil, nil
 	local tags = BFL:GetModule("TagChips")
 	if tags then tags:ReleaseWindowRowData() end
@@ -1637,6 +1720,8 @@ function FriendsList:RenderDisplayRows(ignoreVisibility, reopening, snapshotUnch
 					-- their presentation changes. The active provider owns the old element
 					-- tables, so carry every render-relevant value across the smart update.
 					oldData.ruleset = newData.ruleset
+					oldData.smartFilterId = newData.smartFilterId
+					oldData.smartIcon = newData.smartIcon
 					oldData.virtualTagGroup = newData.virtualTagGroup
 					oldData.tagId = newData.tagId
 					oldData.tagProfile = newData.tagProfile

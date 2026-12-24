@@ -230,6 +230,13 @@ function QuickJoin:UpdateJoinButtonState()
 		return
 	end
 
+	if InCombatLockdown() then
+		button:Disable()
+		button.tooltip = BFL.L.MENU_COMBAT_LOCKED
+		button:SetText(BFL.L.MENU_COMBAT_LOCKED)
+		return
+	end
+
 	-- Enable button
 	button:Enable()
 	button.tooltip = nil

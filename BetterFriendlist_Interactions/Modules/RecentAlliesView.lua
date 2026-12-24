@@ -292,12 +292,14 @@ end
 function RecentAllies:OnLoad(frame)
 	-- Capability-gated Mainline feature (Midnight Standard and Forever).
 	if not BFL.HasRecentAllies then
-		-- Show "Not Available" message for Classic users
-		local notAvailableText = frame:CreateFontString(nil, "ARTWORK", "BetterFriendlistFontNormal")
-		notAvailableText:SetPoint("CENTER")
-		notAvailableText:SetText(BFL.L.RECENT_ALLIES_NOT_AVAILABLE)
-		notAvailableText:SetTextColor(0.5, 0.5, 0.5)
-		frame.UnavailableText = notAvailableText
+		if not frame.UnavailableText then
+			local notAvailableText = frame:CreateFontString(nil, "ARTWORK", "BetterFriendlistFontNormal")
+			notAvailableText:SetPoint("CENTER")
+			notAvailableText:SetText(BFL.L.RECENT_ALLIES_NOT_AVAILABLE)
+			notAvailableText:SetTextColor(0.5, 0.5, 0.5)
+			frame.UnavailableText = notAvailableText
+		end
+		frame.UnavailableText:Show()
 
 		-- Hide ScrollBox elements if they exist
 		if frame.ScrollBox then
@@ -401,7 +403,6 @@ end
 -- Show Recent Allies Frame (RecentAlliesListMixin:OnShow)
 function RecentAllies:OnShow(frame)
 	if not BFL.HasRecentAllies then
-		if not frame.UnavailableText then self:OnLoad(frame) end
 		self:Refresh(frame, ScrollBoxConstants and ScrollBoxConstants.DiscardScrollPosition)
 		return
 	end
@@ -479,7 +480,8 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 	end
 	if tableView then tableView:RequestConfigure(frame, "recent_allies", frame.ScrollBox, frame.ScrollBar, true) end
 	local function RefreshDataProvider()
-		local dataProvider, stateIconCount = self:BuildDataProvider()
+		local dataProvider, stateIconCount, empty = self:BuildDataProvider()
+		BFL:SetSocialListMessage(frame, empty and BFL.L[empty], empty == "SOCIAL_VIEW_NO_MATCH" and 2 or nil)
 		if tableStyle then tableView:SetRecentAlliesStateIconCount(frame.ScrollBox, stateIconCount) end
 		frame.ScrollBox:SetDataProvider(dataProvider, retainScrollPosition)
 		if tableStyle then tableView:QueueContentWidthUpdate(frame.ScrollBox) end
@@ -493,42 +495,25 @@ function RecentAllies:Refresh(frame, retainScrollPosition)
 		and PreviewMode:IsComponentEnabled("recent_allies")
 		and PreviewMode.mockData
 		and type(PreviewMode.mockData.recentAllies) == "table"
-	if previewActive then
-		self:SetLoadingSpinnerShown(frame, false)
-		if frame.UnavailableText then
-			frame.UnavailableText:Hide()
+	if not previewActive and not BFL.HasRecentAllies then
+		self:OnLoad(frame)
+		BFL:SetSocialListMessage(frame, nil)
+		return
+	end
+	if frame.UnavailableText then frame.UnavailableText:Hide() end
+	if not previewActive then
+		local available = self:IsSystemEnabled()
+		local ready = available and self:IsDataReady()
+		self:SetLoadingSpinnerShown(frame, available and not ready or false)
+		if not ready then
+			-- Drop old rows immediately when the cache is invalidated.
+			if self.view and self.view:GetDataProvider() then self.view:RemoveDataProvider() end
+			BFL:SetSocialListMessage(frame, not available and BFL.L.RECENT_ALLIES_SYSTEM_UNAVAILABLE or nil)
+			return
 		end
-		RefreshDataProvider()
-		return
-	end
-
-	-- Check if the Recent Allies system is enabled at all
-	if not BFL.HasRecentAllies or not self:IsSystemEnabled() then
+	else
 		self:SetLoadingSpinnerShown(frame, false)
-		-- Show a message that the system is not available
-		if not frame.UnavailableText then
-			frame.UnavailableText = frame:CreateFontString(nil, "ARTWORK", "BetterFriendlistFontNormal")
-			frame.UnavailableText:SetPoint("CENTER")
-			frame.UnavailableText:SetText(BFL.L.RECENT_ALLIES_SYSTEM_UNAVAILABLE)
-		end
-		frame.UnavailableText:Show()
-		return
 	end
-
-	-- Hide unavailable message if it exists
-	if frame.UnavailableText then
-		frame.UnavailableText:Hide()
-	end
-
-	-- Check if data is ready
-	local dataReady = self:IsDataReady()
-	self:SetLoadingSpinnerShown(frame, not dataReady)
-
-	if not dataReady then
-		-- Data will load automatically, and we'll get RECENT_ALLIES_CACHE_UPDATE event
-		return
-	end
-
 	RefreshDataProvider()
 end
 
@@ -749,6 +734,7 @@ end
 function RecentAllies:BuildDataProvider()
 	-- Get recent allies (presorted by pin state, online status, most recent interaction, alphabetically)
 	local recentAllies, usedNativeSearch = self:GetFilteredRecentAllies()
+	local sourceCount = #recentAllies
 
 	-- Older clients retain BFL's accent-insensitive local fallback. Native 12.1
 	-- search is authoritative for interests, which are absent from RecentAllyData.
@@ -810,7 +796,16 @@ function RecentAllies:BuildDataProvider()
 	InsertGroup(pinnedAllies, _G.SOCIAL_UI_RECENT_ALLIES_VIEW_HEADER_PINNED, BFL.L.RECENT_ALLIES_GROUP_PINNED)
 	InsertGroup(unpinnedAllies, _G.SOCIAL_UI_RECENT_ALLIES_VIEW_HEADER_UNPINNED, BFL.L.RECENT_ALLIES_GROUP_OTHER)
 
-	return dataProvider, stateIconCount
+	local empty
+	if #recentAllies == 0 then
+		-- Native search only returns matches. Check the original list only for
+		-- an empty result, and never cache the unfiltered records.
+		if usedNativeSearch and BFL.Compat and BFL.Compat.GetRecentAllies then
+			sourceCount = #self:NormalizeList(BFL.Compat.GetRecentAllies())
+		end
+		empty = sourceCount > 0 and "SOCIAL_VIEW_NO_MATCH" or "SOCIAL_ALLIES_EMPTY"
+	end
+	return dataProvider, stateIconCount, empty
 end
 
 -- Check if a recent ally matches the search text (locale-aware on 12.1.5).

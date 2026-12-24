@@ -80,18 +80,26 @@ local function UsesModernFriendsFilterLabel()
 	return FriendsUI and FriendsUI.IsModernActive and FriendsUI:IsModernActive() or false
 end
 
+function QuickFilters:GetActiveCount()
+	local tagCount = #self:GetActiveTagFilterDefinitions()
+	return (self:GetFilter() == "all" and 0 or 1) + tagCount
+end
+
 local function GetFriendsFilterSelectionText(size)
+	local count = QuickFilters:GetActiveCount()
 	if UsesModernFriendsFilterLabel() then
-		return FILTER or "Filter"
+		local label = FILTER or "Filter"
+		return count > 0 and label .. " · " .. count or label
 	end
-	return FormatIcon(FRIENDS_FILTER_ICON, size or 14)
+	local icon = FormatIcon(FRIENDS_FILTER_ICON, size or 14)
+	return count > 0 and icon .. " " .. count or icon
 end
 
 local function GetGuildFilterSelectionText(icon, size)
 	if UsesModernFriendsFilterLabel() then
 		return string.format("%s (%s)", FILTER or "Filter", FormatIcon(icon, math.max(10, (size or 16) - 1)))
 	end
-	return GetFriendsFilterSelectionText(size)
+	return FormatIcon(FRIENDS_FILTER_ICON, size or 14)
 end
 
 local function AlignLegacyHeaderSelection(dropdown)
@@ -455,6 +463,8 @@ function QuickFilters:SetFilter(mode)
 	if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
 	filterMode = mode
 	RefreshVisibleMenuLabels()
+	local header = BetterFriendsFrame and BetterFriendsFrame.FriendsTabHeader
+	self:RefreshDropdown(header and header.QuickFilterDropdown)
 
 	local FriendsList = GetFriendsList()
 	if FriendsList then
@@ -475,6 +485,7 @@ end
 
 function QuickFilters:ResetFilters()
 	local selectedTags = self:GetSelectedTagFilters()
+	local tagOnly = next(selectedTags) and self:GetFilter() == "all"
 	if next(selectedTags) then
 		wipe(selectedTags)
 		local friends = GetFriendsList()
@@ -483,6 +494,7 @@ function QuickFilters:ResetFilters()
 		self:InvalidateTagFilterCache()
 	end
 	self:SetFilter("all")
+	if tagOnly and BFL.ForceRefreshFriendsList then BFL:ForceRefreshFriendsList() end
 end
 
 function QuickFilters:GetFilter()
@@ -545,11 +557,13 @@ end
 
 function QuickFilters:PopulateMenu(rootDescription)
 	rootDescription:SetTag("MENU_FRIENDS_QUICKFILTER")
+	local active = self:GetActiveCount() > 0
+	local width = active and 255 or FILTER_ROOT_MENU_WIDTH
 	if rootDescription.SetMinimumWidth then
-		rootDescription:SetMinimumWidth(FILTER_ROOT_MENU_WIDTH)
+		rootDescription:SetMinimumWidth(width)
 	end
 	if rootDescription.SetMaximumWidth then
-		rootDescription:SetMaximumWidth(FILTER_ROOT_MENU_WIDTH)
+		rootDescription:SetMaximumWidth(width)
 	end
 	local function IsSelected(mode)
 		return self:GetFilter() == mode
@@ -608,6 +622,9 @@ function QuickFilters:PopulateMenu(rootDescription)
 
 	local tagSubmenu = rootDescription:CreateButton(GetTagLabel())
 	AddDynamicMenuLabel(tagSubmenu, GetTagLabel)
+	if active then
+		rootDescription:CreateButton(L.QUICK_FILTER_RESET_ALL, function() self:ResetFilters() end)
+	end
 	local tagDefinitions = self:GetTagFilterDefinitions()
 	if #tagDefinitions == 0 then
 		tagSubmenu:CreateTitle(L.FRIEND_TAGS_SETTINGS_TAG_LIST_EMPTY or "No tags available.")

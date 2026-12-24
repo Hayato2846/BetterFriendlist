@@ -78,6 +78,14 @@ function GlobalSync:IsAvailable()
 	return ok and not IsSecret(enabled) and enabled == true
 end
 
+function GlobalSync:IsEnabled()
+	return BetterFriendlistDB and BetterFriendlistDB.enableGlobalSync == true and self:IsAvailable()
+end
+
+function GlobalSync:CanPropagateRemoval()
+	return self:IsEnabled() and BetterFriendlistDB.enableGlobalSyncDeletion == true
+end
+
 function GlobalSync:IsLegacyRecord(entry)
 	-- Keep data written by earlier Title Friend support out of legacy sync.
 	return IsReadableTable(entry) and entry.titleFaction == nil and entry.ruleset == nil
@@ -102,7 +110,8 @@ local function CanChangeFriends()
 end
 
 local function TryFriendAction(action, ...)
-	if not GlobalSync:IsAvailable() or not CanChangeFriends() then
+	if not GlobalSync:IsEnabled() or not CanChangeFriends()
+		or (action == BFL.RemoveFriend and not GlobalSync:CanPropagateRemoval()) then
 		return false
 	end
 	local ok, dispatched = pcall(action, ...)
@@ -111,7 +120,7 @@ end
 
 function GlobalSync:RestoreStoredFriend(faction, key)
 	local entry = GetStoredFriend(faction, key)
-	if not self:IsAvailable() or not entry or not self:ShouldAddFriend(key) then
+	if not self:IsEnabled() or not entry or not self:ShouldAddFriend(key) then
 		return false
 	end
 	if TryFriendAction(BFL.AddFriend, key) then
@@ -136,18 +145,28 @@ local function FindLocalFriend(sync, key, entry)
 	end
 end
 
-function GlobalSync:DeleteStoredFriend(faction, key)
+-- Capture both the record and the resolved local target for confirmation.
+-- A stale dialog must never remove a different contact after a sync or import.
+function GlobalSync:PlanRemoval(faction, key)
 	local entry = GetStoredFriend(faction, key)
-	if not entry or not self:IsAvailable() then
-		return
-	end
+	if not entry or entry.deleted or not self:IsEnabled() then return end
+	local propagate = self:CanPropagateRemoval()
+	return {
+		entry = entry, generation = self.storageGeneration, propagate = propagate,
+		name = propagate and FindLocalFriend(self, key, entry) or nil,
+	}
+end
+
+function GlobalSync:DeleteStoredFriend(faction, key, plan)
+	local current = self:PlanRemoval(faction, key)
+	if not current or not plan or current.entry ~= plan.entry or current.generation ~= plan.generation
+		or current.propagate ~= plan.propagate or current.name ~= plan.name then return false end
+	if current.name and not TryFriendAction(BFL.RemoveFriend, current.name) then return false end
+	local entry = current.entry
 	entry.deleted, entry.deletedTime = true, time()
-	if BetterFriendlistDB.enableGlobalSyncDeletion then
-		local name = FindLocalFriend(self, key, entry)
-		if name then
-			TryFriendAction(BFL.RemoveFriend, name)
-		end
-	end
+	-- A storage-only removal cannot become a live deletion when the option changes.
+	entry.storedOnly = not current.propagate or nil
+	return true
 end
 
 function GlobalSync:GetStoredEntryCount()
@@ -204,6 +223,7 @@ function GlobalSync:SetStoredFriendNote(faction, key, note)
 		return
 	end
 	entry.notes = note
+	if not self:IsEnabled() then return end
 	local name = FindLocalFriend(self, key, entry)
 	if name then
 		TryFriendAction(BFL.SetFriendNotes, name, note)
@@ -393,7 +413,7 @@ function GlobalSync:HookDeletionAPIs()
 	-- snapshot after the explicit removal instead of replacing Blizzard's API.
 	if C_FriendList and C_FriendList.RemoveFriendByIndex then
 		hooksecurefunc(C_FriendList, "RemoveFriendByIndex", function(index)
-			if BetterFriendlistDB.enableGlobalSyncDeletion and self:IsAvailable()
+			if self:CanPropagateRemoval()
 				and not IsSecret(index) and type(index) == "number" and CanChangeFriends() and self.deletionSnapshot
 			then
 				local pending = self.pendingIndexRemoval
@@ -434,7 +454,7 @@ end
 
 function GlobalSync:OnFriendNoteUpdated(name, notes)
 	if not IsName(name) or IsSecret(notes) or (notes ~= nil and type(notes) ~= "string")
-		or not self:IsAvailable()
+		or not self:IsEnabled()
 	then
 		return
 	end
@@ -460,7 +480,7 @@ function GlobalSync:OnFriendNoteUpdated(name, notes)
 end
 
 function GlobalSync:OnFriendAdded(name)
-	if not IsName(name) or not self:IsAvailable() or not CanChangeFriends() then
+	if not IsName(name) or not self:IsEnabled() or not CanChangeFriends() then
 		return
 	end
 
@@ -484,7 +504,7 @@ function GlobalSync:OnFriendAdded(name)
 end
 
 function GlobalSync:OnFriendRemoved(name)
-	if not BetterFriendlistDB.enableGlobalSyncDeletion or not self:IsAvailable() or not CanChangeFriends() then
+	if not self:CanPropagateRemoval() or not CanChangeFriends() then
 		return
 	end
 	if not IsName(name) then
@@ -508,6 +528,7 @@ function GlobalSync:OnFriendRemoved(name)
 	if entry then
 		-- Mark as deleted instead of removing
 		entry.deleted = true
+		entry.storedOnly = nil
 		entry.deletedTime = time()
 		-- BFL:DebugPrint("GlobalSync: Marked " .. friendUID .. " as DELETED in Global DB.")
 
@@ -528,9 +549,7 @@ function GlobalSync:RegisterEvents()
 end
 
 function GlobalSync:OnFriendListUpdate()
-	if not self:IsAvailable() or not BetterFriendlistDB
-		or (not BetterFriendlistDB.enableGlobalSync and not BetterFriendlistDB.enableGlobalSyncDeletion)
-	then
+	if not self:IsEnabled() then
 		return
 	end
 	-- Throttle updates
@@ -546,7 +565,7 @@ function GlobalSync:OnFriendListUpdate()
 end
 
 function GlobalSync:ReconcileIndexRemoval(realm)
-	if not self:IsAvailable() or not BetterFriendlistDB.enableGlobalSyncDeletion then
+	if not self:CanPropagateRemoval() then
 		self.deletionSnapshot, self.pendingIndexRemoval = nil, nil
 		return
 	end
@@ -591,9 +610,7 @@ function GlobalSync:ReconcileIndexRemoval(realm)
 end
 
 function GlobalSync:PerformSync()
-	if not self:IsAvailable() or not BetterFriendlistDB
-		or (not BetterFriendlistDB.enableGlobalSync and not BetterFriendlistDB.enableGlobalSyncDeletion)
-	then
+	if not self:IsEnabled() then
 		return
 	end
 	if self.processingQueue then
@@ -625,7 +642,7 @@ function GlobalSync:PerformSync()
 end
 
 function GlobalSync:ExportFriends(faction, realm)
-	if not self:IsAvailable() then return end
+	if not self:IsEnabled() then return end
 	local numFriends = GetFriendCount()
 	if not numFriends then
 		return
@@ -647,6 +664,7 @@ function GlobalSync:ExportFriends(faction, realm)
 				self.pendingRestores[dbEntry] = nil
 				dbEntry.deleted = nil
 				dbEntry.deletedTime = nil
+				dbEntry.storedOnly = nil
 				dbEntry.restoring = true
 			end
 			local isDeleted = dbEntry and dbEntry.deleted
@@ -668,7 +686,7 @@ function GlobalSync:ExportFriends(faction, realm)
 					-- BFL:DebugPrint("GlobalSync: Restored note for " .. info.name)
 				end
 				BetterFriendlistDB.GlobalFriends[faction][friendUID].restoring = nil
-			elseif dbNote and noteReadable then
+			elseif not isDeleted and dbNote and noteReadable then
 				-- DB has a note. Check if we need to enforce it.
 				if noteToSave ~= dbNote then
 					TryFriendAction(BFL.SetFriendNotes, info.name, dbNote)
@@ -695,7 +713,7 @@ end
 
 function GlobalSync:ImportFriends(faction, currentRealm)
 	-- Check if sync is enabled in settings (default false)
-	if not BetterFriendlistDB.enableGlobalSync or not self:IsAvailable() or not CanChangeFriends() then
+	if not self:IsEnabled() or not CanChangeFriends() then
 		return
 	end
 
@@ -785,7 +803,7 @@ end
 
 function GlobalSync:SyncDeletions(faction, currentRealm)
 	-- Check if deletion sync is enabled
-	if not BetterFriendlistDB.enableGlobalSyncDeletion or not self:IsAvailable() then
+	if not self:CanPropagateRemoval() then
 		return
 	end
 	if not BetterFriendlistDB.GlobalFriends[faction] then
@@ -806,7 +824,7 @@ function GlobalSync:SyncDeletions(faction, currentRealm)
 
 			-- Check if marked as deleted in DB
 			local dbEntry = GetStoredFriend(faction, friendUID)
-			if dbEntry and dbEntry.deleted then
+			if dbEntry and dbEntry.deleted and not dbEntry.storedOnly then
 				table.insert(friendsToRemove, info.name)
 			end
 		end
@@ -823,7 +841,7 @@ function GlobalSync:SyncDeletions(faction, currentRealm)
 end
 
 function GlobalSync:ProcessAddQueue(queue)
-	if not self:IsAvailable() or self.processingQueue then
+	if not self:IsEnabled() or self.processingQueue then
 		return
 	end
 	self.processingQueue = true

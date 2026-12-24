@@ -139,20 +139,26 @@ function WhoSearches:OpenMenu(owner, editBox)
 	end
 	items[#items + 1] = { type = "divider" }
 	items[#items + 1] = { type = "title", text = L.WHO_RECENT_SEARCHES }
-	items[#items + 1] = { type = "checkbox", text = L.WHO_HISTORY_ENABLED,
+	local history = self:GetEntries("whoSearchHistory", MAX_HISTORY)
+	local savedCount = #history
+	local historyLabel = L.WHO_HISTORY_ENABLED
+	if db:Get("whoSearchHistoryEnabled", true) and savedCount > 0 then
+		historyLabel = string.format(L.WHO_HISTORY_DISABLE_COUNT, savedCount)
+	end
+	items[#items + 1] = { type = "checkbox", text = historyLabel,
 		checked = function() return db:Get("whoSearchHistoryEnabled", true) == true end,
 		func = function()
 			local enabled = db:Get("whoSearchHistoryEnabled", true) ~= true
 			self:SetHistoryEnabled(enabled)
 		end }
 	if db:Get("whoSearchHistoryEnabled", true) == true then
-		for _, value in ipairs(self:GetEntries("whoSearchHistory", MAX_HISTORY)) do
-			local query = value
+		for index = 1, math.min(savedCount, self:GetHistoryLimit(db:Get("whoSearchHistoryMax", 8))) do
+			local query = history[index]
 			items[#items + 1] = { text = QueryLabel(query), tooltip = query:gsub("|", "||"), tooltipIsWarning = false,
 				func = function() self:Load(editBox, query) end }
 		end
 	end
-	items[#items + 1] = { text = L.WHO_CLEAR_HISTORY, destructive = true,
+	items[#items + 1] = { text = string.format("%s (%d)", L.WHO_CLEAR_HISTORY, savedCount), disabled = savedCount == 0, destructive = true,
 		func = function() db:Set("whoSearchHistory", {}) end }
 	BFL.OpenSimpleContextMenu(owner, "BFLWhoSearchesMenu", items)
 end

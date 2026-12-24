@@ -91,32 +91,21 @@ function IgnoreList:OnLoad(frame)
 	-- Localization Fix for Unignore Button
 	if frame.UnignorePlayerButton then
 		-- Use global string or fallback
-		frame.UnignorePlayerButton:SetText(UNIGNORE or BFL.L.IGNORE_LIST_UNIGNORE)
+		local action = frame.UnignorePlayerButton
+		action:SetText(UNIGNORE or BFL.L.IGNORE_LIST_UNIGNORE)
+		action:SetEnabled(false)
+		action:HookScript("OnEnter", function(owner)
+			if not self.selection then return end
+			BFL_Tooltip:SetOwner(owner, "ANCHOR_RIGHT")
+			BFL_Tooltip:SetText(BFL.L.IGNORE_LIST_UNIGNORE)
+			BFL_Tooltip:AddLine(self.selection.label, 1, 1, 1)
+			BFL_Tooltip:Show()
+		end)
+		action:HookScript("OnLeave", function() BFL_Tooltip:Hide() end)
+		frame:HookScript("OnHide", function() self:ClearSelection() end)
 	end
 
-	-- Global Ignore List Integration
-	if frame.GlobalIgnoreListButton then
-		-- Safe check for addon loaded
-		local loaded = false
-		if C_AddOns and C_AddOns.IsAddOnLoaded then
-			loaded = C_AddOns.IsAddOnLoaded("GlobalIgnoreList")
-		elseif IsAddOnLoaded then
-			loaded = IsAddOnLoaded("GlobalIgnoreList")
-		end
-
-		if loaded then
-			frame.GlobalIgnoreListButton:Show()
-		else
-			frame.GlobalIgnoreListButton:Hide()
-		end
-	end
-
-	-- EnhanceQoL Ignore List Integration
-	if frame.EnhanceQoLIgnoreButton then
-		local eqol = _G["EnhanceQoL"]
-		local eqolActive = eqol and eqol.db and eqol.db.enableIgnore
-		frame.EnhanceQoLIgnoreButton:SetShown(eqolActive and true or false)
-	end
+	self:UpdateIntegrations(frame)
 
 	-- Classic: Use FauxScrollFrame approach
 	if not BFL.HasModernScrollBox then
@@ -229,6 +218,31 @@ function IgnoreList:RenderClassicIgnoreButtons()
 end
 
 -- Initialize a button in the ignore list (exact Blizzard implementation)
+local function ReadTarget(kind, index)
+	if not kind or type(index) ~= "number" or index < 1 then return end
+	local id, name
+	if kind == SQUELCH_TYPE_IGNORE then
+		name = C_FriendList.GetIgnoreName(index)
+		id = name
+	elseif kind == SQUELCH_TYPE_BLOCK_INVITE then
+		id, name = BNGetBlockedInfo(index)
+		if BFL:IsSecret(id) or type(id) ~= "number" or id <= 0 then return end
+	end
+	if BFL:IsSecret(name) or type(name) ~= "string" or name == "" then return end
+	local privacy = BFL.StreamerMode
+	local label = name
+	if kind == SQUELCH_TYPE_BLOCK_INVITE and privacy then
+		label = privacy:GetRequestDisplayName(name)
+	end
+	return id, label
+end
+
+function IgnoreList:ClearSelection()
+	self.selection = nil
+	local frame = BetterFriendsFrame and BetterFriendsFrame.IgnoreListWindow
+	if frame and frame.UnignorePlayerButton then frame.UnignorePlayerButton:SetEnabled(false) end
+end
+
 function IgnoreList:InitButton(button, elementData)
 	button.index = elementData.index
 	button.type = nil
@@ -246,20 +260,12 @@ function IgnoreList:InitButton(button, elementData)
 		end
 	end)
 
-	if elementData.squelchType == SQUELCH_TYPE_IGNORE then
-		local name = C_FriendList.GetIgnoreName(button.index)
-		if not name then
-			button.name:SetText(UNKNOWN)
-		else
-			button.name:SetText(name)
-			button.type = SQUELCH_TYPE_IGNORE
-			button.contactDisplayName = name
-		end
-	elseif elementData.squelchType == SQUELCH_TYPE_BLOCK_INVITE then
-		local blockID, blockName = BNGetBlockedInfo(button.index)
-		button.name:SetText(blockName or UNKNOWN)
-		button.type = SQUELCH_TYPE_BLOCK_INVITE
-		button.contactDisplayName = blockName
+	local id, label = ReadTarget(elementData.squelchType, button.index)
+	button.identity = id
+	button.name:SetText(label or UNKNOWN)
+	if id then
+		button.type = elementData.squelchType
+		button.contactDisplayName = label
 	end
 
 	local selectedSquelchType, selectedSquelchIndex = self:GetSelected()
@@ -267,19 +273,12 @@ function IgnoreList:InitButton(button, elementData)
 	self:SetButtonSelected(button, selected)
 end
 
--- Get current selection (exact Blizzard implementation)
+-- Native selection is shared with other windows. Only a BFL click is consent.
 function IgnoreList:GetSelected()
-	local selectedSquelchType = BetterFriendsFrame.selectedSquelchType
-	local selectedSquelchIndex = 0
-	if selectedSquelchType == SQUELCH_TYPE_IGNORE then
-		selectedSquelchIndex = C_FriendList.GetSelectedIgnore() or 0
-	elseif selectedSquelchType == SQUELCH_TYPE_BLOCK_INVITE then
-		selectedSquelchIndex = BNGetSelectedBlock()
-	end
-	return selectedSquelchType, selectedSquelchIndex
+	local choice = self.selection
+	if choice then return choice.kind, choice.index end
 end
 
--- Set button selection state (exact Blizzard implementation)
 function IgnoreList:SetButtonSelected(button, selected)
 	if selected then
 		button:LockHighlight()
@@ -327,7 +326,7 @@ function IgnoreList:OpenContactMemoryMenu(button)
 		return false
 	end
 
-	return ContactMemory:OpenMenu(button, contactKey, displayName or button.contactDisplayName, function()
+	return ContactMemory:OpenMenu(button, contactKey, button.contactDisplayName or displayName, function()
 		self:Update()
 	end)
 end
@@ -338,25 +337,9 @@ function IgnoreList:Update()
 		return
 	end
 
-	-- Global Ignore List Integration Check
 	local ignoreFrame = BetterFriendsFrame.IgnoreListWindow
-	if ignoreFrame.GlobalIgnoreListButton then
-		local loaded = false
-		if C_AddOns and C_AddOns.IsAddOnLoaded then
-			loaded = C_AddOns.IsAddOnLoaded("GlobalIgnoreList")
-		elseif IsAddOnLoaded then
-			loaded = IsAddOnLoaded("GlobalIgnoreList")
-		end
-
-		ignoreFrame.GlobalIgnoreListButton:SetShown(loaded)
-	end
-
-	-- EnhanceQoL Ignore List Integration Check
-	if ignoreFrame.EnhanceQoLIgnoreButton then
-		local eqol = _G["EnhanceQoL"]
-		local eqolActive = eqol and eqol.db and eqol.db.enableIgnore
-		ignoreFrame.EnhanceQoLIgnoreButton:SetShown(eqolActive and true or false)
-	end
+	self:ClearSelection()
+	self:UpdateIntegrations(ignoreFrame)
 
 	-- Build data list for both modes
 	local dataList = {}
@@ -400,33 +383,16 @@ function IgnoreList:Update()
 		)
 	end
 
-	local selectedSquelchType, selectedSquelchIndex = self:GetSelected()
-
-	local hasSelection = selectedSquelchType and selectedSquelchIndex > 0
-	if not hasSelection then
-		-- Auto-select first entry if nothing selected
-		for _, elementData in ipairs(dataList) do
-			if elementData.squelchType ~= nil then
-				self:SelectSquelched(elementData.squelchType, elementData.index)
-				hasSelection = true
-				break
-			end
-		end
-	end
-
-	BetterFriendsFrame.IgnoreListWindow.UnignorePlayerButton:SetEnabled(hasSelection)
 end
 
--- Select a squelched player (exact Blizzard implementation)
-function IgnoreList:SelectSquelched(squelchType, index)
+function IgnoreList:SelectSquelched(squelchType, index, expected)
 	local oldSquelchType, oldSquelchIndex = self:GetSelected()
-
-	if squelchType == SQUELCH_TYPE_IGNORE then
-		C_FriendList.SetSelectedIgnore(index)
-	elseif squelchType == SQUELCH_TYPE_BLOCK_INVITE then
-		BNSetSelectedBlock(index)
+	self:ClearSelection()
+	local id, label = ReadTarget(squelchType, index)
+	if id and (not expected or id == expected) then
+		self.selection = { kind = squelchType, index = index, id = id, label = label }
+		BetterFriendsFrame.IgnoreListWindow.UnignorePlayerButton:SetEnabled(true)
 	end
-	BetterFriendsFrame.selectedSquelchType = squelchType
 
 	local function UpdateButtonSelection(type, index, selected)
 		local button = nil
@@ -453,22 +419,35 @@ function IgnoreList:SelectSquelched(squelchType, index)
 		end
 	end
 
-	UpdateButtonSelection(oldSquelchType, oldSquelchIndex, false)
-	UpdateButtonSelection(squelchType, index, true)
+	if oldSquelchType then UpdateButtonSelection(oldSquelchType, oldSquelchIndex, false) end
+	if self.selection then UpdateButtonSelection(squelchType, index, true) end
 end
 
--- Unignore the selected player (exact Blizzard implementation: FriendsFrameUnsquelchButton_OnClick)
+local function StillSelected(choice)
+	if not choice or choice ~= IgnoreList.selection then return false end
+	local id, label = ReadTarget(choice.kind, choice.index)
+	return id == choice.id and label == choice.label
+end
+
 function IgnoreList:Unignore()
-	local selectedSquelchType = BetterFriendsFrame.selectedSquelchType
-	if selectedSquelchType == SQUELCH_TYPE_IGNORE then
-		C_FriendList.DelIgnoreByIndex(C_FriendList.GetSelectedIgnore())
-	elseif selectedSquelchType == SQUELCH_TYPE_BLOCK_INVITE then
-		local blockID = BNGetBlockedInfo(BNGetSelectedBlock())
-		if BFL.SetBNetBlocked then
-			BFL.SetBNetBlocked(blockID, false)
-		end
-	end
-	PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+	local choice = self.selection
+	if not StillSelected(choice) then self:Update(); return end
+	StaticPopupDialogs.BFL_CONFIRM_UNIGNORE = {
+		text = BFL.L.IGNORE_LIST_UNIGNORE .. "\n\n%s",
+		button1 = BFL.L.IGNORE_LIST_UNIGNORE, button2 = BFL.L.BUTTON_CANCEL,
+		OnAccept = function()
+			if not StillSelected(choice) then return end
+			self:ClearSelection()
+			if choice.kind == SQUELCH_TYPE_IGNORE then
+				C_FriendList.DelIgnoreByIndex(choice.index)
+			elseif BFL.SetBNetBlocked then
+				BFL.SetBNetBlocked(choice.id, false)
+			end
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		end,
+		hideOnEscape = true, timeout = 0, whileDead = true,
+	}
+	StaticPopup_Show("BFL_CONFIRM_UNIGNORE", choice.label)
 end
 
 -- Toggle Ignore List Window visibility (FriendsIgnoreListMixin:ToggleFrame)
@@ -492,15 +471,18 @@ end
 
 function BetterIgnoreListButton_OnClick(button, mouseButton)
 	local IgnoreList = BFL:GetModule("IgnoreList")
+	if not IgnoreList then return end
 	if mouseButton == "RightButton" then
-		if IgnoreList and IgnoreList:OpenContactMemoryMenu(button) then
+		IgnoreList:SelectSquelched(nil)
+		if button.identity and ReadTarget(button.type, button.index) == button.identity
+			and IgnoreList:OpenContactMemoryMenu(button) then
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 		end
 		return
 	end
 
-	if IgnoreList and button.type and button.index then
-		IgnoreList:SelectSquelched(button.type, button.index)
+	if button.type and button.index and button.identity then
+		IgnoreList:SelectSquelched(button.type, button.index, button.identity)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 	end
 end
@@ -512,7 +494,29 @@ function BetterIgnoreList_Unignore()
 	end
 end
 
-function BetterIgnoreList_ToggleGIL()
+function IgnoreList:UpdateIntegrations(frame)
+	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+	local gil = loaded and loaded("GlobalIgnoreList") or false
+	local addon = _G.EnhanceQoL
+	local eqol = addon and addon.db and addon.db.enableIgnore or false
+	local button = frame.GlobalIgnoreListButton
+	if button then
+		button:SetShown(gil)
+		button.bflMultiple = gil and eqol
+		button.bflIntegrationLabel = button.bflMultiple and
+			(BFL.L.IGNORE_LIST_GLOBAL_IGNORE_LIST .. " / " .. BFL.L.IGNORE_LIST_ENHANCEQOL_IGNORE) or nil
+	end
+	if frame.EnhanceQoLIgnoreButton then frame.EnhanceQoLIgnoreButton:SetShown(eqol and not (button and gil)) end
+end
+
+function BetterIgnoreList_ToggleGIL(owner)
+	if owner and owner.bflMultiple then
+		BFL.OpenSimpleContextMenu(owner, "BFLIgnoreIntegrations", {
+			{ text = BFL.L.IGNORE_LIST_GLOBAL_IGNORE_LIST, func = function() BetterIgnoreList_ToggleGIL() end },
+			{ text = BFL.L.IGNORE_LIST_ENHANCEQOL_IGNORE, func = function() BetterIgnoreList_ToggleEQOL() end },
+		})
+		return
+	end
 	-- 1. Try to toggle existing frame directly (Best way)
 	local gilFrame = _G["GIL"]
 	if gilFrame then

@@ -1431,6 +1431,7 @@ function FriendTagEditor:EnsureEditorControls()
 	self:CreateLabelControls(content)
 	self:CreateColorControl(content, "color", L("FRIEND_TAGS_EDITOR_COLOR", "Chip Color"), "colorButton")
 	self:CreateColorControl(content, "textColor", L("FRIEND_TAGS_EDITOR_TEXT_COLOR", "Chip Font Color"), "textColorButton")
+	self:CreateColorSamples(content)
 	self:CreateColorControl(content, "iconColor", L("FRIEND_TAGS_EDITOR_ICON_COLOR", "Icon Color"), "iconColorButton")
 	self:CreateSectionControl(content)
 	self.visibilityHeader = self:AddEditorRow(components:CreateHeader(content, L("FRIEND_TAGS_EDITOR_VISIBILITY", "Visibility")))
@@ -1573,6 +1574,20 @@ function FriendTagEditor:CreatePreview(parent)
 	preview.status:SetPoint("TOPLEFT", preview.empty, "BOTTOMLEFT", 0, -5)
 	preview.status:SetPoint("RIGHT", -9, 0)
 	preview.status:SetJustifyH("LEFT")
+	preview.status:SetWordWrap(true)
+	preview.settingsLink = CreateTextAction(preview, L("MENU_SETTINGS"), function()
+		local route = preview.settingsRoute
+		if not route then return end
+		local settings = BFL:GetModule("Settings")
+		settings:ShowLegacy(route == "broker" and 5 or 13)
+		local review = BFL:GetModule("LegacySettingsReview")
+		if review and review.frame then
+			review:Navigate(route, { key = preview.settingsKey, section = preview.settingsSection })
+			review.frame:Raise()
+		end
+	end)
+	preview.settingsLink:SetPoint("TOPLEFT", preview.status, "BOTTOMLEFT", 0, -2)
+	preview.settingsLink:Hide()
 
 	preview.section = CreateFont(preview, "BetterFriendlistFontHighlightSmall")
 	preview.section:SetPoint("TOPLEFT", preview.status, "BOTTOMLEFT", 0, -4)
@@ -1767,6 +1782,10 @@ local function DisablePreviewInput(frame)
 	for _, child in ipairs({ frame:GetChildren() }) do DisablePreviewInput(child) end
 end
 
+function FriendTagEditor:RefreshVisiblePreview()
+	if self.frame and self.frame:IsShown() then self:RefreshPreview() end
+end
+
 function FriendTagEditor:RefreshPreview()
 	local preview, draft = self.preview, self.editState
 	if not (preview and draft and preview:IsShown()) then return end
@@ -1828,21 +1847,41 @@ function FriendTagEditor:RefreshPreview()
 	end
 	preview.empty:SetText(message)
 	preview.empty:SetHeight(message == "" and 1 or math.max(14, preview.empty:GetStringHeight()))
-	local function Status(visible)
-		return visible and L("FRIEND_TAGS_EDITOR_STATUS_SHOWN", "Shown") or L("FRIEND_TAGS_COMPACT_HIDDEN", "Hidden")
+	local private = streamer and settings.showTagsInStreamerMode ~= true
+	self:RefreshColorSamples(profile, private)
+	local function Status(surface, requested)
+		if private then return "TAG_REASON_PRIVACY" end
+		if not profile.visible or not requested or not hasContent then return "FRIEND_TAGS_COMPACT_HIDDEN" end
+		if not sectionVisible then return "TAG_REASON_SECTION" end
+		if settings.enabled == false then return "TAG_REASON_TAGS" end
+		if surface == "broker" and not db:Get("brokerEnabled", false) then return "TAG_REASON_BROKER" end
+		if not tags:CanDisplayTags(surface, nil, streamer, settings) then return "TAG_REASON_SURFACE" end
+		return "FRIEND_TAGS_EDITOR_STATUS_SHOWN"
 	end
-	local tooltip = sectionVisible and hasContent and profile.visible and profile.tooltipVisible
-		and tags:CanDisplayTags("tooltip", nil, streamer, settings)
-	local broker = sectionVisible and hasContent and profile.visible and profile.brokerVisible and db:Get("brokerEnabled", false)
-		and tags:CanDisplayTags("broker", nil, streamer, settings)
+	local tooltip = Status("tooltip", profile.tooltipVisible)
+	local broker = Status("broker", profile.brokerVisible)
 	local separator = self.previewStacked and "   /   " or "\n"
-	preview.status:SetText(L("FRIEND_TAGS_EDITOR_TOOLTIP_VISIBLE", "Tooltips") .. " · " .. Status(tooltip)
-		.. separator .. L("FRIEND_TAGS_EDITOR_BROKER_VISIBLE", "Broker") .. " · " .. Status(broker))
+	preview.status:SetText(L("FRIEND_TAGS_EDITOR_TOOLTIP_VISIBLE") .. " · " .. L(tooltip)
+		.. separator .. L("FRIEND_TAGS_EDITOR_BROKER_VISIBLE") .. " · " .. L(broker))
+	local route, sectionKey, key
+	if private then
+		route, sectionKey, key = "tags", "FRIEND_TAGS_SETTINGS_VISIBILITY", "FRIEND_TAGS_STREAMER_MODE"
+	elseif settings.enabled == false then
+		route, sectionKey, key = "tags", "SETTINGS_TAB_FRIEND_TAGS", "FRIEND_TAGS_ENABLE"
+	elseif broker == "TAG_REASON_BROKER" then
+		route, sectionKey, key = "broker", "BROKER_SETTINGS_HEADER_INTEGRATION", "BROKER_SETTINGS_ENABLE"
+	elseif broker == "TAG_REASON_SURFACE" or tooltip == "TAG_REASON_SURFACE" then
+		route, sectionKey = "tags", "FRIEND_TAGS_SETTINGS_VISIBILITY"
+		key = broker == "TAG_REASON_SURFACE" and "FRIEND_TAGS_SHOW_BROKER_CHIPS" or "FRIEND_TAGS_SHOW_TOOLTIP_CHIPS"
+	end
+	preview.settingsRoute, preview.settingsSection, preview.settingsKey = route, sectionKey, key
+	preview.settingsLink:SetShown(route ~= nil)
 	if preview.section then
 		local sectionName = self.sectionNames and self.sectionNames[state.section or ""]
-		preview.section:SetText(L("FRIEND_TAGS_EDITOR_SECTION", "Section") .. " · "
-			.. (sectionName or L("FRIEND_TAGS_EDITOR_NO_SECTION", "No Section"))
-			.. (sectionVisible and "" or (" · " .. L("FRIEND_TAGS_COMPACT_HIDDEN", "Hidden"))))
+		preview.section:SetPoint("TOPLEFT", preview.status, "BOTTOMLEFT", 0, route and -26 or -4)
+		preview.section:SetText(private and "" or L("FRIEND_TAGS_EDITOR_SECTION") .. " · "
+			.. (sectionName or L("FRIEND_TAGS_EDITOR_NO_SECTION"))
+			.. (sectionVisible and "" or (" · " .. L("FRIEND_TAGS_COMPACT_HIDDEN"))))
 	end
 	self:RefreshPreviewHighlight()
 	self:FitPreviewHeight()
@@ -1851,7 +1890,7 @@ end
 function FriendTagEditor:FitPreviewHeight()
 	local preview = self.preview
 	if not (self.previewStacked and preview and preview:IsShown()) then return end
-	preview:SetHeight(67 + preview.rowHost:GetHeight() + preview.empty:GetHeight()
+	preview:SetHeight((preview.settingsRoute and 89 or 67) + preview.rowHost:GetHeight() + preview.empty:GetHeight()
 		+ preview.status:GetStringHeight() + preview.help:GetHeight())
 end
 
@@ -2006,6 +2045,61 @@ function FriendTagEditor:UpdateIconControls()
 	end
 end
 
+-- Only offer an explicit draft change. The chip fill sits on an opaque black
+-- pill and uses at most 94% opacity, including on a light friend row.
+function FriendTagEditor:GetReadableTextColor(background)
+	local color = CopyColor(background)
+	local alpha = math.max(0, math.min(0.94, color.a))
+	local function Linear(channel)
+		local v = math.max(0, math.min(1, channel)) * alpha
+		if v <= 0.04045 then return v / 12.92 end
+		return ((v + 0.055) / 1.055) ^ 2.4
+	end
+	local luminance = 0.2126 * Linear(color.r) + 0.7152 * Linear(color.g) + 0.0722 * Linear(color.b)
+	local value = (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) and 0 or 1
+	return { r = value, g = value, b = value, a = 1 }
+end
+
+function FriendTagEditor:CreateColorSamples(parent)
+	local chips = GetTagChips()
+	if not chips then return end
+	local row = self:AddEditorRow(CreateFrame("Frame", nil, parent))
+	row:SetHeight(56)
+	self.colorSamples = {}
+	for i, key in ipairs({ "TAG_SAMPLE_LIGHT", "TAG_SAMPLE_DARK" }) do
+		local sample = CreateFrame("Frame", nil, row)
+		sample:SetPoint("TOPLEFT", 6, -(i - 1) * 28)
+		sample:SetPoint("RIGHT", -8, 0)
+		sample:SetHeight(26)
+		local fill = sample:CreateTexture(nil, "BACKGROUND")
+		fill:SetAllPoints()
+		local shade = i == 1 and 0.91 or 0.10
+		fill:SetColorTexture(shade, shade, shade, 1)
+		local label = CreateFont(sample, "BetterFriendlistFontHighlightSmall")
+		label:SetPoint("LEFT", 8, 0)
+		label:SetText(L(key))
+		label:SetTextColor(1 - shade, 1 - shade, 1 - shade)
+		local chip = chips:CreateStandaloneChip(sample)
+		chip:SetPoint("RIGHT", -8, 0)
+		self.colorSamples[i] = { frame = sample, label = label, chip = chip }
+	end
+end
+
+function FriendTagEditor:RefreshColorSamples(profile, private)
+	if not self.colorSamples then return end
+	local chips = GetTagChips()
+	for _, sample in ipairs(self.colorSamples) do
+		local width = math.max(1, sample.frame:GetWidth() - sample.label:GetStringWidth() - 26)
+		local text = private and L("FRIEND_TAGS_EDITOR_PREVIEW") or profile.chipLabel
+		local display = private and { color = profile.color, textColor = profile.textColor } or profile
+		if text == "" and (not profile.iconType or profile.iconType == "none") then
+			sample.chip:Hide()
+		else
+			chips:UpdateStandaloneChip(sample.chip, display, text, width, 20)
+		end
+	end
+end
+
 function FriendTagEditor:CreateColorControl(parent, stateKey, labelText, buttonField)
 	local isIconColor = stateKey == "iconColor"
 	local fallback = (stateKey == "textColor" or isIconColor) and { r = 1, g = 1, b = 1, a = 1 } or nil
@@ -2043,7 +2137,17 @@ function FriendTagEditor:CreateColorControl(parent, stateKey, labelText, buttonF
 		self:MarkDraft()
 	end
 
-	if isIconColor then
+	if stateKey == "textColor" then
+		self.contrastAction = CreateTextAction(row, L("TAG_CONTRAST_ACTION"), function()
+			if not self.editState then return end
+			self:CancelColorEdit()
+			UpdateColor(self:GetReadableTextColor(self.editState.color))
+		end)
+		self.contrastAction:SetPoint("RIGHT", button, "LEFT", -8, 0)
+		row.label:SetPoint("RIGHT", self.contrastAction, "LEFT", -8, 0)
+		row.label:SetWordWrap(true)
+		row:SetHeight(34)
+	elseif isIconColor then
 		resetButton = CreateTextAction(row, L("FRIEND_TAGS_EDITOR_RESET", "Reset"), function()
 			self:CancelColorEdit()
 			UpdateColor(nil)

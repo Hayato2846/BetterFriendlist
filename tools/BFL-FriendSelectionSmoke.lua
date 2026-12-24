@@ -214,7 +214,15 @@ do
 	env.GetFriendsList = function() return friends end
 	env.wipe = function(values) for key in pairs(values) do values[key] = nil end end
 	execute(between("Modules/QuickFilters.lua", "function QuickFilters:SetTagFilter(", "function QuickFilters:PassesTagFilters("))
-	execute(between("Modules/QuickFilters.lua", "function QuickFilters:SetFilter(", "function QuickFilters:GetFilter()"))
+	execute(between("Modules/QuickFilters.lua", "function QuickFilters:SetFilter(", "function QuickFilters:GetFilterText()"))
+	execute(between("Modules/QuickFilters.lua", "function QuickFilters:GetActiveCount()", "local function GetFriendsFilterSelectionText("))
+	function env.QuickFilters:GetActiveTagFilterDefinitions()
+		local defs = {}
+		for tag in pairs(tags) do defs[#defs + 1] = tag end
+		return defs
+	end
+	local redraws = 0
+	BFL.ForceRefreshFriendsList = function() redraws = redraws + 1 end
 	friends:HandleSelectionClick(second)
 	env.QuickFilters:SetFilter("online")
 	check(friends:GetSelectionCount() == 0, "Dropdown mode clears selection")
@@ -225,8 +233,18 @@ do
 	friends:HandleSelectionClick(second)
 	env.QuickFilters:SetTagFilter("raid", true)
 	check(friends:GetSelectionCount() == 1, "Unchanged tags preserve selection")
+	local before = redraws
 	env.QuickFilters:ResetFilters()
+	check(redraws > before, "Tag-only reset redraws the list")
 	check(friends:GetSelectionCount() == 0, "Resetting only tag filters clears selection")
+	env.QuickFilters:SetFilter("online")
+	env.QuickFilters:SetTagFilter("raid", true)
+	env.QuickFilters:SetTagFilter("pvp", true)
+	check(env.QuickFilters:GetActiveCount() == 3, "Mode and tags contribute to the filter count")
+	friends.searchText, friends.sortMode = "Amy", "name"
+	env.QuickFilters:ResetFilters()
+	check(env.QuickFilters:GetActiveCount() == 0 and not next(tags), "Reset clears all restrictions")
+	check(friends.searchText == "Amy" and friends.sortMode == "name", "Reset preserves search and order")
 end
 check(updates > 0, "Selection changes refresh the action bar")
 io.write("[OK] Friend selection: " .. checks .. " checks\n")

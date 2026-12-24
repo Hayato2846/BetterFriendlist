@@ -305,12 +305,46 @@ local function IsFriendOnline(friend)
 	return isOnline
 end
 
+local function ReadableFilterTable(value)
+	if BFL.IsReadableGameAccountInfo then return BFL.IsReadableGameAccountInfo(value) end
+	return not IsSecretValue(value) and type(value) == "table"
+end
+
+-- Match the displayed Battle.net login. A simultaneous second login may
+-- have a different status. nil means a restriction prevented the check.
+local function StatusFlag(friend, key, legacyKey, gameKey)
+	if not ReadableFilterTable(friend) then return nil end
+	local flag = friend[key]
+	if IsSecretValue(flag) then return nil end
+	if flag then return true end
+	flag = friend[legacyKey]
+	if IsSecretValue(flag) then return nil end
+	if flag then return true end
+	if IsSecretValue(friend.type) then return nil end
+	if friend.type ~= "bnet" then return false end
+	local game = friend.gameAccountInfo
+	if IsSecretValue(game) then return nil end
+	if game == nil then return false end
+	if not ReadableFilterTable(game) then return nil end
+	flag = game[key]
+	if IsSecretValue(flag) then return nil end
+	if flag then return true end
+	flag = game[gameKey]
+	if IsSecretValue(flag) then return nil end
+	return flag and true or false
+end
+
 local function IsAFK(friend)
-	return friend and (friend.isAFK or friend.afk) and true or false
+	return StatusFlag(friend, "isAFK", "afk", "isGameAFK")
 end
 
 local function IsDND(friend)
-	return friend and (friend.isDND or friend.dnd) and true or false
+	return StatusFlag(friend, "isDND", "dnd", "isGameBusy")
+end
+
+-- The broker uses the same focused-login rules. Either flag may be nil.
+function Registry:GetFriendStatusFlags(friend)
+	return IsAFK(friend), IsDND(friend)
 end
 
 local function IsMobile(friend)
@@ -328,11 +362,15 @@ local function GetFriendUID(friend)
 	if not IsSecretValue(id) and type(id) == "string" and (id:match("^bnet_") or id:match("^wow_")) then
 		return id
 	end
-	if friend.bnetAccountID then
-		return "bnet_" .. tostring(friend.bnetAccountID)
+	if not IsSecretValue(friend.bnetAccountID) and friend.bnetAccountID then
+		-- Broker count rows have no roster UID. Prefer the same persistent
+		-- key as the list for groups, nicknames and recently added dates.
+		local uid = BFL.FriendNotes and BFL.FriendNotes.GetBNetUID and BFL.FriendNotes.GetBNetUID(friend)
+		return uid or "bnet_" .. tostring(friend.bnetAccountID)
 	end
-	if friend.name then
-		return "wow_" .. tostring(friend.name)
+	if not IsSecretValue(friend.name) and friend.name then
+		local name = BFL.NormalizeWoWFriendName and BFL:NormalizeWoWFriendName(friend.name) or friend.name
+		return "wow_" .. tostring(name)
 	end
 	return nil
 end
@@ -384,15 +422,20 @@ local function GetLastOnlineAgeDays(friend)
 end
 
 local function GetStatusValue(friend)
-	if not IsFriendOnline(friend) then
-		return "offline"
+	if not ReadableFilterTable(friend) or IsSecretValue(friend.connected) or IsSecretValue(friend.isOnline) then return nil end
+	if friend.connected == nil and friend.isOnline == nil then
+		local game = friend.gameAccountInfo
+		if IsSecretValue(game) or (game ~= nil and (not ReadableFilterTable(game) or IsSecretValue(game.isOnline))) then
+			return nil
+		end
 	end
-	if IsDND(friend) then
-		return "dnd"
-	end
-	if IsAFK(friend) then
-		return "afk"
-	end
+	if not IsFriendOnline(friend) then return "offline" end
+	local busy = IsDND(friend)
+	if busy == nil then return nil end
+	if busy then return "dnd" end
+	local away = IsAFK(friend)
+	if away == nil then return nil end
+	if away then return "afk" end
 	if IsMobile(friend) then
 		return "mobile"
 	end
@@ -628,7 +671,9 @@ local FILTER_FIELDS = {
 	{ id = "multiAccount", labelKey = "FILTER_BUILDER_FIELD_MULTI_ACCOUNT", type = "boolean" },
 	{ id = "lastOnline", labelKey = "FILTER_BUILDER_FIELD_LAST_ONLINE", type = "number" },
 	{ id = "recentlyAdded", labelKey = "FILTER_BUILDER_FIELD_RECENTLY_ADDED", type = "number" },
+	{ id = "tagId", labelKey = "FILTER_BUILDER_FIELD_TAG", type = "enum" },
 	{ id = "tag", labelKey = "FILTER_BUILDER_FIELD_TAG", type = "string" },
+	{ id = "preset", labelKey = "QF_BUILTIN", type = "enum" },
 	{ id = "tagSource", labelKey = "FILTER_BUILDER_FIELD_TAG_SOURCE", type = "enum", values = { "blizzard", "custom" } },
 	{ id = "tagCount", labelKey = "FILTER_BUILDER_FIELD_TAG_COUNT", type = "number" },
 	{ id = "hasTag", labelKey = "FILTER_BUILDER_FIELD_HAS_TAG", type = "boolean" },
@@ -827,9 +872,55 @@ local MULTI_ACCOUNT_FILTER_FIELDS = {
 	wowProject = true,
 }
 
+-- These built-ins inspect one online login at a time. Separate client and
+-- project conditions could otherwise match two different Battle.net logins.
+local BUILTIN_QUICK_FILTER_MAP = {}
+local PRESET_IDS = { wow = true, wowonline = true, retail = true, forever = true, foreverruleset = true, ingame = true }
+local function GetFilterPreset(id)
+	if IsSecretValue(id) or not PRESET_IDS[id] then return nil end
+	local entry = BUILTIN_QUICK_FILTER_MAP[id]
+	if entry and (not entry.isSupported or entry.isSupported()) then return entry end
+end
+
+local function GetSearchTagIDs(friend)
+	if not ReadableFilterTable(friend) or IsSecretValue(friend.settingsSample) then return nil end
+	local ids
+	if friend.settingsSample then
+		ids = friend.sampleTagIDs
+	else
+		local tags = BFL:GetModule("FriendTags")
+		if not tags or not tags.GetTagIdsForFriend or (tags.CanDisplayTags and not tags:CanDisplayTags("search")) then
+			return nil
+		end
+		ids = tags:GetTagIdsForFriend(friend, "search")
+	end
+	if not ReadableFilterTable(ids) then return nil end
+	for _, id in ipairs(ids) do
+		if IsSecretValue(id) then return nil end
+	end
+	return ids
+end
+
 local function MatchesFilterFieldValue(friend, field, op, expected)
+	if friend and ((field == "lastOnline" and IsSecretValue(friend.lastOnlineTime))
+		or (field == "favorite" and IsSecretValue(friend.isFavorite))) then return nil end
+	if field == "tagId" then
+		local ids = GetSearchTagIDs(friend)
+		if not ids then return nil end
+		return MatchesConditionValue(ids, op, expected)
+	elseif field == "preset" then
+		local entry = GetFilterPreset(expected)
+		if not entry or (op ~= "is" and op ~= "isnot") or not ReadableFilterTable(friend) then return nil end
+		local matched = entry.evaluator(friend)
+		if IsSecretValue(matched) or matched == nil then return nil end
+		return matched == (op == "is")
+	end
 	if not MULTI_ACCOUNT_FILTER_FIELDS[field] then
-		return MatchesConditionValue(GetFieldValue(friend, field), op, expected)
+		local actual = GetFieldValue(friend, field)
+		if IsSecretValue(actual) or (actual == nil and (field == "afk" or field == "dnd" or field == "status")) then
+			return nil
+		end
+		return MatchesConditionValue(actual, op, expected)
 	end
 
 	local values = GetMultiAccountFilterValues(friend, field)
@@ -895,11 +986,15 @@ local function EvaluateAST(node, friend, depth, stats)
 			result = false
 		else
 			result = MatchesFilterFieldValue(friend, node.field, op, node.value)
+			if result == nil then stats.unavailable = true end
 		end
 	else
 		result = false
 	end
 
+	-- Unavailable data is different from a readable false or empty value.
+	-- Negating the condition (or any parent group) must not reveal a match.
+	if stats.unavailable then return false end
 	if node.negate then
 		return not result
 	end
@@ -940,7 +1035,7 @@ local function BuiltinQuickFilter_BNet(friend)
 end
 
 local function BuiltinQuickFilter_HideAFK(friend)
-	return not (IsAFK(friend) or IsDND(friend))
+	return IsDND(friend) == false and IsAFK(friend) == false
 end
 
 local function BuiltinQuickFilter_Retail(friend)
@@ -1137,7 +1232,6 @@ local BUILTIN_QUICK_FILTERS = {
 	},
 }
 
-local BUILTIN_QUICK_FILTER_MAP = {}
 for _, filter in ipairs(BUILTIN_QUICK_FILTERS) do
 	BUILTIN_QUICK_FILTER_MAP[filter.id] = filter
 end
@@ -1324,13 +1418,71 @@ function Registry:Initialize()
 				end
 				local broker = BFL:GetModule("Broker")
 				if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
-			if BetterFriendlistDB and BetterFriendlistDB.quickFilter == "foreverruleset"
-				and broker and broker.ScheduleBrokerTextUpdate then
-				broker:ScheduleBrokerTextUpdate()
-			end
+				local active = BetterFriendlistDB and BetterFriendlistDB.quickFilter
+				local custom = self:GetCustomQuickFilterPlan(active)
+				if (active == "foreverruleset" or (custom and custom.usesRuleset))
+					and broker and broker.ScheduleBrokerTextUpdate then
+					broker:ScheduleBrokerTextUpdate()
+				end
 			end
 		end)
 	end
+end
+
+-- Smart groups are evaluated even when the filter is hidden from the menu.
+-- Check the original tree before normalization can discard invalid conditions.
+-- Capability checks are separate: foreign-client profiles retain dormant rules.
+local function ValidSmartNumber(value)
+	return type(value) == "number" and value >= 0 and value < math.huge
+end
+
+local function ValidSmartCondition(node)
+	local def, op, value = FILTER_FIELD_MAP[node.field], node.op, node.value
+	if not def or not FILTER_OPERATORS[op] then return false end
+	if node.field == "preset" then return (op == "is" or op == "isnot") and PRESET_IDS[value] == true end
+	local multiple = op == "in" or op == "notin"
+	if not HasValue(OPERATORS_BY_TYPE[def.type], op) and not (multiple and def.type == "string") then return false end
+	if op == "empty" or op == "notempty" then return value == nil or type(value) ~= "table" end
+	if def.type == "boolean" then return type(value) == "boolean" end
+	if def.type == "number" then
+		if op ~= "between" then return ValidSmartNumber(value) end
+		if type(value) ~= "table" then return false end
+		local first, last = value[1] or value.min, value[2] or value.max
+		return ValidSmartNumber(first) and ValidSmartNumber(last) and first <= last
+	end
+	local values = multiple and type(value) == "table" and value or { value }
+	if not IsArray(values) or #values == 0 then return false end
+	for _, item in ipairs(values) do
+		-- Historical In Game templates deliberately exclude the empty client.
+		local legacy = node.field == "client" and op == "notin" and item == "" and #values > 1
+		if type(item) ~= "string" or (not legacy and not item:find("%S"))
+			or (def.values and not HasValue(def.values, item))
+			or (node.field == "group" and item:match("^smart:")) then return false end
+	end
+	return true
+end
+
+local function CheckSmartNode(node, depth, remaining)
+	if remaining < 1 or depth > Registry.MAX_FILTER_DEPTH or type(node) ~= "table"
+		or (node.negate ~= nil and type(node.negate) ~= "boolean") then return nil end
+	remaining = remaining - 1
+	if node.type == "condition" then
+		if node.children ~= nil or not ValidSmartCondition(node) then return nil end
+		return remaining
+	end
+	if node.type ~= "group" or (node.op ~= "AND" and node.op ~= "OR")
+		or not IsArray(node.children) or #node.children == 0 then return nil end
+	for _, child in ipairs(node.children) do
+		remaining = CheckSmartNode(child, depth + 1, remaining)
+		if not remaining then return nil end
+	end
+	return remaining
+end
+
+function Registry:IsValidSmartGroupFilter(id, filter)
+	return type(id) == "string" and id:find("%S") ~= nil and not BUILTIN_QUICK_FILTER_MAP[id]
+		and type(filter) == "table" and type(filter.name) == "string" and filter.name:find("%S") ~= nil
+		and CheckSmartNode(filter.ast, 1, self.MAX_FILTER_NODES) ~= nil
 end
 
 function Registry:NormalizeDB()
@@ -1349,6 +1501,7 @@ function Registry:NormalizeDB()
 				name = SafeString(filter.name ~= "" and filter.name or nil),
 				icon = icon or BFL_ICON_PREFIX .. "filter-all",
 				ast = NormalizeGroup(filter.ast),
+				smartGroup = filter.smartGroup == true and self:IsValidSmartGroupFilter(id, filter) or nil,
 			}
 			if db.customQuickFilters[id].name == "" then
 				db.customQuickFilters[id].name = GetLocale("FILTER_BUILDER_NEW_FILTER", "Custom Filter")
@@ -1409,6 +1562,7 @@ local function BuildDisplayEntry(entry, isCustom)
 		isCustom = isCustom and true or false,
 		builtin = not isCustom,
 		ast = entry.ast,
+		smartGroup = entry.smartGroup,
 		chain = entry.chain and NormalizeSorterChain(entry.chain) or nil,
 	}
 end
@@ -1421,20 +1575,71 @@ local function IsBuiltinQuickFilter(id)
 	return id and BUILTIN_QUICK_FILTER_MAP[id] ~= nil
 end
 
-local function UsesInviteState(node, depth)
+-- Only a positive, unambiguous offline condition overrides Hide Empty Groups.
+-- A negated group or a mixed OR still gets the one-time reveal instead.
+local function ExplicitOffline(node, depth)
+	if type(node) ~= "table" or node.negate or depth > Registry.MAX_FILTER_DEPTH then return false end
+	if node.type == "condition" then
+		local value = node.value
+		return node.field == "online" and ((node.op == "is" and value == false) or (node.op == "isnot" and value == true))
+			or ((node.field == "status" or node.field == "preset") and node.op == "is" and value == "offline")
+			or (node.field == "lastOnline" and (node.op == "between" or node.op == "gte" or node.op == "gt" or node.op == "is"))
+	end
+	local any = node.op == "OR"
+	if type(node.children) ~= "table" or #node.children == 0 then return false end
+	for _, child in ipairs(node.children) do
+		if ExplicitOffline(child, depth + 1) ~= any then return not any end
+	end
+	return any
+end
+
+local function CollectFilterDependencies(plan, node, depth)
+	if type(node) ~= "table" or depth > Registry.MAX_FILTER_DEPTH then return end
+	if node.type == "condition" then
+		local field = node.field
+		if field == "invitable" then
+			plan.usesInviteState = true
+		elseif field == "preset" or MULTI_ACCOUNT_FILTER_FIELDS[field] or field == "multiAccount"
+			or field == "accountCount" or field == "mobile" or field == "status" then
+			plan.usesGameAccounts = true
+			if field == "preset" and node.value == "foreverruleset" then plan.usesRuleset = true end
+		elseif field == "nickname" then
+			plan.usesNickname = true
+		elseif field == "tagId" or field == "tag" or field == "tagSource" or field == "tagCount" or field == "hasTag" then
+			plan.usesTags = true
+		end
+		if plan.smartGroup then
+			if field == "group" or field == "nickname" or field == "note" or field == "character"
+				or field == "battleTag" or field == "guild" then plan.private = true end
+			if (field == "group" or field == "tagId") and node.op ~= "empty" and node.op ~= "notempty" then
+				local key = field == "group" and "groupIDs" or "tagIDs"
+				plan[key] = plan[key] or {}
+				local values = type(node.value) == "table" and node.value or { node.value }
+				for _, id in ipairs(values) do AddUnique(plan[key], id) end
+			end
+		end
+	elseif type(node.children) == "table" then
+		for _, child in ipairs(node.children) do CollectFilterDependencies(plan, child, depth + 1) end
+	end
+end
+
+local function SupportsFilterRules(node, depth)
 	if type(node) ~= "table" or depth > Registry.MAX_FILTER_DEPTH then return false end
-	if node.type == "condition" then return node.field == "invitable" end
+	if node.type == "condition" then
+		if node.field == "preset" then return GetFilterPreset(node.value) ~= nil end
+		return node.field ~= "invitable" or BFL.IsMainline == true
+	end
 	if type(node.children) == "table" then
 		for _, child in ipairs(node.children) do
-			if UsesInviteState(child, depth + 1) then return true end
+			if not SupportsFilterRules(child, depth + 1) then return false end
 		end
 	end
-	return false
+	return true
 end
 
 local function IsQuickFilterSupported(entry)
 	return entry ~= nil and (not entry.isSupported or entry.isSupported() == true)
-		and (BFL.IsMainline or not UsesInviteState(entry.ast, 1))
+		and (not entry.ast or SupportsFilterRules(entry.ast, 1))
 end
 
 local function IsBuiltinSorter(id)
@@ -1552,6 +1757,101 @@ local function BuildOrderMap(orderList)
 	return map
 end
 
+-- These read the custom definition directly. Resolving a menu selection
+-- would silently substitute "all" for hidden or unsupported filters.
+function Registry:GetSmartGroupPlans()
+	local db = BetterFriendlistDB
+	if not db or db.enableBetaFeatures ~= true or type(db.customQuickFilters) ~= "table"
+		or not next(db.customQuickFilters) then return nil end
+	local cache = GetRegistryCache(self)
+	if cache.smartGroups ~= nil then return cache.smartGroups or nil end
+	local plans, order
+	for id, entry in pairs(db.customQuickFilters) do
+		if type(entry) == "table" and entry.smartGroup == true and self:IsValidSmartGroupFilter(id, entry)
+			and IsQuickFilterSupported(entry) then
+			if not plans then plans, order = {}, BuildOrderMap(db.quickFilterOrder) end
+			local plan = { id = id, name = entry.name, icon = entry.icon, ast = entry.ast, _order = order[id], smartGroup = true }
+			plan.keepsOffline = ExplicitOffline(entry.ast, 1)
+			CollectFilterDependencies(plan, entry.ast, 1)
+			plans[#plans + 1] = plan
+		end
+	end
+	if plans then
+		table.sort(plans, SortByOrder)
+		for _, plan in ipairs(plans) do plan._order = nil end
+	end
+	cache.smartGroups = plans or false
+	return plans
+end
+
+local function SmartReferencesAvailable(plan, db)
+	if plan.private or plan.usesTags then
+		local privacy = BFL.StreamerMode
+		if db.streamerModeActive or (privacy and (privacy.maskBattleTag or privacy.maskRealID
+			or (privacy.IsActive and privacy:IsActive()))) then return false end
+	end
+	if plan.groupIDs then
+		for _, id in ipairs(plan.groupIDs) do
+			if not db.customGroups or not db.customGroups[id] then return false end
+		end
+	end
+	if plan.usesTags then
+		local tags = BFL:GetModule("FriendTags")
+		if not tags or not tags.CanDisplayTags or not tags:CanDisplayTags("search") then return false end
+		if plan.tagIDs and tags.GetTagDefinition then
+			for _, id in ipairs(plan.tagIDs) do
+				local tag = tags:GetTagDefinition(id)
+				if not tag or not tags:ShouldIncludeTagOnSurface(tag, "search") then return false end
+			end
+		end
+	end
+	return true
+end
+
+local function ReadableSmartLogin(game)
+	return not IsSecretValue(game) and (game == nil or (ReadableFilterTable(game)
+		and not IsSecretValue(game.clientProgram) and not IsSecretValue(game.isOnline)
+		and not IsSecretValue(game.wowProjectID) and not IsSecretValue(game.richPresence)
+		and not IsSecretValue(game.characterName) and not IsSecretValue(game.realmName)))
+end
+
+local function ReadableSmartInputs(plan, friend)
+	if IsSecretValue(friend.type) or IsSecretValue(friend.connected) or IsSecretValue(friend.isOnline) then return false end
+	if (plan.private or plan.usesTags) and (IsSecretValue(friend.uid) or IsSecretValue(friend.name)
+		or IsSecretValue(friend.battleTag) or IsSecretValue(friend.bnetAccountID)) then return false end
+	if plan.usesGameAccounts or plan.usesInviteState then
+		local games = friend.gameAccounts
+		if not ReadableSmartLogin(friend.gameAccountInfo) or IsSecretValue(friend.numGameAccounts)
+			or IsSecretValue(games) or IsSecretValue(friend.characterName) or IsSecretValue(friend.realmName) then return false end
+		if games then
+			if not ReadableFilterTable(games) then return false end
+			for _, game in ipairs(games) do
+				if not ReadableSmartLogin(game) then return false end
+			end
+		end
+	end
+	return true
+end
+
+function Registry:EvaluateSmartGroup(plan, friend)
+	local db = BetterFriendlistDB
+	local source = db and db.enableBetaFeatures and db.customQuickFilters and plan and db.customQuickFilters[plan.id]
+	if not source or source.smartGroup ~= true or source.ast ~= plan.ast or not plan.smartGroup
+		or not ReadableFilterTable(friend) or IsSecretValue(friend.settingsSample) or IsSecretValue(friend.bflSelf)
+		or friend.bflSelf or not SmartReferencesAvailable(plan, db)
+		or (BFL.HasSecretValues and not ReadableSmartInputs(plan, friend)) then return false end
+	if plan.usesInviteState then
+		local list = BFL:GetModule("FriendsList")
+		if not BFL.IsMainline or not list or not list.GetInvitableFilterTarget or not list:IsReadableInviteRecord(friend)
+			or IsSecretValue(friend.canInvite) or IsSecretValue(friend.bflFriendAction) then return false end
+	end
+	if plan.usesRuleset and not self:GetPlayerForeverRuleset() then return false end
+	-- Do not retain matches on reusable roster records: an invitation target,
+	-- a tag assignment or a group membership can change between evaluations.
+	local ok, matched = pcall(EvaluateAST, plan.ast, friend)
+	return ok and not IsSecretValue(matched) and matched == true
+end
+
 function Registry:GetQuickFilters(includeHidden)
 	local db = self:EnsureDB()
 	local useBuilderSettings = self:AreBuilderFeaturesEnabled()
@@ -1641,8 +1941,9 @@ local function GetQuickFilterPlan(registry, id)
 			isCustom = true,
 			id = entry.id,
 			ast = entry.ast,
-			usesInviteState = UsesInviteState(entry.ast, 1),
 		}
+		plan.keepsOffline = ExplicitOffline(entry.ast, 1)
+			CollectFilterDependencies(plan, entry.ast, 1)
 	else
 		local evaluator = (entry and entry.evaluator) or BuiltinQuickFilter_All
 		plan = {
@@ -1652,6 +1953,13 @@ local function GetQuickFilterPlan(registry, id)
 	end
 	cache.quickFilterPlans[cacheKey] = plan
 	return plan
+end
+
+-- Read-only dependencies for broker rows. Built-ins retain their fast paths.
+function Registry:GetCustomQuickFilterPlan(id)
+	if not id or BUILTIN_QUICK_FILTER_MAP[id] then return end
+	local plan = GetQuickFilterPlan(self, id)
+	if plan.isCustom then return plan end
 end
 
 function Registry:QuickFilterUsesInviteState(id)
@@ -1665,12 +1973,15 @@ function Registry:EvaluateQuickFilter(id, friend)
 	if cacheKey == self.FALLBACK_FILTER then
 		return true
 	end
+	-- A temporary restriction must not cache an unknown AFK/DND as available.
+	if cacheKey == "hideafk" then return GetQuickFilterPlan(self, id).evaluator(friend) end
 	-- Group membership, leadership and queue state can change independently
 	-- of a friend record. The broker also needs the matching game account.
 	if cacheKey == "invitable" then
 		return GetQuickFilterPlan(self, id).evaluator(friend)
 	end
 	local plan = GetQuickFilterPlan(self, id)
+	if plan.isCustom and not ReadableFilterTable(friend) then return false end
 	if plan.usesInviteState then
 		local list = BFL:GetModule("FriendsList")
 		if not list or not list:IsReadableInviteRecord(friend) then return false end
@@ -1725,7 +2036,9 @@ function Registry:EvaluateQuickFilter(id, friend)
 
 		local result
 		if plan.isCustom then
-			result = EvaluateAST(plan.ast, friend) and true or false
+			local stats = { nodes = 0 }
+			result = EvaluateAST(plan.ast, friend, 1, stats) and true or false
+			if stats.unavailable then return false end
 		else
 			result = plan.evaluator(friend) and true or false
 		end
@@ -2008,9 +2321,10 @@ function Registry:GetSortIcons()
 	return icons
 end
 
--- These built-ins explicitly allow offline rows in the friends list.
 function Registry:KeepsOfflineGroupMatches(id)
-	return id == "wow" or id == "offline"
+	if id == "wow" or id == "offline" then return true end
+	local plan = self:GetCustomQuickFilterPlan(id)
+	return plan and plan.keepsOffline or false
 end
 
 function Registry:NormalizeQuickFilterId(id)
@@ -2149,5 +2463,6 @@ end
 BFL.FilterSortEditorSources = function()
 	return AddUnique, BFL_ICON_PREFIX, BUILTIN_QUICK_FILTER_MAP, ChainContainsField, DeepCopy, EvaluateAST,
 		FILTER_FIELDS, FILTER_FIELD_MAP, GetLocale, NormalizeGroup, NormalizeIconRef, NormalizeLocationSortID,
-		NormalizeSorterChain, OPERATORS_BY_TYPE, SORT_FIELDS, SafeString
+		NormalizeSorterChain, OPERATORS_BY_TYPE, SORT_FIELDS, SafeString, GetFilterPreset, SupportsFilterRules,
+		ReadableFilterTable, FILTER_OPERATORS
 end

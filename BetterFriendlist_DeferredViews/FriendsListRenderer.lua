@@ -226,7 +226,7 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 
 		ApplyGroupHeaderText(
 			button,
-			name,
+			elementData.smartIcon and (BFL.FormatIcon(elementData.smartIcon, 14) .. " " .. name) or name,
 			countText,
 			{ r = r, g = g, b = b, a = a },
 			{ r = countR, g = countG, b = countB, a = countA },
@@ -371,12 +371,13 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 		BFL_Tooltip:Hide()
 	end)
 
-	if elementData.virtualTagGroup then
+	if elementData.virtualTagGroup or elementData.smartFilterId then
+		local smartID = elementData.smartFilterId
 		button:SetScript("OnEnter", function(self)
 			BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
 			BFL_Tooltip:SetText(name or self.groupId, 1, 1, 1)
 			BFL_Tooltip:AddLine(
-				L.FRIEND_TAGS_DYNAMIC_GROUP_TOOLTIP or "Dynamic friend tag group. Assignments are stored as tags, not friend groups.",
+				smartID and L.QF_SMART_HELP or L.FRIEND_TAGS_DYNAMIC_GROUP_TOOLTIP or "Dynamic friend tag group. Assignments are stored as tags, not friend groups.",
 				0.7,
 				0.7,
 				0.7,
@@ -397,8 +398,9 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 						text = name or self.groupId,
 					},
 					{
-						text = L.FRIEND_TAGS_EDITOR_EDIT or EDIT or "Edit",
+						text = smartID and L.QF_SMART_EDIT or L.FRIEND_TAGS_EDITOR_EDIT or EDIT or "Edit",
 						func = function()
+							if smartID then Groups:OpenSmartGroupFilter(smartID); return end
 							local FriendTags = BFL:GetModule("FriendTags")
 							if FriendTags and FriendTags.OpenSettings then
 								FriendTags:OpenSettings(targetTagId)
@@ -410,7 +412,7 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 						func = function() BFL.ShowInputDialog("BETTER_FRIENDLIST_CREATE_GROUP") end,
 					},
 				}
-				local count = FriendsList:GetInvitableCount(targetGroupId)
+				local count = not smartID and FriendsList:GetInvitableCount(targetGroupId) or 0
 				if count > 0 then
 					items[#items + 1] = {
 						text = L.MENU_INVITE_GROUP .. " (" .. count .. ")",
@@ -418,7 +420,7 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 					}
 				end
 				AddGroupCollapseMenuItems(items)
-				BFL.OpenSimpleContextMenu(self, "BFL_VirtualTagGroupDropdown", items)
+				BFL.OpenSimpleContextMenu(self, smartID and "BFL_SmartGroupDropdown" or "BFL_VirtualTagGroupDropdown", items)
 			else
 				FriendsList:ToggleGroup(self.groupId)
 			end

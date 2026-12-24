@@ -1392,7 +1392,7 @@ function DB:SetFriendGroups(friendUID, groups, showError, expectedKey)
 	for _, groupId in ipairs(groups or {}) do
 		if
 			type(groupId) == "string"
-			and not NON_PERSISTED_FRIEND_GROUPS[groupId]
+			and not NON_PERSISTED_FRIEND_GROUPS[groupId] and not groupId:match("^smart:")
 			and not seenGroups[groupId]
 		then
 			table.insert(sanitizedGroups, groupId)
@@ -1414,7 +1414,7 @@ function DB:SetFriendGroups(friendUID, groups, showError, expectedKey)
 end
 
 local function UpdateFriendGroup(friendUID, groupId, showError, toggle, expectedKey)
-	if not friendUID or type(groupId) ~= "string" or NON_PERSISTED_FRIEND_GROUPS[groupId] then
+	if not friendUID or type(groupId) ~= "string" or NON_PERSISTED_FRIEND_GROUPS[groupId] or groupId:match("^smart:") then
 		return false
 	end
 	local key = GetGroupMutationKey(friendUID, showError, expectedKey)

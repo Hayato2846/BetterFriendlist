@@ -798,7 +798,7 @@ function FriendsUI:ApplyContactChrome(sectionID, header)
 	-- RAF owns a dedicated SocialUIActionButtonTemplate proxy. Keep the shared
 	-- footer surface visible for that proxy without exposing the shared action.
 	local showActionBar = self:ShouldReserveModernActionFooter(sectionID, chrome)
-	local showSharedSearch = sectionID == "friends" or sectionID == "recent_allies"
+	local showSharedSearch = sectionID == "friends" or sectionID == "recent_allies" or chrome.searchOnly
 
 	root.FilterBar:SetShown(showFilterBar)
 	SafeShow(header and header.SearchBox, showFilterBar and showSharedSearch)
@@ -1323,10 +1323,11 @@ function renderer.ApplyModernContentLayout(self, sectionID, skipNavigationRefres
 			QuickFilters:InitDropdown(filterDropdown)
 			filterDropdown._bflModernInitialized = true
 		end
-		if header.SearchBox and (sectionID == "friends" or sectionID == "recent_allies") then
-			local simpleModeSearch = self:ShouldShowSimpleModeSearch(sectionID)
+		local searchOnly = self:GetContactChrome(sectionID).searchOnly
+		if header.SearchBox and (sectionID == "friends" or sectionID == "recent_allies" or searchOnly) then
+			local fullWidth = searchOnly or self:ShouldShowSimpleModeSearch(sectionID)
 			local searchRightControl = sectionID == "recent_allies" and self.root.FilterBar.RecentFilterDropdown or filterDropdown
-			self:LayoutModernContactSearch(header.SearchBox, self.root.FilterBar, searchRightControl, simpleModeSearch)
+			self:LayoutModernContactSearch(header.SearchBox, self.root.FilterBar, searchRightControl, fullWidth)
 		end
 	end
 	local chrome, showFilter = self:ApplyContactChrome(sectionID, header)

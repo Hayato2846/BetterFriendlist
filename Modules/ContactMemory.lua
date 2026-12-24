@@ -136,6 +136,7 @@ function ContactMemory:NormalizeDB()
 	for key, value in pairs(DEFAULT_SETTINGS) do
 		if db.settings[key] == nil then
 			db.settings[key] = value
+	if self.noteDialog and not self:CanDisplayPrivateData() then self.noteDialog:Hide() end
 		end
 	end
 
@@ -205,6 +206,7 @@ function ContactMemory:SetEnabled(enabled, refreshCallback)
 		return true
 	end
 	db.enabled = newValue
+	if not newValue and self.noteDialog then self.noteDialog:Hide() end
 	NotifySettingsChanged(refreshCallback)
 	return true
 end
@@ -237,6 +239,7 @@ function ContactMemory:SetSetting(key, value, refreshCallback)
 		return true
 	end
 	db.settings[key] = value
+	if self.noteDialog and not self:CanDisplayPrivateData() then self.noteDialog:Hide() end
 	NotifySettingsChanged(refreshCallback)
 	return true
 end
@@ -675,8 +678,12 @@ function ContactMemory:EnsureNoteDialog()
 	frame:SetScript("OnDragStart", frame.StartMoving)
 	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
 	frame:SetScript("OnHide", function(owner)
-		owner.contactKey = nil
-		owner.refreshCallback = nil
+		owner.contactKey, owner.refreshCallback, owner.original, owner.removing = nil, nil, nil, nil
+		if owner.editBox then
+			owner.editBox:ClearFocus()
+			owner.editBox:SetText("")
+			owner.targetLabel:SetText("")
+		end
 	end)
 	frame:Hide()
 
@@ -728,17 +735,26 @@ function ContactMemory:EnsureNoteDialog()
 	editBox:SetSize(416, 200)
 
 	local clearButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	clearButton:SetSize(148, 24)
+	clearButton:SetSize(220, 24)
 	clearButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 18, 18)
 	clearButton:SetText(L.CONTACT_MEMORY_CLEAR_NOTE or "Clear Private Note")
 	clearButton:SetNormalFontObject("BetterFriendlistFontNormal")
 	clearButton:SetHighlightFontObject("BetterFriendlistFontHighlight")
+	frame.clearButton = clearButton
+	function frame:MarkRemoval(remove)
+		self.removing = remove
+		self.scrollFrame:SetShown(not remove)
+		self.removalHint:SetShown(remove)
+		self.clearButton:SetText(remove and L.FRIEND_TIME_UNDO_REMOVE or L.CONTACT_MEMORY_CLEAR_NOTE)
+		self.saveButton:SetText(remove and L.FILTER_BUILDER_DELETE or SAVE or ACCEPT)
+		if remove then self.editBox:ClearFocus() else self.editBox:SetFocus() end
+	end
+	frame.removalHint = frame:CreateFontString(nil, "OVERLAY", "BetterFriendlistFontNormal")
+	frame.removalHint:SetPoint("LEFT", inputBackdrop, "LEFT", 20, 0)
+	frame.removalHint:SetPoint("RIGHT", inputBackdrop, "RIGHT", -20, 0)
+	frame.removalHint:SetText(L.CONTACT_REMOVE_PENDING)
 	clearButton:SetScript("OnClick", function()
-		if frame.contactKey then
-			ContactMemory:SetPrivateNote(frame.contactKey, nil)
-			RefreshSurfaces(frame.refreshCallback)
-		end
-		frame:Hide()
+		frame:MarkRemoval(not frame.removing)
 	end)
 
 	local cancelButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
@@ -757,10 +773,15 @@ function ContactMemory:EnsureNoteDialog()
 	saveButton:SetText(SAVE or ACCEPT or "Save")
 	saveButton:SetNormalFontObject("BetterFriendlistFontNormal")
 	saveButton:SetHighlightFontObject("BetterFriendlistFontHighlight")
+	frame.saveButton = saveButton
 	saveButton:SetScript("OnClick", function()
-		if frame.contactKey then
-			SavePrivateNote(frame.contactKey, frame.editBox:GetText(), frame.refreshCallback)
+		if not frame.contactKey or not ContactMemory:CanDisplayPrivateData() then frame:Hide(); return end
+		local live = ContactMemory:GetContact(frame.contactKey, false)
+		if (live and live.privateNote or "") ~= frame.original then
+			frame.targetLabel:SetText(L.CONTACT_NOTE_CHANGED)
+			return
 		end
+		SavePrivateNote(frame.contactKey, frame.removing and "" or frame.editBox:GetText(), frame.refreshCallback)
 		frame:Hide()
 	end)
 
@@ -768,24 +789,34 @@ function ContactMemory:EnsureNoteDialog()
 	return frame
 end
 
-function ContactMemory:ShowNoteDialog(contactKey, displayName, refreshCallback)
+function ContactMemory:ShowNoteDialog(contactKey, displayName, refreshCallback, remove)
+	if not contactKey or not self:CanDisplayPrivateData() then return end
 	local contact = self:GetContact(contactKey, false)
 	local dialog = self:EnsureNoteDialog()
+	if dialog:IsShown() and (dialog.removing or dialog.editBox:GetText() ~= dialog.original) then
+		dialog:Raise()
+		if dialog.contactKey ~= contactKey and UIErrorsFrame then UIErrorsFrame:AddMessage(BFL.L.CONTACT_FINISH_EDIT, 1, 0.7, 0.2) end
+		return dialog
+	end
+	if type(displayName) == "function" then displayName = displayName() end
+	if BFL:IsSecret(displayName) or type(displayName) ~= "string" or displayName == "" then displayName = BFL.L.UNKNOWN end
 	local prompt = (BFL.L and BFL.L.CONTACT_MEMORY_NOTE_PROMPT) or "Private note for %s:"
 	dialog.contactKey = contactKey
 	dialog.refreshCallback = refreshCallback
 	dialog.title:SetText((BFL.L and BFL.L.CONTACT_MEMORY_EDIT_NOTE) or "Edit Private Note")
-	dialog.targetLabel:SetText(string.format(prompt, displayName or contactKey or ""))
-	dialog.editBox:SetText(contact and contact.privateNote or "")
+	dialog.targetLabel:SetText(string.format(prompt, displayName))
+	dialog.original = contact and contact.privateNote or ""
+	dialog.editBox:SetText(dialog.original)
+	dialog.clearButton:SetEnabled(dialog.original ~= "")
 	dialog.editBox:SetCursorPosition(dialog.editBox:GetNumLetters())
 	dialog:Show()
 	dialog:Raise()
-	dialog.editBox:SetFocus()
+	dialog:MarkRemoval(remove == true and dialog.original ~= "")
 	return dialog
 end
 
 function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, includeTitle)
-	if not self:IsEnabled() or not contactKey then
+	if not self:CanDisplayPrivateData() or not contactKey then
 		return {}
 	end
 
@@ -811,8 +842,7 @@ function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, in
 		items[#items + 1] = {
 			text = L.CONTACT_MEMORY_CLEAR_NOTE or "Clear Private Note",
 			func = function()
-				self:SetPrivateNote(contactKey, nil)
-				RefreshSurfaces(refreshCallback)
+				self:ShowNoteDialog(contactKey, displayName, refreshCallback, true)
 			end,
 		}
 	end
@@ -821,7 +851,7 @@ function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, in
 end
 
 function ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, refreshCallback)
-	if not rootDescription or not rootDescription.CreateButton or not self:IsEnabled() or not contactKey then
+	if not rootDescription or not rootDescription.CreateButton or not self:CanDisplayPrivateData() or not contactKey then
 		return false
 	end
 	-- The friend menu already recorded the contact. Its dialog label can be masked.
@@ -835,8 +865,7 @@ function ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, re
 
 	if contact and contact.privateNote then
 		rootDescription:CreateButton(L.CONTACT_MEMORY_CLEAR_NOTE or "Clear Private Note", function()
-			self:SetPrivateNote(contactKey, nil)
-			RefreshSurfaces(refreshCallback)
+			self:ShowNoteDialog(contactKey, displayName, refreshCallback, true)
 		end)
 	end
 

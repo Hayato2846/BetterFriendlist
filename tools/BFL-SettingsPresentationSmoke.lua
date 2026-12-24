@@ -71,6 +71,7 @@ do
   check(namespace.BFL==BFL and modules.LegacySettingsReview and modules.SettingsPreviewDock
     and BFL.LegacySettingsCatalog and BFL.LegacySettingsSocialSamples and owner.ProfileDialogFrames
     and modules.Changelog.ReadReleaseNotes and owner.ProfileTransfer and modules.FilterSortRegistry.CreateCustomQuickFilter
+    and owner.QuickFilterDrafts and owner.BuildQuickFilterForm and owner.GetQuickFilterDraft and owner.OpenSmartGroupFilter
     and BFL.SettingsComponents.CreateSliderWithColorPicker and modules.AutoRaidAssist.RenderSettingsPage,
     "lazy settings used the wrong addon namespace")
   modules.LegacySettingsReview.Open=function(_, actualFrame, actualOwner, category, section)
@@ -385,7 +386,7 @@ check(read("BetterFriendlist_Settings/Modules/LegacySettingsReview.lua"):find('l
 local settingsSource = read("BetterFriendlist_Settings/Modules/GeneralSettingsTab.lua")
 local favorites = assert(settingsSource:find('RegisterLegacySection(self, "showFavoritesGroup"', 1, true))
 local first = assert(settingsSource:find('\n\tif IsLegacyReviewActive()', favorites, true))
-local last = assert(settingsSource:find('\n\t-- Recently Added Group checkbox', first, true))
+local last = assert(settingsSource:find('\n\t-- Spacer before next section', first, true))
 local beta, tertiary = false, false
 local inline = {
 	allFrames = {},
@@ -399,6 +400,7 @@ inline.DB = { Get = function(_, key, fallback)
 	return fallback
 end }
 inline.Components = {
+	CreateHeader = function(_, _, label) return { label = label } end,
 	CreateDropdown = function(_, _, label, _, _, setter)
 		return { label = label, setter = setter, SetTooltip = function() end }
 	end,
@@ -422,19 +424,19 @@ end }
 function settings:RefreshGeneralTab() self.inlineRefreshed = true end
 local build = assert(load(settingsSource:sub(first, last - 1), "Inline filter controls", "t", setmetatable(inline, { __index = _G })))
 build()
-check(#inline.allFrames == 4 and inline.allFrames[4].label == "SETTINGS_QUICK_FILTER",
+check(#inline.allFrames == 5 and inline.allFrames[1].label == "SETTINGS_LIST_DEFAULTS" and inline.allFrames[5].label == "SETTINGS_QUICK_FILTER",
 	"the basic sort controls and QuickFilter are available with beta disabled")
 inline.allFrames = {}
 beta = true
 build()
-check(#inline.allFrames == 4 and inline.allFrames[4].label == "SETTINGS_QUICK_FILTER",
+check(#inline.allFrames == 5 and inline.allFrames[1].label == "SETTINGS_LIST_DEFAULTS" and inline.allFrames[5].label == "SETTINGS_QUICK_FILTER",
 	"the basic controls stay available with beta enabled")
 inline.allFrames = {}
 tertiary = true
 build()
-check(#inline.allFrames == 5 and inline.allFrames[4].label == "SORT_TERTIARY_LABEL",
+check(#inline.allFrames == 6 and inline.allFrames[5].label == "SORT_TERTIARY_LABEL",
 	"the third sorter appears when it is enabled")
-inline.allFrames[5].setter("retail")
+inline.allFrames[6].setter("retail")
 check(friends.filterMode == "retail" and settings.inlineRefreshed, "visible QuickFilter applies its selection")
 check(inline.DB:Get("enableInGameGroup", false) == false, "QuickFilter unexpectedly changes In-Game group membership")
 -- Exercise the ordinary Settings overview with real row binding and mocked native widgets.
@@ -445,8 +447,10 @@ do
 	for _, methodName in ipairs({
 		"SetPoint", "ClearAllPoints", "SetAllPoints", "SetJustifyH", "SetHeight", "SetWidth", "SetSize",
 		"SetTextColor", "SetColorTexture", "SetAlpha", "SetHighlightTexture", "SetWordWrap",
-		"EnableMouse", "RegisterForClicks", "RegisterForDrag", "SetEnabled", "SetAutoFocus", "SetFontObject", "SetTextInsets",
+		"EnableMouse", "RegisterForClicks", "RegisterForDrag", "SetAutoFocus", "SetFontObject", "SetTextInsets",
+		"SetCursorPosition", "SetMaxLines",
 	}) do Widget[methodName] = noop end
+	function Widget:SetEnabled(value) self.disabled = not value end
 	function Widget:SetText(value) self.text = value end
 	function Widget:GetText() return self.text end
 	function Widget:GetFontString() return self end
@@ -461,7 +465,7 @@ do
 	function Widget:ClickText(text)
 		local callback
 		for _, child in ipairs(self.children or {}) do
-			if child.shown and child.text == text then
+			if child.shown and not child.disabled and child.text == text then
 				callback = child.scripts.OnClick
 				if callback then callback(child); return end
 			end
@@ -491,11 +495,16 @@ do
 	local changedId
 	local registry = {
 		NormalizeDB = noop,
+		MAX_FILTER_DEPTH = sharedFilterRegistry.MAX_FILTER_DEPTH,
+		MAX_FILTER_NODES = sharedFilterRegistry.MAX_FILTER_NODES,
 		GetQuickFilters = function() return entries end,
 		GetFilterFieldCatalog = function() return {} end,
 		GetSortFieldCatalog = function() return {} end,
 		FormatIcon = function(_, icon) return formatIcon(icon) end,
-		ResolveQuickFilter = function() return entries[1] end,
+		ResolveQuickFilter = function(_, id)
+			for _, entry in ipairs(entries) do if entry.id == id then return entry end end
+		end,
+		IsQuickFilterVisible = function(self, id) return self:ResolveQuickFilter(id).visible end,
 		SetQuickFilterVisibility = function(_, id) changedId = id end,
 	}
 	local components = {
@@ -507,7 +516,10 @@ do
 	local bfl = { L = {}, UI = { CONSTANTS = {} }, SettingsComponents = components }
 	function bfl:GetModule(name) return modulesForFilters[name] end
 	local framesCreated = 0
+	local db = { enableBetaFeatures = true, customQuickFilters = {}, customSorters = {} }
+	function registry:EnsureDB() return db end
 	local overviewEnv = setmetatable({
+		BetterFriendlistDB = db, BFL_LOCALE_ENUS = bfl.L,
 		wipe = function(values) for key in pairs(values) do values[key] = nil end end,
 		unpack = table.unpack,
 		CreateFrame = function(_, _, widgetParent)
@@ -521,7 +533,11 @@ do
 		end,
 	}, { __index = _G })
 	function components:CreateHeader(host) return self:BuildFrame("test-header", "Frame", nil, host) end
-	function components:CreateLabel(host) return self:BuildRegion("test-label", host, "FontString") end
+	function components:CreateLabel(host, value)
+		local label = self:BuildRegion("test-label", host, "FontString")
+		label:SetText(value)
+		return label
+	end
 	function components:CreateButton(host, name, onClick)
 		local button = self:BuildFrame("test-action", "Button", nil, host)
 		button:SetText(name)
@@ -533,7 +549,9 @@ do
 	end
 	assert(load(read("BetterFriendlist_Settings/Modules/ControlReuse.lua"), "Control reuse", "t", overviewEnv))(
 		"BetterFriendlist_Settings", { BFL = bfl })
-	for _, file in ipairs({ "SettingsTabs.lua", "FilterSortSettingsTab.lua" }) do
+	bfl.RegisterLocale = noop
+	assert(load(read("Locales/enUS.lua"), "enUS", "t", overviewEnv))("BetterFriendlist", bfl)
+	for _, file in ipairs({ "SettingsTabs.lua", "QuickFilterDrafts.lua", "QuickFilterForm.lua", "FilterSortSettingsTab.lua" }) do
 		assert(load(read("BetterFriendlist_Settings/Modules/" .. file), file, "t", overviewEnv))("BetterFriendlist_Settings", bfl)
 	end
 	function owner:EnsureFilterSortEditorPanel() end
@@ -563,27 +581,47 @@ do
 
 	local a = { type = "condition", field = "zone", op = "is", value = "Alpha" }
 	local b = { type = "condition", field = "zone", op = "is", value = "Beta" }
-	local ast = { type = "group", children = { a, b } }
+	local ast = { type = "group", op = "AND", children = { a, b } }
 	local entryC = { id = "c", name = "Test sorter", icon = "c", isCustom = true }
 	local chain = { { field = "name", direction = "asc" }, { field = "level", direction = "desc" } }
-	overviewEnv.BetterFriendlistDB = {
-		customQuickFilters = { b = { ast = ast, name = "Beta" } },
-		customSorters = { c = { chain = chain, name = "Test sorter" } },
-	}
-	registry.GetFilterFieldCatalog = function() return { { id = "zone", type = "text" } } end
+	db.customQuickFilters.b = { ast = ast, name = "Beta", icon = entryB.icon }
+	db.customSorters.c = { chain = chain, name = "Test sorter" }
+	registry.GetFilterFieldCatalog = function()
+		return { { id = "zone", type = "string", labelKey = "FILTER_BUILDER_FIELD_ZONE" } }
+	end
 	registry.GetSortFieldCatalog = function() return { { id = "name" }, { id = "level" } } end
 	registry.GetSorters = function() return { entryC } end
 	registry.ResolveSorter = function() return entryC end
-	registry.GetOperatorsForField = function() return { "is", "empty" } end
-	registry.CountQuickFilterMatches = function() return 0, 0 end
-	local writes = 0
-	function registry:UpdateCustomQuickFilter(id, patch)
-		check(id == "b" and patch.ast == ast, "save binds the current custom filter")
-		writes = writes + 1
+	registry.GetOperatorsForField = function() return { "is", "contains", "empty" } end
+	function registry:GetSettingsTemplateRules(kind, id)
+		check(kind == "filter" and id == "b", "the draft reads the selected filter")
+		return db.customQuickFilters[id].ast
+	end
+	local countReads, allowed = 0, true
+	function registry:CanCountQuickFilterDraft() return allowed end
+	function registry:CountQuickFilterDraft(rules)
+		countReads = countReads + 1
+		check(allowed, "the editor must not read the roster while masked")
+		check(rules ~= ast, "the preview evaluates a working copy")
+		return 1, 3
+	end
+	local filterWrites, sorterWrites = 0, 0
+	function registry:SaveQuickFilterDraft(id, pending)
+		check(id == "b" and pending == owner:GetQuickFilterDraft(), "apply binds the current draft")
+		db.customQuickFilters[id] = { name = pending.name, ast = pending.ast, icon = pending.icon, smartGroup = pending.smartGroup }
+		entryB.name, entryB.icon, entryB.visible = pending.name, pending.icon, pending.visible
+		filterWrites = filterWrites + 1
+		return id
 	end
 	function registry:UpdateCustomSorter(id, patch)
 		check(id == "c" and patch.chain == chain, "save binds the current sorter")
-		writes = writes + 1
+		sorterWrites = sorterWrites + 1
+	end
+	local function CheckSavedFilter()
+		local saved = db.customQuickFilters.b
+		check(filterWrites == 0 and not saved.smartGroup and saved.name == "Beta" and saved.ast == ast and #ast.children == 2
+			and ast.children[1] == a and ast.children[2] == b and a.value == "Alpha" and b.value == "Beta",
+			"editing or switching tabs changed the saved filter before Apply")
 	end
 	function bfl.InitializeDropdown(widget, _, _, setter) widget.setter = setter end
 	function bfl.SetDropdownText(widget, value) widget:SetText(value) end
@@ -594,27 +632,86 @@ do
 	panel.title = panel:CreateFontString()
 	function owner:EnsureFilterSortEditorPanel() return panel end
 	parent.bflSelectedFilterId = "b"
+	owner.QuickFilterDrafts:Start(parent, "b", true)
+	parent.bflQuickSession.advanced = true
 	owner:RefreshFilterSortTab()
 
-	local function row(role, n)
-		local slots = panel.Content.BFL_SettingsBuild.owners[panel.Content]
-		return slots[role .. "/"][n].widget
+	local function control(host, key, n)
+		local slots = panel.Content.BFL_SettingsBuild.owners[host]
+		return slots[key][n or 1].widget
 	end
-	local first = row("condition", 1)
-	local spare = row("condition", 2)
+	local function row(role, n) return control(panel.Content, role .. "/", n) end
+	local function typeText(box, text)
+		box:SetText(text)
+		box:GetScript("OnTextChanged")(box, true)
+		box:GetScript("OnEditFocusLost")(box)
+	end
+	local function smartCheck(value)
+		local widget = control(row("qf-smart-group"), "qf.checkbox/SettingsCheckboxTemplate")
+		if value ~= nil then
+			widget:SetChecked(value)
+			widget:GetScript("OnClick")(widget)
+		end
+		return widget:GetChecked()
+	end
+	local draft = assert(owner:GetQuickFilterDraft(), "existing filter opened without a draft")
+	local allCopy = { matchAll = true, name = "All copy", ast = { type = "group", op = "AND", children = {} } }
+	local catalog = parent.bflQuickSession.catalog
+	check(not owner.QuickFilterDrafts:Validate(allCopy, catalog).error, "a regular All Friends copy can match everyone")
+	allCopy.smartGroup = true
+	check(owner.QuickFilterDrafts:Validate(allCopy, catalog).error == bfl.L.QF_EMPTY,
+		"a Smart Group requires a condition even when copied from All Friends")
+	local stats = row("qf-stats")
+	local tick = stats:GetScript("OnUpdate")
+	local reads = countReads
+	tick(stats, 1)
+	check(countReads == reads, "no recount on idle frames")
+	allowed = false
+	tick(stats, 1)
+	check(countReads == reads, "enabling a mask suppresses roster reads")
+	allowed = true
+	tick(stats, 1)
+	check(countReads == reads + 1, "disabling a mask restores a fresh count")
+	bfl.FriendsListVersion = 2
+	tick(stats, 1)
+	check(countReads == reads + 2, "a roster publication refreshes the count once")
+	local children = draft.ast.children
+	local draftA, draftB = children[1], children[2]
+	check(draftA ~= a and draftB ~= b and draftA.value == a.value and draftB.value == b.value,
+		"the editor isolates nested conditions from the saved filter")
+	check(not draft.visible and not draft.dirty, "opening a hidden filter preserves its visibility and clean state")
+	check(not smartCheck() and not owner:OpenSmartGroupFilter("b"), "existing filters require an explicit Smart Group opt-in")
+	smartCheck(true)
+	check(draft.smartGroup and not draft.visible and draft.dirty, "a Smart Group can use a filter hidden from the menu")
+	CheckSavedFilter()
+	typeText(control(row("qf-name"), "qf.name/InputBoxTemplate"), "Updated")
+	check(draft.dirty and draft.name == "Updated", "the name editor updates the active draft")
+	local first = row("qf-condition", 1)
+	local spare = row("qf-condition", 2)
 	local highWater = framesCreated
 	for i = 1, 50 do
-		first:ClickText("Down")
-		check(ast.children[1] == (i % 2 == 1 and b or a), "condition movement uses current position")
-		check(row("condition", 1) == first and framesCreated == highWater, "condition edits reuse native controls")
+		if i % 2 == 1 then
+			first:ClickText(bfl.L.FILTER_BUILDER_DOWN or "Down")
+		else
+			spare:ClickText(bfl.L.FILTER_BUILDER_UP or "Up")
+		end
+		check(children[1] == (i % 2 == 1 and draftB or draftA), "condition movement uses current position")
+		check(row("qf-condition", 1) == first and row("qf-condition", 2) == spare and framesCreated == highWater,
+			"condition edits reuse native controls")
+		CheckSavedFilter()
 	end
 	first:ClickText("X")
-	check(#ast.children == 1 and ast.children[1] == b, "deleting uses the current row binding")
+	check(#children == 1 and children[1] == draftB, "deleting uses the current row binding")
 	check(not spare:IsShown(), "an old condition row is hidden")
 	check(next(spare.children[#spare.children].BFL_SettingsSlot.scripts) == nil, "retired condition actions release callbacks")
-	ast.children[2] = a
-	owner:RefreshFilterSortTab()
-	check(row("condition", 2) == spare and spare:IsShown() and framesCreated == highWater, "a regrown condition list reuses its spare")
+	control(row("qf-add"), "test-dropdown/").setter("zone")
+	check(row("qf-condition", 2) == spare and spare:IsShown() and framesCreated == highWater, "a regrown condition list reuses its spare")
+	check(draft.invalid and control(row("qf-actions"), "builder-button.button/TestButton").disabled,
+		"a blank condition disables Apply")
+	typeText(control(spare, "qf.value/InputBoxTemplate"), "Gamma")
+	check(not draft.invalid and children[2].value == "Gamma" and children[1].value == "Beta",
+		"the regrown input updates only the new condition")
+	CheckSavedFilter()
 	parent.bflBuilderKind = "sorter"
 	owner:RefreshFilterSortTab()
 	first, spare = row("sort-step", 1), row("sort-step", 2)
@@ -625,8 +722,73 @@ do
 		check(row("sort-step", 1) == first and framesCreated == highWater, "sorter edits reuse native controls")
 	end
 	first:ClickText("X")
-	check(#chain == 1 and chain[1].field == "level" and not spare:IsShown() and writes == 102,
+	check(#chain == 1 and chain[1].field == "level" and not spare:IsShown() and sorterWrites == 51,
 		"sorting and deleting save once, and spare controls are hidden")
+	CheckSavedFilter()
+	parent.bflBuilderKind = "filter"
+	owner:RefreshFilterSortTab()
+	check(owner:GetQuickFilterDraft() == draft and draft.name == "Updated" and draft.ast.children[2].value == "Gamma",
+		"editing a sorter lost the pending filter changes")
+	CheckSavedFilter()
+	row("qf-actions"):ClickText(bfl.L.QF_APPLY)
+	local saved = db.customQuickFilters.b
+	check(filterWrites == 1 and not owner:GetQuickFilterDraft() and saved.name == "Updated"
+		and #saved.ast.children == 2 and saved.ast.children[1].value == "Beta" and saved.ast.children[2].value == "Gamma",
+		"Apply commits the active filter once and retires the draft")
+	check(saved.smartGroup and not entryB.visible and firstRow.bflSmartGroup:IsShown()
+		and firstRow.bflSmartGroup:GetText() == bfl.L.QF_SMART_GROUP, "Apply shows the saved Smart Group on the overview row")
+	bfl.LegacySettingsCatalog = { pages = { filters = { 11 } } }
+	local opens = 0
+	function owner:ShowLegacy(category)
+		check(category == 11, "Edit QuickFilter uses the unified filter page")
+		opens = opens + 1
+	end
+	db.enableBetaFeatures = false
+	check(not owner:OpenSmartGroupFilter("b") and opens == 0, "a disabled beta cannot open the smart editor")
+	db.enableBetaFeatures = true
+	check(not owner:OpenSmartGroupFilter("missing") and opens == 0, "a stale Smart Group cannot select a fallback filter")
+	parent.bflBuilderKind = "sorter"
+	owner:RefreshFilterSortTab()
+	check(not firstRow.bflSmartGroup:IsShown(), "a reused sorter row clears the Smart Group status")
+	check(owner:OpenSmartGroupFilter("b") and opens == 1 and smartCheck(), "a Smart Group opens its hidden QuickFilter")
+	check(owner:GetQuickFilterDraft().name == "Updated", "reopening the filter uses the applied name")
+	smartCheck(false)
+	local pending = owner:GetQuickFilterDraft()
+	row("qf-navigation"):ClickText(bfl.L.QF_BACK)
+	check(saved.smartGroup and firstRow.bflSmartGroup:IsShown(), "Back leaves the applied group intact")
+	owner:ShowFilterSortCreateDialog("filter", "b")
+	check(not smartCheck(), "copying a QuickFilter does not duplicate its Smart Group")
+	smartCheck(true)
+	control(row("qf-template"), "test-dropdown/").setter("qf:blank")
+	check(smartCheck() and owner:GetQuickFilterDraft().smartGroup, "switching templates preserves the Smart Group choice")
+	local copyID = parent.bflQuickSession.active
+	row("qf-navigation"):ClickText(bfl.L.QF_BACK)
+	check(owner:OpenSmartGroupFilter("b") and owner:GetQuickFilterDraft() == pending and not smartCheck(),
+		"opening from a group resumes unapplied changes")
+	control(row("qf-navigation"), "test-dropdown/").setter(copyID)
+	check(smartCheck(), "a pending new Smart Group survives Back and editing another filter")
+	row("qf-actions"):ClickText(bfl.L.QF_DISCARD)
+	check(owner:OpenSmartGroupFilter("b") and owner:GetQuickFilterDraft() == pending, "discarding the copy leaves other drafts alone")
+	typeText(control(row("qf-name"), "qf.name/InputBoxTemplate"), "Discard me")
+	row("qf-actions"):ClickText(bfl.L.QF_DISCARD)
+	check(filterWrites == 1 and not owner:GetQuickFilterDraft() and db.customQuickFilters.b == saved and saved.name == "Updated",
+		"discarding a reopened filter keeps the last applied values")
+	check(saved.smartGroup, "discarding an edit cannot disable a saved Smart Group")
+	local deleted
+	function registry:DeleteCustomQuickFilter(id)
+		deleted = id
+		db.customQuickFilters[id], entries = nil, {}
+	end
+	local function click(button) button:GetScript("OnClick")(button) end
+	click(firstRow.bflDelete)
+	local warning = parent.components[#parent.components]
+	check(not deleted and firstRow.bflDelete:GetText() == bfl.L.QF_CONFIRM
+		and warning:GetText():find(bfl.L.QF_SMART_REMOVE, 1, true), "deleting a linked filter first explains the group removal")
+	click(firstRow.bflCopy)
+	check(not warning:IsShown() and not deleted and db.customQuickFilters.b == saved, "cancelling deletion keeps the filter and group")
+	click(firstRow.bflDelete)
+	click(firstRow.bflDelete)
+	check(deleted == "b" and not owner:OpenSmartGroupFilter("b"), "only confirmation removes the linked filter")
 
 	-- Blizzard's SetupMenu queries selected text synchronously, including on a
 	-- reused dropdown that has moved from a single-select to a multi-select slot.

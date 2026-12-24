@@ -1583,10 +1583,26 @@ function TableView:PopulateSavedViewsMenu(root, view)
 	end
 end
 
+function TableView:ConfirmWidthReset(view)
+	StaticPopupDialogs.BFL_TABLE_RESET_WIDTHS = StaticPopupDialogs.BFL_TABLE_RESET_WIDTHS or {
+		text = BFL.L.TABLE_CONFIRM_WIDTHS,
+		button1 = YES,
+		button2 = NO,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
+		OnAccept = function(_, data)
+			TableView:ResetColumnWidths(data.view)
+		end,
+	}
+	StaticPopup_Show("BFL_TABLE_RESET_WIDTHS", nil, nil, { view = view })
+end
+
 function TableView:HeaderMenu(owner, view, gamepadWidth)
 	local gamepad = gamepadWidth and BFL:GetModule("ForeverGamepad")
 	local anchor = (gamepad and gamepad:GetContextMenuOwner(owner)) or owner
 	BFL.CreateContextMenu(anchor, function(_, root)
+		if owner.column then root:CreateTitle(BFL.L.TABLE_SCOPE_COLUMN) end
 		if gamepadWidth and owner.column then
 			local id = owner.column.id
 			local function MoveColumn(direction)
@@ -1614,10 +1630,6 @@ function TableView:HeaderMenu(owner, view, gamepadWidth)
 			root:CreateButton(BFL.L.FOREVER_GAMEPAD_WIDEN_COLUMN, function() ResizeColumn(16) end)
 			root:CreateDivider()
 		end
-		root:CreateButton(BFL.L.TABLE_COLUMNS, function() self:OpenSettings(view) end)
-		self:PopulateSavedViewsMenu(root:CreateButton(BFL.L.TABLE_SAVED_VIEWS), view)
-		root:CreateButton(BFL.L.TABLE_RESET_SORT, function() self:ResetSort(view) end)
-		root:CreateButton(BFL.L.TABLE_RESET_WIDTHS, function() self:ResetColumnWidths(view) end)
 		if owner.column then
 			local id = owner.column.id
 			local host = headerHosts[owner]
@@ -1653,6 +1665,12 @@ function TableView:HeaderMenu(owner, view, gamepadWidth)
 				if current then self:SetWrap(view, id, not current.wrap) end
 			end)
 		end
+		if owner.column then root:CreateDivider() end
+		root:CreateTitle(BFL.L.TABLE_SCOPE_VIEW)
+		root:CreateButton(BFL.L.TABLE_COLUMNS, function() self:OpenSettings(view) end)
+		self:PopulateSavedViewsMenu(root:CreateButton(BFL.L.TABLE_SAVED_VIEWS), view)
+		root:CreateButton(BFL.L.TABLE_RESET_SORT, function() self:ResetSort(view) end)
+		root:CreateButton(BFL.L.TABLE_RESET_WIDTHS, function() self:ConfirmWidthReset(view) end)
 		root:CreateDivider()
 		for _, column in ipairs(self:GetReadLayout(view).columns) do
 			local id = column.id

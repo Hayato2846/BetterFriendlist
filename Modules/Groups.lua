@@ -612,7 +612,62 @@ function Groups:GetDisplayGroups(surface)
 		tagGroups, tagIds = tags:GetDynamicGroups(surface)
 		for _, group in ipairs(tagGroups) do groups[group.id] = group end
 	end
+	-- Project saved filters into display groups only. GetAll(), Get() and the
+	-- manual assignment menus must never expose a writable smart membership.
+	local registry = BFL:GetModule("FilterSortRegistry")
+	local plans = registry and registry.GetSmartGroupPlans and registry:GetSmartGroupPlans()
+	if plans then
+		local states = BetterFriendlistDB.groupStates
+		for i, plan in ipairs(plans) do
+			local id = "smart:" .. plan.id
+			if not groups[id] then
+				groups[id] = {
+					id = id, name = plan.name, icon = plan.icon, order = 950 + i / 1000,
+					builtin = true, virtualSmartGroup = true, smartFilterId = plan.id, smartPlan = plan,
+					collapsed = states and states[id] == true or false,
+				}
+			end
+		end
+	end
 	return groups, tagIds
+end
+
+function Groups:OpenSmartGroupFilter(filterId)
+	local settings = BFL:GetModule("Settings")
+	if settings and settings:LoadReview() then return settings:OpenSmartGroupFilter(filterId) end
+end
+
+-- Keep order and appearance across temporary opt-outs and cross-client switches.
+-- Only deleting the owning filter retires its personal display preferences.
+function Groups:RemoveSmartGroupState(filterId)
+	local db = BetterFriendlistDB
+	if not db or type(filterId) ~= "string" then return end
+	local id = "smart:" .. filterId
+	for _, key in ipairs({ "groupStates", "groupHeaderBackgrounds" }) do
+		if type(db[key]) == "table" then db[key][id] = nil end
+	end
+	local order = db.groupOrder
+	if type(order) == "table" then
+		for i = #order, 1, -1 do
+			if order[i] == id then table.remove(order, i) end
+		end
+	end
+end
+
+function Groups:SetSmartGroupsCollapsed(collapsed, except)
+	local registry = BFL:GetModule("FilterSortRegistry")
+	local plans = registry and registry.GetSmartGroupPlans and registry:GetSmartGroupPlans()
+	if not plans then return false end
+	local db, changed = BFL:GetModule("DB"), false
+	local states = BetterFriendlistDB.groupStates
+	for _, plan in ipairs(plans) do
+		local id = "smart:" .. plan.id
+		if id ~= except and (states[id] == true) ~= collapsed then
+			db:SetGroupState(id, collapsed)
+			changed = true
+		end
+	end
+	return changed
 end
 
 function Groups:GetDisplayOrder(groups, surface)

@@ -334,7 +334,6 @@ end
 local function RefreshCurrentRows(snapshot)
 	for _, data in ipairs(friendData) do
 		local current = ReadEntry(data, data.characterName, snapshot)
-		local active = FriendNotes.GetAcceptedWrite(WriteKey(data, data.characterName))
 		if current ~= nil and current ~= data.originalNote then
 			local automatic = data.cleanedNote == ParseFriendGroupsNote(data.originalNote, data.backupKey)
 			local cleaned, groups = ParseFriendGroupsNote(current, data.backupKey)
@@ -492,7 +491,7 @@ end
 -- ========================================
 -- Apply cleaned notes
 -- ========================================
-function NoteCleanupWizard:ApplyCleanedNotes()
+function NoteCleanupWizard:ApplyCleanedNotes(scope)
 	if isApplying or isRestoring then return false end
 	if IsSyncEnabled() then
 		Report(L.WIZARD_SYNC_ENABLED)
@@ -505,9 +504,14 @@ function NoteCleanupWizard:ApplyCleanedNotes()
 
 	-- Collect entries that need updating and mark as pending
 	local toUpdate = {}
-	for _, data in ipairs(friendData) do
+	local source = scope and scope.all and friendData or filteredData
+	if PendingCount("cleanup") == 0 then
+		for _, data in ipairs(friendData) do data.status = nil end
+	end
+	for _, data in ipairs(source) do
 		local current = ReadEntry(data, data.characterName, snapshot)
 		local uid = WriteKey(data, data.characterName)
+		local active = uid and FriendNotes.GetAcceptedWrite(uid)
 		if uid and uid:match("^bnet_%d+$") then
 			data.cleanedNote = FriendNotes.PreserveTitleGroupToken(current, data.cleanedNote)
 		end
@@ -518,7 +522,8 @@ function NoteCleanupWizard:ApplyCleanedNotes()
 			data.groups = select(2, ParseFriendGroupsNote(current, data.backupKey))
 			data.hasGroups = #data.groups > 0
 		end
-		if data.originalNote ~= data.cleanedNote or (active and active.note ~= data.cleanedNote) then
+		if (not scope or scope.selected[data.backupKey])
+			and (data.originalNote ~= data.cleanedNote or (active and active.note ~= data.cleanedNote)) then
 			local saved = FriendNotes.IsReadableTable(backup) and backup[data.backupKey]
 			local protected = protectedBackups[data.backupKey]
 			local pending = pendingWrites[WriteKey(data, data.characterName)]
@@ -535,7 +540,6 @@ function NoteCleanupWizard:ApplyCleanedNotes()
 				return false
 			end
 			protectedBackups[data.backupKey] = protected and protected.entry == saved and protected or { entry = saved }
-			data.status = "queued"
 			table.insert(toUpdate, data)
 		else
 			data.status = nil
@@ -547,6 +551,7 @@ function NoteCleanupWizard:ApplyCleanedNotes()
 		return
 	end
 
+	for _, data in ipairs(toUpdate) do data.status = "queued" end
 	isApplying = true
 	operationVersion = operationVersion + 1
 	local version = operationVersion
@@ -826,7 +831,7 @@ function NoteCleanupWizard:RefreshRows(snapshot)
 		else
 			local totalWithGroups = 0
 			local totalChanged = 0
-			for _, data in ipairs(friendData) do
+			for _, data in ipairs(filteredData) do
 				if data.hasGroups then
 					totalWithGroups = totalWithGroups + 1
 				end
@@ -853,6 +858,73 @@ local function AddStopButton(frame, bottomBar, countLabel)
 	button:Hide()
 	frame.stopButton = button
 	countLabel:SetPoint("RIGHT", button, "LEFT", -8, 0)
+end
+
+-- Keep a confirmation bound to the exact visible identities and edits. The
+-- second confirmation for "All" never widens the scope of the first button.
+local function NoteScope(restore, all)
+	local entries, visible
+	if restore then
+		entries = NoteCleanupWizard:ApplyBackupFilter()
+		visible = backupFilteredData
+	else
+		NoteCleanupWizard:ApplyFilter()
+		entries, visible = friendData, filteredData
+	end
+	local matches = {}
+	for _, row in ipairs(visible) do matches[row] = true end
+	local scope = { total = #entries, count = 0, changes = 0, selected = {}, all = all,
+		backup = BetterFriendlistDB and BetterFriendlistDB.noteBackup }
+	for _, row in ipairs(entries) do
+		local key = restore and row.key or row.backupKey
+		local before = restore and row.currentNote or row.originalNote
+		local after = restore and row.backedUpNote or row.cleanedNote
+		local changed = (restore and row.available and row.noteChanged) or (not restore and before ~= after)
+		if changed then
+			scope.changes = scope.changes + 1
+			if all or matches[row] then
+				scope.count = scope.count + 1
+				scope.selected[key] = { before, after, row.backupEntry or row }
+			end
+		end
+	end
+	return scope
+end
+
+local function SameScope(previous, current)
+	if previous.backup ~= current.backup or previous.count ~= current.count or previous.total ~= current.total then return false end
+	for key, saved in pairs(previous.selected) do
+		local row = current.selected[key]
+		if not row or saved[1] ~= row[1] or saved[2] ~= row[2] or saved[3] ~= row[3] then return false end
+	end
+	return true
+end
+
+function NoteCleanupWizard:ConfirmChanges(restore, all)
+	if isApplying or isRestoring then return end
+	local scope = NoteScope(restore, all)
+	local id = restore and "BETTERFRIENDLIST_NOTE_RESTORE_CONFIRM" or "BETTERFRIENDLIST_NOTE_CLEANUP_CONFIRM"
+	if all then id = id .. "_ALL" end
+	local more = scope.changes > scope.count
+	local action = restore and L.WIZARD_RESTORE_BTN or L.WIZARD_APPLY_BTN
+	StaticPopupDialogs[id] = {
+		text = string.format(restore and L.WIZARD_RESTORE_CONFIRM or L.WIZARD_APPLY_CONFIRM,
+			scope.count, scope.total - scope.count),
+		button1 = scope.count > 0 and action or OKAY,
+		button2 = L.BUTTON_CANCEL,
+		button3 = more and string.format(L.WIZARD_ALL_CHANGES, scope.changes) or nil,
+		OnAlt = more and function() self:ConfirmChanges(restore, true) end or nil,
+		OnAccept = function()
+			if scope.count == 0 or isApplying or isRestoring then return end
+			if not SameScope(scope, NoteScope(restore, all)) then
+				self:ConfirmChanges(restore, all)
+				return
+			end
+			if restore then self:RestoreBackup(scope) else self:ApplyCleanedNotes(scope) end
+		end,
+		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+	}
+	StaticPopup_Show(id)
 end
 
 function NoteCleanupWizard:CreateWizardFrame()
@@ -1000,22 +1072,7 @@ function NoteCleanupWizard:CreateWizardFrame()
 		applyBtn:SetNormalFontObject("BetterFriendlistFontNormal")
 	end
 
-	applyBtn:SetScript("OnClick", function()
-		-- Show confirmation dialog
-		StaticPopupDialogs["BETTERFRIENDLIST_NOTE_CLEANUP_CONFIRM"] = {
-			text = L.WIZARD_APPLY_CONFIRM,
-			button1 = L.WIZARD_APPLY_BTN,
-			button2 = L.BUTTON_CANCEL or "Cancel",
-			OnAccept = function()
-				NoteCleanupWizard:ApplyCleanedNotes()
-			end,
-			timeout = 0,
-			whileDead = true,
-			hideOnEscape = true,
-			preferredIndex = 3,
-		}
-		StaticPopup_Show("BETTERFRIENDLIST_NOTE_CLEANUP_CONFIRM")
-	end)
+	applyBtn:SetScript("OnClick", function() NoteCleanupWizard:ConfirmChanges(false) end)
 
 	applyBtn:SetScript("OnEnter", function(self)
 		BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1174,6 +1231,7 @@ function NoteCleanupWizard:ApplyBackupFilter()
 	end
 
 	self:RefreshBackupRows()
+	return allData
 end
 
 function NoteCleanupWizard:OnPrivacyChanged()
@@ -1198,7 +1256,7 @@ end
 -- ========================================
 -- Restore notes from backup (sequential with status icons)
 -- ========================================
-function NoteCleanupWizard:RestoreBackup()
+function NoteCleanupWizard:RestoreBackup(scope)
 	if isRestoring or isApplying then return false end
 	if IsSyncEnabled() then
 		Report(L.WIZARD_SYNC_ENABLED)
@@ -1210,13 +1268,13 @@ function NoteCleanupWizard:RestoreBackup()
 	if not BetterFriendlistDB or not BetterFriendlistDB.noteBackup then
 		return
 	end
-	self:ApplyBackupFilter()
+	local entries = self:ApplyBackupFilter()
 
 	-- Collect entries that need restoring and mark as pending
 	local toRestore = {}
 	if PendingCount("restore") == 0 then restoreOperationRows = {} end
-	for _, data in ipairs(backupFilteredData) do
-		if data.noteChanged then
+	for _, data in ipairs(scope and scope.all and entries or backupFilteredData) do
+		if data.noteChanged and (not scope or scope.selected[data.key]) then
 			data.status = "queued"
 			local existing = restoreOperationRows[data.key]
 			if not existing or (existing.status ~= "pending" and existing.status ~= "queued") then
@@ -1506,8 +1564,8 @@ function NoteCleanupWizard:RefreshBackupRows(snapshot)
 	if backupViewerFrame.countLabel then
 		local totalChanged = 0
 		local allData = self:GetBackupData(snapshot)
-		for _, entry in ipairs(allData) do
-			if entry.noteChanged then
+		for _, entry in ipairs(backupFilteredData) do
+			if entry.noteChanged and entry.available then
 				totalChanged = totalChanged + 1
 			end
 		end
@@ -1668,21 +1726,7 @@ function NoteCleanupWizard:CreateBackupViewerFrame()
 		restoreBtn:SetNormalFontObject("BetterFriendlistFontNormal")
 	end
 
-	restoreBtn:SetScript("OnClick", function()
-		StaticPopupDialogs["BETTERFRIENDLIST_NOTE_RESTORE_CONFIRM"] = {
-			text = L.WIZARD_RESTORE_CONFIRM,
-			button1 = L.WIZARD_RESTORE_BTN,
-			button2 = L.BUTTON_CANCEL or "Cancel",
-			OnAccept = function()
-				NoteCleanupWizard:RestoreBackup()
-			end,
-			timeout = 0,
-			whileDead = true,
-			hideOnEscape = true,
-			preferredIndex = 3,
-		}
-		StaticPopup_Show("BETTERFRIENDLIST_NOTE_RESTORE_CONFIRM")
-	end)
+	restoreBtn:SetScript("OnClick", function() NoteCleanupWizard:ConfirmChanges(true) end)
 
 	restoreBtn:SetScript("OnEnter", function(self)
 		BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")

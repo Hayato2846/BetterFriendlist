@@ -28,6 +28,53 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		return id == "wow" or id == "wowonline" or id == "invitable"
 	end
 
+	-- Group membership uses the same snapshot as the row. The focused app
+	-- remains available separately and does not count as a second game.
+	local function ReadFilterAccounts(friend, inviteState, mobileFocus, smartGroups)
+		local accounts, alsoPlaying = GetBNetFilterGameAccounts(friend.index, inviteState, mobileFocus)
+		if smartGroups and accounts and #accounts > 1 then
+			for i = #accounts, 1, -1 do
+				local login = accounts[i]
+				if not BFL.IsReadableGameAccountInfo or BFL.IsReadableGameAccountInfo(login) then
+					local client = login.clientProgram
+					if not (BFL.IsSecret and BFL:IsSecret(client))
+						and (client == "App" or client == "CLNT" or client == "BSAp") then
+						table.remove(accounts, i)
+					end
+				end
+			end
+		end
+		friend.gameAccounts = accounts
+		friend.numGameAccounts = accounts and #accounts
+		if mobileFocus then friend.connected = alsoPlaying == true end
+	end
+
+	local function GetBrokerBNetUID(account)
+		local title = BFL.IsForever and BFL.FriendNotes.GetTitleFriendUID(account)
+		return title or ((account.battleTag and account.battleTag ~= "") and ("bnet_" .. account.battleTag))
+			or ("bnet_" .. tostring(account.bnetAccountID))
+	end
+
+	local function GetBrokerStatus(friend)
+		local registry = GetFilterSortRegistry()
+		if registry and registry.GetFriendStatusFlags then return registry:GetFriendStatusFlags(friend) end
+		return friend.isAFK, friend.isDND
+	end
+
+	local function GetSmartGroupHeader(group)
+		local icon = group.icon and BFL.FormatIcon and BFL.FormatIcon(group.icon, 13)
+		return icon and icon ~= "" and icon .. " " .. group.name or group.name
+	end
+
+	local function ShowBrokerGroup(group, friends, hideOffline)
+		if not friends or #friends == 0 then return false end
+		if not hideOffline or not group or not group.virtualSmartGroup or (group.smartPlan and group.smartPlan.keepsOffline) then return true end
+		for _, friend in ipairs(friends) do
+			if friend.connected then return true end
+		end
+		return false
+	end
+
 	local function GetFriendsList()
 		return BFL:GetModule("FriendsList")
 	end
@@ -356,13 +403,19 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local inviteFilter = filter == "invitable"
 		local inviteState = inviteFilter or (registry and registry.QuickFilterUsesInviteState
 			and registry:QuickFilterUsesInviteState(filter))
-		local customInviteFilter = inviteState and not inviteFilter
-		local tagFilter = inviteState and GetBrokerTagFilter()
+		local custom = registry and registry:GetCustomQuickFilterPlan(filter)
+		local Groups, DB, roster = GetGroups(), GetDB(), GetFriendsList()
+		local groupsData, tagGroupIds = Groups:GetDisplayGroups("broker")
+		local orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker")
+		local context = roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
+		local smartGroups = context.smartGroups
+		local ruleFields = custom or smartGroups
+		local checkStatus = ruleFields or filter == "hideafk"
+		local needInvite = inviteState or context.smartUsesInviteState
+		local showOffline = smartGroups and filter == "offline"
+		local tagFilter = (inviteState or ruleFields) and GetBrokerTagFilter()
 		gameTooltip:AddLine(L("BROKER_TITLE"), GetAccentColor(1, 0.82, 0, 1))
 		gameTooltip:AddLine(" ")
-
-		local Groups = GetGroups()
-		local DB = GetDB()
 
 		-- Read fontColorFriendName as fallback color for names without class color
 		local fontColorName = BetterFriendlistDB and BetterFriendlistDB.fontColorFriendName
@@ -379,19 +432,18 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
 			local numBNetTotal, numBNetOnline = BNGetNumFriends()
 			local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
-			for i = 1, inviteState and numBNetTotal or numBNetOnline do
-				local accountInfo, identity = GetBrokerBNetFriend(i, inviteState)
-				if accountInfo and accountInfo.gameAccountInfo and (customInviteFilter or accountInfo.gameAccountInfo.isOnline) then
-					local friendUID = (accountInfo.battleTag and accountInfo.battleTag ~= "")
-							and ("bnet_" .. accountInfo.battleTag)
-						or ("bnet_" .. tostring(accountInfo.bnetAccountID))
-					local gameInfo = accountInfo.gameAccountInfo
+			for i = 1, (inviteState or ruleFields) and numBNetTotal or numBNetOnline do
+				local accountInfo, identity = GetBrokerBNetFriend(i, needInvite)
+				if accountInfo and (custom or showOffline or (accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline)) then
+					local friendUID = GetBrokerBNetUID(accountInfo)
+					local gameInfo = accountInfo.gameAccountInfo or {}
 					local privacy = BFL.StreamerMode
 					local name = not private and (privacy and privacy.GetDisplayAccountName
 						and privacy:GetDisplayAccountName(accountInfo.accountName, accountInfo.battleTag, accountInfo.friendLevel)
 						or BFL:GetSafeAccountName(accountInfo.accountName, accountInfo.battleTag))
 					table.insert(friends, {
 						id = friendUID,
+						uid = smartGroups and friendUID or nil,
 						type = "bnet",
 						index = i,
 						bnetAccountID = accountInfo.bnetAccountID,
@@ -400,7 +452,15 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 						accountInfo = accountInfo,
 						battleTag = accountInfo.battleTag,
 						characterName = gameInfo.characterName,
-						note = private and BFL.FriendNotes.GetBNetDisplayNote(accountInfo) or nil,
+						note = (private or ruleFields) and BFL.FriendNotes.GetBNetDisplayNote(accountInfo) or nil,
+						lastOnlineTime = ruleFields and accountInfo.lastOnlineTime,
+						isAFK = checkStatus and accountInfo.isAFK,
+						isDND = checkStatus and accountInfo.isDND,
+						className = ruleFields and gameInfo.className,
+						level = ruleFields and gameInfo.characterLevel,
+						area = ruleFields and gameInfo.areaName,
+						factionName = ruleFields and gameInfo.factionName,
+						guildName = ruleFields and gameInfo.guildName,
 						realmName = gameInfo.realmName,
 						name = name,
 						isFavorite = accountInfo.isFavorite,
@@ -423,12 +483,13 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
 		for i = 1, numWoWFriends do
 			local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
-			if friendInfo and (friendInfo.connected or filter == "wow" or customInviteFilter) then
+			if friendInfo and (friendInfo.connected or filter == "wow" or custom or showOffline) then
 				local fullName = friendInfo.name or ""
 				local normalizedName = BFL:NormalizeWoWFriendName(fullName)
 				local friendUID = normalizedName and ("wow_" .. normalizedName) or ("wow_" .. fullName)
 				table.insert(friends, {
 					id = friendUID,
+					uid = smartGroups and friendUID or nil,
 					type = "wow",
 					index = i,
 					name = fullName,
@@ -437,6 +498,12 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 					client = "WoW",
 					realmName = BFL.SplitPlayerName and select(2, BFL.SplitPlayerName(normalizedName or fullName)),
 					connected = friendInfo.connected,
+					afk = checkStatus and friendInfo.afk,
+					dnd = checkStatus and friendInfo.dnd,
+					className = ruleFields and friendInfo.className,
+					level = ruleFields and friendInfo.level,
+					area = ruleFields and friendInfo.area,
+					note = ruleFields and friendInfo.notes,
 					info = {
 						name = friendInfo.name or "Unknown",
 						level = friendInfo.level or "??",
@@ -447,23 +514,25 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			end
 		end
 
-		local roster = GetFriendsList()
-		local groupsData, tagGroupIds = Groups:GetDisplayGroups("broker")
-		local orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker")
-		local context = roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
 		local groupedFriends, groupIds, assignedGroups = {}, {}, {}
-		local needAccounts = filterWoW or inviteState or context.rulesets
+		local needAccounts = filterWoW or needInvite or (custom and custom.usesGameAccounts) or context.rulesets
+			or context.smartUsesGameAccounts or (smartGroups and (IsForeverFilter(filter) or filter == "ingame" or filter == "retail"))
 			or (tagGroupIds and next(tagGroupIds) and context.tagFilter == "same_flavor_online")
 		for _, friend in ipairs(friends) do
-			if needAccounts and friend.type == "bnet" and friend.connected then
-				local mobileFocus = customInviteFilter and BetterFriendlistDB.treatMobileAsOffline
+			if friend.type == "bnet" and friend.connected then
+				local mobileFocus = ruleFields and not inviteFilter and BetterFriendlistDB.treatMobileAsOffline
 					and friend.client == "BSAp" and friend.gameAccountInfo
-				local alsoPlaying
-				friend.gameAccounts, alsoPlaying = GetBNetFilterGameAccounts(friend.index, inviteState, mobileFocus)
-				if mobileFocus then friend.connected = alsoPlaying == true end
+				if needAccounts or (smartGroups and mobileFocus) then
+					ReadFilterAccounts(friend, needInvite, mobileFocus, smartGroups)
+				elseif mobileFocus then
+					friend.connected = false
+				end
 			end
 			local include, selected = true, nil
-			if filterWoW or inviteState then include, selected = registry:EvaluateQuickFilter(filter, friend) end
+			if filterWoW or checkStatus then include, selected = registry:EvaluateQuickFilter(filter, friend) end
+			if smartGroups and not (custom or showOffline or inviteFilter or (filter == "wow" and friend.type == "wow")) then
+				include = include and friend.connected
+			end
 			if include and (not tagFilter or tagFilter(friend)) then
 				if inviteFilter and selected then
 					ApplyGameAccountToFriend(friend, selected)
@@ -488,17 +557,23 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			for _, groupFriends in pairs(groupedFriends) do table.sort(groupFriends, compareFriends) end
 		end
 
-		local displayedCount = 0
+		local hideOffline = smartGroups and BetterFriendlistDB.hideEmptyGroups and not registry:KeepsOfflineGroupMatches(filter)
+		local hasGroups = false
 		for _, groupInfo in ipairs(orderedGroups) do
 			local groupFriends = groupedFriends[groupInfo.id]
-			if groupFriends and #groupFriends > 0 then
-				if groupInfo.id == "nogroup" then
+			if ShowBrokerGroup(groupInfo, groupFriends, hideOffline) then
+				hasGroups = true
+				if groupInfo.virtualSmartGroup then
+					local prefix = groupInfo.collapsed and "+ " or ""
+					gameTooltip:AddLine(prefix .. GetSmartGroupHeader(groupInfo), GetAccentColor(1, 0.82, 0, 1))
+				elseif groupInfo.id == "nogroup" then
 					gameTooltip:AddLine(groupInfo.name, 0.7, 0.7, 0.7, 1)
 				else
 					gameTooltip:AddLine(groupInfo.name, GetAccentColor(1, 0.82, 0, 1))
 				end
 
 				for i, friend in ipairs(groupFriends) do
+					if groupInfo.virtualSmartGroup and groupInfo.collapsed then break end
 					if i > 5 then
 						gameTooltip:AddLine(string.format(L("BROKER_AND_MORE"), #groupFriends - 5), 0.7, 0.7, 0.7)
 						break
@@ -523,22 +598,21 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 						0.7,
 						0.7
 					)
-					displayedCount = displayedCount + 1
 				end
 
 				gameTooltip:AddLine(" ")
 			end
 		end
 
-		if displayedCount == 0 then
-			gameTooltip:AddLine(L(inviteState and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE"), 0.7, 0.7, 0.7)
+		if not hasGroups then
+			gameTooltip:AddLine(L((inviteState or custom) and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE"), 0.7, 0.7, 0.7)
 			gameTooltip:AddLine(" ")
 		end
 
 		local wowOnline, wowTotal, bnetOnline, bnetTotal = GetFilteredFriendCounts()
 		gameTooltip:AddDoubleLine(
 			L("BROKER_TOTAL_LABEL"),
-			string.format(L("BROKER_ONLINE_FRIENDS_COUNT"), wowOnline + bnetOnline, wowTotal + bnetTotal),
+			Broker:FormatFilterCount(filter, wowOnline + bnetOnline, wowTotal + bnetTotal, "BROKER_ONLINE_FRIENDS_COUNT"),
 			1,
 			1,
 			1,
@@ -907,9 +981,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		else
 			wowOnline, wowTotal, bnetOnline, bnetTotal = GetFilteredFriendCounts()
 		end
-		local totalText = settings.quickFilter == "offline"
-			and string.format("%s · %d / %d", L("FILTER_OFFLINE"), wowOnline + bnetOnline, wowTotal + bnetTotal)
-			or string.format(L("BROKER_TOTAL_ONLINE"), wowOnline + bnetOnline, wowTotal + bnetTotal)
+		local totalText = Broker:FormatFilterCount(settings.quickFilter, wowOnline + bnetOnline, wowTotal + bnetTotal, "BROKER_TOTAL_ONLINE")
 		local totalLine = AddLine(totalText, "GameTooltipText", 1, 1, 1)
 		totalLine:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 		totalLine:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
@@ -1089,6 +1161,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		if viewState.tooltip == tt then
 			viewState.tooltip = nil
 			brokerTooltipEventGate.active = false
+			Broker:SetObservingInviteGroups(false)
 		end
 		BFL.BrokerUtils.ScheduleBrokerTooltipRelease(LQT, tt)
 		BFL.BrokerUtils.RestoreBrokerTooltipLayout(tt)
@@ -1101,9 +1174,10 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		tt:SetFrameStrata("HIGH")
 	end
 
-	local function ActivateLiveTooltip(tt)
+	local function ActivateLiveTooltip(tt, observeInviteGroups)
 		BFL.BrokerUtils.SetActiveBrokerTooltip(tt, LQT, function() return viewState.detailTooltip end)
 		brokerTooltipEventGate.active = true
+		Broker:SetObservingInviteGroups(observeInviteGroups)
 	end
 
 	local function SetBrokerTagCell(row, index, lineTags, comparison, columns, tagSettings)
@@ -1158,6 +1232,399 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			name = string.format("|cff%02x%02x%02x%s|r", math.floor(color.r * 255), math.floor(color.g * 255), math.floor(color.b * 255), name)
 		end
 		return name
+	end
+
+	-- Keep collection and sorting outside the protected renderer. WoW limits
+	-- every Lua closure, including xpcall callbacks, to 60 upvalues.
+	local function BuildBrokerRoster(sample, settings, friendTags)
+		local Groups = not sample and GetGroups()
+		local roster = not sample and GetFriendsList()
+		local groupsData, tagGroupIds
+		if Groups and not viewState.previewData then
+			groupsData, tagGroupIds = Groups:GetDisplayGroups("broker")
+		else
+			groupsData = sample and sample.groups or Groups and Groups:GetAll() or {}
+		end
+		local orderedGroups, groupRank
+		if Groups then orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker") end
+		local groupHeaderStyle = tagGroupIds and next(tagGroupIds)
+			and friendTags:GetSetting("dynamicTagGroupHeaderStyle", "standard")
+		-- Check if mobile should be treated as offline
+		local treatMobileAsOffline = settings and settings.treatMobileAsOffline
+
+		-- Initialize group counts and buckets
+		local groupCounts = {}
+		local groupedFriends = {}
+
+		for groupId, groupData in pairs(groupsData) do
+			groupCounts[groupId] = { total = 0, online = 0 }
+			groupedFriends[groupId] = {}
+		end
+		if not groupCounts["nogroup"] then
+			groupCounts["nogroup"] = { total = 0, online = 0 }
+			groupedFriends["nogroup"] = {}
+		end
+
+		local DB = GetDB()
+		local context = roster and DB and Groups and roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
+		local smartGroups = context and context.smartGroups
+		local observeInviteGroups = context and context.smartUsesInviteState
+		local groupIds, assignedGroups = {}, {}
+		local filterMode = settings and settings.quickFilter or "all"
+		local filterRegistry = GetFilterSortRegistry()
+		if filterRegistry then filterMode = filterRegistry:NormalizeQuickFilterId(filterMode) end
+		local showOffline = filterMode == "offline"
+		local keepOfflineWoW = filterMode == "wow"
+		local inviteFilter = filterMode == "invitable"
+		local inviteState = inviteFilter or (filterRegistry and filterRegistry.QuickFilterUsesInviteState
+			and filterRegistry:QuickFilterUsesInviteState(filterMode))
+		local custom = filterRegistry and filterRegistry:GetCustomQuickFilterPlan(filterMode)
+
+		local function ProcessFriend(friend, liveBNet)
+			local isOnline
+			if inviteFilter then
+				-- An account can belong to several groups. Choose the visible
+				-- login once, before grouping, without touching saved preferences.
+				local selected
+				isOnline, selected = filterRegistry:EvaluateQuickFilter(filterMode, friend)
+				if selected and liveBNet then
+					ApplyGameAccountToFriend(friend, selected)
+				end
+			elseif (inviteState or smartGroups) and liveBNet then
+				isOnline = friend.connected
+			else
+				isOnline = IsPreviewFriendOnline(friend, treatMobileAsOffline)
+			end
+			if context then
+				roster:CollectDisplayGroups(friend, context, groupIds, assignedGroups)
+			else
+				groupIds[1] = friend.type == "bnet" and friend.isFavorite and groupsData.favorites and "favorites" or "nogroup"
+			end
+			for _, groupId in ipairs(groupIds) do
+				local counts = groupCounts[groupId]
+				counts.total = counts.total + 1
+				if isOnline then counts.online = counts.online + 1 end
+				-- A custom condition can explicitly match offline friends.
+				if custom or isOnline ~= showOffline or (keepOfflineWoW and friend.type == "wow") then
+					table.insert(groupedFriends[groupId], friend)
+				end
+			end
+		end
+
+		if sample then
+			for _, friend in ipairs(sample.friends) do
+				ProcessFriend(friend)
+			end
+		elseif viewState.previewData and viewState.previewData.friends then
+			for _, friend in ipairs(viewState.previewData.friends) do
+				ProcessFriend(friend)
+			end
+		else
+			-- Smart membership never changes the active filter or the row's click target.
+			local needInvite = inviteState or observeInviteGroups
+			local needAccounts = needInvite or (custom and custom.usesGameAccounts)
+				or (context and context.smartUsesGameAccounts)
+			-- Collect BNet Friends (ALL)
+			if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
+				local numBNetTotal = BNGetNumFriends()
+				local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
+				for i = 1, numBNetTotal do
+					local accountInfo, identity = GetBrokerBNetFriend(i, needInvite)
+					if accountInfo then
+						local gameInfo = accountInfo.gameAccountInfo or {}
+						local isOnline = gameInfo.isOnline or false
+						local client = gameInfo.clientProgram or "App"
+
+						local isMobile = (client == "BSAp")
+						if treatMobileAsOffline and isMobile and not inviteFilter then
+							isOnline = false
+						end
+
+						local friendUID = GetBrokerBNetUID(accountInfo)
+
+						local friend = {
+							id = friendUID,
+							uid = smartGroups and friendUID or nil,
+							bnetAccountID = accountInfo.bnetAccountID,
+							bflFriendAction = identity,
+							battleTag = accountInfo.battleTag,
+							type = "bnet",
+							accountName = accountInfo.accountName,
+							titleCustomName = GetTitleFriendCustomName(accountInfo),
+							isAFK = accountInfo.isAFK,
+							isDND = accountInfo.isDND,
+							broadcast = accountInfo.customMessage or "",
+							broadcastTime = accountInfo.customMessageTime,
+							note = BFL.FriendNotes.GetBNetDisplayNote(accountInfo),
+							connected = isOnline,
+							isFavorite = accountInfo.isFavorite,
+							lastOnlineTime = (custom or smartGroups) and accountInfo.lastOnlineTime,
+							friendLevel = accountInfo.friendLevel,
+							friendTags = friendTagsEnabled and CopyFriendTags(accountInfo.friendTags) or nil,
+							accountInfo = accountInfo,
+							index = i,
+						}
+
+						ApplyGameAccountToFriend(friend, gameInfo)
+
+						if (needAccounts or (smartGroups and not isOnline)) and gameInfo.isOnline then
+							ReadFilterAccounts(friend, needInvite, not isOnline and gameInfo, smartGroups)
+						elseif isOnline and C_BattleNet and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo then
+							local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(i) or 0
+							if numGameAccounts > 1 then
+								local gameAccounts = {}
+								for accountIndex = 1, numGameAccounts do
+									local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(i, accountIndex)
+									if
+										gameAccountInfo
+										and gameAccountInfo.clientProgram ~= "App"
+										and gameAccountInfo.clientProgram ~= "CLNT"
+										and gameAccountInfo.clientProgram ~= "BSAp"
+									then
+										gameAccounts[#gameAccounts + 1] = gameAccountInfo
+									end
+								end
+
+								friend.gameAccounts = gameAccounts
+								friend.numGameAccounts = #gameAccounts
+							else
+								friend.numGameAccounts = numGameAccounts
+							end
+						else
+							friend.numGameAccounts = isOnline and 1 or 0
+						end
+
+						if friend.gameAccounts and roster and roster.GetPreferredGameAccountID then
+							local prefID = roster:GetPreferredGameAccountID(friendUID)
+							if prefID then
+								for _, account in ipairs(friend.gameAccounts) do
+									if account.gameAccountID == prefID then
+										ApplyGameAccountToFriend(friend, account)
+										friend.hasPreferredAccountOverride = true
+										break
+									end
+								end
+							end
+						end
+						if IsForeverFilter(filterMode) and not friend.gameAccounts and not (smartGroups and (needAccounts or not isOnline)) then
+							friend.gameAccounts = GetBNetFilterGameAccounts(i)
+						end
+
+						ProcessFriend(friend, true)
+					end
+				end
+			end
+
+			-- Collect WoW Friends (ALL)
+			local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
+			for i = 1, numWoWFriends do
+				local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
+				if friendInfo then
+					local fullName = friendInfo.name or ""
+					local name, realm
+					if BFL.SplitPlayerName then
+						name, realm = BFL.SplitPlayerName(fullName)
+					else
+						name, realm = strsplit("-", fullName, 2)
+					end
+					local normalizedName = BFL:NormalizeWoWFriendName(fullName)
+					local friendUID = normalizedName and ("wow_" .. normalizedName) or ("wow_" .. fullName)
+
+					local friend = {
+						id = friendUID,
+						uid = smartGroups and friendUID or nil,
+						type = "wow",
+						accountName = name,
+						name = fullName,
+						characterName = name,
+						fullName = fullName,
+						guid = friendInfo.guid,
+						level = friendInfo.level or 0,
+						className = friendInfo.className or "UNKNOWN",
+						classID = friendInfo.classID,
+						client = "WoW",
+						area = friendInfo.area or "",
+						realmName = realm or ((not BFL.AreRegionalUniqueNamesEnabled
+							or not BFL.AreRegionalUniqueNamesEnabled()) and GetRealmName() or nil),
+						factionName = UnitFactionGroup("player"),
+						guildName = GetGuildInfo(fullName) or "",
+						isAFK = friendInfo.afk,
+						isDND = friendInfo.dnd,
+						note = friendInfo.notes or "",
+						connected = friendInfo.connected,
+						index = i,
+					}
+
+					ProcessFriend(friend)
+				end
+			end
+		end
+
+		-- Apply the roster filter and the shared tag selections.
+		local currentFilter, Registry = filterMode, filterRegistry
+		local resolvedFilter = Registry and Registry.ResolveQuickFilter and Registry:ResolveQuickFilter(currentFilter, true)
+		local useRegistryFilter = resolvedFilter
+			and (resolvedFilter.isCustom or currentFilter == "hideafk" or IsForeverFilter(currentFilter) or IsWoWRosterFilter(currentFilter))
+		local tagFilter = not sample and not viewState.previewData and GetBrokerTagFilter()
+		if (currentFilter ~= "all" and not inviteFilter) or tagFilter then
+			for groupId, groupFriends in pairs(groupedFriends) do
+				local filteredFriends = {}
+				for _, friend in ipairs(groupFriends) do
+					local include = false
+
+					if inviteFilter then
+						-- ProcessFriend already applied the live invitation predicate.
+						include = true
+					elseif useRegistryFilter and Registry and Registry.EvaluateQuickFilter then
+						include = Registry:EvaluateQuickFilter(currentFilter, friend)
+					elseif currentFilter == "all" or currentFilter == "online" then
+						include = true
+					elseif currentFilter == "offline" then
+						include = true
+					elseif currentFilter == "wowonline" then
+						include = friend.connected and (friend.type == "wow" or friend.client == BNET_CLIENT_WOW)
+					elseif currentFilter == "wow" then
+						include = (friend.type == "wow" or friend.client == "WoW")
+					elseif currentFilter == "bnet" then
+						include = (friend.type == "bnet" and friend.client ~= "WoW")
+					elseif currentFilter == "hideafk" then
+						include = not (friend.isAFK or friend.isDND)
+					elseif currentFilter == "retail" then
+						include = (friend.client == "WoW" or friend.type == "wow")
+					elseif currentFilter == "ingame" then
+						if friend.type == "wow" then
+							include = friend.connected
+						elseif friend.type == "bnet" then
+							local client = friend.client
+							include = friend.connected and client ~= "" and client ~= "App" and client ~= "BSAp"
+						end
+					end
+
+					if include and (not tagFilter or tagFilter(friend)) then
+						table.insert(filteredFriends, friend)
+					end
+				end
+				groupedFriends[groupId] = filteredFriends
+			end
+		end
+
+		-- Apply current sort mode
+		local primarySort = settings and settings.primarySort or "status"
+		local secondarySort = settings and settings.secondarySort or "name"
+
+		local compareFriends = GetRosterComparator(settings)
+		local SortRegistry = GetFilterSortRegistry()
+		local function CompareFallback(a, b)
+			if SortRegistry and SortRegistry.CompareFriends then
+				local tertiary = settings and settings.enableTertiarySort == true and settings.tertiarySort
+				return SortRegistry:CompareFriends(a, b, primarySort, secondarySort, tertiary)
+			end
+
+			local function CompareByMode(mode, a, b)
+				if mode == "name" then
+					local nameA = GetFriendDisplayName(a)
+					local nameB = GetFriendDisplayName(b)
+					if (nameA or ""):lower() ~= (nameB or ""):lower() then
+						return (nameA or ""):lower() < (nameB or ""):lower()
+					end
+				elseif mode == "level" then
+					local levelA = a.level or 0
+					local levelB = b.level or 0
+					if levelA ~= levelB then
+						return levelA > levelB
+					end
+				elseif mode == "zone" then
+					local zoneA = a.area or ""
+					local zoneB = b.area or ""
+					if zoneA:lower() ~= zoneB:lower() then
+						return zoneA:lower() < zoneB:lower()
+					end
+				elseif mode == "game" then
+					local function GetGamePriority(friend)
+						if friend.client == "WoW" or friend.type == "wow" then
+							return 0
+						end
+						if friend.client == "App" or friend.client == "BSAp" then
+							return 2
+						end
+						return 1
+					end
+					local priorityA = GetGamePriority(a)
+					local priorityB = GetGamePriority(b)
+					if priorityA ~= priorityB then
+						return priorityA < priorityB
+					end
+				elseif mode == "status" then
+					local function GetStatusPriority(friend)
+						if friend.isDND then
+							return 1
+						end
+						if friend.isAFK or friend.isMobile then
+							return 2
+						end
+						return 0
+					end
+					local priorityA = GetStatusPriority(a)
+					local priorityB = GetStatusPriority(b)
+					if priorityA ~= priorityB then
+						return priorityA < priorityB
+					end
+				elseif mode == "faction" then
+					local factionA = a.factionName or ""
+					local factionB = b.factionName or ""
+					if factionA ~= factionB then
+						return factionA < factionB
+					end
+				elseif mode == "guild" then
+					local guildA = a.guildName or ""
+					local guildB = b.guildName or ""
+					if guildA ~= guildB then
+						return guildA < guildB
+					end
+				elseif mode == "class" then
+					local classA = a.className or ""
+					local classB = b.className or ""
+					if classA ~= classB then
+						return classA < classB
+					end
+				elseif mode == "realm" then
+					local realmA = GetDisplayLocation(a, true)
+					local realmB = GetDisplayLocation(b, true)
+					if realmA ~= realmB then
+						return realmA < realmB
+					end
+				end
+				return nil
+			end
+
+			local primaryResult = CompareByMode(primarySort, a, b)
+			if primaryResult ~= nil then
+				return primaryResult
+			end
+
+			if secondarySort and secondarySort ~= primarySort and secondarySort ~= "none" then
+				local secondaryResult = CompareByMode(secondarySort, a, b)
+				if secondaryResult ~= nil then
+					return secondaryResult
+				end
+			end
+
+			return CompareByMode("name", a, b)
+		end
+
+		-- Sort each group
+		for _, groupFriends in pairs(groupedFriends) do
+			table.sort(groupFriends, compareFriends or CompareFallback)
+		end
+
+		return {
+			groups = Groups, roster = roster, groupsData = groupsData, groupHeaderStyle = groupHeaderStyle,
+			orderedGroups = orderedGroups, groupedFriends = groupedFriends, groupCounts = groupCounts,
+			observeInviteGroups = observeInviteGroups, inviteFilter = inviteFilter,
+			hideOffline = smartGroups and settings.hideEmptyGroups and not filterRegistry:KeepsOfflineGroupMatches(filterMode),
+			filteredCount = inviteState or custom or showOffline,
+			filteredEmpty = showOffline or keepOfflineWoW or tagFilter or inviteState or custom,
+		}
 	end
 
 	local function CreateLibQTipTooltip(anchorFrame, sample)
@@ -1243,6 +1710,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 		if not sample then BFL.BrokerUtils.BindBrokerTooltipCleanup(tt, TooltipCleanup) end
 
+		local observeInviteGroups
 		local status, err = xpcall(function()
 			tt:Clear()
 			if not sample then AnchorLiveTooltip(tt, anchorFrame) end
@@ -1287,388 +1755,11 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			BFL.BrokerUtils.AddSettingsComparisonRow(tt, comparison, headerCells)
 			AddSeparator(tt)
 
-			local Groups = not sample and GetGroups()
-			local roster = not sample and GetFriendsList()
-			local groupsData, tagGroupIds
-			if Groups and not viewState.previewData then
-				groupsData, tagGroupIds = Groups:GetDisplayGroups("broker")
-			else
-				groupsData = sample and sample.groups or Groups and Groups:GetAll() or {}
-			end
-			local orderedGroups, groupRank
-			if Groups then orderedGroups, groupRank = Groups:GetDisplayOrder(groupsData, "broker") end
-			local groupHeaderStyle = tagGroupIds and next(tagGroupIds)
-				and friendTags:GetSetting("dynamicTagGroupHeaderStyle", "standard")
-			-- Check if mobile should be treated as offline
-			local treatMobileAsOffline = settings and settings.treatMobileAsOffline
-
-			-- Initialize group counts and buckets
-			local groupCounts = {}
-			local groupedFriends = {}
-
-			for groupId, groupData in pairs(groupsData) do
-				groupCounts[groupId] = { total = 0, online = 0 }
-				groupedFriends[groupId] = {}
-			end
-			if not groupCounts["nogroup"] then
-				groupCounts["nogroup"] = { total = 0, online = 0 }
-				groupedFriends["nogroup"] = {}
-			end
-
-			local DB = GetDB()
-			local context = roster and DB and Groups and roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
-			local groupIds, assignedGroups = {}, {}
-			local filterMode = settings and settings.quickFilter or "all"
-			local filterRegistry = GetFilterSortRegistry()
-			if filterRegistry then filterMode = filterRegistry:NormalizeQuickFilterId(filterMode) end
-			local showOffline = filterMode == "offline"
-			local keepOfflineWoW = filterMode == "wow"
-			local inviteFilter = filterMode == "invitable"
-			local inviteState = inviteFilter or (filterRegistry and filterRegistry.QuickFilterUsesInviteState
-				and filterRegistry:QuickFilterUsesInviteState(filterMode))
-			local customInviteFilter = inviteState and not inviteFilter
-
-			local function ProcessFriend(friend, liveBNet)
-				local isOnline
-				if inviteFilter then
-					-- An account can belong to several groups. Choose the visible
-					-- login once, before grouping, without touching saved preferences.
-					local selected
-					isOnline, selected = filterRegistry:EvaluateQuickFilter(filterMode, friend)
-					if selected and liveBNet then
-						ApplyGameAccountToFriend(friend, selected)
-						friend.isAFK = friend.accountInfo.isAFK or selected.isAFK or selected.isGameAFK
-						friend.isDND = friend.accountInfo.isDND or selected.isDND or selected.isGameBusy
-					end
-				elseif inviteState and liveBNet then
-					isOnline = friend.connected
-				else
-					isOnline = IsPreviewFriendOnline(friend, treatMobileAsOffline)
-				end
-				if context then
-					roster:CollectDisplayGroups(friend, context, groupIds, assignedGroups)
-				else
-					groupIds[1] = friend.type == "bnet" and friend.isFavorite and groupsData.favorites and "favorites" or "nogroup"
-				end
-				for _, groupId in ipairs(groupIds) do
-					local counts = groupCounts[groupId]
-					counts.total = counts.total + 1
-					if isOnline then counts.online = counts.online + 1 end
-					-- A custom condition can explicitly match offline friends.
-					if customInviteFilter or isOnline ~= showOffline or (keepOfflineWoW and friend.type == "wow") then
-						table.insert(groupedFriends[groupId], friend)
-					end
-				end
-			end
-
-			if sample then
-				for _, friend in ipairs(sample.friends) do
-					ProcessFriend(friend)
-				end
-			elseif viewState.previewData and viewState.previewData.friends then
-				for _, friend in ipairs(viewState.previewData.friends) do
-					ProcessFriend(friend)
-				end
-			else
-				-- Collect BNet Friends (ALL)
-				if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
-					local numBNetTotal = BNGetNumFriends()
-					local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
-					for i = 1, numBNetTotal do
-						local accountInfo, identity = GetBrokerBNetFriend(i, inviteState)
-						if accountInfo then
-							local gameInfo = accountInfo.gameAccountInfo or {}
-							local isOnline = gameInfo.isOnline or false
-							local client = gameInfo.clientProgram or "App"
-
-							local isMobile = (client == "BSAp")
-							if treatMobileAsOffline and isMobile and not inviteFilter then
-								isOnline = false
-							end
-
-							local friendUID = (accountInfo.battleTag and accountInfo.battleTag ~= "")
-									and ("bnet_" .. accountInfo.battleTag)
-								or ("bnet_" .. tostring(accountInfo.bnetAccountID))
-
-							local friend = {
-								id = friendUID,
-								bnetAccountID = accountInfo.bnetAccountID,
-								bflFriendAction = identity,
-								battleTag = accountInfo.battleTag,
-								type = "bnet",
-								accountName = accountInfo.accountName,
-								titleCustomName = GetTitleFriendCustomName(accountInfo),
-								isAFK = accountInfo.isAFK or (gameInfo.isAFK or gameInfo.isGameAFK),
-								isDND = accountInfo.isDND or (gameInfo.isDND or gameInfo.isGameBusy),
-								broadcast = accountInfo.customMessage or "",
-								broadcastTime = accountInfo.customMessageTime,
-								note = BFL.FriendNotes.GetBNetDisplayNote(accountInfo),
-								connected = isOnline,
-								isFavorite = accountInfo.isFavorite,
-								friendLevel = accountInfo.friendLevel,
-								friendTags = friendTagsEnabled and CopyFriendTags(accountInfo.friendTags) or nil,
-								accountInfo = accountInfo,
-								index = i,
-							}
-
-							ApplyGameAccountToFriend(friend, gameInfo)
-
-							if inviteState and gameInfo.isOnline then
-								local alsoPlaying
-								friend.gameAccounts, alsoPlaying = GetBNetFilterGameAccounts(i, true, not isOnline and gameInfo)
-								if alsoPlaying then friend.connected = true end
-								friend.numGameAccounts = friend.gameAccounts and #friend.gameAccounts
-							elseif isOnline and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo then
-								local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(i) or 0
-								if numGameAccounts > 1 then
-									local gameAccounts = {}
-									for accountIndex = 1, numGameAccounts do
-										local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(i, accountIndex)
-										if
-											gameAccountInfo
-											and gameAccountInfo.clientProgram ~= "App"
-											and gameAccountInfo.clientProgram ~= "CLNT"
-											and gameAccountInfo.clientProgram ~= "BSAp"
-										then
-											gameAccounts[#gameAccounts + 1] = gameAccountInfo
-										end
-									end
-
-									friend.gameAccounts = gameAccounts
-									friend.numGameAccounts = #gameAccounts
-								else
-									friend.numGameAccounts = numGameAccounts
-								end
-							else
-								friend.numGameAccounts = isOnline and 1 or 0
-							end
-
-							if friend.gameAccounts and roster and roster.GetPreferredGameAccountID then
-								local prefID = roster:GetPreferredGameAccountID(friendUID)
-								if prefID then
-									for _, account in ipairs(friend.gameAccounts) do
-										if account.gameAccountID == prefID then
-											ApplyGameAccountToFriend(friend, account)
-											friend.hasPreferredAccountOverride = true
-											break
-										end
-									end
-								end
-							end
-							if settings and IsForeverFilter(settings.quickFilter) and not friend.gameAccounts then
-								friend.gameAccounts = GetBNetFilterGameAccounts(i)
-							end
-
-							ProcessFriend(friend, true)
-						end
-					end
-				end
-
-				-- Collect WoW Friends (ALL)
-				local numWoWFriends = (BFL.GetNumWoWFriends and BFL.GetNumWoWFriends() or 0)
-				for i = 1, numWoWFriends do
-					local friendInfo = BFL.GetWoWFriendInfoByIndex(i)
-					if friendInfo then
-						local fullName = friendInfo.name or ""
-						local name, realm
-						if BFL.SplitPlayerName then
-							name, realm = BFL.SplitPlayerName(fullName)
-						else
-							name, realm = strsplit("-", fullName, 2)
-						end
-						local normalizedName = BFL:NormalizeWoWFriendName(fullName)
-						local friendUID = normalizedName and ("wow_" .. normalizedName) or ("wow_" .. fullName)
-
-						local friend = {
-							id = friendUID,
-							type = "wow",
-							accountName = name,
-							name = fullName,
-							characterName = name,
-							fullName = fullName,
-							guid = friendInfo.guid,
-							level = friendInfo.level or 0,
-							className = friendInfo.className or "UNKNOWN",
-							classID = friendInfo.classID,
-							client = "WoW",
-							area = friendInfo.area or "",
-							realmName = realm or ((not BFL.AreRegionalUniqueNamesEnabled
-								or not BFL.AreRegionalUniqueNamesEnabled()) and GetRealmName() or nil),
-							factionName = UnitFactionGroup("player"),
-							guildName = GetGuildInfo(fullName) or "",
-							isAFK = friendInfo.afk,
-							isDND = friendInfo.dnd,
-							note = friendInfo.notes or "",
-							connected = friendInfo.connected,
-							index = i,
-						}
-
-						ProcessFriend(friend)
-					end
-				end
-			end
-
-			-- Apply the roster filter and the shared tag selections.
-			local currentFilter = settings and settings.quickFilter or "all"
-			local Registry = GetFilterSortRegistry()
-			if Registry and Registry.NormalizeQuickFilterId then
-				currentFilter = Registry:NormalizeQuickFilterId(currentFilter)
-			end
-			local resolvedFilter = Registry and Registry.ResolveQuickFilter and Registry:ResolveQuickFilter(currentFilter, true)
-			local useRegistryFilter = resolvedFilter
-				and (resolvedFilter.isCustom or IsForeverFilter(currentFilter) or IsWoWRosterFilter(currentFilter))
-			local tagFilter = not sample and not viewState.previewData and GetBrokerTagFilter()
-			if (currentFilter ~= "all" and not inviteFilter) or tagFilter then
-				for groupId, groupFriends in pairs(groupedFriends) do
-					local filteredFriends = {}
-					for _, friend in ipairs(groupFriends) do
-						local include = false
-
-						if inviteFilter then
-							-- ProcessFriend already applied the live invitation predicate.
-							include = true
-						elseif useRegistryFilter and Registry and Registry.EvaluateQuickFilter then
-							include = Registry:EvaluateQuickFilter(currentFilter, friend)
-						elseif currentFilter == "all" or currentFilter == "online" then
-							include = true
-						elseif currentFilter == "offline" then
-							include = true
-						elseif currentFilter == "wowonline" then
-							include = friend.connected and (friend.type == "wow" or friend.client == BNET_CLIENT_WOW)
-						elseif currentFilter == "wow" then
-							include = (friend.type == "wow" or friend.client == "WoW")
-						elseif currentFilter == "bnet" then
-							include = (friend.type == "bnet" and friend.client ~= "WoW")
-						elseif currentFilter == "hideafk" then
-							include = not (friend.isAFK or friend.isDND)
-						elseif currentFilter == "retail" then
-							include = (friend.client == "WoW" or friend.type == "wow")
-						elseif currentFilter == "ingame" then
-							if friend.type == "wow" then
-								include = friend.connected
-							elseif friend.type == "bnet" then
-								local client = friend.client
-								include = friend.connected and client ~= "" and client ~= "App" and client ~= "BSAp"
-							end
-						end
-
-						if include and (not tagFilter or tagFilter(friend)) then
-							table.insert(filteredFriends, friend)
-						end
-					end
-					groupedFriends[groupId] = filteredFriends
-				end
-			end
-
-			-- Apply current sort mode
-			local primarySort = settings and settings.primarySort or "status"
-			local secondarySort = settings and settings.secondarySort or "name"
-
-			local compareFriends = GetRosterComparator(settings)
-			local SortRegistry = GetFilterSortRegistry()
-			local function CompareFallback(a, b)
-				if SortRegistry and SortRegistry.CompareFriends then
-					local tertiary = settings and settings.enableTertiarySort == true and settings.tertiarySort
-					return SortRegistry:CompareFriends(a, b, primarySort, secondarySort, tertiary)
-				end
-
-				local function CompareByMode(mode, a, b)
-					if mode == "name" then
-						local nameA = GetFriendDisplayName(a)
-						local nameB = GetFriendDisplayName(b)
-						if (nameA or ""):lower() ~= (nameB or ""):lower() then
-							return (nameA or ""):lower() < (nameB or ""):lower()
-						end
-					elseif mode == "level" then
-						local levelA = a.level or 0
-						local levelB = b.level or 0
-						if levelA ~= levelB then
-							return levelA > levelB
-						end
-					elseif mode == "zone" then
-						local zoneA = a.area or ""
-						local zoneB = b.area or ""
-						if zoneA:lower() ~= zoneB:lower() then
-							return zoneA:lower() < zoneB:lower()
-						end
-					elseif mode == "game" then
-						local function GetGamePriority(friend)
-							if friend.client == "WoW" or friend.type == "wow" then
-								return 0
-							end
-							if friend.client == "App" or friend.client == "BSAp" then
-								return 2
-							end
-							return 1
-						end
-						local priorityA = GetGamePriority(a)
-						local priorityB = GetGamePriority(b)
-						if priorityA ~= priorityB then
-							return priorityA < priorityB
-						end
-					elseif mode == "status" then
-						local function GetStatusPriority(friend)
-							if friend.isDND then
-								return 1
-							end
-							if friend.isAFK or friend.isMobile then
-								return 2
-							end
-							return 0
-						end
-						local priorityA = GetStatusPriority(a)
-						local priorityB = GetStatusPriority(b)
-						if priorityA ~= priorityB then
-							return priorityA < priorityB
-						end
-					elseif mode == "faction" then
-						local factionA = a.factionName or ""
-						local factionB = b.factionName or ""
-						if factionA ~= factionB then
-							return factionA < factionB
-						end
-					elseif mode == "guild" then
-						local guildA = a.guildName or ""
-						local guildB = b.guildName or ""
-						if guildA ~= guildB then
-							return guildA < guildB
-						end
-					elseif mode == "class" then
-						local classA = a.className or ""
-						local classB = b.className or ""
-						if classA ~= classB then
-							return classA < classB
-						end
-					elseif mode == "realm" then
-						local realmA = GetDisplayLocation(a, true)
-						local realmB = GetDisplayLocation(b, true)
-						if realmA ~= realmB then
-							return realmA < realmB
-						end
-					end
-					return nil
-				end
-
-				local primaryResult = CompareByMode(primarySort, a, b)
-				if primaryResult ~= nil then
-					return primaryResult
-				end
-
-				if secondarySort and secondarySort ~= primarySort and secondarySort ~= "none" then
-					local secondaryResult = CompareByMode(secondarySort, a, b)
-					if secondaryResult ~= nil then
-						return secondaryResult
-					end
-				end
-
-				return CompareByMode("name", a, b)
-			end
-
-			-- Sort each group
-			for _, groupFriends in pairs(groupedFriends) do
-				table.sort(groupFriends, compareFriends or CompareFallback)
-			end
-
+			local data = BuildBrokerRoster(sample, settings, friendTags)
+			observeInviteGroups = data.observeInviteGroups
+			local Groups, roster, inviteFilter = data.groups, data.roster, data.inviteFilter
+			local orderedGroups, groupHeaderStyle = data.orderedGroups, data.groupHeaderStyle
+			local groupsData, groupedFriends, groupCounts = data.groupsData, data.groupedFriends, data.groupCounts
 			local displayedCount = 0
 			local displayedGroupCount = 0
 			local rowIconSize = BFL.BrokerUtils.GetBrokerRowIconSize(settings)
@@ -1676,7 +1767,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			-- Helper to render a friend row
 			local rulesetDimmedCells = {}
 			local function RenderFriendRow(friend, indentation, groupId)
-				local statusIcon = GetStatusIcon(friend.isAFK, friend.isDND, friend.isMobile)
+				local afk, dnd = GetBrokerStatus(friend)
+				local statusIcon = GetStatusIcon(afk, dnd, friend.isMobile)
 				local showClassIcons = settings and settings.brokerShowClassIcons
 				local classIcon = showClassIcons and GetClassIconForFriend(friend, rowIconSize) or ""
 				if classIcon ~= "" then
@@ -1852,14 +1944,15 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				sortedGroupIds[#sortedGroupIds + 1] = "nogroup"
 			end
 
+			local hideOffline = data.hideOffline
 			-- Display grouped friends (BNet and WoW) in configured order
 			for _, groupId in ipairs(sortedGroupIds) do
 				local groupFriends = groupedFriends[groupId]
 				local counts = groupCounts[groupId]
 
-				if groupFriends and #groupFriends > 0 then
-					if inviteState then counts.online = #groupFriends end
-					local groupInfo = groupsData[groupId]
+				local groupInfo = groupsData[groupId]
+				if ShowBrokerGroup(groupInfo, groupFriends, hideOffline) then
+					local displayed = data.filteredCount and #groupFriends or counts.online
 					if not groupInfo and groupId == "nogroup" then
 						groupInfo = { name = L("GROUP_NO_GROUP"), color = { r = 0.5, g = 0.5, b = 0.5 }, builtin = true }
 					end
@@ -1883,8 +1976,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 							)
 						end
 
-						local countText = groupInfo.onlineOnly and counts.online == counts.total
-							and tostring(counts.online) or string.format("%d/%d", counts.online, counts.total)
+						local countText = groupInfo.onlineOnly and displayed == counts.total
+							and tostring(displayed) or string.format("%d/%d", displayed, counts.total)
 						local collapsed = groupInfo.collapsed
 						local prefix = collapsed and "+ " or "- "
 						local headerAlign = settings and settings.brokerGroupHeaderAlign or "LEFT"
@@ -1892,7 +1985,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 							headerAlign = "LEFT"
 						end
 
-						local headerName = GetBrokerTagGroupHeader(groupInfo, groupHeaderStyle)
+						local headerName = groupInfo.virtualSmartGroup and GetSmartGroupHeader(groupInfo)
+							or GetBrokerTagGroupHeader(groupInfo, groupHeaderStyle)
 						local headerText = string.format("|c%s%s%s|r (%s)", colorCode, prefix, headerName, countText)
 						groupCell:SetColSpan(numColumns)
 						BFL.BrokerUtils.SizeSettingsComparisonCell(groupCell, comparison, numColumns, true)
@@ -1914,7 +2008,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 								local actualButton = button or (GetMouseButtonClicked and GetMouseButtonClicked())
 
 								if actualButton == "LeftButton" then
-									if groupInfo.virtualTagGroup then
+									if groupInfo.virtualTagGroup or groupInfo.virtualSmartGroup then
 										roster:ToggleGroup(groupId)
 									elseif Groups and Groups.Toggle then
 										Groups:Toggle(groupId)
@@ -1923,7 +2017,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 									end
 									Broker:RefreshTooltip()
 								elseif actualButton == "RightButton" then
-									if BFL.OpenSimpleContextMenu then
+									if groupInfo.virtualSmartGroup then
+										Groups:OpenSmartGroupFilter(groupInfo.smartFilterId)
+									elseif BFL.OpenSimpleContextMenu then
 										local items = {
 											{
 												type = "title",
@@ -1988,7 +2084,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				emptyCell:SetColSpan(numColumns)
 				BFL.BrokerUtils.SizeSettingsComparisonCell(emptyCell, comparison, numColumns, true)
 				emptyCell:SetJustifyH("CENTER")
-				emptyCell:SetText(C("gray", L((showOffline or keepOfflineWoW or tagFilter or inviteState) and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE")))
+				emptyCell:SetText(C("gray", L(data.filteredEmpty and "AUTO_RAID_ASSIST_NO_RESULTS" or "BROKER_NO_FRIENDS_ONLINE")))
 			end
 
 			BFL.BrokerUtils.ApplyBrokerFontToTooltip(tt, nil, settings)
@@ -2023,7 +2119,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			if not sample then SetupTooltipAutoHide(tt, anchorFrame) end
 		end
 
-		if not sample then ActivateLiveTooltip(tt) end
+		if not sample then ActivateLiveTooltip(tt, status and observeInviteGroups) end
 
 		return tt
 	end
@@ -2083,7 +2179,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		sample.settings = settings
 		local tt = basic and RenderBasicQTipTooltip(parent, sample) or CreateLibQTipTooltip(parent, sample)
 		if tt then tt.BFL_SettingsBasic = basic end
-		local wowOnline, wowTotal, bnetOnline, bnetTotal = GetPreviewFriendCounts("all", sample.friends)
+		local wowOnline, wowTotal, bnetOnline, bnetTotal = GetPreviewFriendCounts(settings.quickFilter, sample.friends)
 		local label, icon = FormatBrokerDisplay(wowOnline, wowTotal, bnetOnline, bnetTotal, settings)
 		return tt, label, icon
 	end
@@ -2120,9 +2216,10 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		tt2:SetText(displayName, GetAccentColor(1, 0.82, 0, 1))
 
 		-- Status info
-		if data.isAFK or data.isDND then
-			local statusIcon = GetStatusIcon(data.isAFK, data.isDND)
-			local statusText = data.isAFK and L("STATUS_AWAY") or L("STATUS_DND_FULL")
+		local afk, dnd = GetBrokerStatus(data)
+		if afk or dnd then
+			local statusIcon = GetStatusIcon(afk, dnd)
+			local statusText = afk and L("STATUS_AWAY") or L("STATUS_DND_FULL")
 			tt2:AddDoubleLine(C("ltblue", L("STATUS_LABEL")), statusIcon .. " " .. C("gold", statusText))
 		end
 

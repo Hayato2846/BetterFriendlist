@@ -2,7 +2,8 @@ local _, BFL = ...
 local Registry = BFL:GetModule("FilterSortRegistry")
 local AddUnique, BFL_ICON_PREFIX, BUILTIN_QUICK_FILTER_MAP, ChainContainsField, DeepCopy, EvaluateAST,
 	FILTER_FIELDS, FILTER_FIELD_MAP, GetLocale, NormalizeGroup, NormalizeIconRef, NormalizeLocationSortID,
-	NormalizeSorterChain, OPERATORS_BY_TYPE, SORT_FIELDS, SafeString = BFL.FilterSortEditorSources()
+	NormalizeSorterChain, OPERATORS_BY_TYPE, SORT_FIELDS, SafeString, GetFilterPreset, SupportsFilterRules,
+	ReadableFilterTable, FILTER_OPERATORS = BFL.FilterSortEditorSources()
 BFL.FilterSortEditorSources = nil
 
 function Registry:SetQuickFilterVisibility(id, visible)
@@ -61,6 +62,7 @@ function Registry:GetSortFieldCatalog()
 end
 
 function Registry:GetOperatorsForField(fieldId)
+	if fieldId == "preset" then return { "is", "isnot" } end
 	local field = FILTER_FIELD_MAP[fieldId]
 	if not field then
 		return { "is" }
@@ -94,24 +96,8 @@ local function GetBuiltinFilterAST(id)
 		return { type = "group", op = "AND", children = { { type = "condition", field = "online", op = "is", value = false } } }
 	elseif id == "bnet" then
 		return { type = "group", op = "AND", children = { { type = "condition", field = "type", op = "is", value = "bnet" } } }
-	elseif id == "wow" then
-		return {
-			type = "group",
-			op = "OR",
-			children = {
-				{ type = "condition", field = "type", op = "is", value = "wow" },
-				{ type = "condition", field = "client", op = "is", value = BNET_CLIENT_WOW or "WoW" },
-			},
-		}
-	elseif id == "wowonline" then
-		return {
-			type = "group",
-			op = "AND",
-			children = {
-				{ type = "condition", field = "online", op = "is", value = true },
-				GetBuiltinFilterAST("wow"),
-			},
-		}
+	elseif GetFilterPreset(id) then
+		return { type = "group", op = "AND", children = { { type = "condition", field = "preset", op = "is", value = id } } }
 	elseif id == "hideafk" then
 		return {
 			type = "group",
@@ -119,33 +105,6 @@ local function GetBuiltinFilterAST(id)
 			children = {
 				{ type = "condition", field = "afk", op = "is", value = false },
 				{ type = "condition", field = "dnd", op = "is", value = false },
-			},
-		}
-	elseif id == "retail" then
-		return {
-			type = "group",
-			op = "AND",
-			children = {
-				GetBuiltinFilterAST("wow"),
-				{ type = "condition", field = "wowProject", op = "is", value = WOW_PROJECT_MAINLINE or WOW_PROJECT_ID or 1 },
-			},
-		}
-	elseif id == "forever" then
-		return {
-			type = "group",
-			op = "AND",
-			children = {
-				GetBuiltinFilterAST("wowonline"),
-				{ type = "condition", field = "wowProject", op = "is", value = WOW_PROJECT_CAMELOT or 18 },
-			},
-		}
-	elseif id == "ingame" then
-		return {
-			type = "group",
-			op = "AND",
-			children = {
-				{ type = "condition", field = "online", op = "is", value = true },
-				{ type = "condition", field = "client", op = "notin", value = { "", "App", "BSAp" } },
 			},
 		}
 	end
@@ -202,12 +161,103 @@ function Registry:CreateCustomQuickFilter(templateId)
 	return id
 end
 
+-- The editor owns unfinished values. Never let normalization silently cut a
+-- branch off an oversized tree or turn a missing condition into "all".
+local function CheckDraftNode(node, depth, remaining)
+	if remaining < 1 or depth > Registry.MAX_FILTER_DEPTH or not ReadableFilterTable(node) then return nil end
+	remaining = remaining - 1
+	if node.type == "condition" then
+		-- Older built-in copies can use operators no longer offered by a
+		-- field's dropdown, for example "client notin" on In Game.
+		if not FILTER_FIELD_MAP[node.field] or not FILTER_OPERATORS[node.op] then return nil end
+		if node.field == "preset" and node.op ~= "is" and node.op ~= "isnot" then return nil end
+		return remaining
+	end
+	if node.type ~= "group" or (node.op ~= "AND" and node.op ~= "OR") or not ReadableFilterTable(node.children) then
+		return nil
+	end
+	for _, child in ipairs(node.children) do
+		remaining = CheckDraftNode(child, depth + 1, remaining)
+		if not remaining then return nil end
+	end
+	return remaining
+end
+
+local function CanUseDraft(ast)
+	return CheckDraftNode(ast, 1, Registry.MAX_FILTER_NODES) and SupportsFilterRules(ast, 1)
+end
+
+local function RefreshFilterViews(smartChanged, activeChanged, textAlreadyScheduled)
+	if smartChanged then
+		local list = BFL:GetModule("FriendsList")
+		if list then list.lastBuildSignature, list.lastBuildInputs = nil, nil end
+	end
+	if activeChanged or smartChanged then
+		local broker = BFL:GetModule("Broker")
+		if not textAlreadyScheduled and broker and broker.ScheduleBrokerTextUpdate then broker:ScheduleBrokerTextUpdate() end
+		if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
+	end
+	if BFL.ForceRefreshFriendsList then BFL:ForceRefreshFriendsList() end
+end
+
+function Registry:SaveQuickFilterDraft(id, draft)
+	if not self:AreBuilderFeaturesEnabled() or type(draft) ~= "table" or type(draft.name) ~= "string"
+		or type(draft.visible) ~= "boolean" or (draft.smartGroup ~= nil and type(draft.smartGroup) ~= "boolean")
+		or not CanUseDraft(draft.ast) then return nil end
+	local name = SafeString(draft.name):match("^%s*(.-)%s*$")
+	if name == "" then return nil end
+	local db = self:EnsureDB()
+	local previous = id and db.customQuickFilters[id]
+	if id ~= nil and (type(id) ~= "string" or BUILTIN_QUICK_FILTER_MAP[id] or not previous) then return nil end
+
+	local nextId
+	if not previous then
+		nextId = tonumber(db.nextCustomQuickFilterId) or 1
+		if nextId < 1 or nextId % 1 ~= 0 or nextId + 1 <= nextId then nextId = 1 end
+		repeat
+			id = "custom_filter_" .. tostring(nextId)
+			nextId = nextId + 1
+		until not db.customQuickFilters[id]
+	end
+	if draft.smartGroup and not self:IsValidSmartGroupFilter(id, draft) then return nil end
+	local entry = {
+		id = id,
+		name = name,
+		smartGroup = draft.smartGroup or nil,
+		icon = NormalizeIconRef(draft.icon) or (previous and previous.icon) or BFL_ICON_PREFIX .. "filter-all",
+		ast = NormalizeGroup(draft.ast),
+	}
+	-- Publish the complete definition and visibility before notifying any consumer.
+	db.customQuickFilters[id] = entry
+	db.quickFilterVisibility[id] = draft.visible
+	if nextId then
+		db.nextCustomQuickFilterId = nextId
+		AddUnique(db.quickFilterOrder, id)
+	end
+	self:InvalidateCaches()
+	local active = db.quickFilter == id
+	if active and not draft.visible then self:NormalizeCurrentSelections() end
+	-- Hiding an active filter already schedules the broker text via normalization.
+	RefreshFilterViews(entry.smartGroup or (previous and previous.smartGroup), active, active and not draft.visible)
+	return id
+end
+
 function Registry:UpdateCustomQuickFilter(id, patch)
 	local db = self:EnsureDB()
 	if not db or not db.customQuickFilters[id] or type(patch) ~= "table" then
 		return false
 	end
 	local filter = db.customQuickFilters[id]
+	local wasSmart, smart = filter.smartGroup, filter.smartGroup
+	if patch.smartGroup ~= nil then
+		if type(patch.smartGroup) ~= "boolean" then return false end
+		smart = patch.smartGroup or nil
+	end
+	if smart then
+		local proposed = { name = patch.name or filter.name, ast = patch.ast or filter.ast }
+		if not self:IsValidSmartGroupFilter(id, proposed) or not SupportsFilterRules(proposed.ast, 1) then return false end
+	end
+	filter.smartGroup = smart
 	if patch.name ~= nil then
 		filter.name = SafeString(patch.name)
 		if filter.name == "" then
@@ -221,7 +271,9 @@ function Registry:UpdateCustomQuickFilter(id, patch)
 		filter.ast = NormalizeGroup(patch.ast)
 	end
 	self:InvalidateCaches()
-	if patch.ast ~= nil and db.quickFilter == id then
+	if smart or wasSmart then
+		RefreshFilterViews(true, db.quickFilter == id)
+	elseif patch.ast ~= nil and db.quickFilter == id then
 		local broker = BFL:GetModule("Broker")
 		if broker and broker.ScheduleBrokerTextUpdate then broker:ScheduleBrokerTextUpdate() end
 		if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
@@ -234,11 +286,16 @@ function Registry:DeleteCustomQuickFilter(id)
 	if not db or not db.customQuickFilters[id] then
 		return false
 	end
+	local active, smart = db.quickFilter == id, db.customQuickFilters[id].smartGroup
 	db.customQuickFilters[id] = nil
 	db.quickFilterVisibility[id] = nil
 	self:RemoveFromOrder(db.quickFilterOrder, id)
 	self:InvalidateCaches()
+	-- Even a disabled Smart Group can have saved position and appearance.
+	local groups = BFL:GetModule("Groups")
+	if groups and groups.RemoveSmartGroupState then groups:RemoveSmartGroupState(id) end
 	self:NormalizeCurrentSelections()
+	if smart or active then RefreshFilterViews(smart, active, active) end
 	return true
 end
 
@@ -337,6 +394,57 @@ function Registry:MoveSorter(id, delta)
 		self:InvalidateCaches()
 	end
 	return moved
+end
+
+-- Work from the already published roster only. Do not select or register
+-- the draft, refresh the roster, or populate the per-friend filter cache.
+local function GetDraftRoster()
+	local list = BFL:GetModule("FriendsList")
+	local privacy = BFL.StreamerMode
+	if not list or not list.GetFriendsForBackground or list.bnetRosterIncomplete or list.chunkedFriendsListUpdate
+		or (BFL.IsSocialActionRestricted and BFL.IsSocialActionRestricted())
+		or (privacy and (privacy.maskRealID or privacy.maskBattleTag or (privacy.IsActive and privacy:IsActive())))
+		or BetterFriendlistDB.streamerModeActive then return nil end
+	local preview = BFL:GetModule("PreviewMode")
+	if preview and preview.IsComponentEnabled and preview:IsComponentEnabled("friends") then return nil end
+	local roster = list:GetFriendsForBackground()
+	if not ReadableFilterTable(roster) or (#roster == 0 and not list.bnetDataReady) then return nil end
+
+	return roster
+end
+
+function Registry:CanCountQuickFilterDraft()
+	if not self:AreBuilderFeaturesEnabled() then return false end
+	local ok, roster = pcall(GetDraftRoster)
+	return ok and roster ~= nil
+end
+
+local function CountDraft(ast)
+	local roster = GetDraftRoster()
+	if not roster then return nil end
+	local matches, stats = 0, {}
+	for _, friend in ipairs(roster) do
+		if not ReadableFilterTable(friend) then return nil end
+		if BFL.HasSecretValues then
+			for _, value in pairs(friend) do
+				if BFL:IsSecret(value) then return nil end
+			end
+		end
+		if friend.settingsSample or friend.bflSelf then return nil end
+		stats.nodes = 0
+		if EvaluateAST(ast, friend, 1, stats) then matches = matches + 1 end
+		if stats.unavailable then return nil end
+	end
+	return matches, #roster
+end
+
+function Registry:CountQuickFilterDraft(ast)
+	if not self:AreBuilderFeaturesEnabled() or not CanUseDraft(ast) then return nil end
+	-- A live invite check or optional data provider may become unavailable.
+	-- Never expose a partial count or propagate its error text into Settings.
+	local ok, matches, total = pcall(CountDraft, ast)
+	if ok then return matches, total end
+	return nil
 end
 
 function Registry:CountQuickFilterMatches(id)

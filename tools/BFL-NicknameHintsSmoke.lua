@@ -949,10 +949,11 @@ do
 	CreateFrame = function(kind, name, parent, template)
 		local widget = createFrame(kind, name, parent, template)
 		for _, method in ipairs({ "SetFrameStrata", "SetMovable", "RegisterForDrag", "SetMultiLine",
-			"SetAutoFocus", "SetTextInsets", "SetNormalFontObject", "SetHighlightFontObject" }) do
+			"SetAutoFocus", "SetTextInsets", "SetNormalFontObject", "SetHighlightFontObject", "ClearFocus", "SetFocus", "SetCursorPosition", "Raise" }) do
 			widget[method] = function() end
 		end
 		function widget:GetText() return self.text end
+		function widget:GetNumLetters() return #self.text end
 		if kind == "Button" then buttons[#buttons + 1] = widget end
 		return widget
 	end
@@ -960,14 +961,24 @@ do
 	CreateFrame = createFrame
 	local save = assert(buttons[3]).scripts.OnClick
 	hints.shown = nil
-	dialog.contactKey = key
+	function BFL:IsSecret() return false end
+	notes:ShowNoteDialog(key, "Masked")
 	dialog.editBox:SetText("Edited in the note window")
 	save()
 	assert(hints:IsShown("privateNotes.tooltips"), "the multiline editor shows the same hint")
 	equal(notes:GetContact(key).privateNote, "Edited in the note window", "the editor saves before closing")
 	hints:Hide()
 	hints.shown = nil
-	dialog.contactKey = key
+	notes:ShowNoteDialog(key, "Masked", nil, true)
+	assert(dialog.removing and notes:GetContact(key).privateNote, "Menu removal is a draft")
+	dialog.clearButton.scripts.OnClick()
+	assert(not dialog.removing and dialog.editBox:GetText() == "Edited in the note window", "Undo keeps the text")
+	dialog.editBox:SetText("draft")
+	notes:ShowNoteDialog("player:Other-Realm", "Other")
+	assert(dialog.contactKey == key and dialog.editBox:GetText() == "draft", "Another target cannot replace pending work")
+	dialog:Hide()
+	equal(notes:GetContact(key).privateNote, "Edited in the note window", "Cancel preserves saved note")
+	notes:ShowNoteDialog(key, "Masked")
 	dialog.editBox:SetText("  ")
 	save()
 	equal(notes:GetContact(key), nil, "blank text still clears the note")

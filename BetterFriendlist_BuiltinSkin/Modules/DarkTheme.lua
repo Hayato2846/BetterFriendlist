@@ -964,18 +964,15 @@ end
 
 function DarkTheme:InstallSettingsComponentHooks()
 	local Components = BFL.SettingsComponents
-	if not Components or Components.BFL_DarkComponentsHooked then
-		return
-	end
-
-	Components.BFL_DarkComponentsHooked = true
+	if not Components then return end
+	-- Advanced controls arrive with the Settings companion.
+	Components.BFL_DarkComponentsHooked = Components.BFL_DarkComponentsHooked or {}
 	local engineGetter = GetEngine
 
 	local function Wrap(methodName)
 		local original = Components[methodName]
-		if type(original) ~= "function" then
-			return
-		end
+		if type(original) ~= "function" or Components.BFL_DarkComponentsHooked[methodName] then return end
+		Components.BFL_DarkComponentsHooked[methodName] = true
 		Components[methodName] = function(componentSelf, ...)
 			local holder = original(componentSelf, ...)
 			local engine = engineGetter()
@@ -1169,6 +1166,23 @@ function DarkTheme:InstallHooks()
 		end)
 	end
 
+	self:WrapModuleMethod("Settings", "CreateExportFrame", function(_, frame)
+		self:SkinCreatedFrame(frame or _G.BetterFriendlistExportFrame)
+	end)
+	self:WrapModuleMethod("Settings", "CreateImportFrame", function(_, frame)
+		self:SkinCreatedFrame(frame or _G.BetterFriendlistImportFrame)
+	end)
+
+	self:WrapModuleMethod("GuildFrame", "CreateMemberInfoPanel", function(_, frame)
+		self:SkinCreatedFrame(frame or _G.BFL_GuildMemberInfoPanel)
+	end)
+end
+
+-- Avoid wrapping the inert refresh methods that precede SettingsPanel.
+function DarkTheme:InstallSettingsPageHooks()
+	local settings = BFL:GetModule("Settings")
+	if not settings or not settings.SelectCategory or settings.BFL_DarkHook_SelectCategory then return end
+	self:InstallSettingsComponentHooks()
 	for _, methodName in ipairs({
 		"RefreshThemeTab",
 		"RefreshGeneralTab",
@@ -1189,23 +1203,14 @@ function DarkTheme:InstallHooks()
 			self:SkinSettingsFrameDeferred()
 		end)
 	end
-	self:WrapModuleMethod("Settings", "CreateExportFrame", function(_, frame)
-		self:SkinCreatedFrame(frame or _G.BetterFriendlistExportFrame)
-	end)
-	self:WrapModuleMethod("Settings", "CreateImportFrame", function(_, frame)
-		self:SkinCreatedFrame(frame or _G.BetterFriendlistImportFrame)
-	end)
 	self:WrapModuleMethod("Settings", "EnsureFilterSortEditorPanel", function(_, frame)
 		self:SkinCreatedFrame(frame or _G.BetterFriendlistFilterSortEditorFrame)
-	end)
-
-	self:WrapModuleMethod("GuildFrame", "CreateMemberInfoPanel", function(_, frame)
-		self:SkinCreatedFrame(frame or _G.BFL_GuildMemberInfoPanel)
 	end)
 end
 
 -- Windows ship in LoadOnDemand companions, so this also runs when one loads later.
 function DarkTheme:InstallWindowHooks()
+	self:InstallSettingsPageHooks()
 	self:InstallNoteCleanupWizardHooks()
 	self:WrapModuleMethod("RaidTools", "CreateFrame", function(_, frame)
 		self:SkinCreatedFrame(frame or _G.BetterFriendlistRaidToolsFrame)

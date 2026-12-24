@@ -130,6 +130,7 @@ end
 local CONTACT_CHROME = {
 	friends = { filterBar = true, friendsFilter = true, sort = true, action = "add_friend" },
 	recent_allies = { filterBar = true, recentFilter = true, action = "add_friend" },
+	recruit_a_friend = { filterBar = true, searchOnly = true },
 	friend_requests = { action = "add_friend" },
 	quick_join = { action = "quick_join" },
 	guild = { filterBar = true, action = "guild_actions" },
@@ -1168,6 +1169,7 @@ function FriendsUI:ShouldShowSection(sectionID, capabilities, counts)
 	if not self:IsModernActive() then
 		return true
 	end
+	if sectionID == "friend_requests" and self.temporaryRequests then return true end
 	if not self:IsFriendTabVisible(sectionID) then
 		return false
 	end
@@ -2634,7 +2636,31 @@ function FriendsUI:GetSelectedSection()
 	return "friends"
 end
 
+function FriendsUI:EndTemporaryRequests()
+	if self.temporaryRequests then
+		self.temporaryRequests = nil
+		if self.selectedSection == "friend_requests" then self.selectedSection = nil end
+		self.navigationDirty = true
+	end
+end
+
+function FriendsUI:AddRequestShortcut(menu)
+	if not self:IsModernActive() or not self:GetCapabilities().friend_requests then return end
+	local count = self:GetSectionCount("friend_requests")
+	if count > 0 then
+		menu:CreateButton(string.format("%s (%d)", GetL().FRIENDS_UI_SECTION_REQUESTS, count), function()
+			if self:GetCapabilities().friend_requests then self:SelectSection("friend_requests") end
+		end)
+	end
+end
+
 function FriendsUI:SelectSection(sectionID)
+	-- An explicit request can temporarily reveal a hidden tab, never an unsupported one.
+	if sectionID ~= "friend_requests" or not self:IsModernActive() then
+		self.temporaryRequests = nil
+	elseif not self:IsSectionAvailable(sectionID) and self:GetCapabilities().friend_requests then
+		self.temporaryRequests = true
+	end
 	if not SECTION_BY_ID[sectionID] then
 		sectionID = "friends"
 	end
@@ -2663,10 +2689,10 @@ function FriendsUI:SelectSection(sectionID)
 			BetterFriendsFrame_ShowTab(definition.topTab)
 		end
 	end
-	self.selectingSection = false
 	if self:IsModernActive() then
 		self:ApplyModernContentLayout(sectionID)
 	end
+	self.selectingSection = false
 	if gamepad then gamepad:RequestRefresh(true) end
 	return sectionID
 end
@@ -2682,7 +2708,7 @@ local function OpenSection(self, sectionID)
 end
 
 function FriendsUI:ToggleSection(sectionID)
-	if not self:IsSectionAvailable(sectionID) then
+	if not self:IsSectionAvailable(sectionID) and not (sectionID == "friend_requests" and self:GetCapabilities().friend_requests) then
 		return false
 	end
 	if BetterFriendsFrame and BetterFriendsFrame:IsShown() and self:GetSelectedSection() == sectionID then
@@ -3067,6 +3093,7 @@ function FriendsUI:OnLegacyTabSelected()
 	local bottom = PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(BetterFriendsFrame) or 1
 	local header = BetterFriendsFrame and BetterFriendsFrame.FriendsTabHeader
 	local top = header and PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(header) or 1
+	self.temporaryRequests = nil
 	self.selectedSection = self:GetSectionForLegacyTabs(bottom, top)
 	if self:IsModernActive() then
 		self:ApplyModernContentLayout(self.selectedSection)

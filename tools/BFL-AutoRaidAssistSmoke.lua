@@ -130,6 +130,10 @@ local function fixture(regional, separator)
 			if self.scripts.OnShow then self.scripts.OnShow(self) end
 		end
 		function methods:Hide() self.visible = false end
+		function methods:SetFocus() self.scripts.OnEditFocusGained(self) end
+		function methods:SetEnabled(enabled) self.enabled = enabled end
+		function methods:SetShown(shown) self.visible = shown end
+		function methods:EnableMouseWheel(enabled) self.wheel = enabled end
 		function methods:ClearFocus() if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end end
 		for _, name in ipairs({ "SetPoint", "SetJustifyH", "SetAutoFocus", "SetFontObject", "SetSize", "SetTextColor",
 			"SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetFrameLevel" }) do methods[name] = function() end end
@@ -598,6 +602,57 @@ do
 	env.UnitExists = function() error("a resolved name must not be interpreted as a unit token") end
 	check(BFL.PromoteToAssistant("Target", true), "A resolved literal name can spell a unit token")
 	equal(state.promotions[#state.promotions].name, "Target", "A resolved literal is passed unchanged")
+end
+
+do
+	local auto, _, addon, client, roster = fixture(false)
+	client.BetterFriendlistDB.autoRaidAssist.enabled = false
+	local page = roster:render()
+	local choices = {
+		{ key = "bnet:Other#1234", kind = "bnet", displayName = "Other", sortKey = "other", haystack = "adaline", subtitle = "Adaline" },
+		{ key = "player:Ada-HomeRealm", kind = "player", displayName = "Ada", sortKey = "ada", haystack = "ada", subtitle = "Ada-HomeRealm" },
+	}
+	auto.BuildCandidateCache = function() return { candidates = choices } end
+	equal(auto:BuildCandidateList("Ada", 1)[1], choices[2], "Exact name wins before applying the suggestion limit")
+	local box = page.searchBox
+	box:SetFocus()
+	box:SetText("Ada")
+	box.scripts.OnEnterPressed(box)
+	page.addButton.scripts.OnClick()
+	equal(auto:GetTargetCount(), 0, "Enter or Add guessed the wrong account")
+	check(page.suggestionRows[1].secondary.text:find("Character", 1, true), "Character scope missing")
+	check(page.suggestionRows[2].secondary.text:find("Battle.net", 1, true), "Account scope missing")
+	box.scripts.OnArrowPressed(box, "DOWN")
+	box.scripts.OnEnterPressed(box)
+	equal(auto:GetTargets()[1].key, choices[2].key, "Keyboard selection lost character scope")
+	box:SetFocus()
+	box:SetText("Ada")
+	page.suggestionRows[2].scripts.OnClick()
+	equal(auto:GetTargets()[2].key, choices[1].key, "Explicit account click changed identity")
+	for _, total in ipairs({ 12, 13, 30 }) do
+		roster:resetTargets()
+		for i = 1, total do
+			local name = "Test" .. string.char(65 + math.floor(i / 26)) .. string.char(65 + i % 26) .. "-HomeRealm"
+			check(auto:AddManualCharacterTarget(name), "fixture rejected a valid name")
+		end
+		page:RefreshTargets(true)
+		equal(page.targetRows[#page.targetRows].target, auto:GetTargets()[total], "Newest target out of reach")
+		local seen = {}
+		page:ScrollTargets(-total)
+		for _ = 1, total do
+			for _, row in ipairs(page.targetRows) do if row.target then seen[row.target.key] = true end end
+			page.targetsFrame.scripts.OnMouseWheel(page.targetsFrame, -1)
+		end
+		for _, target in ipairs(auto:GetTargets()) do check(seen[target.key], "Target inaccessible via scrolling") end
+		if total == 13 then
+			local keep, remove = auto:GetTargets()[12].key, auto:GetTargets()[13].key
+			page.targetRows[#page.targetRows].removeButton.scripts.OnClick()
+			equal(auto:GetTargetCount(), 12, "Removing target 13 affected another entry")
+			equal(auto:GetTargets()[12].key, keep, "Target 12 disappeared")
+			for _, target in ipairs(auto:GetTargets()) do check(target.key ~= remove, "Wrong target removed") end
+		end
+	end
+	equal(#roster.promotions, 0, "Editing inactive targets promoted a player")
 end
 
 io.write(string.format("PASS: %d AutoRaidAssist checks (production modules; mocked native APIs)\n", checks))

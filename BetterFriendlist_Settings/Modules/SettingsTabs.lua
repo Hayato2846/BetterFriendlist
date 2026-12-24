@@ -2246,7 +2246,7 @@ function Settings:RefreshGroupsTab()
 	local function BackgroundPicker(group)
 		local groupID = group.id
 		local function ApplyColor(color)
-			if not group.builtin and not Groups:Get(groupID) then return end
+			if group.virtualSmartGroup and not Groups:GetDisplayGroups()[groupID] or not group.builtin and not Groups:Get(groupID) then return end
 			Groups:SetHeaderBackground(groupID, color)
 			local button = tab.BFL_BackgroundButtons[groupID]
 			if button then
@@ -2378,9 +2378,10 @@ function Settings:RefreshGroupsTab()
 				displayName = string.format("%s (%s)", displayName, defaultName)
 			end
 			local onDragStart, onDragStop = DragHandlers(record)
-			local isTag = groupData.virtualTagGroup
+			local isTag, smartID = groupData.virtualTagGroup, groupData.smartFilterId
 			local function EditGroup()
-				if isTag then
+				if smartID then Groups:OpenSmartGroupFilter(smartID)
+				elseif isTag then
 					BFL:GetModule("FriendTags"):OpenSettings(groupData.tagId)
 				else
 					self:RenameGroup(groupData.id, groupData.name)
@@ -2393,17 +2394,16 @@ function Settings:RefreshGroupsTab()
 				onDragStart,
 				onDragStop,
 				EditGroup,
-				not isTag and function(colorSwatch)
+				not isTag and not smartID and function(colorSwatch)
 					self:ShowColorPicker(groupData.id, groupData.name, colorSwatch)
 				end or nil,
-					-- Delete callback (only for non-builtin groups)
 				not isBuiltin and function()
 						self:DeleteGroup(groupData.id, groupData.name)
 					end or nil,
-				not isTag and function(colorSwatch, isReset)
+				not isTag and not smartID and function(colorSwatch, isReset)
 					self:ShowGroupCountColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
 				end or nil,
-				not isTag and function(colorSwatch, isReset)
+				not isTag and not smartID and function(colorSwatch, isReset)
 					self:ShowGroupArrowColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
 				end or nil,
 				{
@@ -2417,7 +2417,7 @@ function Settings:RefreshGroupsTab()
 				{
 					backgroundPicker = BackgroundPicker(groupData),
 					cancel = CancelDrag, tagProfile = groupData.tagProfile, ruleset = groupData.ruleset,
-					typeLabel = isTag and L.SETTINGS_GROUP_TYPE_TAG or groupData.ruleset and L.BROKER_COLUMN_RULESET
+					typeLabel = smartID and L.QF_SMART_GROUP or isTag and L.SETTINGS_GROUP_TYPE_TAG or groupData.ruleset and L.BROKER_COLUMN_RULESET
 						or isBuiltin and L.SETTINGS_GROUP_TYPE_BUILTIN or L.SETTINGS_GROUP_TYPE_CUSTOM,
 				}
 			)
@@ -2438,8 +2438,8 @@ function Settings:RefreshGroupsTab()
 				end
 			end
 
-			local editLabel = isTag and L.FRIEND_TAGS_EDITOR_EDIT or L.SETTINGS_RENAME_GROUP
-			local editDescription = isTag and L.FRIEND_TAGS_DYNAMIC_GROUP_TOOLTIP or L.TOOLTIP_RENAME_DESC
+			local editLabel = smartID and L.QF_SMART_EDIT or isTag and L.FRIEND_TAGS_EDITOR_EDIT or L.SETTINGS_RENAME_GROUP
+			local editDescription = smartID and L.QF_SMART_HELP or isTag and L.FRIEND_TAGS_DYNAMIC_GROUP_TOOLTIP or L.TOOLTIP_RENAME_DESC
 			if listItem.renameButton then
 				BindBuildScript(listItem.renameButton, "OnEnter", function(self)
 					BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -2845,10 +2845,10 @@ function Settings:RefreshAdvancedTab()
 			local oldStoredTheme = DB:Get("theme", "blizzard")
 			local oldEffectiveTheme = BFL.GetEffectiveTheme and BFL:GetEffectiveTheme() or oldStoredTheme
 			DB:Set("enableBetaFeatures", checked)
-			-- If disabling Beta and currently on ANY Beta tab, switch to General
 			if not checked then
-				-- Theme is stable, so disabling Beta must not force Dark/Custom to Blizzard.
-				-- Other beta tabs still switch back to General below.
+				local filters = Settings:GetFilterSortTabHost()
+				if filters then filters.bflQuickSession = nil end
+				-- Keep stable themes when returning from a disabled beta tab to General.
 				-- ElvUI compatibility remains synced through the theme setting.
 				-- Keep oldStoredTheme/oldEffectiveTheme so legacy ElvUI survives the toggle.
 				-- Dark and Custom are refreshed through ApplyCurrentTheme below.
@@ -3053,6 +3053,7 @@ function Settings:RefreshGlobalSyncTab()
 		L.SETTINGS_GLOBAL_SYNC_DESC,
 		true
 	)
+	desc:SetHeight(math.max(26, desc:GetStringHeight() + 4))
 	table.insert(allFrames, desc)
 
 	local deleteAll = Components:CreateButton(tab, L.BUTTON_DELETE_ALL,
@@ -3067,16 +3068,8 @@ function Settings:RefreshGlobalSyncTab()
 		DB:Get("enableGlobalSync", false),
 		function(val)
 			DB:Set("enableGlobalSync", val)
-			if val then
-				BFL:DebugPrint("Global Sync |cff00ff00" .. (L.STATUS_ENABLED or "ENABLED") .. "|r")
-				-- Trigger sync
-				local GlobalSync = BFL:GetModule("GlobalSync")
-				if GlobalSync then
-					GlobalSync:OnFriendListUpdate()
-				end
-			else
-				BFL:DebugPrint("Global Sync |cffff0000" .. (L.STATUS_DISABLED or "DISABLED") .. "|r")
-			end
+			GlobalSync:CancelSync()
+			if val then GlobalSync:OnFriendListUpdate() end
 			-- Refresh to update table state if needed
 			self:RefreshGlobalSyncTab()
 		end
@@ -3087,28 +3080,24 @@ function Settings:RefreshGlobalSyncTab()
 	)
 	table.insert(allFrames, enableSync)
 
-	if DB:Get("enableGlobalSync", false) then
-		-- Enable Deletion
-		local enableDeletion = Components:CreateCheckbox(
-			tab,
-			L.SETTINGS_GLOBAL_SYNC_DELETION or "Enable Deletion",
-			DB:Get("enableGlobalSyncDeletion", false),
-			function(val)
-				DB:Set("enableGlobalSyncDeletion", val)
-				if val then
-					BFL:DebugPrint("Global Sync Deletion |cff00ff00" .. (L.STATUS_ENABLED or "ENABLED") .. "|r")
-				else
-					BFL:DebugPrint("Global Sync Deletion |cffff0000" .. (L.STATUS_DISABLED or "DISABLED") .. "|r")
-				end
-			end
-		)
-		enableDeletion:SetTooltip(
-			L.SETTINGS_GLOBAL_SYNC_DELETION or "Enable Deletion",
-			L.SETTINGS_GLOBAL_SYNC_DELETION_DESC
-				or "Allow the sync process to remove friends from your list if they are removed from the database."
-		)
-		table.insert(allFrames, enableDeletion)
+	local enabled = DB:Get("enableGlobalSync", false)
+	local enableDeletion = Components:CreateCheckbox(tab, {
+		label = L.SETTINGS_GLOBAL_SYNC_DELETION,
+		initialValue = DB:Get("enableGlobalSyncDeletion", false),
+		disabled = not enabled,
+		callback = function(val)
+			if not GlobalSync:IsEnabled() then return end
+			DB:Set("enableGlobalSyncDeletion", val)
+			GlobalSync:CancelSync()
+			GlobalSync:OnFriendListUpdate()
+		end,
+		tooltipTitle = L.SETTINGS_GLOBAL_SYNC_DELETION,
+		tooltipDesc = L.SETTINGS_GLOBAL_SYNC_DELETION_DESC,
+	})
+	enableDeletion:SetAlpha(enabled and 1 or 0.55)
+	table.insert(allFrames, enableDeletion)
 
+	if enabled then
 		-- Show Deleted Friends
 		local showDeleted = Components:CreateCheckbox(
 			tab,
@@ -3215,17 +3204,38 @@ function Settings:RefreshGlobalSyncTab()
 							-- Keep the base icon button's centered resting position on mouse release.
 							actionBtn:SetScript("OnMouseDown", IconButtonMixin.OnMouseDown)
 							BindBuildScript(actionBtn, "OnMouseUp", IconButtonMixin.OnMouseUp)
+							local function RemovalLabel()
+								return GlobalSync:CanPropagateRemoval() and L.GLOBAL_SYNC_REMOVE_ALL or L.GLOBAL_SYNC_REMOVE_STORED
+							end
 							BindBuildScript(actionBtn, "OnClick", function()
 								if restore then
 									GlobalSync:RestoreStoredFriend(faction, friendUID)
 								else
-									GlobalSync:DeleteStoredFriend(faction, friendUID)
+									local plan = GlobalSync:PlanRemoval(faction, friendUID)
+									if not plan or plan.entry ~= data then return end
+									if plan.propagate then
+										local private = BFL.StreamerMode and BFL.StreamerMode:IsActive()
+										local label = private and L.STREAMER_MODE_TITLE or (plan.name or friendUID)
+										StaticPopupDialogs["BFL_GLOBAL_SYNC_REMOVE"] = {
+											text = L.GLOBAL_SYNC_REMOVE_CONFIRM,
+											button1 = L.TOOLTIP_DELETE_FRIEND,
+											button2 = L.BUTTON_CANCEL,
+											OnAccept = function()
+												GlobalSync:DeleteStoredFriend(faction, friendUID, plan)
+												self:RefreshGlobalSyncTab()
+											end,
+											timeout = 0, whileDead = true, hideOnEscape = true,
+										}
+										StaticPopup_Show("BFL_GLOBAL_SYNC_REMOVE", label)
+										return
+									end
+									GlobalSync:DeleteStoredFriend(faction, friendUID, plan)
 								end
 								self:RefreshGlobalSyncTab()
 							end)
 							BindBuildScript(actionBtn, "OnEnter", function(owner)
 								BFL_Tooltip:SetOwner(owner, "ANCHOR_RIGHT")
-								BFL_Tooltip:SetText(restore and L.TOOLTIP_RESTORE_FRIEND or L.TOOLTIP_DELETE_FRIEND)
+								BFL_Tooltip:SetText(restore and L.TOOLTIP_RESTORE_FRIEND or RemovalLabel())
 								BFL_Tooltip:Show()
 							end)
 							BindBuildScript(actionBtn, "OnLeave", function()
@@ -3296,6 +3306,14 @@ function Settings:RefreshGlobalSyncTab()
 end
 
 -- Refresh Streamer Mode Tab
+function Settings:RefreshStreamerStatus()
+	local control = self.streamerProtection
+	if not control then return end
+	local active = BFL:GetModule("StreamerMode"):IsActive() == true
+	control:SetValue(active)
+	control.Label:SetText(L.SETTINGS_LEGACY_TASK_STREAM .. "  " .. (active and L.STATUS_ENABLED or L.STATUS_DISABLED))
+end
+
 function Settings:RefreshStreamerTab()
 	local settingsFrame = Settings:GetLegacyFrame()
 	if not settingsFrame or not Components then
@@ -3350,6 +3368,8 @@ function Settings:RefreshStreamerTab()
 				tooltipTitle = L.STREAMER_MODE_TITLE,
 				tooltipDesc = L.SETTINGS_STREAMER_NAME_FORMAT_DESC,
 			})
+			self.streamerProtection = activeToggle
+			self:RefreshStreamerStatus()
 			table.insert(allFrames, activeToggle)
 		end
 	end
@@ -3572,10 +3592,18 @@ function Settings:RefreshRaidTab()
 		-- Label
 		local label = BuildRegion("raid.label", row, "FontString", nil, "ARTWORK", "BetterFriendlistFontHighlight")
 		label:SetPoint("LEFT", checkbox, "RIGHT", 5, 0)
-		label:SetWidth(200) -- Increased width for German text
 		label:SetJustifyH("LEFT")
 		label:SetText(actionName)
-		label:SetWordWrap(false)
+		label:SetWordWrap(true)
+		-- Reserve two dropdowns and their spacing even with the preview docked.
+		local function FitShortcut(holder, width)
+			if width < 1 then return end
+			label:SetWidth(math.max(1, width - (isEnabled and 278 or 42)))
+			local height = math.max(40, label:GetStringHeight() + 8)
+			if holder:GetHeight() ~= height then holder:SetHeight(height) end
+		end
+		BindBuildScript(row, "OnSizeChanged", FitShortcut)
+		FitShortcut(row, row:GetWidth())
 
 		-- Validation Function
 		local function IsReservedCombination(mod, btn)

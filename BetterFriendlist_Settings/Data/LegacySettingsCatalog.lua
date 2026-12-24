@@ -446,7 +446,7 @@ Catalog.pages = {
 	behavior = { 1, "SETTINGS_BEHAVIOR_HEADER" },
 	friendTabs = { 15, "SETTINGS_CENTER_PAGE_FRIEND_TABS", sample = "friendTabs" },
 	automatic = { 1, "SETTINGS_GROUP_MANAGEMENT", sample = "groups" },
-	headers = { 3, "SETTINGS_TAB_GROUPS", sample = "groups" },
+	headers = { 3, "SETTINGS_GROUP_STYLE", sample = "groups" },
 	tags = { 13, "SETTINGS_TAB_FRIEND_TAGS", sample = "friends" },
 	filters = { 11, "SETTINGS_TAB_FILTER_SORT", sample = "filters" },
 	layout = { 1, "SETTINGS_FRIENDS_UI_STYLE_HEADER", sample = "friends" },
@@ -518,6 +518,10 @@ Catalog.links = {
 -- Search terms refer to localized labels. The alias strings contain terms players
 -- use for the task, while previous labels and descriptions remain searchable.
 Catalog.aliases = {
+	CONTACT_MEMORY_SETTINGS_ENABLE = "SETTINGS_NOTE_TERMS",
+	SETTINGS_GROUP_ORDER = "SETTINGS_GROUP_MOVE_TERMS",
+	SETTINGS_QUICK_FILTER = "FILTER_BUILDER_FILTERS",
+	FILTER_BUILDER_FILTERS = "SETTINGS_QUICK_FILTER",
 	SETTINGS_SHOW_REALM_NAME = "SETTINGS_LEGACY_REALM_TERMS",
 	SETTINGS_SHOW_RULESET_NAME = "SETTINGS_LEGACY_REALM_TERMS",
 	SETTINGS_HIDE_EMPTY_GROUPS = "SETTINGS_LEGACY_EMPTY_TERMS",
@@ -698,6 +702,7 @@ Catalog.search = {
 	automatic = {
 		SETTINGS_GROUP_MANAGEMENT = {
 			"SETTINGS_GROUP_MANAGEMENT",
+			"MENU_CREATE_GROUP",
 			"SORT_PRIMARY_LABEL",
 			"SORT_SECONDARY_LABEL",
 			"SETTINGS_ENABLE_TERTIARY_SORT",
@@ -863,7 +868,7 @@ Catalog.search = {
 		},
 	},
 	help = {
-		_page = { "CHANGELOG_TITLE", "SETTINGS_CENTER_HELP_SUPPORT" },
+		_page = { "HELP_FIND_FRIEND", "HELP_CHANGE_ORDER", "HELP_STREAM_VISIBILITY", "CHANGELOG_TITLE", "SETTINGS_CENTER_HELP_SUPPORT" },
 	},
 	advanced = {
 		SETTINGS_BETA_FEATURES_TITLE = {

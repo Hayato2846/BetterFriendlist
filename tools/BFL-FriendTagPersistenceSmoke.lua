@@ -219,6 +219,11 @@ for _, migrated in ipairs({ false, true }) do
 	equal(restored:GetChipProfile("blizzard:damager").iconValue, chosenRoleIcon, "fresh session does not migrate away an explicit role icon")
 	execute("BetterFriendlist_Tools/Modules/FriendTagEditor.lua")
 	local reopened = BFL.modules.FriendTagEditor
+	local pale = { r = .97, g = .9, b = .91, a = 1 }
+	equal(reopened:GetReadableTextColor(pale).r, 0, "black text for pale chip")
+	equal(reopened:GetReadableTextColor({ r = 0, g = .1, b = .3 }).g, 1, "white text for navy chip")
+	equal(reopened:GetReadableTextColor({ r = 1, g = 1, b = 1, a = .1 }).b, 1, "transparent chip on black border")
+	equal(pale.r, .97, "suggestions leave chosen color alone")
 	reopened.selectedTagId = id
 	reopened:LoadState(restored:GetTagDefinition(id))
 	reopened:SetLabelMode("custom")
@@ -248,7 +253,8 @@ for _, migrated in ipairs({ false, true }) do
 			return { GetStringWidth = function() return 40 end }
 		end },
 		rowHost = { GetWidth = function() return 245 end, SetHeight = NoOp },
-		status = { SetText = NoOp },
+		status = { SetText = function(self, text) self.label = text end },
+		settingsLink = { SetShown = NoOp },
 		empty = { SetText = function(_, text) warning = text end, SetHeight = NoOp, GetStringHeight = function() return 15 end },
 	}
 	BFL.ShowIconSelector = function(anchor, _, callback, options)
@@ -266,6 +272,17 @@ for _, migrated in ipairs({ false, true }) do
 	reopened.previewSaved = true
 	reopened:RefreshPreview()
 	equal(previewTags[1].chipProfile.iconValue, 1234567, "comparing the saved state passes the saved icon to the row renderer")
+	local prefs = env.BetterFriendlistDB.friendTagSettings
+	local priorSection = reopened.savedState.section
+	reopened.savedState.section = "probe"
+	prefs.sections.probe = { hidden = true }
+	reopened:RefreshVisiblePreview()
+	assert(reopened.preview.status.label:find(BFL.L.TAG_REASON_SECTION, 1, true), "hidden section explained")
+	equal(reopened.preview.settingsRoute, nil, "no misleading broker link for a hidden section")
+	prefs.sections.probe = nil
+	reopened.savedState.section = priorSection
+	reopened:RefreshVisiblePreview()
+	equal(#previewTags, 1, "section restored without editing the saved tag")
 	reopened.previewSaved = false
 	equal(restored:GetChipProfile(id).iconValue, 1234567, "Remove Icon does not change saved data before Apply")
 	reopened:SetIconMode("custom")

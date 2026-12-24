@@ -409,11 +409,12 @@ local function BuildGroups(db, friends, automatic, targetID, renderer)
 	local data = {}
 	local hiddenEmpty = {}
 
-	local function GetMembers(id)
+	local function GetMembers(id, smartPlan)
 		local members, total, online, visibleOnline = {}, 0, 0, 0
 		for _, entry in ipairs(friends) do
 			local friend = entry.friend
-			local matches = id == "bfl_settings_group"
+			local matches = (smartPlan and BFL:GetModule("FilterSortRegistry"):EvaluateSmartGroup(smartPlan, friend))
+				or id == "bfl_settings_group"
 				or (id == "favorites" and friend.isFavorite)
 				or (id == "ingame" and renderer:IsFriendInGameForGroup(friend, mode))
 				or (id == "recentlyadded" and recent and entry.addedAge and recent:IsWithinDuration(entry.addedAge, duration))
@@ -447,7 +448,10 @@ local function BuildGroups(db, friends, automatic, targetID, renderer)
 		local count = group.count
 		local members
 		local collapsed = group.collapsed == true or (accordion and #data > 0)
-		if automatic then
+		if group.smartPlan then
+			members, total, online = GetMembers(id, group.smartPlan)
+			count = #members
+		elseif automatic then
 			local visibleOnline
 			members, total, online, visibleOnline = GetMembers(id)
 			count = #members
@@ -471,6 +475,7 @@ local function BuildGroups(db, friends, automatic, targetID, renderer)
 			collapsed = collapsed,
 			order = order[id] or (1000 + index),
 			virtualTagGroup = group.virtualTagGroup, tagProfile = group.tagProfile,
+			smartIcon = group.smartIcon, smartFilterId = group.smartFilterId,
 			sampleColors = {
 				color = color,
 				backgroundColor = backgrounds[id],
@@ -497,9 +502,10 @@ local function BuildGroups(db, friends, automatic, targetID, renderer)
 	end
 	if targetID and not shownTarget then
 		local target = Groups and Groups:Get(targetID)
-		if not target and Groups and targetID:match("^tag:") then target = Groups:GetDisplayGroups()[targetID] end
+		if not target and Groups and (targetID:match("^tag:") or targetID:match("^smart:")) then target = Groups:GetDisplayGroups()[targetID] end
 		if target then
 			Add({ id = targetID, name = target.name, count = 1, total = 1, friendIndex = 2,
+				smartIcon = target.virtualSmartGroup and target.icon, smartFilterId = target.smartFilterId, smartPlan = target.smartPlan,
 				virtualTagGroup = target.virtualTagGroup, tagProfile = target.tagProfile }, 5)
 		end
 	end
@@ -704,27 +710,90 @@ function Review:RenderHeaderSample(width, sampleDB, sampleTop, sampleStreamer)
 end
 
 local function PrepareFilterSamples(data)
+	local tags = BFL:GetModule("FriendTags")
+	local searchable = tags and tags:CanDisplayTags("search")
 	for index, item in ipairs(data) do
 		local friend = item.friend
 		friend.settingsSample = true
 		friend.index = index
 		friend.sampleGroupIDs = { friend.isFavorite and "favorites" or "nogroup" }
 		friend.sampleRecentlyAdded = index == 2 and 1 or nil
-		if friend.sampleTags then
-			local tags = BFL:GetModule("FriendTags")
-			if tags and tags:CanDisplayTags("search") then
-				local labels, sources = {}, {}
-				for _, tag in ipairs(tags:GetAllTagDefinitions()) do
-					if tags:ShouldIncludeTagOnSurface(tag, "search") then
-						labels[#labels + 1] = tag.name
-						if tag.source then sources[tag.source] = true end
-					end
-				end
-				friend.sampleTagText = table.concat(labels, " ")
-				friend.sampleTagCount = #labels
-				friend.sampleTagSource = sources.blizzard and (sources.custom and "blizzard custom" or "blizzard")
-					or (sources.custom and "custom" or "")
+		if index == 2 then
+			-- Use only group definitions. A sample never inherits real memberships.
+			local db = BFL:GetModule("DB")
+			friend.sampleGroupIDs = { "ingame", "recentlyadded" }
+			friend.canInvite = true
+			for id in pairs(db:Get("customGroups", {})) do
+				friend.sampleGroupIDs[#friend.sampleGroupIDs + 1] = id
 			end
+		elseif not friend.connected then
+			friend.lastOnlineTime = time() - 100 * 86400
+		end
+		friend.sampleTagIDs = searchable and {} or nil
+		if friend.sampleTags and searchable then
+			local labels, sources = {}, {}
+			for _, tag in ipairs(tags:GetAllTagDefinitions()) do
+				if tags:ShouldIncludeTagOnSurface(tag, "search") then
+					labels[#labels + 1] = tag.name
+					local chip = tags:GetChipLabel(tag)
+					if chip and chip ~= "" and chip ~= tag.name then labels[#labels + 1] = chip end
+					friend.sampleTagIDs[#friend.sampleTagIDs + 1] = tag.id
+					if tag.source then sources[tag.source] = true end
+				end
+			end
+			friend.sampleTagText = table.concat(labels, " ")
+			friend.sampleTagCount = #friend.sampleTagIDs
+			friend.sampleTagSource = sources.blizzard and (sources.custom and "blizzard custom" or "blizzard")
+				or (sources.custom and "custom" or "")
+		end
+	end
+end
+
+local function ShowFilterSampleChoices(review, matches, total)
+	if matches == nil then
+		if review.filterMatches then
+			review.filterMatches:Hide()
+			review.filterExcluded:Hide()
+		end
+		review.filterShowExcluded = nil
+		return
+	end
+	if not review.filterMatches then
+		local function Select(excluded)
+			review.filterShowExcluded = excluded
+			review.sampleIndex = 1
+			if review.sampleViewport then review.sampleViewport:SetVerticalScroll(0) end
+			review:QueueSample()
+		end
+		local matchesRow = NavigationRow(review.preview, "", function() Select(false) end, 6, true)
+		matchesRow:SetPoint("TOPLEFT", 8, -51)
+		matchesRow:SetPoint("TOPRIGHT", review.preview, "TOP", -2, -51)
+		local excludedRow = NavigationRow(review.preview, "", function() Select(true) end, 6, true)
+		excludedRow:SetPoint("TOPLEFT", review.preview, "TOP", 2, -51)
+		excludedRow:SetPoint("TOPRIGHT", -8, -51)
+		matchesRow:SetHeight(26)
+		excludedRow:SetHeight(26)
+		review.filterMatches, review.filterExcluded = matchesRow, excludedRow
+	end
+	review.filterMatches.label:SetText(L.QF_MATCHES .. " (" .. matches .. ")")
+	review.filterExcluded.label:SetText(L.QF_EXCLUDED .. " (" .. (total - matches) .. ")")
+	SelectNavigationRow(review.filterMatches, not review.filterShowExcluded)
+	SelectNavigationRow(review.filterExcluded, review.filterShowExcluded == true)
+	review.filterMatches:Show()
+	review.filterExcluded:Show()
+end
+
+-- Explain one failed branch of the selected sample, using the same evaluator
+-- as the draft. A negated group can fail even when every child passes.
+local function ExcludedSampleRule(settings, registry, node, friend)
+	if node.type == "condition" then return settings:GetQuickFilterRuleLabel(node) end
+	if node.negate then
+		local group = node.op == "OR" and L.QF_ANY or L.QF_ALL
+		return L.QF_NOT .. " (" .. group .. ")"
+	end
+	for _, child in ipairs(node.children or {}) do
+		if not registry:EvaluateSettingsFilterAST(child, friend) then
+			return ExcludedSampleRule(settings, registry, child, friend)
 		end
 	end
 end
@@ -736,25 +805,24 @@ function Review:ApplyFilterSample(data, db)
 	local primary = db:Get("primarySort", Registry.FALLBACK_PRIMARY_SORT)
 	local secondary = db:Get("secondarySort", Registry.FALLBACK_SECONDARY_SORT)
 	local filter = Registry.FALLBACK_FILTER
+	if not Registry:AreBuilderFeaturesEnabled() then
+		ShowFilterSampleChoices(self)
+		if self.filterSampleLabel then self.filterSampleLabel:Hide() end
+		return {}
+	end
+	local draft = not sorting and self.route == "filters" and self.settings:GetQuickFilterDraft()
+	local private = draft and BFL.StreamerMode and BFL.StreamerMode:IsActive()
 	local label
 	if sorting then
 		primary = tab.bflSelectedSorterId or primary
 		label = Registry:GetSorterText(primary)
+	elseif draft then
+		label = L.QF_DRAFT
+		if not private and draft.name and draft.name ~= "" then label = label .. " · " .. draft.name end
 	else
 		filter = tab and tab.bflSelectedFilterId or filter
 		label = Registry:GetQuickFilterText(filter)
 	end
-
-	PrepareFilterSamples(data)
-	local results = {}
-	for _, item in ipairs(data) do
-		if sorting or Registry:EvaluateQuickFilter(filter, item.friend) then
-			results[#results + 1] = item
-		end
-	end
-	local tertiary = db:Get("enableTertiarySort", false) and db:Get("tertiarySort", "none")
-	local plan = Registry:CreateSortPlan(primary, secondary, sorting, tertiary)
-	table.sort(results, function(a, b) return Registry:CompareFriendsWithSortPlan(a.friend, b.friend, plan) end)
 
 	local title = self.filterSampleLabel
 	if not title then
@@ -765,8 +833,39 @@ function Review:ApplyFilterSample(data, db)
 	end
 	title:SetText(label)
 	title:Show()
-	local note = not sorting and string.format(L.FILTER_BUILDER_PREVIEW_COUNT, #results, #data) or nil
-	return results, note
+	if not draft or draft.invalid or not draft.ast then
+		ShowFilterSampleChoices(self)
+		if draft then return {}, draft.invalid or L.SETTINGS_LEGACY_NO_RESULTS end
+	end
+
+	PrepareFilterSamples(data)
+	local results, matches = {}, 0
+	local excluded = self.filterShowExcluded == true
+	for _, item in ipairs(data) do
+		local included
+		if draft then
+			-- A hidden or unsaved draft has no usable live quick-filter selection.
+			included = Registry:EvaluateSettingsFilterAST(draft.ast, item.friend)
+		else
+			included = sorting or Registry:EvaluateQuickFilter(filter, item.friend)
+		end
+		if included then matches = matches + 1 end
+		if (not included) == excluded then results[#results + 1] = item end
+	end
+	local tertiary = db:Get("enableTertiarySort", false) and db:Get("tertiarySort", "none")
+	local plan = Registry:CreateSortPlan(primary, secondary, sorting, tertiary)
+	table.sort(results, function(a, b) return Registry:CompareFriendsWithSortPlan(a.friend, b.friend, plan) end)
+
+	if sorting then return results end
+	if draft then
+		ShowFilterSampleChoices(self, matches, #data)
+		local current = excluded and results[math.min(self.sampleIndex, #results)]
+		if current and not private then
+			local rule = ExcludedSampleRule(self.settings, Registry, draft.ast, current.friend)
+			if rule then return results, L.QF_UNMET .. " · " .. rule end
+		end
+	end
+	return results, string.format(L.QF_SAMPLES_COUNT, #results, #data)
 end
 
 function Review:ReleaseSample()
@@ -799,6 +898,7 @@ function Review:ReleaseSample()
 	if self.headerSample then self.headerSample:Hide() end
 	if self.preview.tableSampleHeader then self.preview.tableSampleHeader:Hide() end
 	if self.filterSampleLabel then self.filterSampleLabel:Hide() end
+	ShowFilterSampleChoices(self)
 	if self.sampleViewport then
 		self.sampleViewport:SetVerticalScroll(0)
 		self.sampleViewport:Hide()
@@ -855,10 +955,16 @@ function Review:RenderSample()
 	end
 	self.sampleContext = self.sampleContext or FriendsList:CreateSettingsSampleContext(self.preview)
 	if not self.sampleContext then return end
+	if self.previewTitle then
+		self.previewTitle:SetText(Text(self.route == "stream" and "STREAMER_MODE_SAMPLE" or "SETTINGS_LEGACY_SAMPLE"))
+	end
 	self.sampleContext.settingsSampleStreamerMode = self.route == "stream" and true or nil
 	self.sampleContext:UpdateSettingsCache()
 	local previewFilters = self.sample == "filters"
-	local data = BuildFriends(self.sampleContext, self.route == "automatic" or previewFilters, previewFilters, self.route == "tags")
+	local smartPreview = self.sample == "groups" and self.sampleGroupID and self.sampleGroupID:match("^smart:")
+	local data = BuildFriends(self.sampleContext, self.route == "automatic" or previewFilters or smartPreview,
+		previewFilters or smartPreview, self.route == "tags")
+	if smartPreview then PrepareFilterSamples(data) end
 	local hiddenEmpty
 	local filterNote
 	if self.sample == "groups" then
@@ -867,7 +973,7 @@ function Review:RenderSample()
 	local y = 35
 	if self.sample == "filters" then
 		data, filterNote = self:ApplyFilterSample(data, db)
-		y = y + 19
+		y = y + (self.filterMatches and self.filterMatches:IsShown() and 46 or 19)
 	end
 	local nativeFrame, frameInset
 	if self.route == "layout" or self.route == "stream" then
@@ -902,6 +1008,7 @@ function Review:RenderSample()
 			note = L.SETTINGS_LEGACY_SAMPLE_LEVEL_HINT
 		end
 	end
+	self.previewNote:SetMaxLines(previewFilters and 2 or 0)
 	self.previewNote:SetText(note or "")
 	self.previewNote:SetWidth(width)
 	self.previewNote:SetShown(note ~= nil)
@@ -919,7 +1026,8 @@ function Review:RenderSample()
 		totalHeight = totalHeight + height
 	end
 
-	local single = self.singleSample or (not self.sampleDocked and totalHeight > heightLimit)
+	local single = self.singleSample or (previewFilters and self.filterShowExcluded)
+		or (not self.sampleDocked and totalHeight > heightLimit)
 	local selection = math.max(1, math.min(self.sampleIndex, #data))
 	if single and self.sampleGroupID then
 		for index, entry in ipairs(data) do
@@ -1107,6 +1215,7 @@ function Review:Layout()
 		self.scroll:SetPoint("TOPLEFT", self.home.rule, "BOTTOMLEFT", -12, -4)
 	end
 	self.content:SetWidth(math.max(1, width - (beside and (dockWidth + 46) or 33)))
+	self:FitPageLabels()
 	if self.home and self.home:IsShown() then
 		self:LayoutHome()
 	end
@@ -1300,6 +1409,36 @@ local function Stack(frames, parent)
 	return height + 8
 end
 
+-- Stack anchors follow height changes. Measure after the preview has taken its
+-- share of the window, including when a resize moves it into a separate panel.
+function Review:FitPageLabels()
+	local rows = self.stackedRows
+	if not rows then return end
+	local height = 14
+	for index, row in ipairs(rows) do
+		local width = row:GetWidth()
+		if width > 1 then
+			if row.BFL_WrappingNotice then
+				-- GetWidth can still reflect the unwrapped intrinsic width here.
+				local available = math.max(1, self.content:GetWidth() - row.BFL_WrappingNotice)
+				row:SetWidth(available)
+				row:SetHeight(0)
+				local lines = math.max(1, math.ceil(row:GetUnboundedStringWidth() / available))
+				row:SetHeight(math.max(16 * lines, row:GetStringHeight() + 4))
+			elseif row.BFL_WrappingCheckbox then
+				local label = row.BFL_WrappingCheckbox
+				label:SetWidth(math.max(1, width - (row.BFL_NewTrailingSpace or 0) - 46))
+				row:SetHeight(math.max(24, label:GetStringHeight() + 6))
+			elseif row.BFL_SettingGridLabels and row.LeftCheckbox and row.RightCheckbox then
+				local layout = row:GetScript("OnSizeChanged")
+				if layout then layout(row, width, row:GetHeight()) end
+			end
+		end
+		height = height + row:GetHeight() + (index > 1 and row.BFL_SettingsSectionHeader and 12 or 4)
+	end
+	self.controlsHeight = height
+end
+
 local friendRowSections = {
 	{ id = "identity", title = "SETTINGS_LEGACY_ROWS_IDENTITY" },
 	{ id = "names", section = "SETTINGS_NAME_FORMAT_HEADER" },
@@ -1316,7 +1455,7 @@ function Review:ArrangeFriendControls(tab, rows)
 		local key = row.BFL_FriendRowSection
 			or (section == "SETTINGS_NAME_FORMAT_HEADER" and "names")
 			or (section == "SETTINGS_INFO_FORMAT_HEADER" and "info")
-		if key and (row.BFL_SettingsSectionHeader or row.BFL_SearchLabels or row:GetHeight() > 12) then
+		if key and (row.BFL_SettingsSectionHeader or row.BFL_SearchLabels or row.BFL_WrappingNotice or row:GetHeight() > 12) then
 			table.insert(grouped[key], row)
 		else
 			row:Hide()
@@ -2612,6 +2751,10 @@ end
 function Review:GetGuideSlot(row)
 	local count = row.BFL_SettingSlotCount or 1
 	if count == 1 then return 1 end
+	if row.BFL_StackedChecks then
+		local _, y = GetCursorPosition()
+		return y / row:GetEffectiveScale() >= (row:GetTop() or 0) - row:GetHeight() / 2 and 1 or 2
+	end
 	if row.BFL_SettingSlotRects then
 		for slot, rect in ipairs(row.BFL_SettingSlotRects) do
 			if BFL:IsRegionMouseOver(rect) then return slot end
@@ -2775,8 +2918,9 @@ function Review:ShowSettingHelpHighlight(row, slot, pinned)
 		tint:SetPoint("BOTTOMRIGHT", rect, "BOTTOMRIGHT", 3, -2)
 	elseif check then
 		local checkInset = check.BFL_SettingsCheckboxBorderInset or 0
-		tint:SetPoint("TOPLEFT", label, "LEFT", -6, row:GetHeight() / 2 + 2)
-		tint:SetPoint("BOTTOMRIGHT", check, "RIGHT", 4 - checkInset, -row:GetHeight() / 2 - 2)
+		local half = row:GetHeight() / (row.BFL_StackedChecks and 4 or 2)
+		tint:SetPoint("TOPLEFT", label, "LEFT", -6, half + 2)
+		tint:SetPoint("BOTTOMRIGHT", check, "RIGHT", 4 - checkInset, -half - 2)
 	else
 		tint:SetPoint("TOPLEFT", row, "TOPLEFT", self:GetGuideBoundary(row, slot - 1, count), 2)
 		tint:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", self:GetGuideBoundary(row, slot, count) - row:GetWidth(), -2)
@@ -3006,14 +3150,17 @@ function Review:OnBuilt(tab)
 			self:SetFavoriteHovered(false)
 		end
 	end
+	self.stackedRows = shown
 	self.controlsHeight = Stack(shown, tab)
 	local style = BFL:GetModule("LegacySettingsStyle")
 	if style then style:OnSectionsLaidOut(shown) end
 	self:Layout()
-	if route == "table" then
-		-- Selecting a different column can reveal or hide unread editor options.
-		local flags = BFL:GetModule("SettingsNewFlags")
-		if flags then flags:RefreshNavigation(self) end
+	local flags = BFL:GetModule("SettingsNewFlags")
+	if flags and route == "table" then
+		-- Selecting another column also changes the navigation badge.
+		flags:RefreshNavigation(self)
+	elseif flags then
+		flags:RefreshPageAction(self)
 	end
 	if not self.guideEntry then
 		for _, row in ipairs(self.guideRows) do
@@ -3202,6 +3349,8 @@ function Review:ClearPage()
 	self.pageFrame:Hide()
 	if self.home then self.home:Hide() end
 	self.route = nil
+	if self.readPageButton then self.readPageButton:Hide() end
+	self.stackedRows = nil
 	self.controlsHeight = nil
 	self.sample = nil
 	self.sampleGroupID = nil
@@ -3460,6 +3609,9 @@ function Review:Navigate(route, hit)
 	local filterMode = route == "filters" and hit and Catalog.filterSearchModes[hit.key]
 	if filterMode then
 		local filterTab = self.content.FilterSortTab
+		filterTab.bflSmartHelp = hit.smart
+		-- A search hit targets a manager control. Keep pending drafts accessible there.
+		if filterTab.bflQuickSession then self.settings.QuickFilterDrafts:Close(filterTab) end
 		filterTab.bflBuilderKind = filterMode
 		filterTab.bflFilterSortCreate = nil
 	end
@@ -3575,6 +3727,24 @@ function Review:ShowResults(query)
 		end
 	end
 	local hits = {}
+	-- Task shortcuts are based only on static catalog terms. Never index names, notes or saved rules.
+	local _, filterReason = self.settings:GetLegacyTabAvailability(Catalog.pages.filters[1])
+	local smartTerms = Text("QF_SMART_GROUP") .. " " .. Text("SETTINGS_SMART_TERMS") .. " Smart Groups"
+	local smart = Matches(words, Normalize(smartTerms))
+	local filterTask = Matches(words, Normalize(Text("SETTINGS_QUICK_FILTER") .. " " .. Text("FILTER_BUILDER_FILTERS") .. " QuickFilters"))
+	if filterReason == "beta" and (smart or filterTask) then
+		hits[#hits + 1] = {
+			id = "advanced/filterPrerequisite", route = "advanced", section = "SETTINGS_BETA_FEATURES_TITLE",
+			key = "SETTINGS_BETA_FEATURES_ENABLE", label = Text("SETTINGS_BETA_FEATURES_ENABLE"),
+			path = Text(smart and "QF_SMART_GROUP" or "FILTER_BUILDER_FILTERS"), score = 30,
+		}
+	elseif not filterReason and (smart or filterTask) then
+		hits[#hits + 1] = {
+			id = "filters/create", route = "filters", section = "SETTINGS_TAB_FILTER_SORT", smart = smart,
+			key = "FILTER_BUILDER_ADD_FILTER", label = Text("FILTER_BUILDER_ADD_FILTER"),
+			path = Text(smart and "QF_SMART_GROUP" or "SETTINGS_TAB_FILTER_SORT"), score = 30,
+		}
+	end
 	local packs = BFL:GetModule("ClassIconPacks")
 	local hasClassIconChoices = packs and packs:HasChoices()
 	local currentTheme = BFL:GetEffectiveTheme()
@@ -3600,7 +3770,7 @@ function Review:ShowResults(query)
 						local localizedDescription = OptionalText(key .. "_DESC") or OptionalText(key .. "_TOOLTIP_DESC") or ""
 						local alias = Catalog.aliases[key] and Text(Catalog.aliases[key]) or ""
 						if route == "automatic" and (key == "GROUP_FAVORITES" or key == "GROUP_INGAME" or key == "GROUP_RECENTLY_ADDED") then
-							alias = Text("SETTINGS_SHOW_GROUP_FMT"):format(label)
+							alias = Text("SETTINGS_SHOW_GROUP_FMT"):format(label) .. " " .. Text("SETTINGS_GROUP_MANAGEMENT")
 						end
 						local context = sectionName and section ~= key and sectionName or ""
 						local terms = Normalize(table.concat({ label, localizedDescription, alias, context }, " "))
@@ -3733,6 +3903,13 @@ function Review:Create(frame, settings)
 	self.search:SetPoint("TOPRIGHT", -12, -8)
 	self.search:SetHeight(24)
 	self.search:SetFrameLevel(self.scroll:GetFrameLevel() + 3)
+	self.readPageButton = TextLink(inset, Text("SETTINGS_NEW_READ_PAGE"), function()
+		BFL:GetModule("SettingsNewFlags"):MarkPageRead(self)
+	end, true)
+	self.readPageButton:SetPoint("TOPRIGHT", -12, -8)
+	self.readPageButton:SetFrameLevel(self.search:GetFrameLevel())
+	self.readPageButton:SetWidth(math.ceil(self.readPageButton.label:GetUnboundedStringWidth()) + 6)
+	self.readPageButton:Hide()
 	if self.search.Instructions then
 		self.search.Instructions:SetText(Text("SETTINGS_LEGACY_SEARCH"))
 	end
@@ -3795,6 +3972,18 @@ function Review:Create(frame, settings)
 	self.helpButtons[4].BFL_SettingDescriptions = { Text("SETTINGS_NAME_FORMAT_DESC") }
 	self.helpButtons[5].BFL_SearchLabels = { Text("SETTINGS_TAB_FRIEND_TAGS") }
 	self.helpButtons[5].BFL_SettingDescriptions = { Text("FRIEND_TAGS_ENABLE_DESC") }
+	-- Help rows are prepended in OnBuilt, so the first question is added last.
+	local function Question(label, hint, route, section, key)
+		local link = TextLink(self.content, Text(label), function()
+			self:Navigate(route, { key = key, section = section })
+		end)
+		link.BFL_SearchLabels = { Text(label) }
+		link.BFL_SettingDescriptions = { Text(hint) }
+		self.helpButtons[#self.helpButtons + 1] = link
+	end
+	Question("HELP_STREAM_VISIBILITY", "SETTINGS_GUIDE_STREAM_ACTIVE", "stream", "SETTINGS_PRIVACY_OPTIONS", "SETTINGS_LEGACY_TASK_STREAM")
+	Question("HELP_CHANGE_ORDER", "SETTINGS_GUIDE_SORT_ORDER", "automatic", "SETTINGS_GROUP_MANAGEMENT", "SORT_PRIMARY_LABEL")
+	Question("HELP_FIND_FRIEND", "HELP_FIND_FRIEND_HINT", "automatic", "SETTINGS_GROUP_MANAGEMENT", "SETTINGS_QUICK_FILTER")
 	for _, button in ipairs(self.helpButtons) do
 		button:Hide()
 	end

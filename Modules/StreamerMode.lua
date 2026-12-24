@@ -92,6 +92,10 @@ local function RefreshOwnTag()
 end
 
 local function RefreshAccountSurfaces()
+	local contacts = BFL:GetModule("ContactMemory")
+	if contacts and contacts.noteDialog then contacts.noteDialog:Hide() end
+	local dialogs = BFL:GetModule("Dialogs")
+	if dialogs and dialogs.HideFriendLocalTime then dialogs:HideFriendLocalTime() end
 	if BFL.HideMaskedFriendTooltip then BFL:HideMaskedFriendTooltip() end
 	local broker = BFL:GetModule("Broker")
 	if broker and broker.OnPrivacyChanged then broker:OnPrivacyChanged() end
@@ -100,6 +104,11 @@ local function RefreshAccountSurfaces()
 	local raf = BFL:GetModule("RAF")
 	if raf and raf.RefreshRecruitList then raf:RefreshRecruitList() end
 	-- Never load Settings just to refresh privacy labels.
+	local ignore = BFL:GetModule("IgnoreList")
+	if ignore and BetterFriendsFrame and BetterFriendsFrame.IgnoreListWindow and BetterFriendsFrame.IgnoreListWindow:IsShown() then
+		ignore:Update()
+		if StaticPopup_Hide then StaticPopup_Hide("BFL_CONFIRM_UNIGNORE") end
+	end
 	local wizard = BFL.NoteCleanupWizard
 	if wizard and wizard.OnPrivacyChanged then wizard:OnPrivacyChanged() end
 	local assist = BFL:GetModule("AutoRaidAssist")
@@ -160,6 +169,10 @@ function StreamerMode:Toggle()
 		RefreshRecentAlliesPrivacy()
 		RefreshAccountSurfaces()
 	end
+	local settings = BFL:GetModule("Settings")
+	if settings and settings.RefreshStreamerStatus then settings:RefreshStreamerStatus() end
+	local editor = BFL:GetModule("FriendTagEditor")
+	if editor and editor.RefreshVisiblePreview then editor:RefreshVisiblePreview() end
 	local review = BFL:GetModule("LegacySettingsReview")
 	if review then
 		review:QueueSample()
@@ -301,26 +314,8 @@ function StreamerMode:UpdateState()
 		end
 	end
 
-	-- Check Visibility Setting
-	if not BetterFriendlistDB.showStreamerModeButton then
-		-- Auto-disable Streamer Mode if button is hidden
-		if BetterFriendlistDB.streamerModeActive then
-			BetterFriendlistDB.streamerModeActive = false
-			RefreshRecentAlliesPrivacy()
-			RefreshAccountSurfaces()
-			if friendMenu then friendMenu:RefreshClickRouting() end
-			-- Refresh every surface that may still contain the privacy-filtered
-			-- display list or tag-chip cache. FriendsList has no generic Update()
-			-- entry point, so the old call silently left stale rows behind.
-			if BFL.ForceRefreshFriendsList then
-				BFL:ForceRefreshFriendsList()
-			else
-				local FriendsList = BFL:GetModule("FriendsList")
-				if FriendsList and FriendsList.UpdateFriendsList then
-					FriendsList:UpdateFriendsList()
-				end
-			end
-		end
+	-- The header shortcut never owns the user's privacy preference.
+	if BetterFriendlistDB.showStreamerModeButton == false then
 		self.toggleButton:Hide()
 	else
 		self.toggleButton:Show()

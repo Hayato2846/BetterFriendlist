@@ -1611,6 +1611,67 @@ function BFL:ClearFriendsListSearch()
 	end
 end
 
+-- These views share the header edit box, but have independent search state.
+function BFL:ClearSocialViewSearch(index)
+	if index ~= 2 and index ~= 3 then return end
+	local frame = BetterFriendsFrame
+	local header = frame and frame.FriendsTabHeader
+	local module = self:GetModule(index == 2 and "RecentAllies" or "RAF")
+	if not module or not header or PanelTemplates_GetSelectedTab(header) ~= index then return end
+	CancelSearchDebounceTimer()
+	searchText = ""
+	SetSearchBoxTextSilently(header.SearchBox, "")
+	module:SetSearchText("", true)
+	if index == 2 then
+		wipe(module.selectedFilters)
+		if module.filterDropdown then self.RefreshDropdown(module.filterDropdown, module:GetFilterDropdownText()) end
+		module:Refresh(frame.RecentAlliesFrame, ScrollBoxConstants.DiscardScrollPosition)
+	else
+		module:RefreshRecruitList()
+	end
+end
+
+function BFL:SetSocialListMessage(parent, text, resetTab)
+	local panel = parent.BFL_ListMessage
+	if not text then
+		if panel then panel:Hide() end
+		return
+	end
+	if not panel then
+		panel = CreateFrame("Frame", nil, parent)
+		parent.BFL_ListMessage = panel
+		panel:SetFrameLevel(parent:GetFrameLevel() + 6)
+		panel:SetPoint("LEFT", 12, 0)
+		panel:SetPoint("RIGHT", -24, 0)
+		panel:SetHeight(66)
+		local label = panel:CreateFontString(nil, "OVERLAY", "BetterFriendlistFontHighlight")
+		label:SetPoint("LEFT")
+		label:SetPoint("RIGHT")
+		label:SetJustifyH("CENTER")
+		label:SetWordWrap(true)
+		panel.label = label
+	end
+	local offset = resetTab and 16 or 0
+	panel.label:SetPoint("LEFT", 0, offset)
+	panel.label:SetPoint("RIGHT", 0, offset)
+	panel.label:SetText(text)
+	panel.resetTab = resetTab
+	if resetTab then
+		if not panel.reset then
+			panel.reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+			panel.reset:SetPoint("TOP", panel.label, "BOTTOM", 0, -8)
+			panel.reset:SetScript("OnClick", function()
+				if panel.resetTab and panel:IsVisible() then BFL:ClearSocialViewSearch(panel.resetTab) end
+			end)
+		end
+		local filters = resetTab == 2 and self:GetModule("RecentAllies"):HasActiveFilters()
+		panel.reset:SetText(filters and self.L.SOCIAL_ALLIES_RESET or self.L.SOCIAL_VIEW_RESET)
+		panel.reset:SetSize(math.max(120, panel.reset:GetFontString():GetUnboundedStringWidth() + 32), 24)
+	end
+	if panel.reset then panel.reset:SetShown(resetTab ~= nil) end
+	panel:Show()
+end
+
 function BetterFriendsFrame_OnSearchFocusGained()
 	local native = BFL.NativeFriendsSearch
 	if native then native:UseLocalSearch() end
@@ -1674,10 +1735,11 @@ local function QueueSearchText(text, topTab, session)
 	end
 
 	-- Wait for typing to settle, but remove an empty filter immediately.
-	BFL.searchDebounceTimer = C_Timer.NewTimer(0.3, function()
+	local timer = C_Timer.NewTimer(0.3, function()
 		BFL.searchDebounceTimer = nil
 		if BetterFriendsFrame and BetterFriendsFrame:IsShown() then ApplySearchText() end
 	end)
+	BFL.searchDebounceTimer = timer
 end
 
 function BetterFriendsFrame_OnSearchTextChanged(editBox, userInput)
@@ -3803,6 +3865,9 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 		end
 
 		AddContactsMenuDecoration(rootDescription)
+
+		local ui = BFL.FriendsUI
+		if ui and ui.AddRequestShortcut then ui:AddRequestShortcut(rootDescription) end
 
 		-- Simple Mode ONLY: Include "Quick Filter" and "Sort" menus here
 		local DB = GetDB()

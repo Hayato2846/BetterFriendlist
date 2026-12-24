@@ -297,7 +297,7 @@ function RaidTools:Initialize()
 	L = BFL.L
 end
 
-local function RegisterRaidToolEvents()
+local function RegisterRaidProcessingEvents()
 	-- Pause or abort sort when entering combat
 	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", function()
 		if processing then
@@ -1642,7 +1642,7 @@ function RaidTools:SplitGroups(odds)
 	local availableGroups = BuildAvailableGroups(maxGroup, preserveGroups)
 
 	-- Build meter snapshot if DPS balancing is enabled
-	local balanceDps = DB and DB:Get("raidToolsBalanceDps", false) or false
+	local balanceDps = DB and DB:Get("raidToolsBalanceDps", false) and self:HasMeterAddon() or false
 	local hasMeterData = false
 	if balanceDps then
 		hasMeterData = self:BuildMeterSnapshot(units)
@@ -1660,7 +1660,37 @@ function RaidTools:SplitGroups(odds)
 	self:StartArrangement(slotted)
 end
 
+function RaidTools:ClearPendingAssist()
+	self.pendingAssist = nil
+	if self.assistTimer then self.assistTimer:Cancel() end
+	self.assistTimer = nil
+end
+
+function RaidTools:CheckAssistantRanks()
+	local pending = self.pendingAssist
+	if not pending then return end
+	if not IsInRaid() then
+		self:ClearPendingAssist()
+		self:UpdateStatusText(L.RAID_ASSIST_UNCONFIRMED)
+		return
+	end
+	for i = 1, MAX_RAID_MEMBERS do
+		local name, rank = GetRaidRosterInfo(i)
+		if not BFL:IsSecret(name) and not name then break end
+		if not BFL:IsSecret(name) and not BFL:IsSecret(rank) and rank == 1 and pending.names[name] then
+			local guid = UnitGUID("raid" .. i)
+			if not BFL:IsSecret(guid) and guid == pending.names[name] then
+				pending.names[name] = nil
+				pending.confirmed = pending.confirmed + 1
+			end
+		end
+	end
+	if pending.confirmed > 0 then self:UpdateStatusText(string.format(L.RAID_TOOLS_STATUS_PROMOTED, pending.confirmed)) end
+	if not next(pending.names) then self:ClearPendingAssist() end
+end
+
 function RaidTools:PromoteTanksToAssist()
+	if self.pendingAssist then return end
 	if BFL:IsActionRestricted() then
 		self:UpdateStatusText(L.RAID_TOOLS_STATUS_ERROR_COMBAT or "Cannot do this during combat")
 		return
@@ -1676,25 +1706,35 @@ function RaidTools:PromoteTanksToAssist()
 		return
 	end
 
-	local promoted = 0
+	local requested, eligible = 0, 0
+	local pending = { names = {}, confirmed = 0 }
 	for i = 1, MAX_RAID_MEMBERS do
 		local name, rank = GetRaidRosterInfo(i)
-		if not name then
-			break
-		end
-
+		if not BFL:IsSecret(name) and not name then break end
 		local unit = "raid" .. i
-		if not IsPendingRaidRosterName(name) and UnitGroupRolesAssigned(unit) == "TANK" and rank == 0 then
-			BFL.PromoteToAssistant(unit)
-			promoted = promoted + 1
+		local role = UnitGroupRolesAssigned(unit)
+		if not BFL:IsSecret(name) and not BFL:IsSecret(rank) and not IsPendingRaidRosterName(name)
+			and not BFL:IsSecret(role) and role == "TANK" and rank == 0 then
+			eligible = eligible + 1
+			local guid = UnitGUID(unit)
+			if not BFL:IsSecret(guid) and guid and BFL.PromoteToAssistant(unit) then
+				pending.names[name] = guid
+				requested = requested + 1
+			end
 		end
 	end
-
-	if promoted > 0 then
-		self:UpdateStatusText(string.format(L.RAID_TOOLS_STATUS_PROMOTED or "Promoted %d tanks", promoted))
-	else
-		self:UpdateStatusText(L.RAID_TOOLS_STATUS_NO_TANKS or "No tanks to promote")
+	if requested == 0 then
+		self:UpdateStatusText(eligible == 0 and L.RAID_TOOLS_STATUS_NO_TANKS or L.RAID_ASSIST_REJECTED)
+		return
 	end
+	self.pendingAssist = pending
+	self:UpdateStatusText(string.format(L.RAID_ASSIST_REQUESTED, requested))
+	self.assistTimer = C_Timer.NewTimer(10, function()
+		if self.pendingAssist ~= pending then return end
+		self.assistTimer = nil
+		self.pendingAssist = nil
+		if pending.confirmed == 0 then self:UpdateStatusText(L.RAID_ASSIST_UNCONFIRMED) end
+	end)
 end
 
 function RaidTools:ShowError(reason)
@@ -1755,20 +1795,35 @@ function RaidTools:UpdateButtonStates()
 		if balanceText then
 			balanceText:SetFontObject(hasMeter and "BetterFriendlistFontNormal" or "BetterFriendlistFontDisable")
 		end
-		if not hasMeter then
-			local DB = BFL:GetModule("DB")
-			if DB:Get("raidToolsBalanceDps", false) then
-				DB:Set("raidToolsBalanceDps", false)
-			end
-			toolsFrame.balanceDpsCheck:SetChecked(false)
+		local wanted = BFL:GetModule("DB"):Get("raidToolsBalanceDps", false)
+		toolsFrame.balanceDpsCheck:SetChecked(wanted)
+		if balanceText then
+			balanceText:SetText(not hasMeter and wanted and L.RAID_BALANCE_PAUSED or L.RAID_TOOLS_SPLIT_BALANCE_DPS)
 		end
 	end
 end
 
+local function RegisterRaidToolEvents()
+	RegisterRaidProcessingEvents()
+	local function RefreshVisibleTools()
+		if toolsFrame and toolsFrame:IsVisible() then RaidTools:UpdateButtonStates() end
+	end
+	BFL:RegisterEventCallback("GROUP_ROSTER_UPDATE", function()
+		if RaidTools.pendingAssist then RaidTools:CheckAssistantRanks() end
+		RefreshVisibleTools()
+	end, 10)
+	BFL:RegisterEventCallback("ADDON_LOADED", function(addonName)
+		if addonName == "Details" or addonName == "Blizzard_DamageMeter" then RefreshVisibleTools() end
+	end, 10)
+	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", RefreshVisibleTools, 20)
+	BFL:RegisterEventCallback("PLAYER_REGEN_ENABLED", RefreshVisibleTools, 20)
+end
+
 local function CreateToolButton(parent, text, yOffset, onClick, tooltipText)
 	local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-	button:SetSize(240, 22)
+	button:SetHeight(22)
 	button:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, yOffset)
+	button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, yOffset)
 	button:SetText(text)
 
 	button:SetNormalFontObject("BetterFriendlistFontNormal")
@@ -1829,7 +1884,16 @@ function RaidTools:CreateFrame()
 
 	local frame = CreateFrame("Frame", "BetterFriendlistRaidToolsFrame", BetterFriendsFrame, "ButtonFrameTemplate")
 	frame.BFL_AccentFontStrings = {}
-	frame:SetSize(280, 400)
+	local measure = frame:CreateFontString(nil, "ARTWORK", "BetterFriendlistFontNormal")
+	measure:Hide()
+	local controlWidth = 236
+	for _, label in ipairs({ L.RAID_TOOLS_SORT_MODE_TMRH, L.RAID_TOOLS_SORT_MODE_THMR,
+		L.RAID_BALANCE_PAUSED, L.RAID_TOOLS_SETTING_RESUME_COMBAT }) do
+		measure:SetText(label)
+		controlWidth = math.max(controlWidth, math.ceil(measure:GetStringWidth()) + 48)
+	end
+	controlWidth = math.min(controlWidth, 400)
+	frame:SetSize(controlWidth + 44, 435)
 	local friendsUI = BFL:GetModule("FriendsUI")
 	if friendsUI and friendsUI.AnchorAuxiliaryWindow then
 		friendsUI:AnchorAuxiliaryWindow(frame, 0)
@@ -1888,7 +1952,7 @@ function RaidTools:CreateFrame()
 		},
 		values = { "tmrh", "thmr" },
 	}
-	local sortModeDropdown = BFL.CreateDropdown(content, "BFLRaidToolsSortMode", 236, preferModernDropdowns)
+	local sortModeDropdown = BFL.CreateDropdown(content, "BFLRaidToolsSortMode", controlWidth, preferModernDropdowns)
 	sortModeDropdown:SetPoint("TOPLEFT", content, "TOPLEFT", GetDropdownXOffset(sortModeDropdown), yPos)
 	BFL.InitializeDropdown(sortModeDropdown, sortModeOptions, function(val)
 		return val == DB:Get("raidToolsSortMode", "tmrh")
@@ -1927,6 +1991,8 @@ function RaidTools:CreateFrame()
 	balanceCheck:SetPoint("TOPLEFT", content, "TOPLEFT", 10, yPos)
 	local balanceText = balanceCheck.Text or _G["BFLRaidToolsBalanceDpsText"]
 	if balanceText then
+		balanceText:SetWidth(controlWidth - 27)
+		balanceText:SetJustifyH("LEFT")
 		balanceText:SetText(L.RAID_TOOLS_SPLIT_BALANCE_DPS or "Balance DPS")
 		balanceText:SetFontObject("BetterFriendlistFontNormal")
 	end
@@ -1977,7 +2043,7 @@ function RaidTools:CreateFrame()
 		return table.concat(selected, ", ")
 	end
 
-	local preserveDropdown = BFL.CreateDropdown(content, "BFLRaidToolsPreserveGroups", 236, preferModernDropdowns)
+	local preserveDropdown = BFL.CreateDropdown(content, "BFLRaidToolsPreserveGroups", controlWidth, preferModernDropdowns)
 	preserveDropdown:SetPoint("TOPLEFT", content, "TOPLEFT", GetDropdownXOffset(preserveDropdown), yPos)
 	BFL.InitializeMultiSelectDropdown(preserveDropdown, preserveOptions, function(val)
 		local preserved = DB:Get("raidToolsPreserveGroups", {})
@@ -1994,6 +2060,8 @@ function RaidTools:CreateFrame()
 	resumeCheck:SetPoint("TOPLEFT", content, "TOPLEFT", 10, yPos)
 	local resumeText = resumeCheck.Text or _G["BFLRaidToolsResumeCheckText"]
 	if resumeText then
+		resumeText:SetWidth(controlWidth - 27)
+		resumeText:SetJustifyH("LEFT")
 		resumeText:SetText(L.RAID_TOOLS_SETTING_RESUME_COMBAT or "Auto-resume after combat")
 		resumeText:SetFontObject("BetterFriendlistFontNormal")
 	end
@@ -2033,6 +2101,7 @@ function RaidTools:CreateFrame()
 	end)
 
 	frame:SetScript("OnHide", function()
+		RaidTools:ClearPendingAssist()
 		paused = false
 		pausedSortMode = nil
 		RaidTools:StopInspecting()

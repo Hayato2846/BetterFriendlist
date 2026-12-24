@@ -154,6 +154,9 @@ do
 		.. between(source, "function RecentAllies:Refresh(", "function RecentAllies:HasActiveFilters()")
 		.. read("Modules/RecentAllies.lua"):match("(function RecentAllies:SetSearchText.*)"),
 		"@recent allies visibility", "t", env))(allies)
+	local message, target
+	local previous = BFL.SetSocialListMessage
+	BFL.SetSocialListMessage = function(_, _, text, resetTab) message, target = text, resetTab end
 	local hadRecentAllies = BFL.HasRecentAllies
 	BFL.HasRecentAllies = true
 	allies:SetSearchText("a")
@@ -161,6 +164,23 @@ do
 	shown = true
 	allies:Refresh(tab)
 	equal(rendered, 1, "The visible Recent Allies tab can render the saved search state")
+	local spinner, cleared
+	allies.SetLoadingSpinnerShown = function(_, _, value) spinner = value end
+	allies.view.GetDataProvider = yes
+	allies.view.RemoveDataProvider = function() cleared = true end
+	allies.BuildDataProvider = function() return {}, 0, "SOCIAL_VIEW_NO_MATCH" end
+	allies:Refresh(tab)
+	equal(target, 2, "recent allies has its own search reset")
+	allies.BuildDataProvider = function() return {}, 0, "SOCIAL_ALLIES_EMPTY" end
+	allies:Refresh(tab)
+	equal(target, nil, "empty source has no misleading filter reset")
+	allies.IsDataReady = function() return false end
+	allies:Refresh(tab)
+	equal(spinner and cleared and message == nil, true, "loading hides the stale list and reset")
+	allies.IsSystemEnabled = function() return false end
+	allies:Refresh(tab)
+	equal(not spinner and message == BFL.L.RECENT_ALLIES_SYSTEM_UNAVAILABLE, true, "disabled system has no spinner")
+	BFL.SetSocialListMessage = previous
 	env.BetterFriendsFrame, env.ScrollBoxConstants, BFL.HasRecentAllies = nil, nil, hadRecentAllies
 end
 
@@ -371,8 +391,18 @@ local menu
 BFL.OpenSimpleContextMenu = function(_, _, items) menu = items end
 searches:OpenMenu({}, editBox)
 local historyToggle
-for _, item in ipairs(menu) do if item.type == "checkbox" then historyToggle = item end end
+local storedCount, presetCount = #values.whoSearchHistory, #values.whoSearchPresets
+values.whoSearchHistoryMax = 2
+searches:OpenMenu({}, editBox)
+local shown = 0
+for i, item in ipairs(menu) do
+	if item.type == "checkbox" then historyToggle = item
+	elseif historyToggle and i < #menu then shown = shown + 1 end
+end
+equal(shown, 2, "Menu immediately honors a lower limit")
+equal(historyToggle.text, string.format(BFL.L.WHO_HISTORY_DISABLE_COUNT, storedCount), "Disabling warns about all stored queries")
 historyToggle.func()
+equal(#values.whoSearchPresets, presetCount, "Disabling history preserves presets")
 equal(#values.whoSearchHistory, 0, "Disabling history clears private query data")
 check(not searches:Record("Secret preference"), "Disabled history has no persistence side effect")
 values.whoSearchPresets = { string.rep("名", 64) }

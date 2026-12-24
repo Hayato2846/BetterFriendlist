@@ -950,7 +950,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	if timeKey then
 		rootDescription:CreateButton(L.MENU_FRIEND_LOCAL_TIME, function()
 			local dialogs = BFL:GetInteractionModule("Dialogs")
-				if dialogs then dialogs:ShowFriendLocalTime(timeKey) end
+			if dialogs then dialogs:ShowFriendLocalTime(timeKey, GetMenuDisplayName()) end
 		end)
 	end
 	local nicknameKey = DB and DB:GetNicknameKey(friendUID, true)

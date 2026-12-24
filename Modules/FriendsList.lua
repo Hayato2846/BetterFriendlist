@@ -309,7 +309,7 @@ local BUTTON_TYPE_GROUP_HEADER = 2
 local BUTTON_TYPE_INVITE_HEADER = 3
 local BUTTON_TYPE_INVITE = 4
 local BUTTON_TYPE_DIVIDER = 5
-local BUTTON_TYPE_SEARCH = 6
+local BUTTON_TYPE_VIEW_NOTICE = 6
 local BUTTON_TYPE_SELF = 7
 local MAX_MULTI_ACCOUNT_ROW_ENTRIES = 2 -- Info Line Formatting (Phase 22)
 local LARGE_BNET_FRIEND_LIST_THRESHOLD = 100
@@ -396,9 +396,16 @@ end
 
 local function InvalidateInviteFilter()
 	local list = BFL.FriendsList
-	if list.filterMode == "all" then return false end
 	local registry = GetFilterSortRegistry()
-	if registry and registry.QuickFilterUsesInviteState and registry:QuickFilterUsesInviteState(list.filterMode) then
+	if not registry then return false end
+	local plans = registry.GetSmartGroupPlans and registry:GetSmartGroupPlans()
+	local depends = list.filterMode ~= "all" and registry.QuickFilterUsesInviteState and registry:QuickFilterUsesInviteState(list.filterMode)
+	if plans and not depends then
+		for _, plan in ipairs(plans) do
+			if plan.usesInviteState then depends = true; break end
+		end
+	end
+	if depends then
 		-- An identical table snapshot can have a different set of invite targets.
 		list.lastBuildSignature = nil
 		return true
@@ -1786,8 +1793,8 @@ local function GetItemHeight(item, isCompactMode, nameSize, infoSize, self, info
 		return 34 -- Invite button height (BFL_FriendInviteButtonTemplate y="34")
 	elseif itemType == BUTTON_TYPE_DIVIDER then
 		return 8 -- Divider height (BetterFriendsDividerTemplate y="8") - FIXED from 16!
-	elseif itemType == BUTTON_TYPE_SEARCH then
-		return 30
+	elseif itemType == BUTTON_TYPE_VIEW_NOTICE then
+		return item.height
 	elseif itemType == BUTTON_TYPE_SELF then
 		local data = self:CreateSelfRowDisplayData()
 		return GetItemHeight(data, isCompactMode, nameSize, infoSize, self, infoDisabled, isModern)
@@ -2063,6 +2070,15 @@ function FriendsList:CollectDisplayGroups(friend, context, ids, assigned)
 		self:AppendDynamicTagGroups(context.tags:GetTagsForFriend(friend, context.broker and "broker" or "group"),
 			context.tagIds, groups, assigned, ids, context.prioritizeTags, context.rank)
 	end
+	-- Smart Groups participate in the same ranking as manual groups, tags and
+	-- rulesets. They never write the membership table read by group predicates.
+	if context.smartGroups then
+		for _, group in ipairs(context.smartGroups) do
+			if context.registry:EvaluateSmartGroup(group.smartPlan, friend) then
+				ids[#ids + 1] = group.id
+			end
+		end
+	end
 	if context.highestOnly then GetGroups():KeepHighestGroup(ids, context.rank) end
 	if #ids == 0 then ids[1] = "nogroup" end
 end
@@ -2071,7 +2087,7 @@ function FriendsList:CreateDisplayGroupContext(db, groups, tagIds, rank, broker)
 	local tags = BFL:GetModule("FriendTags")
 	local highestOnly = rank and db:Get("highestGroupOnly", false)
 	local Groups = GetGroups()
-	return {
+	local context = {
 		db = db, groups = groups, tagIds = tagIds, tags = tags, broker = broker,
 		inGameMode = db:Get("inGameGroupMode", "same_game"),
 		recentlyAdded = BFL:GetModule("RecentlyAdded"),
@@ -2080,6 +2096,21 @@ function FriendsList:CreateDisplayGroupContext(db, groups, tagIds, rank, broker)
 		tagFilter = tags and tags:GetSetting("dynamicTagGroupFilter", "all"),
 		prioritizeTags = not highestOnly and tags and tags:GetSetting("prioritizeDynamicTagGroups", false),
 	}
+	local registry = GetFilterSortRegistry()
+	if registry and registry.GetSmartGroupPlans and registry:GetSmartGroupPlans() then
+		for _, group in pairs(groups) do
+			local plan = group.smartPlan
+			if plan and group.virtualSmartGroup then
+				context.registry = registry
+				context.smartGroups = context.smartGroups or {}
+				context.smartGroups[#context.smartGroups + 1] = group
+				context.smartUsesTags = context.smartUsesTags or plan.usesTags
+				context.smartUsesInviteState = context.smartUsesInviteState or plan.usesInviteState
+				context.smartUsesGameAccounts = context.smartUsesGameAccounts or plan.usesGameAccounts
+			end
+		end
+	end
+	return context
 end
 
 function FriendsList:GetRosterDisplayGroupContext(db)
@@ -6629,16 +6660,31 @@ end
 
 -- Toggle group collapsed state (Optimized)
 function FriendsList:ToggleGroup(groupId)
-	if type(groupId) == "string" and groupId:match("^tag:") then
+	local smart = type(groupId) == "string" and groupId:match("^smart:(.+)")
+	if smart or type(groupId) == "string" and groupId:match("^tag:") then
 		if not BetterFriendlistDB then
 			return
+		end
+		local groups = smart and GetGroups()
+		if smart then
+			local filter = BetterFriendlistDB.customQuickFilters and BetterFriendlistDB.customQuickFilters[smart]
+			if not groups or not BetterFriendlistDB.enableBetaFeatures or not filter or not filter.smartGroup then return end
 		end
 		BetterFriendlistDB.groupStates = BetterFriendlistDB.groupStates or {}
 		local newCollapsed = BetterFriendlistDB.groupStates[groupId] ~= true
 		BetterFriendlistDB.groupStates[groupId] = newCollapsed
 		local broker = BFL:GetModule("Broker")
 		if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
-		-- The displayed buckets already include tag priority, filters, and sort order.
+		if smart and not newCollapsed and self.settingsCache.accordionGroups then
+			for id, group in pairs(groups.groups) do
+				if not group.collapsed then groups:SetCollapsed(id, true, true) end
+			end
+			groups:SetSmartGroupsCollapsed(true, groupId)
+			self.lastBuildSignature = nil
+			self:RenderDisplay()
+			return
+		end
+		-- The displayed buckets already include group priority, filters, and sort order.
 		local groupFriends = self.groupedFriends and self.groupedFriends[groupId]
 		if groupFriends and self:OptimizedGroupToggle(groupId, not newCollapsed, groupFriends) then
 			return
@@ -6663,6 +6709,7 @@ function FriendsList:ToggleGroup(groupId)
 		local group = Groups:Get(groupId)
 		-- If we are expanding a closed group
 		if group and group.collapsed then
+			needsFullRefresh = Groups.SetSmartGroupsCollapsed and Groups:SetSmartGroupsCollapsed(true)
 			for gid, gData in pairs(Groups.groups) do
 				if gid ~= groupId and not gData.collapsed then
 					-- Force collapse, suppress update
@@ -7019,7 +7066,7 @@ do
 				local guid = game.playerGuid
 				if CanSendSelectionInvite(list, name, nil, guid) then
 					-- There is no character picker in the selection menu.
-					if target then return end
+					if target then return nil, "ambiguous" end
 					target = { identity = identity, gameID = game.gameAccountID, guid = guid, name = name:lower(), game = game }
 				end
 			end
@@ -7050,12 +7097,15 @@ do
 
 	function FriendsList:InviteSelectedFriends(selected, preview, plan)
 		local slots = SelectionInviteSlots()
-		if slots == 0 or not self:IsReadableInviteRecord(selected) then return 0, {} end
+		if not self:IsReadableInviteRecord(selected) then return 0, {} end
+		if slots == 0 then return 0, {}, { capacity = #selected, ambiguous = 0, unavailable = 0 } end
 		if preview then
 			local invitations, accounts, names, guids = {}, {}, {}, {}
+			local skipped = { capacity = 0, ambiguous = 0, unavailable = 0 }
 			for _, friend in ipairs(selected) do
 				local uid = self:GetReadableInviteField(friend, "uid")
-				local target = type(uid) == "string" and uid ~= "" and GetSelectionInvite(self, friend, true)
+				local target, reason
+				if type(uid) == "string" and uid ~= "" then target, reason = GetSelectionInvite(self, friend, true) end
 				if target and not accounts[target.identity.id] and not names[target.name] and not guids[target.guid] then
 					if target.identity.id then accounts[target.identity.id] = true end
 					if target.guid and target.guid ~= "" then guids[target.guid] = true end
@@ -7063,10 +7113,17 @@ do
 					-- The roster and game records can be recycled while the menu stays open.
 					target.uid, target.game = uid, nil
 					invitations[#invitations + 1] = target
-					if #invitations == slots then break end
+					if #invitations == slots then
+						skipped.capacity = #selected - #invitations - skipped.ambiguous - skipped.unavailable
+						break
+					end
+				elseif reason == "ambiguous" or target then
+					skipped.ambiguous = skipped.ambiguous + 1
+				else
+					skipped.unavailable = skipped.unavailable + 1
 				end
 			end
-			return #invitations, invitations
+			return #invitations, invitations, skipped
 		end
 
 		if not self:IsReadableInviteRecord(plan) then return 0 end
@@ -7235,7 +7292,9 @@ local function CompareElementData(a, b)
 		return a.groupId == b.groupId and a.collapsed == b.collapsed
 	elseif a.buttonType == BUTTON_TYPE_INVITE then
 		return a.inviteIndex == b.inviteIndex
-	elseif a.buttonType == BUTTON_TYPE_SEARCH or a.buttonType == BUTTON_TYPE_SELF then
+	elseif a.buttonType == BUTTON_TYPE_VIEW_NOTICE then
+		return a.similar == b.similar and a.reset == b.reset and a.hiddenCount == b.hiddenCount
+	elseif a.buttonType == BUTTON_TYPE_SELF then
 		return true -- Always matches, content updated dynamically
 	end
 end
@@ -7310,6 +7369,7 @@ local function SetAllGroupsCollapsed(collapsed)
 		Groups:SetCollapsed(groupId, collapsed, true)
 	end
 
+	if Groups.SetSmartGroupsCollapsed then Groups:SetSmartGroupsCollapsed(collapsed) end
 	local FriendTags = BFL:GetModule("FriendTags")
 	if FriendTags then
 		for _, group in ipairs(FriendTags:GetDynamicGroups()) do
@@ -8329,7 +8389,7 @@ BFL.DeferredViewsSources.FriendsListPresentation = function()
 		buttonTypeGroupHeader = BUTTON_TYPE_GROUP_HEADER,
 		buttonTypeInvite = BUTTON_TYPE_INVITE,
 		buttonTypeInviteHeader = BUTTON_TYPE_INVITE_HEADER,
-		buttonTypeSearch = BUTTON_TYPE_SEARCH,
+		buttonTypeViewNotice = BUTTON_TYPE_VIEW_NOTICE,
 		buttonTypeSelf = BUTTON_TYPE_SELF,
 		Button_OnDragStart = Button_OnDragStart,
 		Button_OnDragStop = Button_OnDragStop,

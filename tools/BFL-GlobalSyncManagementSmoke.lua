@@ -103,7 +103,7 @@ events.LEGACY_FRIEND_SYSTEM_STATUS_UPDATED.callback()
 check(sync:IsAvailable() and events.FRIENDLIST_UPDATE.gate.active and shows == 2 and hooks == 1,
 	"Returning to legacy mode did not resume sync or duplicated native hooks")
 sync:CancelSync()
-sync:DeleteStoredFriend("Alliance", "Retail-Realm")
+sync:DeleteStoredFriend("Alliance", "Retail-Realm", sync:PlanRemoval("Alliance", "Retail-Realm"))
 check(active.deleted and mutations == 0, "Legacy Delete Friend did not keep the sync tombstone")
 
 -- Bulk removal preserves the shared graph, counts tombstones and cancels only
@@ -175,6 +175,7 @@ function widgetMethods:IsVisible() return self.shown end
 function widgetMethods:IsEnabled() return self.enabled ~= false end
 function widgetMethods:SetShown(shown) self.shown = shown end
 function widgetMethods:SetEnabled(enabled) self.enabled = enabled end
+function widgetMethods:GetStringHeight() return 12 end
 function widgetMethods:Show() self.shown = true end
 function widgetMethods:Hide()
 	local wasShown = self.shown; self.shown = false
@@ -222,6 +223,10 @@ end
 function Components:AnchorChain() end
 function Components:CreateCheckbox(parent, label, checked, onChange)
 	local control = widget("Control", parent)
+	if type(label) == "table" then
+		control.disabled = label.disabled
+		label, checked, onChange = label.label, label.initialValue, label.callback
+	end
 	control.text, control.checked, control.onChange = label, checked, onChange
 	return control
 end
@@ -365,8 +370,26 @@ for _, propagate in ipairs({ true, false }) do
 	local deleteButton = assert(rowButtons()[1], "Delete Friend button missing")
 	removeName = nil
 	deleteButton.scripts.OnClick(deleteButton)
+	if propagate then
+		local confirmation = assert(env.StaticPopupDialogs.BFL_GLOBAL_SYNC_REMOVE)
+		check(not removeName and not active.deleted, "Removal ran without confirmation")
+		env.BetterFriendlistDB.enableGlobalSync = false
+		confirmation.OnAccept()
+		check(not removeName and not active.deleted, "Stale confirmation bypassed disabled sync")
+		env.BetterFriendlistDB.enableGlobalSync = true
+		Settings:RefreshGlobalSyncTab()
+		deleteButton = rowButtons()[1]
+		deleteButton.scripts.OnClick(deleteButton)
+		env.StaticPopupDialogs.BFL_GLOBAL_SYNC_REMOVE.OnAccept()
+	end
 	check(active.deleted and active.deletedTime == 100 and #rowButtons() == 0,
 		"Delete Friend did not mark and refresh the stored contact")
+	if not propagate then
+		friends.Alliance["Retail-Realm"], friends.Alliance["retail-realm"] = active, nil
+		env.BetterFriendlistDB.enableGlobalSyncDeletion = true
+		sync:SyncDeletions("Alliance", "Realm")
+		check(active.storedOnly and not removeName, "Storage-only deletion became a live removal")
+	end
 	check(removeName == (propagate and liveFriend.name or nil),
 		"Delete Friend did not respect Enable Deletion or match the stored name case-insensitively")
 end
@@ -388,5 +411,45 @@ liveFriend.guid = secret
 sync:SetStoredFriendNote("Alliance", "Retail-Realm", "stored only")
 check(active.notes == "stored only" and not noteName,
 	"Global Sync sent a note update without a readable matching friend")
+
+-- Master switch must cancel both pending timers and all newly dispatched events.
+local function syncControl(label)
+	for index = #widgets, 1, -1 do
+		local item = widgets[index]
+		if item.text == label and item.onChange and item:IsShown() then return item end
+	end
+	error("Missing control " .. label)
+end
+active, deleted = reset()
+sync:CancelSync()
+liveFriend.name, liveFriend.notes = "Old", "different"
+Settings:RefreshGlobalSyncTab()
+sync:OnFriendListUpdate()
+sync:ProcessAddQueue({ { key = "Retail-Realm", name = "Retail-Realm", faction = "Alliance" } })
+local queuedUpdate, queuedAdd = assert(sync.updateTimer), assert(sync.addQueueTicker)
+syncControl(BFL.L.SETTINGS_GLOBAL_SYNC_ENABLE).onChange(false)
+local opt = syncControl(BFL.L.SETTINGS_GLOBAL_SYNC_DELETION)
+check(opt.disabled and opt.checked, "Deletion preference must remain visible and disabled")
+check(queuedUpdate.cancelled and queuedAdd.cancelled, "Master switch did not cancel scheduled work")
+removeName, noteName = nil, nil
+events.FRIENDLIST_UPDATE.callback()
+events.PLAYER_REGEN_ENABLED.callback()
+queuedUpdate.callback()
+queuedAdd.callback(queuedAdd)
+sync:PerformSync()
+sync:SyncDeletions("Alliance", "Realm")
+liveFriend.name = "Retail"
+sync:ExportFriends("Alliance", "Realm")
+sync:OnFriendRemoved("Retail")
+sync:OnFriendNoteUpdated("Retail", "new")
+sync:ProcessAddQueue({ { key = "Retail-Realm", name = "Retail-Realm", faction = "Alliance" } })
+check(not sync.updateTimer and not sync.addQueueTicker and not sync.processingQueue and not removeName
+	and not noteName and not active.deleted and active.notes == "private saved note" and mutations == 0,
+	"Disabled sync leaked a change or rearmed a timer")
+syncControl(BFL.L.SETTINGS_GLOBAL_SYNC_ENABLE).onChange(true)
+check(sync.updateTimer and env.BetterFriendlistDB.enableGlobalSyncDeletion, "Re-enable lost deletion preference")
+queuedUpdate.callback()
+check(not noteName, "Callback from a previous generation wrote notes after re-enabling")
+sync:CancelSync()
 
 io.write("[OK] Global Sync management smoke: " .. checks .. " checks (production callbacks, mocked engine)\n")

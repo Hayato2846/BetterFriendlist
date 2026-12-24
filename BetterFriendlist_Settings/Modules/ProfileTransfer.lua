@@ -53,7 +53,7 @@ end
 
 local function ValidateProfileGroups(profile, NON_PERSISTED_FRIEND_GROUPS)
 	for groupId, info in pairs(profile.customGroups) do
-		if type(groupId) ~= "string" or groupId == "" or NON_PERSISTED_FRIEND_GROUPS[groupId]
+		if type(groupId) ~= "string" or groupId == "" or groupId:match("^smart:") or NON_PERSISTED_FRIEND_GROUPS[groupId]
 			or type(info) ~= "table" or type(info.name) ~= "string" or not info.name:find("%S")
 			or (info.order ~= nil and type(info.order) ~= "number")
 			or (info.collapsed ~= nil and type(info.collapsed) ~= "boolean")
@@ -72,7 +72,9 @@ local function ValidateProfileGroups(profile, NON_PERSISTED_FRIEND_GROUPS)
 		if not IsProfileArray(profile.groupOrder, "string") then return false end
 		local clean, seen = {}, {}
 		for _, id in ipairs(profile.groupOrder) do
-			if (profile.customGroups[id] or NON_PERSISTED_FRIEND_GROUPS[id] or id:match("^tag:.+")) and not seen[id] then
+			local filterID = id:match("^smart:(.+)$")
+			local linked = filterID and profile.customQuickFilters[filterID]
+			if (profile.customGroups[id] or NON_PERSISTED_FRIEND_GROUPS[id] or id:match("^tag:.+") or linked) and not seen[id] then
 				clean[#clean + 1] = id; seen[id] = true
 			end
 		end
@@ -140,8 +142,11 @@ local function ValidateProfileCollections(profile)
 		for _, child in ipairs(node.children) do if not filterNode(child, depth + 1) then return false end end
 		return true
 	end
+	local registry = BFL:GetModule("FilterSortRegistry")
 	for id, filter in pairs(profile.customQuickFilters) do
 		if type(filter.name) ~= "string" or not filterNode(filter.ast, 1) then return false end
+		if filter.smartGroup ~= nil and type(filter.smartGroup) ~= "boolean" then return false end
+		if filter.smartGroup and (not registry or not registry:IsValidSmartGroupFilter(id, filter)) then return false end
 		filter.id = id
 	end
 	for id, sorter in pairs(profile.customSorters) do
@@ -178,7 +183,7 @@ local function ValidateProfileCollections(profile)
 			for name, entry in pairs(friends) do
 				if type(name) ~= "string" or type(entry) ~= "table" then return false end
 				for _, field in ipairs({ "notes", "guid" }) do if entry[field] ~= nil and type(entry[field]) ~= "string" then return false end end
-				for _, field in ipairs({ "deleted", "restoring" }) do if entry[field] ~= nil and type(entry[field]) ~= "boolean" then return false end end
+				for _, field in ipairs({ "deleted", "restoring", "storedOnly" }) do if entry[field] ~= nil and type(entry[field]) ~= "boolean" then return false end end
 				for _, field in ipairs({ "lastSeen", "deletedTime" }) do if entry[field] ~= nil and type(entry[field]) ~= "number" then return false end end
 			end
 		end
@@ -407,7 +412,7 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	-- Keep the imported addon version until a future version migration can see it.
 	staged.version = full and importData.version or BetterFriendlistDB.version
 	self:MergeRecentFriendHistory(staged)
-	return staged
+	return staged, nil, { full = full, sync = restoreFlavorState, filters = full or (importData.version == 2 and importData.customQuickFilters ~= nil) }
 end
 
 local function GetDB()
@@ -487,6 +492,8 @@ local function RefreshImportedProfile(reason)
 	local StreamerMode = BFL:GetModule("StreamerMode")
 	if StreamerMode then StreamerMode:UpdateState() end
 	BFL:ForceRefreshFriendsList()
+	local broker = BFL:GetModule("Broker")
+	if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
 	local PreviewMode = BFL:GetModule("PreviewMode")
 	if PreviewMode and PreviewMode.OnSettingChanged then PreviewMode:OnSettingChanged("settingsImport") end
 end
@@ -502,7 +509,7 @@ local function ReplaceTableContents(target, values)
 	for key, value in pairs(values) do target[key] = value end
 end
 
-function transfer.ImportSettings(self, importString)
+local function PrepareImport(self, importString)
 	if type(importString) ~= "string" or importString == "" then return false, L.ERROR_IMPORT_EMPTY end
 	local codec, DB, Groups = BFL.ProfileCodec, GetDB(), GetGroups()
 	if not codec or not DB or not Groups or not DB.PrepareImportedProfile or type(BetterFriendlistDB) ~= "table" then
@@ -513,8 +520,57 @@ function transfer.ImportSettings(self, importString)
 	if not decoded then return false, L.ERROR_IMPORT_DECODE end
 	local importData = self:DeserializeTable(decoded)
 	if not importData then return false, L.ERROR_IMPORT_DESERIALIZE end
-	local prepared, staged, errorKey = pcall(DB.PrepareImportedProfile, DB, importData)
+	local prepared, staged, errorKey, scope = pcall(DB.PrepareImportedProfile, DB, importData)
 	if not prepared or not staged then return false, L[errorKey or "ERROR_EXPORT_STRUCTURE"] end
+	return staged, nil, scope
+end
+
+local function CountRecords(records)
+	local count = 0
+	for _ in pairs(records or {}) do count = count + 1 end
+	return count
+end
+
+local function ProfileCounts(profile)
+	local notes, sync = 0, 0
+	for _, contact in pairs(profile.contactMemory and profile.contactMemory.contacts or {}) do
+		if contact.privateNote and contact.privateNote ~= "" then notes = notes + 1 end
+	end
+	for _, records in pairs(profile.GlobalFriends or {}) do
+		if type(records) == "table" then sync = sync + CountRecords(records) end
+	end
+	return { CountRecords(profile.customGroups), CountRecords(profile.customQuickFilters), notes, CountRecords(profile.noteBackup), sync }
+end
+
+-- Only retain the localized impact, never a second live profile or a list of names.
+local function DescribeImport(staged, scope)
+	local before, after = ProfileCounts(BetterFriendlistDB), ProfileCounts(staged)
+	local labels = { L.SETTINGS_TAB_GROUPS, L.FILTER_BUILDER_FILTERS, L.IMPORT_NOTES, L.IMPORT_NOTE_BACKUPS, L.SETTINGS_TAB_GLOBAL_SYNC }
+	local replace = { true, scope.filters, scope.full, scope.full, scope.sync }
+	local lines = {}
+	for i, label in ipairs(labels) do
+		lines[i] = string.format(replace[i] and L.IMPORT_OVERWRITE or L.IMPORT_KEEP, label, before[i], after[i])
+	end
+	local summary = table.concat(lines, "\n")
+	local intro = scope.full and L.IMPORT_FULL or L.IMPORT_LEGACY
+	local detail = scope.sync and L.SETTINGS_IMPORT_GLOBAL_SYNC_INFO or L.IMPORT_KEEP_SYNC
+	return { text = intro .. "\n\n" .. summary .. "\n\n" .. detail, summary = summary, replace = replace, before = before, after = after }
+end
+
+function transfer.PreviewImport(self, importString)
+	local staged, err, scope = PrepareImport(self, importString)
+	if not staged then return nil, err end
+	return DescribeImport(staged, scope)
+end
+
+function transfer.ImportSettings(self, importString, preview)
+	local staged, err, scope = PrepareImport(self, importString)
+	if not staged then return false, err end
+	local DB, Groups = GetDB(), GetGroups()
+	if preview then
+		local current = DescribeImport(staged, scope)
+		if current.text ~= preview.text then return false, nil, current end
+	end
 	self:InvalidatePendingBlizzardOptionConfirmation()
 
 	-- Save original references, not another deep copy: modules retain references

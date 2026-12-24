@@ -18,6 +18,8 @@ end
 
 -- Stable option IDs and introduction revisions; labels and positions are not IDs.
 Flags.definitions = {
+	quickFilterEditor = { route="filters", key="FILTER_BUILDER_ADD_FILTER", revision="3.3.0", prerequisite="enableBetaFeatures" },
+	quickFilterSmartGroup = { route="filters", key="QF_SMART_SHOW", revision="3.3.0", prerequisite="enableBetaFeatures" },
 	highestGroupOnly = { route="headers", key="SETTINGS_HIGHEST_GROUP_ONLY", revision="3.2.0" },
 	enableRulesetGroups = { route="headers", key="SETTINGS_RULESET_GROUPS", revision="3.2.0", forever=true },
 	["enableRulesetGroups.retail"] = { route="headers", key="SETTINGS_RULESET_GROUPS", revision="3.2.1",
@@ -102,7 +104,8 @@ end
 function Flags:IsUnread(id)
 	local state = BFL:GetModule("DB"):Get("settingsNewReadState")
 	local definition = self.definitions[id]
-	return type(state) ~= "table" or state[definition.readKey or id] ~= (definition.revision or REVISION)
+	local revision = definition.revision or REVISION
+	return type(state) ~= "table" or (state[definition.readKey or id] ~= revision and state["page." .. id] ~= revision)
 end
 
 function Flags:RouteUnread(route, review)
@@ -120,7 +123,11 @@ function Flags:SetBadge(row, shown, padding)
 		badge = BFL:GetModule("NewFeatureBadge"):Create(row)
 		row.BFL_NewBadge = badge
 	end
-	badge:SetPoint("RIGHT", row, "RIGHT", -(padding or 0), 0)
+	if row.BFL_SettingsActionButton then
+		badge:SetPoint("LEFT", row, "RIGHT", 3, 0)
+	else
+		badge:SetPoint("RIGHT", row, "RIGHT", -(padding or 0), 0)
+	end
 	badge:SetFrameLevel(row:GetFrameLevel() + 2)
 	badge:SetShown(shown)
 	return shown and 50 or 0
@@ -174,6 +181,7 @@ function Flags:LayoutRowBadge(row)
 end
 
 function Flags:RefreshNavigation(review)
+	self:RefreshPageAction(review)
 	local catalog = BFL.LegacySettingsCatalog
 	for index, category in ipairs(catalog.categories) do
 		local unread
@@ -258,11 +266,49 @@ function Flags:MarkRead(id, review)
 	self:RefreshNavigation(review)
 end
 
+-- Only offer what this page actually built. A setting shared with another page
+-- retains its normal readKey when edited, but acknowledgement is scoped to this page.
+function Flags:PageUnread(review)
+	local unread = {}
+	for _, row in ipairs(review.controlRows or {}) do
+		for _, id in pairs(row.BFL_NewSettingIDs or {}) do
+			local definition = self.definitions[id]
+			if definition and definition.route == review.route and self:IsUnread(id)
+				and self:IsAvailable(definition, review) then
+				unread[id] = definition.revision or REVISION
+			end
+		end
+	end
+	return unread
+end
+
+function Flags:RefreshPageAction(review)
+	local button = review.readPageButton
+	if not button then return end
+	local show = review.active and review.route and next(self:PageUnread(review)) ~= nil
+	button:SetShown(show == true)
+	review.search:SetPoint("TOPRIGHT", show and -button:GetWidth() - 24 or -12, -8)
+end
+
+function Flags:MarkPageRead(review)
+	if not review.active or not review.route then return end
+	local unread = self:PageUnread(review)
+	if not next(unread) then return end
+	local db = BFL:GetModule("DB")
+	local old, state = db:Get("settingsNewReadState"), {}
+	for key, value in pairs(type(old) == "table" and old or {}) do state[key] = value end
+	for id, revision in pairs(unread) do state["page." .. id] = revision end
+	db:Set("settingsNewReadState", state)
+	self.press = nil
+	for _, row in ipairs(review.controlRows) do self:RefreshRow(row) end
+	self:RefreshNavigation(review)
+end
+
 function Flags:ResetCurrentReadState()
 	local db = BFL:GetModule("DB")
 	local old, state = db:Get("settingsNewReadState"), {}
 	for id, revision in pairs(type(old) == "table" and old or {}) do
-		local definition = self.definitions[id]
+		local definition = self.definitions[id] or type(id) == "string" and self.definitions[(id:gsub("^page%.", ""))]
 		if not definition or (definition.revision or REVISION) ~= REVISION then state[id] = revision end
 	end
 	db:Set("settingsNewReadState", state)

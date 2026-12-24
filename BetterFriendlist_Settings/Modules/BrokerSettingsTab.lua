@@ -179,6 +179,8 @@ local function AppendFriendsBrokerControls(self, tab, allFrames, DB, review, bro
 		brokerEnabled,
 		function(val)
 			DB:Set("brokerEnabled", val)
+			local editor = BFL:GetModule("FriendTagEditor")
+			if editor and editor.RefreshVisiblePreview then editor:RefreshVisiblePreview() end
 
 			-- Refresh to update sub-options visibility
 			self:RefreshBrokerTab()

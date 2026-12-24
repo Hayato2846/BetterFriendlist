@@ -771,6 +771,8 @@ local function RefreshSurfaces(refreshCallback, options)
 	if PreviewMode and PreviewMode.OnSettingChanged then
 		PreviewMode:OnSettingChanged("friendTags")
 	end
+	local editor = BFL:GetModule("FriendTagEditor")
+	if editor and editor.RefreshVisiblePreview then editor:RefreshVisiblePreview() end
 	local broker = BFL:GetModule("Broker")
 	if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
 	if broker and broker.ScheduleBrokerTextUpdate then broker:ScheduleBrokerTextUpdate() end
@@ -1236,6 +1238,8 @@ local function RefreshFriendAssignment(refreshCallback, friend, explicitUID, sup
 	if suppressRefresh then
 		return
 	end
+	local editor = BFL:GetModule("FriendTagEditor")
+	if editor and editor.RefreshVisiblePreview then editor:RefreshVisiblePreview() end
 	local broker = BFL:GetModule("Broker")
 	if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
 	if broker and broker.ScheduleBrokerTextUpdate then broker:ScheduleBrokerTextUpdate() end

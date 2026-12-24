@@ -1,4 +1,5 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<Frame name="BFLRosterNoticeTemplate" virtual="true"/>
 	<Frame name="BetterRecentAlliesDividerTemplate" virtual="true">
 		<Size y="16" />
 		<Layers>
@@ -462,12 +463,12 @@
 				</Layers>
 				<Scripts>
 					<OnClick>
-						BetterIgnoreList_ToggleGIL();
+						BetterIgnoreList_ToggleGIL(self);
 					</OnClick>
 					<OnEnter>
 						BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
 						BFL_Tooltip:SetText(BFL and BFL.L and
-						BFL.L.IGNORE_LIST_GLOBAL_IGNORE_LIST or "Global Ignore List", 1, 1,
+						(self.bflIntegrationLabel or BFL.L.IGNORE_LIST_GLOBAL_IGNORE_LIST) or "Global Ignore List", 1, 1,
 						1);
 						BFL_Tooltip:Show();
 					</OnEnter>
@@ -1182,6 +1183,8 @@
 			</OnShow>
 			<OnHide>
 				BetterFriendsFrame_OnSearchHide()
+				local ui = BFL.FriendsUI
+				if ui and not ui.selectingSection and not self:IsShown() then ui:EndTemporaryRequests() end
 				-- Fix #81: Reset bottom tab to Friends so reopen doesn't get stuck on Who/Quick Join
 				self.selectedTab = 1
 			</OnHide>

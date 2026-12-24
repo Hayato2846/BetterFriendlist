@@ -233,7 +233,8 @@ function Components:CreateCheckbox(parent, labelText, initialValue, callback)
 	label:SetPoint("LEFT", 0, 0)
 	label:SetPoint("RIGHT", checkBox, "LEFT", -CONTROL_GAP - CHECKBOX_X_OFFSET, 0)
 	label:SetJustifyH("LEFT")
-	label:SetWordWrap(false) -- Prevent vertical clipping in fixed height row
+	label:SetWordWrap(true)
+	holder.BFL_WrappingCheckbox = label
 	label:SetText(labelText)
 
 	-- Clean text
@@ -1082,6 +1083,7 @@ function Components:CreateLabel(parent, text, isSmall, color)
 	label:SetJustifyH("LEFT")
 	label:SetWordWrap(true)
 	label:SetText(text)
+	label.BFL_WrappingNotice = PADDING_LEFT + PADDING_RIGHT
 
 	if color then
 		label:SetTextColor(color.r or 1, color.g or 1, color.b or 1, color.a or 1)

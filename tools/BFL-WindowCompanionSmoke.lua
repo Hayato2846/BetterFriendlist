@@ -751,8 +751,25 @@ do
 		SafeCall = function(fn, ...) return fn(...) end,
 	}, { __index = _G })
 	LoadMethods("BetterFriendlist_BuiltinSkin/Modules/DarkTheme.lua", "DarkTheme",
-		{ "Initialize", "WrapModuleMethod", "InstallNoteCleanupWizardHooks", "InstallWindowHooks" }, env)
+		{ "Initialize", "WrapModuleMethod", "InstallNoteCleanupWizardHooks", "InstallSettingsComponentHooks", "InstallSettingsPageHooks", "InstallWindowHooks" }, env)
+	local styled = 0
+	function DarkTheme:SkinSettingsFrameDeferred() styled = styled + 1 end
+	modules.Settings = { RefreshGeneralTab = function() end }
+	fakeBFL.SettingsComponents = { CreateCheckbox = function() end }
 	DarkTheme:Initialize()
+	DarkTheme:InstallSettingsComponentHooks()
+	local wrapped = fakeBFL.SettingsComponents.CreateCheckbox
+	check(not modules.Settings.BFL_DarkHook_RefreshGeneralTab, "the lazy settings placeholder stays unwrapped")
+	modules.Settings.RefreshGeneralTab = function() return "fresh" end
+	modules.Settings.SelectCategory = function() return "page" end
+	fakeBFL.SettingsComponents.CreateDoubleCheckbox = function() end
+	for _ = 1, 2 do
+		for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_Settings") end
+	end
+	check(modules.Settings:SelectCategory() == "page" and modules.Settings:RefreshGeneralTab() == "fresh"
+		and styled == 2, "late settings methods are skinned synchronously once")
+	check(wrapped == fakeBFL.SettingsComponents.CreateCheckbox and fakeBFL.SettingsComponents.BFL_DarkComponentsHooked.CreateDoubleCheckbox,
+		"both core and companion components are hooked once")
 	modules.RaidTools = { CreateFrame = function() return "raidFrame" end }
 	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_SocialViews") end
 	for _, callback in ipairs(fakeBFL.onDemandLoadCallbacks) do callback("BetterFriendlist_SocialViews") end

@@ -36,6 +36,8 @@ Modules\SettingsPanel.lua
 Modules\SettingsTabs.lua
 Modules\GeneralSettingsTab.lua
 Modules\BrokerSettingsTab.lua
+Modules\QuickFilterDrafts.lua
+Modules\QuickFilterForm.lua
 Modules\FilterSortSettingsTab.lua
 Data\LegacySettingsCatalog.lua
 Modules\LegacySettingsSocialSamples.lua

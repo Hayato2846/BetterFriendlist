@@ -585,6 +585,7 @@ local function CreateEditor()
 		title = Label(frame, "BetterFriendlistFontNormal")
 		title:SetPoint("TOP", 0, -8)
 	end
+	frame.contactTitle = title
 	title:SetText(L.MENU_FRIEND_LOCAL_TIME)
 	local style = BFL:GetModule("LegacySettingsStyle")
 	frame.MainInset = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -618,6 +619,7 @@ local function CreateEditor()
 	frame:HookScript("OnHide", function()
 		local state = frame.state
 		frame.state = nil
+		frame.contactTitle:SetText(L.MENU_FRIEND_LOCAL_TIME)
 		if state and state.timer then state.timer:Cancel() end
 		frame.search:ClearFocus()
 		frame.manualInput:ClearFocus()
@@ -640,11 +642,20 @@ function Dialogs:RefreshFriendLocalTimeAppearance()
 	if frame and frame:IsShown() then RefreshAppearance(frame) end
 end
 
-function Dialogs:ShowFriendLocalTime(key)
+function Dialogs:ShowFriendLocalTime(key, displayName)
 	local clock = BFL:GetModule("FriendLocalTime")
 	if not clock:IsEnabled() or BFL:IsSecret(key) or type(key) ~= "string" or key == "" then return nil end
+	local open = self.friendTimeEditor
+	if open and open.state and CanSave(open.state) then
+		open:Raise()
+		if open.state.key ~= key and UIErrorsFrame then UIErrorsFrame:AddMessage(L.CONTACT_FINISH_EDIT, 1, 0.7, 0.2) end
+		return open
+	end
 	self:HideFriendLocalTime()
 	local frame = self.friendTimeEditor or CreateEditor()
+	if not BFL:IsSecret(displayName) and type(displayName) == "string" and displayName ~= "" then
+		frame.contactTitle:SetText(L.MENU_FRIEND_LOCAL_TIME .. " · " .. displayName)
+	end
 	self.friendTimeEditor = frame
 
 	local width = math.min(668, UIParent:GetWidth() - 30)

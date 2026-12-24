@@ -283,6 +283,7 @@ do
 	BFL.CreateContextMenu = function(owner, generate)
 		generate(owner, {
 			CreateButton = function(self) return self end, CreateDivider = function() end,
+			CreateTitle = function(_, text) assert(text == BFL.L.TABLE_SCOPE_COLUMN or text == BFL.L.TABLE_SCOPE_VIEW) end,
 			CreateCheckbox = function(_, title, selected, click) menu[title] = { selected = selected, click = click } end,
 		})
 	end

@@ -1466,6 +1466,8 @@ function RAF:OnEvent(frame, event, ...)
 		frame.rafEnabled = rafEnabled
 		if rafEnabled and C_RecruitAFriend.GetRAFInfo then
 			self:UpdateRAFInfo(frame, C_RecruitAFriend.GetRAFInfo())
+		else
+			self:UpdateRecruitList(frame, nil)
 		end
 	elseif event == "RAF_RECRUITING_ENABLED_STATUS" then
 		local rafRecruitingEnabled = ...
@@ -1689,17 +1691,21 @@ function RAF:UpdateRecruitList(frame, recruits)
 	end
 	frame.recruitListDirty = nil
 
+	local available = frame.rafEnabled ~= false or frame.previewRAF
+	local ready = available and type(recruits) == "table"
+	if not ready then recruits = nil end
 	local numRecruits = recruits and #recruits or 0
 
-	-- Show/hide no recruits message
-	if frame.RecruitList.NoRecruitsDesc then
-		frame.RecruitList.NoRecruitsDesc:SetShown(numRecruits == 0)
-	end
+	-- Keep Blizzard's clickable HTML where available. Plain locale strings
+	-- use the same accessible label as the other list states.
+	local description = frame.RecruitList.NoRecruitsDesc
+	local useHTML = description and type(RAF_NO_RECRUITS_DESC) == "string" and RAF_NO_RECRUITS_DESC:find("<", 1, true) ~= nil
+	if description then description:SetShown(ready and numRecruits == 0 and useHTML or false) end
 
 	-- Update header count (use Blizzard global RAF_RECRUITED_FRIENDS_COUNT)
 	if frame.RecruitList.Header and frame.RecruitList.Header.Count then
 		local fmtStr = RAF_RECRUITED_FRIENDS_COUNT or "%d/%d"
-		frame.RecruitList.Header.Count:SetText(fmtStr:format(numRecruits, maxRecruits))
+		frame.RecruitList.Header.Count:SetText(ready and fmtStr:format(numRecruits, maxRecruits) or "")
 	end
 
 	-- Process and sort recruits
@@ -1727,6 +1733,18 @@ function RAF:UpdateRecruitList(frame, recruits)
 		end
 		needDivider = haveOnline and haveOffline
 	end
+
+	local empty, resetTab
+	if not available then
+		empty = L.SOCIAL_VIEW_UNAVAILABLE
+	elseif not ready then
+		empty = L.SOCIAL_VIEW_LOADING
+	elseif numRecruits == 0 then
+		if not useHTML then empty = L.RAF_NO_RECRUITS_DESC end
+	elseif #displayRecruits == 0 and self.searchText ~= "" then
+		empty, resetTab = L.SOCIAL_VIEW_NO_MATCH, 3
+	end
+	BFL:SetSocialListMessage(frame.RecruitList, empty, resetTab)
 
 	-- Build data list with divider
 	local dataList = {}
@@ -1907,11 +1925,12 @@ function RAF:SetNextRewardNameText(rewardPanel, rewardName, count, rewardType)
 end
 
 function RAF:UpdateRAFInfo(frame, rafInfo)
-	if not frame or not rafInfo then
+	if not frame then return end
+	frame.rafInfo = rafInfo
+	if not rafInfo then
+		self:UpdateRecruitList(frame, nil)
 		return
 	end
-
-	frame.rafInfo = rafInfo
 
 	-- Store latest RAF version globally for recruit button logic
 	if rafInfo.versions and #rafInfo.versions > 0 and rafInfo.versions[1] then
@@ -1919,7 +1938,9 @@ function RAF:UpdateRAFInfo(frame, rafInfo)
 	end
 
 	-- Update recruit list
-	if rafInfo.recruits then
+	if not rafInfo.recruits then
+		self:UpdateRecruitList(frame, nil)
+	else
 		if IsBetterRAFFrameVisible(frame) then
 			self:UpdateRecruitList(frame, rafInfo.recruits)
 		else
@@ -1999,10 +2020,11 @@ function RAF:MatchesSearch(recruit, searchNormalized)
 	end
 
 	-- Search in name, battleTag, and character name
-	return contains(recruit.nameText)
-		or contains(recruit.plainName)
-		or contains(recruit.battleTag)
-		or contains(recruit.characterName)
+	if contains(recruit.nameText) or contains(recruit.plainName) then return true end
+	local privacy = BFL.StreamerMode
+	if privacy and privacy:IsActive() then return false end
+	if not (privacy and privacy:IsBattleTagMasked()) and contains(recruit.battleTag) then return true end
+	return contains(recruit.characterName)
 end
 
 -- Set search text and refresh the list
@@ -2814,7 +2836,9 @@ function RAF:OnShow(frame)
 	if frame.RecruitList and frame.RecruitList.NoRecruitsDesc then
 		frame.RecruitList.NoRecruitsDesc:SetText(RAF_NO_RECRUITS_DESC or L.RAF_NO_RECRUITS_DESC)
 	end
-	if frame.recruitListDirty and frame.rafInfo and frame.rafInfo.recruits then
+	if frame.rafEnabled == false or not (frame.rafInfo and frame.rafInfo.recruits) then
+		self:UpdateRecruitList(frame, nil)
+	elseif frame.recruitListDirty then
 		self:UpdateRecruitList(frame, frame.rafInfo.recruits)
 	end
 end

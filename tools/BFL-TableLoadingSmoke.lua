@@ -646,10 +646,18 @@ recent.view.resetter(allyRow)
 Check(allyRow.elementData == nil and allyRow.friendData == nil and allyRow.tableRecord == nil
 	and allyRow.tableContext == nil, "recycled Recent Allies rows release their data in Table style")
 recent.InitializeEntry, recentFrame.selectedEntry = initializeEntry, nil
+do
+	local source = Read(repo .. "/BetterFriendlist.lua"):gsub("\r\n", "\n")
+	local method = assert(source:match("(function BFL:SetSocialListMessage.-\nend)"))
+	assert(load("local BFL = ...;\n" .. method, "@social list state", "t", env))(BFL)
+	BFL:SetSocialListMessage(recentFrame, "Loading")
+	Check(recentFrame.BFL_ListMessage:IsShown() and not recentFrame.BFL_ListMessage.reset, "passive state has no reset action")
+end
 local lastView = recent.view
 BFL.HasRecentAllies, active = false, true
 recentFrame.LoadingSpinner = New()
 recent:Refresh(recentFrame)
+Check(not recentFrame.BFL_ListMessage:IsShown(), "unsupported client drops stale messages")
 Check(recent.view == lastView and recentFrame.UnavailableText and not recentFrame.LoadingSpinner:IsShown(), "unavailable Recent Allies does not reinitialize a scroll view")
 
 -- Exercise the callbacks that a cold frame construction alone cannot reach.
@@ -673,11 +681,12 @@ env.StaticPopup_Show = function(which, text1, text2, data)
 	popup = { dialog = env.StaticPopupDialogs[which], data = data }
 end
 BFL.ShowInputDialog = env.StaticPopup_Show
-local menuItems, menuActions
+local menuItems, menuActions, scopes
 BFL.CreateContextMenu = function(owner, generator)
 	assert(owner.kind == "Button" and type(generator) == "function")
-	menuItems, menuActions = {}, {}
+	menuItems, menuActions, scopes = {}, {}, {}
 	local root = {
+		CreateTitle = function(_, text) scopes[#scopes + 1] = text end,
 		CreateButton = function(self, text, callback)
 			assert(type(text) == "string")
 			if not callback then
@@ -764,9 +773,28 @@ for _, view in ipairs({ "friends", "recent_allies" }) do
 	Check(model:GetLayout(view).columns[1].id == "status" and not host.ghost:IsShown(), view .. " releasing outside the header row cancels the move")
 	header:GetScript("OnClick")(header, "RightButton")
 	Check(#menuItems > 3, view .. " context menus pass text, callbacks and checkbox predicates to MenuUtil")
-	menuItems[1]() -- Open the real Table settings route.
-	menuItems[2]() -- Reset sort.
-	menuItems[3]() -- Reset widths.
+	Check(scopes[1] == BFL.L.TABLE_SCOPE_COLUMN and scopes[2] == BFL.L.TABLE_SCOPE_VIEW, "separate scopes")
+	menuActions[BFL.L.TABLE_COLUMNS]()
+	menuActions[BFL.L.TABLE_RESET_SORT]()
+	local custom = model:GetLayout(view)
+	for i = 1, 3 do custom.columns[i].width = 95 + i * 10 end
+	custom.columns[2].autoWidth = true
+	model:SaveLayout(view, custom)
+	menuActions[BFL.L.TABLE_AUTO_WIDTH]()
+	local before = model:GetLayout(view).columns
+	Check(before[1].autoWidth and before[2].autoWidth and not before[3].autoWidth, "toggle applies to one column")
+	menuActions[BFL.L.TABLE_RESET_WIDTHS]()
+	Check(popup.dialog.text == BFL.L.TABLE_CONFIRM_WIDTHS and popup.dialog.hideOnEscape, "reset requires confirmation")
+	if popup.dialog.OnCancel then popup.dialog.OnCancel(nil, popup.data) end
+	local kept = model:GetLayout(view).columns
+	for i = 1, 3 do
+		Check(kept[i].width == before[i].width and kept[i].autoWidth == before[i].autoWidth, "cancelling preserves size and mode")
+	end
+	menuActions[BFL.L.TABLE_RESET_WIDTHS]()
+	popup.dialog.OnAccept(nil, popup.data)
+	for _, column in ipairs(model:GetLayout(view).columns) do
+		Check(not column.width and not column.autoWidth, "reset includes automatic sizing")
+	end
 	model:PromptNameView(view)
 	local namedPopup = popup
 	local dialog = New()

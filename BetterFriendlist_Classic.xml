@@ -815,11 +815,11 @@
 						</Layers>
 						<Scripts>
 							<OnClick>
-								BetterIgnoreList_ToggleGIL();
+								BetterIgnoreList_ToggleGIL(self);
 							</OnClick>
 							<OnEnter>
 								BFL_Tooltip:SetOwner(self, "ANCHOR_RIGHT");
-								BFL_Tooltip:SetText(BFL and BFL.L and BFL.L.IGNORE_LIST_GLOBAL_IGNORE_LIST or "Global Ignore List", 1, 1, 1);
+								BFL_Tooltip:SetText(BFL and BFL.L and (self.bflIntegrationLabel or BFL.L.IGNORE_LIST_GLOBAL_IGNORE_LIST) or "Global Ignore List", 1, 1, 1);
 								BFL_Tooltip:Show();
 							</OnEnter>
 							<OnLeave>

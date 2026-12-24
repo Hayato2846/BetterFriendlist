@@ -3628,7 +3628,13 @@ function Compat.RegisterEvent(frame, eventName)
 	end
 
 	local ok, result = pcall(frame.RegisterEvent, frame, eventName)
-	return ok and result ~= false
+	if not ok then return false end
+	if result ~= false then return true end
+	-- Core already watches login and combat events. Some clients report
+	-- false for a duplicate registration even though the listener is active.
+	if type(frame.IsEventRegistered) ~= "function" then return false end
+	local checked, present = pcall(frame.IsEventRegistered, frame, eventName)
+	return checked and present == true
 end
 
 ------------------------------------------------------------
@@ -4285,11 +4291,11 @@ function Compat.PromoteToAssistant(name, exactNameMatch)
 	end
 	if not IsSafeNameValue(exactName) or exactName == UNKNOWN or exactName == UNKNOWNOBJECT then return false end
 	if C_PartyInfo and C_PartyInfo.PromoteToAssistant then
-		C_PartyInfo.PromoteToAssistant(exactName, exactNameMatch)
-		return true
+		local result = C_PartyInfo.PromoteToAssistant(exactName, exactNameMatch)
+		return not (BFL.IsSecret and BFL:IsSecret(result)) and result ~= false
 	elseif PromoteToAssistant then
-		PromoteToAssistant(exactName, exactNameMatch)
-		return true
+		local result = PromoteToAssistant(exactName, exactNameMatch)
+		return not (BFL.IsSecret and BFL:IsSecret(result)) and result ~= false
 	end
 	return false
 end

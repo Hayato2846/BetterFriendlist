@@ -2157,6 +2157,12 @@ end
 ]]
 
 function QuickJoin:RegisterEvents()
+	local function RefreshJoinEligibility()
+		local frame = BetterFriendsFrame and BetterFriendsFrame.QuickJoinFrame
+		if frame and frame:IsVisible() and self.UpdateJoinButtonState then self:UpdateJoinButtonState() end
+	end
+	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", RefreshJoinEligibility, 10)
+	BFL:RegisterEventCallback("PLAYER_REGEN_ENABLED", RefreshJoinEligibility, 10)
 	-- Register for Social Queue events
 	BFL:RegisterEventCallback("SOCIAL_QUEUE_UPDATE", function(groupGUID, numAddedItems)
 		self:OnSocialQueueUpdate(groupGUID, numAddedItems)

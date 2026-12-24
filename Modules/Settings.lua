@@ -227,7 +227,7 @@ function Settings:ShowImportDialog()
 
 	if not self.importFrame then return end
 
-	-- Clear and show
+	self.importFrame:ResetPreview()
 	self.importFrame:Show()
 	self.importFrame.pasteBuffer:SetText("")
 	self.importFrame.scrollFrame.editBox:SetFocus()
@@ -461,8 +461,8 @@ function Settings:OnAccordionGroupsChanged(checked)
 	-- Collapse all groups to ensure clean state (Requested by User)
 	local Groups = BFL:GetModule("Groups")
 	if Groups then
-		local allGroups = Groups:GetAll()
-		for groupId, _ in pairs(allGroups) do
+		if Groups.SetSmartGroupsCollapsed then Groups:SetSmartGroupsCollapsed(true) end
+		for groupId in pairs(Groups:GetAll()) do
 			Groups:SetCollapsed(groupId, true, true)
 		end
 	end

@@ -1,4 +1,4 @@
--- Selection actions are offered only by a right click on a selected friend.
+-- The action bar and selected rows share the same verified selection menu.
 local _, BFL = ...
 local FriendsList = BFL:GetModule("FriendsList")
 
@@ -101,15 +101,17 @@ end
 function FriendsList:OpenSelectionMenu(row)
 	local state = self.friendSelection
 	if not state or state.count < 2 then return false end
-	local uid = row.bflGroupActionUID
-	if not self:IsFriendSelected(uid) then
-		self:ClearSelection()
-		return false
+	if not self.selectionBar or row ~= self.selectionBar.actions then
+		local uid = row.bflGroupActionUID
+		if not self:IsFriendSelected(uid) then
+			self:ClearSelection()
+			return false
+		end
+		-- Ignore a stale click without falling through to an individual social action.
+		local actions = BFL.FriendActions
+		if not actions.Same(state.members[uid], row.bflFriendAction)
+			or not actions.Same(row.bflFriendAction, actions.Capture(row.friendData)) then return true end
 	end
-	-- Ignore a stale click without falling through to an individual social action.
-	local actions = BFL.FriendActions
-	if not actions.Same(state.members[uid], row.bflFriendAction)
-		or not actions.Same(row.bflFriendAction, actions.Capture(row.friendData)) then return true end
 
 	local total = state.count
 	local session, closed
@@ -136,7 +138,7 @@ function FriendsList:OpenSelectionMenu(row)
 	end
 
 	local L = BFL.L
-	local invitable, plan = self:InviteSelectedFriends(selected, true)
+	local invitable, plan, skipped = self:InviteSelectedFriends(selected, true)
 	local items = {
 		{ type = "title", text = string.format(L.FRIEND_SELECTION_TITLE, total) },
 		{
@@ -144,10 +146,23 @@ function FriendsList:OpenSelectionMenu(row)
 			disabled = invitable == 0,
 			func = function()
 				local current = CurrentSelection()
-				if current and invitable > 0 then self:InviteSelectedFriends(current, false, plan) end
+				if current and invitable > 0 then
+					local visible = self:GetSelectedFriends()
+					if #visible ~= total then return end
+					local sent = self:InviteSelectedFriends(visible, false, plan)
+					if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(string.format(L.SELECTION_DISPATCHED, sent, total - sent)) end
+				end
 			end,
 		},
 	}
+
+	if skipped then
+		for _, reason in ipairs({ "capacity", "ambiguous", "unavailable" }) do
+			if skipped[reason] > 0 then
+				items[#items + 1] = { type = "title", text = string.format(L["SELECTION_SKIP_" .. reason:upper()], skipped[reason]) }
+			end
+		end
+	end
 
 	local function AddOptions(kind, getter)
 		local options, info = getter(self, selected)
@@ -250,6 +265,48 @@ function FriendsList:OpenSelectionMenu(row)
 	return true
 end
 
+-- Lazily cover the normal action row, leaving all roster rows and their scroll range intact.
+function FriendsList:UpdateSelectionBar()
+	local frame = BetterFriendsFrame
+	local list = frame and frame.ScrollFrame
+	local count = self:GetSelectionCount()
+	local bar = self.selectionBar
+	if count < 2 or not list or not list.HookScript then
+		if bar then bar:Hide() end
+		return
+	end
+	if not bar then
+		bar = CreateFrame("Frame", nil, frame)
+		self.selectionBar = bar
+		bar:SetFrameLevel(frame:GetFrameLevel() + 40)
+		bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 6, 6)
+		bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 6)
+		bar:SetHeight(38)
+		bar:EnableMouse(true)
+		local bg = bar:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0.08, 0.08, 0.09, 1)
+		local function Button(label, anchor, click)
+			local button = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+			button:SetText(label)
+			button:SetSize(math.max(82, button:GetFontString():GetStringWidth() + 20), 24)
+			button:SetPoint("RIGHT", anchor, anchor == bar and "RIGHT" or "LEFT", -6, 0)
+			button:SetScript("OnClick", click)
+			return button
+		end
+		bar.clear = Button(BFL.L.SELECTION_CLEAR_SHORT, bar, function() self:ClearSelection() end)
+		bar.actions = Button(BFL.L.SELECTION_ACTIONS, bar.clear, function(button) self:OpenSelectionMenu(button) end)
+		bar.label = bar:CreateFontString(nil, "OVERLAY", "BetterFriendlistFontNormal")
+		bar.label:SetPoint("LEFT", 10, 0)
+		bar.label:SetPoint("RIGHT", bar.actions, "LEFT", -4, 0)
+		bar.label:SetJustifyH("LEFT")
+		list:HookScript("OnHide", function() bar:Hide() end)
+		list:HookScript("OnShow", function() self:UpdateSelectionBar() end)
+	end
+	bar.label:SetText(string.format(BFL.L.SELECTION_SHORT, count))
+	bar:SetShown(list:IsVisible())
+end
+
 -- Leave Escape to the active editor, popup or menu until it closes.
 function BFL.ConsumeFriendSelectionEscape()
 	if not FriendsList.friendSelection or InCombatLockdown() then return false end
@@ -267,6 +324,7 @@ end
 
 local escape
 function FriendsList:UpdateSelectionRouting()
+	self:UpdateSelectionBar()
 	local native = BFL:GetModule("NativeFriendMenu")
 	if native and native.RefreshSelectionRouting then native:RefreshSelectionRouting(self) end
 	-- Forever already dispatches Escape locally. On other clients keep the
