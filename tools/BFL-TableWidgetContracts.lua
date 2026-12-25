@@ -1,7 +1,7 @@
 -- Validate Table's mocked widgets against the generated APIs of both clients.
 -- SetPoint/SetAllPoints/SetTexCoord have native overloads not expanded in the
 -- generated argument list; keep their validation explicit below.
-return function(roots)
+return function(roots, AddOns)
 	local documents, calls, methods = {}, 0, {}
 	local families = {
 		Frame = { "SimpleObject", "SimpleScriptRegion", "SimpleScriptRegionResizing", "SimpleFrameScriptObject", "SimpleFrame" },
@@ -27,7 +27,7 @@ return function(roots)
 		for _, family in pairs(families) do for _, name in ipairs(family) do
 			if not loaded[name] then
 				local file = name .. (name == "CreatureInfo" and "Documentation.lua" or "APIDocumentation.lua")
-				assert(loadfile(root .. "/Blizzard_APIDocumentationGenerated/" .. file, "t", env))()
+				assert(loadfile(AddOns(root) .. "/Blizzard_APIDocumentationGenerated/" .. file, "t", env))()
 				loaded[name] = true
 			end
 		end end

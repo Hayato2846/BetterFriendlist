@@ -16,12 +16,24 @@ param(
     [ValidateRange(0, 30)]
     [int]$MirrorWaitSeconds = 1,
     [switch]$QABuild,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$Verify,
+    [switch]$Json
 )
 
 $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot\BFL-Paths.ps1"
+
+. "$PSScriptRoot\BFL-DeploymentReceipts.ps1"
+
+# .NET's current directory can differ after PowerShell Set-Location.
+foreach ($argument in @('Source', 'Zip', 'Root', 'WowRoot')) {
+    $value = Get-Variable -Name $argument -ValueOnly
+    if (-not [string]::IsNullOrWhiteSpace($value)) {
+        Set-Variable -Name $argument -Value $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($value)
+    }
+}
 
 function Get-BFLQAToc {
     param([Parameter(Mandatory = $true)][string]$SourceRoot)
@@ -46,31 +58,15 @@ function Get-BFLQAToc {
 }
 
 $qaToc = $null
-if ($QABuild) {
-    if ($Mode -ne 'CleanCopy') {
-        throw '-QABuild is available with -Mode CleanCopy.'
-    }
-    $qaSource = Assert-BFLAddonRootByToc -Path $Source -TocFile 'BetterFriendlist.toc'
-    $qaToc = Get-BFLQAToc -SourceRoot $qaSource
+if ($QABuild -and $Mode -ne 'CleanCopy') {
+    throw '-QABuild is available with -Mode CleanCopy.'
 }
 
-function Invoke-BFLAddonMirror {
-    param(
-        [Parameter(Mandatory = $true)][string]$SourceRoot,
-        [Parameter(Mandatory = $true)][string]$DestinationRoot,
-        [string]$TocFile = 'BetterFriendlist.toc',
-        [string[]]$ExtraExcludeDirs = @()
-    )
-
-    Ensure-BFLDirectory (Split-Path -Parent $DestinationRoot)
-
-    if ((Test-Path -LiteralPath $DestinationRoot) -and
-        ((Get-Item -LiteralPath $DestinationRoot -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
-        throw "Deployment destination is a link. Remove it before mirroring: $DestinationRoot"
-    }
+function Get-BFLMirrorExclusions {
+    param([string]$SourceRoot, [string]$TocFile, [string[]]$ExtraExcludeDirs = @())
 
     $excludeDirs = @(
-        '.git', '.github', '.agents', '.vscode', '.codex-worktrees', '.ai-context',
+        '.git', '.github', '.agents', '.codex', '.rtk', '.vscode', '.codex-worktrees', '.ai-context',
         'docs', 'memory-bank', 'old_version', 'plans', 'predecessor',
         'reference', 'tools', 'WoW UI Source'
     )
@@ -101,11 +97,48 @@ function Invoke-BFLAddonMirror {
         }
     }
 
+    return @{ ExcludeDirs = $excludeDirs; ExcludeFiles = $excludeFiles }
+}
+
+function Get-BFLSourceComponent {
+    param([string]$Path, [string]$TocFile, [string[]]$ExtraExcludeDirs = @())
+
+    $root = Assert-BFLAddonRootByToc -Path $Path -TocFile $TocFile
+    $options = @{}
+    if ($Mode -ne 'Link') {
+        $options = Get-BFLMirrorExclusions -SourceRoot $root -TocFile $TocFile -ExtraExcludeDirs $ExtraExcludeDirs
+        if ($qaToc -and $TocFile -eq 'BetterFriendlist.toc') {
+            # Mirror writes the generated UTF-8 QA manifest in place of the source TOC.
+            $options.GeneratedToc = Get-BFLQAToc -SourceRoot $root
+        }
+    }
+    return Get-BFLInstalledComponent -Path $root -TocFile $TocFile @options
+}
+
+function Invoke-BFLAddonMirror {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceRoot,
+        [Parameter(Mandatory = $true)][string]$DestinationRoot,
+        [string]$TocFile = 'BetterFriendlist.toc',
+        [string[]]$ExtraExcludeDirs = @()
+    )
+
+    Ensure-BFLDirectory (Split-Path -Parent $DestinationRoot)
+
+    if ((Test-Path -LiteralPath $DestinationRoot) -and
+        ((Get-Item -LiteralPath $DestinationRoot -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        throw "Deployment destination is a link. Remove it before mirroring: $DestinationRoot"
+    }
+
+    $exclusions = Get-BFLMirrorExclusions -SourceRoot $SourceRoot -TocFile $TocFile -ExtraExcludeDirs $ExtraExcludeDirs
+    $excludeDirs = $exclusions.ExcludeDirs
+    $excludeFiles = $exclusions.ExcludeFiles
+
     Remove-BFLExcludedArtifacts -DestinationRoot $DestinationRoot -ExcludeDirs $excludeDirs -ExcludeFiles $excludeFiles
 
     $args = @(
         $SourceRoot, $DestinationRoot,
-        '/MIR',
+        '/MIR', '/IS', '/IT',
         "/R:$MirrorRetries",
         "/W:$MirrorWaitSeconds",
         '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
@@ -298,12 +331,18 @@ function Expand-BFLReleaseZip {
     try {
         Expand-Archive -LiteralPath $ZipPath -DestinationPath $tempRoot -Force
         $candidateRoot = Find-BFLAddonRootInExpandedZip -TempRoot $tempRoot -TocFile 'BetterFriendlist.toc' -Required
-        Copy-BFLAddon -From $candidateRoot -To $To -BFLRoot $BFLRoot -ExtraExcludeDirs @($Companions | ForEach-Object Name)
+        $excludeDirs = @($Companions | ForEach-Object Name)
+        $payload = [ordered]@{
+            main = Get-BFLSourceComponent -Path $candidateRoot -TocFile 'BetterFriendlist.toc' -ExtraExcludeDirs $excludeDirs
+        }
+        Copy-BFLAddon -From $candidateRoot -To $To -BFLRoot $BFLRoot -ExtraExcludeDirs $excludeDirs
 
         $deployedCompanions = @()
         foreach ($companion in $Companions) {
             $companionRoot = Find-BFLAddonRootInExpandedZip -TempRoot $tempRoot -TocFile $companion.TocFile
             if ($companionRoot) {
+                $key = Get-BFLComponentKey $companion.Name
+                $payload[$key] = Get-BFLSourceComponent -Path $companionRoot -TocFile $companion.TocFile
                 Copy-BFLAddon `
                     -From $companionRoot `
                     -To $companion.DeployPath `
@@ -315,6 +354,7 @@ function Expand-BFLReleaseZip {
 
         return [PSCustomObject]@{
             DeployedCompanions = $deployedCompanions
+            Payload = $payload
         }
     }
     finally {
@@ -389,27 +429,34 @@ function Install-BFLCleanCopy {
     }
 }
 
-$clients = Resolve-BFLClients $Client
-$rootPath = Resolve-BFLRoot $Root
-$sourceRoot = [System.IO.Path]::GetFullPath($Source)
-if ($Mode -in 'CleanCopy', 'Link') {
-    # Run once before touching the first client. This exercises the WoW Lua
-    # compiler and the actual load-on-demand path with brokers disabled.
-    & "$PSScriptRoot/BFL-UISimCapture.ps1" -AddonSource $sourceRoot -WowRoot $WowRoot -CheckRuntime -Profile friend_requests -Variant normal
-}
-foreach ($clientName in $clients) {
-    $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot -IncludeRetiredCompanions
+function Get-BFLAvailableCompanions {
+    param($ClientInfo)
 
-    if (-not (Test-Path -LiteralPath $info.ClientRoot)) {
-        Write-Host "Skipping missing client $($info.Key): $($info.ClientRoot)"
-        continue
-    }
-
-    $companionNames = @($info.Companions | ForEach-Object Name)
-    $availableCompanions = @($info.Companions | Where-Object {
+    $ClientInfo.Companions | Where-Object {
         ($qaToc -or $_.Name -ne 'BetterFriendlist_DevTools') -and
         (Test-Path -LiteralPath (Join-Path (Join-Path $sourceRoot $_.Name) $_.TocFile) -PathType Leaf)
-    })
+    }
+}
+
+function Get-BFLCheckoutPayload {
+    param($ClientInfo)
+
+    $companionNames = @($ClientInfo.Companions | ForEach-Object Name)
+    $payload = [ordered]@{
+        main = Get-BFLSourceComponent -Path $sourceRoot -TocFile 'BetterFriendlist.toc' -ExtraExcludeDirs $companionNames
+    }
+    foreach ($companion in Get-BFLAvailableCompanions $ClientInfo) {
+        $key = Get-BFLComponentKey $companion.Name
+        $payload[$key] = Get-BFLSourceComponent -Path (Join-Path $sourceRoot $companion.Name) -TocFile $companion.TocFile
+    }
+    return $payload
+}
+
+function Invoke-BFLClientDeployment {
+    param($info)
+
+    $companionNames = @($info.Companions | ForEach-Object Name)
+    $availableCompanions = @(Get-BFLAvailableCompanions $info)
 
     switch ($Mode) {
         'CleanCopy' {
@@ -466,6 +513,147 @@ foreach ($clientName in $clients) {
                 }
             }
             Move-BFLRetiredCompanions -ClientInfo $info -InstalledCompanions $zipDeploy.DeployedCompanions
+            return $zipDeploy.Payload
         }
     }
+}
+
+if ($Json -and -not $Verify) { throw '-Json is available with -Verify.' }
+$clients = @(Resolve-BFLClients $Client | Select-Object -Unique)
+$rootPath = Resolve-BFLRoot $Root
+$sourceRoot = [System.IO.Path]::GetFullPath($Source)
+
+# Installations and shared deploy slots can overlap even when -Root or -WowRoot differs.
+$mutex = [System.Threading.Mutex]::new($false, 'Global\BetterFriendlistDeployment')
+$locked = $false
+try {
+    try { $locked = $mutex.WaitOne([TimeSpan]::FromMinutes(2)) }
+    catch [System.Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { throw 'Another BetterFriendlist deployment is still running.' }
+
+    if ($Verify) {
+        $results = @(
+            foreach ($clientName in $clients) {
+                $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot -IncludeRetiredCompanions
+                Get-BFLDeploymentVerification -Hub $rootPath -ClientInfo $info
+            }
+        )
+        if ($Json) {
+            ConvertTo-Json -InputObject $results -Depth 12
+        }
+        else {
+            foreach ($result in $results) {
+                $detail = if ($result.Contains('error')) { " ($($result.error))" } else { '' }
+                Write-Host "$($result.client): $($result.verification)$detail"
+                if ($result.receipt) {
+                    Write-Host "  $($result.receipt.mode) from $($result.receipt.sourcePath) at $($result.receipt.timestampUtc)"
+                }
+            }
+        }
+        return
+    }
+
+    $sourcePath = $Source
+    if ($Mode -eq 'Zip') {
+        if ([string]::IsNullOrWhiteSpace($Zip)) { throw '-Zip is required for Zip mode.' }
+        $sourcePath = $Zip
+    }
+    $available = @(
+        foreach ($clientName in $clients) {
+            $info = Get-BFLClientInfo -Client $clientName -Root $rootPath -WowRoot $WowRoot -IncludeRetiredCompanions
+            if (Test-Path -LiteralPath $info.ClientRoot -PathType Container) {
+                $info
+            }
+            elseif ($Client -contains 'all') {
+                Write-Host "Skipping missing client $($info.Key): $($info.ClientRoot)"
+            }
+            else {
+                throw "Requested client $($info.Key) is missing: $($info.ClientRoot)"
+            }
+        }
+    )
+    if ($available.Count -eq 0) { throw 'No requested BetterFriendlist clients are installed.' }
+    $sourceIdentity = $null
+    $sourceSnapshot = $null
+    foreach ($info in $available) {
+        $directory = Get-BFLReceiptDirectory $rootPath $info
+        Ensure-BFLDirectory $directory
+        $started = [DateTime]::UtcNow
+        $receiptPath = Join-Path $directory ($started.ToString("yyyyMMdd'T'HHmmss.fffffff'Z'") + "-$([Guid]::NewGuid().ToString('N')).json")
+        $receipt = [ordered]@{
+            schemaVersion = 1
+            client = $info.Key
+            clientRoot = $info.ClientRoot
+            sourcePath = $sourcePath
+            mode = $Mode
+            qaBuild = [bool]$QABuild
+            status = 'started'
+            startedUtc = $started.ToString('o')
+            timestampUtc = $started.ToString('o')
+        }
+        Write-BFLDeploymentReceipt -Path $receiptPath -Receipt $receipt
+        try {
+            # Record an attempted build even when the archive or QA inputs are missing.
+            if ($null -eq $sourceIdentity) {
+                $sourceIdentity = Get-BFLDeploySourceIdentity -Path $sourcePath -Mode $Mode
+                if ($QABuild) { $qaToc = Get-BFLQAToc -SourceRoot $sourceRoot }
+            }
+            foreach ($key in $sourceIdentity.Keys) { $receipt[$key] = $sourceIdentity[$key] }
+            if ($Mode -ne 'Zip' -and $null -eq $sourceSnapshot) {
+                $sourceSnapshot = Get-BFLCheckoutPayload $info
+                # Check the Lua runtime once before installing anything. A failed
+                # preflight must invalidate the previous deployment receipt.
+                & "$PSScriptRoot/BFL-UISimCapture.ps1" -AddonSource $sourceRoot -WowRoot $WowRoot -CheckRuntime -Profile friend_requests -Variant normal
+            }
+            $zipSnapshot = Invoke-BFLClientDeployment $info
+            if ($Mode -eq 'Zip') { $sourceSnapshot = $zipSnapshot }
+            $receipt.companionPackageIncluded = $sourceSnapshot.Contains('menuBridge')
+            $receipt.components = Get-BFLInstalledPayload $info
+            $currentIdentity = Get-BFLDeploySourceIdentity -Path $sourcePath -Mode $Mode
+            if ((ConvertTo-Json -InputObject $sourceIdentity -Compress) -ne (ConvertTo-Json -InputObject $currentIdentity -Compress)) {
+                throw 'Deployment source identity changed during deployment.'
+            }
+            $receipt.sourcePayloadFingerprint = Get-BFLPayloadFingerprint $sourceSnapshot
+            if ($Mode -ne 'Zip') {
+                $currentSnapshot = Get-BFLCheckoutPayload $info
+                if ($receipt.sourcePayloadFingerprint -ne (Get-BFLPayloadFingerprint $currentSnapshot)) {
+                    throw 'Deployment source files changed during deployment.'
+                }
+            }
+            foreach ($component in $sourceSnapshot.Keys) {
+                if (-not $receipt.components.Contains($component) -or -not $receipt.components[$component].present -or
+                    $sourceSnapshot[$component].fingerprint -ne $receipt.components[$component].fingerprint) {
+                    throw "Deployed $component files differ from the source snapshot."
+                }
+            }
+            $unexpected = @(
+                foreach ($companion in $info.Companions) {
+                    $key = Get-BFLComponentKey $companion.Name
+                    if ($receipt.components.Contains($key) -and $receipt.components[$key].present -and
+                        -not $sourceSnapshot.Contains($key)) {
+                        $companion.Name
+                    }
+                }
+            )
+            if ($unexpected.Count) {
+                throw "Installed companions outside the requested build for $($info.Key): $($unexpected -join ', ')"
+            }
+            $receipt.payloadFingerprint = Get-BFLPayloadFingerprint $receipt.components
+            $receipt.status = 'success'
+            $receipt.timestampUtc = [DateTime]::UtcNow.ToString('o')
+            Write-BFLDeploymentReceipt -Path $receiptPath -Receipt $receipt
+            Write-Host "Deployment receipt: $receiptPath"
+        }
+        catch {
+            $receipt.status = 'failed'
+            $receipt.error = $_.Exception.Message
+            $receipt.timestampUtc = [DateTime]::UtcNow.ToString('o')
+            Write-BFLDeploymentReceipt -Path $receiptPath -Receipt $receipt
+            throw
+        }
+    }
+}
+finally {
+    if ($locked) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
 }

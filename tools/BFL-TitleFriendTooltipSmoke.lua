@@ -2,7 +2,8 @@
 -- Runs the full production friend tooltip and Blizzard's real line measurements.
 -- FontStrings/C APIs are mocked; final rendering still needs in-game QA.
 local repo = assert(arg[1], "repository root is required")
-local sourceRoot = assert(arg[2], "WoW UI source root is required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local addons = AddOns(assert(arg[2], "WoW UI source root is required"))
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local text = file:read("*a")
@@ -85,7 +86,6 @@ local env = setmetatable({ BFL = BFL, UIParent = widget(), CreateFrame = functio
 }, { __index = _G })
 env._G = env
 env.FriendsTooltip = widget(200)
-local addons = assert(loadfile(repo .. "/tools/BFL-SmokeAddOns.lua"))(sourceRoot)
 -- Both families can be present in one export. Use the loaded XML/Lua pair,
 -- never a Camelot template as a substitute for missing Retail widgets.
 local family = arg[3] == "forever" and "Camelot" or "Mainline"

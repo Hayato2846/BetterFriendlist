@@ -34,15 +34,11 @@ because WoW, VSCode, antivirus, or file watchers can keep the AddOn directory lo
 
 ## Worktrees
 
-Use one branch and one worktree for each feature, bugfix, or parallel Codex chat. When the
-work is driven by a GitHub issue, include the issue number in both names with an
-`issue-NNN-` prefix, for example:
-
-```powershell
-.\tools\BFL-Worktree.ps1 -Action Create -Name issue-89-elvui-skin-disabled -Branch fix/issue-89-elvui-skin-disabled
-```
-
-For non-issue work, use a concise feature name such as `quickfilter-sorter-tab`.
+Follow [development start](../.agents/skills/bfl-feature/references/development.md)
+for new addon changes. Confirm the published release and choose the intended base before
+creating a worktree. Attach it to the chat before initializing owned TOCs and the draft.
+For tooling and documentation follow [worktree setup](../.agents/skills/bfl-feature/references/worktree.md).
+Keep independent work isolated. Use `-Issue 89` for issue work to prefix both names with `issue-89-`.
 
 ## Offline UI captures
 
@@ -399,11 +395,27 @@ Install a release ZIP for exact package testing:
 .\tools\BFL-InstallRelease.ps1 -Client retail -Zip C:\Users\hofer\Documents\BFL\releases\BetterFriendlist\BetterFriendlist-2.6.0.zip
 ```
 
-Create a feature worktree:
+Inspect context, an offline development plan and the iterative smoke selection.
+Set `$baseRef` to the branch base. These commands read local state.
 
 ```powershell
-.\tools\BFL-Worktree.ps1 -Action Create -Name contact-memory -Branch feat/contact-memory
+.\tools\BFL-Context.ps1 -Files Modules/FriendsList.lua
+.\tools\BFL-StartDevelopment.ps1 -Type Patch -Json
+.\tools\BFL-FocusedTests.ps1 -BaseRef $baseRef -List
+.\tools\BFL-Deploy.ps1 -Client retail -Verify -Json
+.\tools\BFL-WorkflowCheck.ps1
 ```
+
+Omit `-List` to run the selected tests. A coordinated version-only increase across all
+owned TOCs selects the TOC consumers plus tests for other affected files. Mixed edits to
+the same TOC, load changes, unmapped files or an unknown base select the full suite.
+Focused results are reusable only for matching inputs. Use `-NoReuse` to
+force a fresh run. All required QA and release checks still apply.
+
+The hub stores handoffs, QA history, focused results and deployment receipts under
+`workflow/`. Check the latest attempt for the actual client, source and payload fingerprint
+before attributing a result to a checkout. A later deployment can replace the same version.
+Keep long-term decisions in [decisions](decisions/README.md).
 
 Back up Retail SavedVariables:
 
@@ -416,7 +428,7 @@ Back up Retail SavedVariables:
 1. Identify the authorized version and the refs to publish. Merge the intended changes into
    `main` locally. Keep `codex/*` branches local.
 2. Create a release-candidate worktree from `main`.
-3. Update both TOC versions and date the version entry in `CHANGELOG.md`. Run
+3. Check every owned TOC against the authorized version and date the entry in `CHANGELOG.md`. Run
    `.\tools\BFL-PackageCheck.ps1` to sync the release index and Settings release notes and verify package exclusions.
 4. **Review the exact public copy.** Read the entire version entry through its last line and
    compare it with the in-game entry. Inspect every slash command, including text carried forward
@@ -441,8 +453,8 @@ Back up Retail SavedVariables:
 - Establish whether the correction affects the package, public release text, Discord, or several
   of them. Keep the requested version. Get explicit authorization before publishing a different
   version or replacing a published tag.
-- For an authorized same-version rebuild, fix and review the release entry on `main`, keep both
-  TOC versions, and rerun the release checks. Compare the existing annotated tag object from
+- For an authorized same-version rebuild, fix and review the release entry on `main`, retain all
+  owned TOC versions, and rerun the release checks. Compare the existing annotated tag object from
   `git rev-parse refs/tags/vX.Y.Z` with
   `git ls-remote --refs origin refs/tags/vX.Y.Z`. Use the tag object's SHA, which is the
   unpeeled ref. After pushing the corrected `main`, run the guarded replacement.
@@ -514,13 +526,42 @@ exceeds its time limit (60 seconds per test by default; override with `-TimeoutS
 Missing Lua, missing source folders, and unknown test selections are errors, not successful skips.
 Portable mode explicitly reports the source-dependent tests it excludes.
 
-Full mode finds the BetterFriendlist hub's existing `references` directory in parent directories of the
-checkout/worktree. Override it with `-ReferenceRoot <directory>` or `BFL_REFERENCES_ROOT`.
-This directory must contain `wow-ui-source-live`, `wow-ui-source-forever`, and
-`wow-ui-source-classic`. Local checks report their actual commits/builds and never update them.
+Full mode uses the BetterFriendlist hub's `references/bigwigs` directory. Override it with
+`-ReferenceRoot <directory>` or `BFL_REFERENCES_ROOT`. Checkouts use `wow-ui-source-<flavor>` for
+`live`, `forever`, `classic`, `classic_ptr`, `classic_era`, and `classic_anniversary`.
+Local checks report the actual revisions and builds and use the native `AddOns` or `Interface/AddOns` tree.
+
+`tools/BFL-WowUI.ps1 -Action Status` inspects all nine BigWigsMods source branches, including
+`forever-ptr`. The local `classic`, `classic_ptr`, `classic_era`, and `classic_anniversary` checkouts
+track `mists`, `mists-ptr`, `vanilla`, and `tbc`, respectively. The other checkouts match their upstream names.
+To refresh the local sources, run `tools/Update-WowUiSources.ps1 -ForceRefresh -Json` in PowerShell 7.
+
+Each fast-forward records the two WoW commits under `<hub>/workflow/wow-ui-impact/<flavor>/`
+before moving HEAD. Custom source directories use a sibling `.bfl-impact` directory. Check
+`pending_impacts` in the Status JSON on every run, including unchanged and partially failed updates.
+The immediate checkout-only analysis and read-only `Impact` queries leave pending work intact.
+
+After verifying the latest stable BetterFriendlist commit against GitHub and its local tag,
+select the active development checkout and run the following offline command.
+
+```powershell
+.\tools\BFL-WowUI.ps1 -Action RetryImpact -Repo $activeCheckout -PublishedCommit $releaseCommit -Json
+```
+
+Inspect `comparisons` for `release:` and `checkout:` matches, then verify Status again.
+Successful comparisons store a JSON result and retire just that pending interval. An unavailable
+release or failed comparison leaves it for the next run. Several updates of the same flavor
+are compared separately. To recover a missed interval from before this tracking existed, add
+`-Branch <flavor> -From <full previous WoW SHA>` after verifying the current WoW HEAD.
+Run `python -m unittest discover -s tools/tests -p test_bigwigs_sources.py -v` for local regression tests.
 
 `BFL-ReviewCheck.ps1` defaults to Portable; `-SmokeMode Full` opts into all tests.
 `BFL-ReadyForQA.ps1` always requests Full through the review check, so it runs the suite once.
+Use `.\tools\BFL-ReadyForQA.ps1 -Compact -BaseRef main` for a short per-step report.
+The same gates run. Warnings and failed steps remain visible. The full log is saved in
+`workflow/qa-logs/` under the hub or the selected `-ReportRoot`, with a temporary log
+for checkouts outside the hub. `BFL-Context.ps1` shows the most recent log for the checkout.
+Omit `-Compact` for the normal verbose output.
 The local release-tag gate inherits that full run and retains its earlier mandatory
 localization-runtime gate before creating a tag. No release-tag checks move into GitHub.
 
@@ -535,10 +576,10 @@ For a dedicated CI source directory, preparation is also available directly:
 python tools/bfl_smoke.py prepare-references --reference-root C:\Temp\bfl-smoke-references
 ```
 
-Preparation fetches the pinned commits from Gethe's public UI-source repository. It refuses
-to overwrite an existing checkout at another revision or with local changes. To update the
-pins, validate Full against the intended sources, update the three manifest revisions/builds,
-and validate preparation in a fresh directory; the changed manifest produces a new CI cache key.
+Preparation fetches the six pinned commits from BigWigsMods/WoWUI and verifies their build numbers
+from commit subjects. It rejects cached checkouts with a different origin, revision, or local changes.
+To update the pins, validate Full against the intended sources, update the affected manifest entries,
+and validate preparation in a fresh directory. The changed manifest produces a new CI cache key.
 
 Use the risk buckets as a review guide, not as a substitute for in-game QA. Anything touching
 TOC/XML, compatibility helpers, secure buttons, context menus, tooltips, SavedVariables, or

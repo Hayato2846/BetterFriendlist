@@ -2,6 +2,7 @@
 -- Loads the complete FriendsList module and Blizzard's actual interpolation /
 -- scroll-percentage methods. Frame layout and the native ticker are mocked.
 local repo = assert(arg[1], "repository root required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local references = assert(arg[2], "WoW UI reference directory is required")
 local function read(path)
 	local file = assert(io.open(path, "rb")); local text = file:read("*a"); file:close(); return text
@@ -18,7 +19,7 @@ local function absoluteRead(path)
 end
 for _, flavor in ipairs({ "live", "forever", "classic" }) do
 	local root = REFERENCE_ROOT .. "/wow-ui-source-" .. flavor
-	local shared = root .. "/Interface/AddOns/Blizzard_SharedXML/"
+	local shared = ADDONS(root) .. "/Blizzard_SharedXML/"
 	local context = setup({}, { classic = flavor == "classic" })
 	local env, ticks = context.env, {}
 	env.CreateFromMixins = function(...)
@@ -104,10 +105,17 @@ for _, flavor in ipairs({ "live", "forever", "classic" }) do
 		equal(bindings, 1, flavor .. ": layout and live preference changes retain existing native links")
 		equal(context.list:ApplyScrollInterpolation({}, bar), false, flavor .. ": missing native capability is harmless")
 	end
-	local version = absoluteRead(root .. "/version.txt"):match("[^\r\n]+")
-	io.write("[OK] native scrolling source " .. flavor .. " " .. version .. "\n")
+	local version = os.getenv("BFL_WOW_BUILD_" .. flavor:upper())
+	if not version then
+		local legacyVersion = io.open(root .. "/version.txt", "r")
+		if legacyVersion then
+			version = legacyVersion:read("*l")
+			legacyVersion:close()
+		end
+	end
+	io.write("[OK] native scrolling source " .. flavor .. " " .. (version or "build available through the smoke runner") .. "\n")
 end
 io.write("[OK] smooth scroll smoke: " .. assertions .. " assertions using production/native methods\n")
 ]=]
-local env = setmetatable({ REFERENCE_ROOT = references }, { __index = _G })
+local env = setmetatable({ REFERENCE_ROOT = references, ADDONS = AddOns }, { __index = _G })
 assert(load(setupSource:sub(1, boundary - 1) .. body, "@native smooth scroll smoke", "t", env))()

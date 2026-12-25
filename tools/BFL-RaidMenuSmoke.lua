@@ -1,6 +1,7 @@
 -- Lua 5.4: lua tools/BFL-RaidMenuSmoke.lua <repo> <Retail UI source>
 -- Tests BFL's route and Blizzard's menu handler with mocked frames and roster.
 local repo, retail = assert(arg[1]), assert(arg[2])
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 
 local function read(path)
 	local file = assert(io.open(path, "rb"))
@@ -70,16 +71,15 @@ local code = between(raidCode, "local function IsPendingRaidRosterName(", "local
 	.. between(raidWindow, "function RaidFrame:UpdateAllMemberButtons(", "function RaidFrame:InitializeMemberButtons(")
 assert(load(code, "@Modules/RaidFrame.lua", "t", env))()
 
-local addons = assert(loadfile(repo .. "/tools/BFL-SmokeAddOns.lua"))(retail)
-local native = read(addons .. "/Blizzard_RaidUI/Mainline/Blizzard_RaidUI.lua")
+local native = read(AddOns(retail) .. "/Blizzard_RaidUI/Mainline/Blizzard_RaidUI.lua")
 assert(load(between(native, "function RaidGroupButton_OpenMenu(", "function RaidGroupButton_OnLoad("),
 	"@Blizzard_RaidUI.lua", "t", env))()
-local nativeSocial = read(addons .. "/Blizzard_RaidFrame/Mainline/RaidFrameSocialView.lua")
+local nativeSocial = read(AddOns(retail) .. "/Blizzard_RaidFrame/Mainline/RaidFrameSocialView.lua")
 env.RaidFrameSocialPlayerMixin = {}
 assert(load(between(nativeSocial, "function RaidFrameSocialPlayerMixin:OnClick(", "function RaidFrameSocialPlayerMixin:RefreshDragVisual("),
 	"@RaidFrameSocialView.lua", "t", env))()
-local nativeActions = read(addons .. "/Blizzard_FrameXML/SecureTemplates.lua")
-local nativeEntries = read(addons .. "/Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua")
+local nativeActions = read(AddOns(retail) .. "/Blizzard_FrameXML/SecureTemplates.lua")
+local nativeEntries = read(AddOns(retail) .. "/Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua")
 local copiedName
 env.SECURE_ACTIONS, env.UnitPopupCopyCharacterNameButtonMixin = {}, {}
 env.CopyToClipboard = function(value) copiedName = value end

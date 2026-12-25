@@ -1,6 +1,7 @@
 -- lua tools/BFL-SideTabPositionSmoke.lua <repo> <Retail UI source> <Forever UI source>
 -- Exercise production layout/artwork and real native mouse handlers without a live client.
 local root, retail, forever = assert(arg[1]), assert(arg[2]), assert(arg[3])
+local AddOns = dofile(root .. "/tools/BFL-SmokeAddOns.lua")
 local function Read(path, fallback)
 	local file, readError = io.open(path, "rb")
 	if not file and fallback then
@@ -49,7 +50,7 @@ local function Region(coords)
 	return region
 end
 for _, flavor in ipairs({ { root = retail, name = "Retail" }, { root = forever, name = "Forever" } }) do
-	local sharedXml = assert(loadfile(root .. "/tools/BFL-SmokeAddOns.lua"))(flavor.root) .. "/Blizzard_SharedXML"
+	local sharedXml = AddOns(flavor.root) .. "/Blizzard_SharedXML"
 	local sidePanelTab = sharedXml .. "/Shared/Tabs/SidePanelTabButton"
 	local legacyPanelTemplates = sharedXml .. "/Mainline/SharedUIPanelTemplates"
 	local xml = Read(sidePanelTab .. ".xml", legacyPanelTemplates .. ".xml")

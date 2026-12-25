@@ -2,6 +2,7 @@
 -- Runs the production menu generator with native queued-description helpers and
 -- BFL's real UIDropDownMenu fallback. Widgets and C APIs are mocked, not live QA.
 local repo, forever, classic = assert(arg[1]), assert(arg[2]), assert(arg[3])
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local content = file:read("*a"); file:close(); return content
@@ -44,7 +45,7 @@ local function setup(nativeRoot)
 		-- Execute the actual native queue, clear and insert functions, not a reimplementation.
 		env.RootMenuDescriptionProxyMixin, env.MenuElementDescriptionProxyMixin = {}, {}
 		env.Proxies = { ToPrivate = function(_, proxy) return proxy.private end }
-		execute(between(read(nativeRoot, "Interface/AddOns/Blizzard_Menu/Menu.lua"),
+		execute(between(read(AddOns(nativeRoot), "Blizzard_Menu/Menu.lua"),
 			"local function ClearQueuedDescriptions(", "\n\t--[["), "Blizzard queued description insertion")
 		local function proxy(kind, text)
 			local value = setmetatable({ kind = kind, text = text }, { __index = env.RootMenuDescriptionProxyMixin })
@@ -63,7 +64,7 @@ local function setup(nativeRoot)
 		end
 		env.MenuUtil = { CreateTitle = function(text) return proxy("title", text) end,
 			CreateDivider = function() return proxy("divider", "") end }
-		local queueTitle, queueDivider = execute(between(read(nativeRoot, "Interface/AddOns/Blizzard_Menu/MenuUtil.lua"),
+		local queueTitle, queueDivider = execute(between(read(AddOns(nativeRoot), "Blizzard_Menu/MenuUtil.lua"),
 			"local function QueueDescription(", "MenuUtilPrivate.Utilities =") .. "\nreturn QueueTitle, QueueDivider", "Blizzard queue utilities")
 		env.RootMenuDescriptionProxyMixin.QueueTitle, env.RootMenuDescriptionProxyMixin.QueueDivider = queueTitle, queueDivider
 		env.MenuUtil.CreateContextMenu = function(owner, generator)

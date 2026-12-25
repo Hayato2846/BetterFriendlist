@@ -23,6 +23,7 @@ memory-bank
 *.ps1
 !tools/
 !tools/*.ps1
+!tools/tests/*.ps1
 plans/
 reference/
 predecessor/
@@ -41,6 +42,8 @@ docs/
 !docs/BFL_12_1_FRIEND_TAGS_IMPLEMENTATION_PLAN.md
 !docs/BFL_3_3_0_MEMORY_PLAN.md
 !docs/WHO_REGRESSION_TESTING.md
+!docs/decisions/
+!docs/decisions/*.md
 !docs/WOW_UI_SOURCE_IMPACT_MANIFEST_2026-09-04.md
 !docs/WOW_12_2_0_COMPATIBILITY_MANIFEST.md
 !docs/WOW_FOREVER_COMPATIBILITY_MANIFEST_2026-09-17.md
@@ -71,5 +74,15 @@ docs/
 !tools/tests/test_smoke_runner.py
 !tools/tests/test_performance.py
 !tools/tests/test_memory_report.py
+!tools/bfl_wow_source.py
+!tools/bfl_wow_ui.py
+!tools/bfl_context.py
+!tools/bfl_start.py
+!tools/bfl_qa.py
+!tools/tests/test_bfl_context.py
+!tools/tests/test_bfl_start.py
+!tools/tests/test_bfl_qa.py
+!tools/tests/test_bfl_workflow.py
+!tools/tests/test_bigwigs_sources.py
 __pycache__/
 *.pyc

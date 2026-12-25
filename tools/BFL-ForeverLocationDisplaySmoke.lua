@@ -2,6 +2,7 @@
 -- Production formatters and tooltip/QuickJoin paths; engine widgets/APIs are mocked.
 -- The optional third argument supplies Camelot NameUtil when testing Retail's tooltip.
 local repo, native = assert(arg[1]), assert(arg[2])
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local function read(path) local f = assert(io.open(path, "rb")); local s = f:read("*a"); f:close(); return s end
 local function fixture(path, boundary, body)
 	local source = read(repo .. "/tools/" .. path)
@@ -566,7 +567,7 @@ local function execute(path, suffix)
 	return assert(load(read(path) .. (suffix or ""), "@" .. path, "t", env))("BetterFriendlist", BFL)
 end
 execute(repo .. "/Utils/ClassicCompat.lua")
-execute((arg[3] or native) .. "/Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua")
+execute(AddOns(arg[3] or native) .. "/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua")
 local entryType = execute(repo .. "/Modules/QuickJoin.lua", "\nreturn QuickJoinEntry")
 execute(repo .. "/BetterFriendlist_SocialViews/QuickJoinRenderer.lua")
 local entry = setmetatable({ groupInfo = { leaderGUID = "Player-18-1234" }, displayedQueues = {},
@@ -599,7 +600,7 @@ if arg[3] then
 		local start = assert(source:find(first, 1, true))
 		return source:sub(start, assert(source:find(last, start, true)) - 1)
 	end
-	local foreverUI = arg[3] .. "/Interface/AddOns/"
+	local foreverUI = AddOns(arg[3]) .. "/"
 	local constants = read(foreverUI .. "Blizzard_FrameXMLBase/Constants.lua")
 	loadDifficulty(extract(constants, "QuestDifficultyColors = ", "QuestDifficultyHighlightColors = "))
 	loadDifficulty(read(foreverUI .. "Blizzard_FrameXMLUtil/Mainline/DifficultyUtil.lua"))

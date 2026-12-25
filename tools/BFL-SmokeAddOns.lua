@@ -1,12 +1,11 @@
--- Gethe exports and Classic/Forever use Interface/AddOns. BigWigs Retail
--- exports use AddOns at the repository root. Resolve once per source tree.
-local root = assert(..., "WoW UI source root required")
-for _, prefix in ipairs({ "/Interface/AddOns", "/AddOns" }) do
-	local path = root .. prefix
-	local file = io.open(path .. "/Blizzard_SharedXML/SharedTooltipTemplates.lua", "rb")
-	if file then
-		file:close()
-		return path
+-- Resolve the native AddOns directory for a local or pinned smoke reference.
+return function(root)
+	for _, path in ipairs({ root .. "/AddOns", root .. "/Interface/AddOns" }) do
+		local toc = io.open(path .. "/Blizzard_APIDocumentation/Blizzard_APIDocumentation.toc", "rb")
+		if toc then
+			toc:close()
+			return path
+		end
 	end
+	error("Missing Blizzard AddOns at " .. root, 2)
 end
-error("Cannot locate Blizzard_SharedXML under " .. root)

@@ -2,8 +2,10 @@
 -- Runs production changelog/name/tooltip code and actual native invite helpers.
 -- Widgets and C APIs are mocked; live rendering and server grouping need in-game QA.
 local repo = assert(arg[1], "repository root is required")
-local forever = assert(arg[2], "Forever UI source root is required")
-local statelessSource = assert(loadfile(repo .. "/tools/BFL-SmokeAddOns.lua"))(arg[3] or forever)
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local foreverRoot = assert(arg[2], "Forever UI source root is required")
+local forever = AddOns(foreverRoot)
+local statelessSource = AddOns(arg[3] or foreverRoot)
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local content = file:read("*a")
@@ -322,7 +324,7 @@ execute(read(statelessSource, "Blizzard_FriendsFrame/Mainline/FriendsListUtil.lu
 local nativeUtil = env.FriendsListUtil
 
 -- Compare the native hidden-frame helpers with BFL's stateless replacement.
-local nativeFrame = read(forever, "Interface/AddOns/Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
+local nativeFrame = read(forever, "Blizzard_FriendsFrame/Camelot/FriendsFrame.lua")
 execute(between(nativeFrame, "local INVITE_RESTRICTION_NO_GAME_ACCOUNTS =", "local FriendListEntries =")
 	.. "\nlocal playerFactionGroup, playerRealmID\n"
 	.. "local function CanInviteByGameMode() return true end\n"

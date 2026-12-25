@@ -2,6 +2,7 @@
 -- Production compatibility helpers with native Camelot name formatting. The
 -- sentinels cover our guards; they do not reproduce native secret execution.
 local repo = assert(arg[1], "repository root is required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
 local forever = assert(arg[2], "Forever UI source root is required")
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
@@ -49,7 +50,7 @@ local function execute(source, label)
 end
 execute(read(repo, "Locales/enUS.lua"), "English locale")
 execute(read(repo, "Utils/ClassicCompat.lua"), "ClassicCompat")
-execute(read(forever, "Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"), "native Camelot NameUtil")
+execute(read(AddOns(forever), "Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"), "native Camelot NameUtil")
 local function location(info, fallback, text, kind, message, withoutRealmEvidence)
 	local actual, actualKind, evidence = BFL.GetWoWAccountLocation(info, fallback)
 	equal(actual, text, message)

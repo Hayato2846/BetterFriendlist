@@ -1,13 +1,13 @@
 ---
 name: bfl-feature
-description: Implement and hand off BetterFriendlist features and fixes, write or review player-facing changelogs, and prepare BFL releases and client deployments. Includes visual verification for UI changes and focused memory and performance comparisons.
+description: Use when starting or coordinating BetterFriendlist development, implementing or handing off fixes and features, reviewing changelogs, or preparing deployments and releases.
 ---
 
 # BFL Feature
 
 Follow the active checkout's `AGENTS.md` for workspace, authorization, localization, cross-flavor, validation, and release gates. Do not duplicate its checklist or reload it if already in context.
 
-Before editing, identify the intended behavior, affected surface/flavors, and validation. A short paragraph is sufficient for a narrow fix; use a concise plan when dependencies or completion criteria need tracking. Resolve routine choices from the code and session; ask only for missing information that changes the result. Do not create a persistent Goal unless requested.
+Identify the intended behavior, affected clients and checks before editing. Resolve routine choices from the code and session. Apply the [workflow selection](references/workflows.md) from the agent guide once per relevant phase. Ask only for missing information that changes the result.
 
 Load `betterfriendlist` for runtime implementation. Load WoW-source skills for changed native contracts and `bfl-settings` for the unified Settings or editors matching its behavior; do not load every companion for every task.
 
@@ -17,6 +17,8 @@ Read the matching reference before performing its work; skip unrelated reference
 
 | Task | Required reference |
 | --- | --- |
+| Start a new change, select a development version, coordinate work or resume a handoff | [Development start](references/development.md) |
+| Verify changed native API, event, or template behavior | Affected WoW source skills and [local lookup](references/wow-ui.md) |
 | Create/attach/name a worktree or resolve its setup | [Worktree setup](references/worktree.md) |
 | Investigate a performance regression, change loading or cache lifetimes, or compare builds for memory or responsiveness | [Memory and performance](references/performance.md) |
 | Change visual layout, templates, textures, fonts, colors, scrolling, strata, skins/themes | [Visual UI](references/visual-ui.md) and the relevant `docs/UI_CONVENTIONS.md` sections, before editing |
@@ -30,7 +32,7 @@ For approved user-visible implementations, update `CHANGELOG.md` under `[DRAFT]`
 
 For behavior-preserving refactors, read the current owner and its callers. Prefer clear names and fewer places to maintain the same contract. Check outputs, callback order, and load boundaries. For changed hot paths or initialization, compare the affected scenario before and after under the same conditions. Use the existing tests and benchmarks for the final state.
 
-Apply the `AGENTS.md` validation matrix to the final change. Reuse a successful check already run for that same relevant state, including checks inside QA wrappers. Additional skills add surface-specific checks, not duplicate runs. Inspect failures and fix causes; expand validation when risk, new edits, or failures justify it.
+Apply the `AGENTS.md` validation matrix to the final change. For iteration use `tools/BFL-FocusedTests.ps1 -BaseRef <base> -List` to see the selected smoke tests, then omit `-List` to run them. Reuse requires matching inputs. Always run required full QA and release gates. Inspect failures and fix causes.
 
 For user-requested runtime implementations/fixes, prepare a fresh `CleanCopy` for testing before handoff using the deployment reference, unless the user opts out or deployment is blocked. No deployment for documentation or read-only review alone.
 

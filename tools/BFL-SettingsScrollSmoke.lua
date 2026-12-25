@@ -1,7 +1,8 @@
 -- lua tools/BFL-SettingsScrollSmoke.lua <repo> [wow-ui-source root]
 -- Real Blizzard interpolation with isolated scrollframes and a deterministic clock.
 local root = arg[1] or "."
-local uiRoot = arg[2] or "C:/Users/hofer/Documents/BFL/references/wow-ui-source-live"
+local AddOns = dofile(root .. "/tools/BFL-SmokeAddOns.lua")
+local uiRoot = arg[2] or "C:/Users/hofer/Documents/BFL/references/bigwigs/wow-ui-source-live"
 local checks, ticks, timers = 0, {}, 0
 local function check(value, message) checks = checks + 1; assert(value, message) end
 local function equal(actual, expected, message)
@@ -55,8 +56,7 @@ local function Frame(step)
 		SetInterpolateScroll = function(self, value) self.interpolate = value end }
 	return frame
 end
-local addons = assert(loadfile(root .. "/tools/BFL-SmokeAddOns.lua"))(uiRoot)
-assert(loadfile(addons .. "/Blizzard_SharedXML/Interpolator.lua", "t", env))()
+assert(loadfile(AddOns(uiRoot) .. "/Blizzard_SharedXML/Interpolator.lua", "t", env))()
 assert(loadfile(root .. "/Modules/SettingsScroll.lua", "t", env))("BetterFriendlist", BFL)
 local scrolling = BFL.modules.SettingsScroll
 local frame = Frame(30)

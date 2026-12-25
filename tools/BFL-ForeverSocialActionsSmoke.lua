@@ -2,8 +2,9 @@
 -- Exercises production copy/remove menus and native Add Friend delegation.
 -- Mocks cannot verify Blizzard's secure execution or a live server lookup.
 local repo = assert(arg[1], "repository root is required")
-local forever = assert(arg[2], "Forever UI source root is required")
-local classic = assert(arg[3], "Classic UI source root is required")
+local AddOns = dofile(repo .. "/tools/BFL-SmokeAddOns.lua")
+local forever = AddOns(assert(arg[2], "Forever UI source root is required"))
+local classic = AddOns(assert(arg[3], "Classic UI source root is required"))
 local function read(root, path)
 	local file = assert(io.open(root .. "/" .. path, "rb"))
 	local content = file:read("*a")
@@ -38,7 +39,7 @@ execute(read(repo, "Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
 execute(read(repo, "Utils/FriendNotes.lua"), "Utils/FriendNotes.lua")
 execute(read(repo, "Utils/FriendActions.lua"), "Utils/FriendActions.lua")
 execute(read(repo, "BetterFriendlist_Interactions/Modules/Dialogs.lua"), "BetterFriendlist_Interactions/Modules/Dialogs.lua")
-execute(read(forever, "Interface/AddOns/Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"), "Blizzard Camelot NameUtil")
+execute(read(forever, "Blizzard_FrameXMLUtil/Camelot/NameUtil.lua"), "Blizzard Camelot NameUtil")
 local assertions = 0
 local function check(value, message) assertions = assertions + 1; assert(value, message) end
 local function equal(actual, expected, message)
@@ -91,7 +92,7 @@ env.Enum = modernEnum
 
 -- Run Blizzard's actual opening, initialization, text and accept handlers.
 -- Only widgets and C APIs are mocked; server lookup remains an in-game test.
-execute(read(forever, "Interface/AddOns/Blizzard_AddFriend/AddFriendTemplates.lua"), "Blizzard Add Friend")
+execute(read(forever, "Blizzard_AddFriend/AddFriendTemplates.lua"), "Blizzard Add Friend")
 local function widget()
 	local value = { visible = false }
 	function value:SetText(text) self.text = text end
@@ -177,7 +178,7 @@ check(not env.AddFriendFrame.EntryFrame.EditBoxContainer.ErrorMessage.visible, "
 realIDEnabled = true
 equal(env.AddFriendFrame_Show, nativeShow, "BFL does not replace Blizzard's opener")
 equal(env.AddFriendFrame_Accept, nativeAccept, "BFL does not hook or replace Blizzard's submit handler")
-local nameXML = read(forever, "Interface/AddOns/Blizzard_AddFriend/AddFriendTemplates.xml")
+local nameXML = read(forever, "Blizzard_AddFriend/AddFriendTemplates.xml")
 local nativeEnter = between(nameXML, "<OnEnterPressed>", "</OnEnterPressed>"):sub(#"<OnEnterPressed>" + 1)
 local function enter() assert(load("return function(self) " .. nativeEnter .. " end", "@Blizzard Add Friend Enter", "t", env))()(env.AddFriendNameEditBox) end
 BFL.ShowAddFriendDialog()
@@ -211,7 +212,7 @@ env.AddFriendFrame_Show = nativeShow
 env.C_AddOns = { IsAddOnLoaded = function() return true end }
 
 -- Classic exposes a different native opener; use its real callback and accept.
-local classicFriends = read(classic, "Interface/AddOns/Blizzard_UIPanels_Game/Classic/FriendsFrame.lua")
+local classicFriends = read(classic, "Blizzard_UIPanels_Game/Classic/FriendsFrame.lua")
 execute(between(classicFriends, "function FriendsFrameAddFriendButton_OnClick(self)", "function FriendsFrameSendMessageButton_OnClick(self)"), "Blizzard Classic opener")
 execute(between(classicFriends, "function AddFriendFrame_Accept()", "function AddFriendFrame_IsValidBattlenetName("), "Blizzard Classic accept")
 env.AddFriendNoteEditBox = widget()
@@ -414,7 +415,7 @@ env.GetCVarBool = function(name) return toastCVars[name] == "1" end
 BFL.IsGameRuleActive = function() return false end
 BFL.FriendsList = { ScheduleRefresh = function() end }
 for _, native in ipairs({ { forever, "Mainline" }, { classic, "Classic" } }) do
-	execute(read(native[1], "Interface/AddOns/Blizzard_BNet/" .. native[2] .. "/BNet.lua"), "Blizzard BNet")
+	execute(read(native[1], "Blizzard_BNet/" .. native[2] .. "/BNet.lua"), "Blizzard BNet")
 	local registered, notifications = false, {}
 	env.BNToastFrame = setmetatable({
 		IsEventRegistered = function() return registered end,
@@ -660,7 +661,7 @@ do
 		env.StaticPopupDialogs[id].OnShow(noteDialog)
 	end
 	for _, client in ipairs({ { forever, "Mainline" }, { classic, "Classic" } }) do
-		local prefix = "Interface/AddOns/Blizzard_StaticPopup_Game/"
+		local prefix = "Blizzard_StaticPopup_Game/"
 		local popupKey = 'StaticPopupDialogs["SET_FRIENDNOTE"]'
 		execute(between(read(client[1], prefix .. "GameDialogDefs.lua"),
 			popupKey .. " = {", 'StaticPopupDialogs["SET_BNFRIENDNOTE"]'), "Blizzard note dialog")
@@ -2468,8 +2469,8 @@ do
 	end
 	env.CloseSpecialWindows = function() end
 	env.UpdateUIPanelPositions = function() positionsUpdated = positionsUpdated + 1 end
-	execute(read(forever, "Interface/AddOns/Blizzard_GameMenuEsc/Blizzard_GameMenuEsc.lua"), "Forever Escape dispatch")
-	local manager = read(forever, "Interface/AddOns/Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua")
+	execute(read(forever, "Blizzard_GameMenuEsc/Blizzard_GameMenuEsc.lua"), "Forever Escape dispatch")
+	local manager = read(forever, "Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua")
 	execute(between(manager, "local function IsAnyWindowShown(", "function CloseAllWindows("), "Forever window close")
 	env.RegisterGameMenuEscHandler(env.GameMenuEscPriority.AddOnPost, env.CloseWindows)
 

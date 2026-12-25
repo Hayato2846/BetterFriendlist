@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.BFL_REFERENCES_ROOT }}
-          key: bfl-smoke-ui-${{ runner.os }}-${{ hashFiles('tools/BFL-SmokeTests.json') }}
+          key: bfl-smoke-bigwigs-${{ runner.os }}-${{ hashFiles('tools/BFL-SmokeTests.json', 'tools/bfl_smoke.py', 'tools/bfl_wow_source.py') }}
 
       - name: Prepare pinned Blizzard UI sources
         run: python tools/bfl_smoke.py prepare-references --reference-root "$BFL_REFERENCES_ROOT"

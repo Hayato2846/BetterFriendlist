@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "sources": {
-    "live": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "297d7aaaa736f346b3e036f38ee088eaf7f8c07f", "version": "12.1.5.70783" },
-    "forever": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "4cd0ab752a77164f654ccbca9d0c1fe8dafceebe", "version": "1.60.1.70888" },
-    "classic": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "e5d9b3a22c3f0f6f41ebac0e454f4969594261cf", "version": "5.5.4.70631" },
-    "classic_ptr": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "ea6f4ee4ce0d457c02f479787293b702c062f067", "version": "5.5.4.67849" },
-    "classic_era": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "4192ac60067fc55566182291bc67c85dd9b6794d", "version": "1.15.9.70576" },
-    "classic_anniversary": { "repository": "https://github.com/Gethe/wow-ui-source.git", "revision": "68e0a2ec559d9761dfc4e7f864c3944f9d758a49", "version": "2.5.6.70577" }
+    "live": { "revision": "02a99276bc65337c7526974103a21885051e986e", "version": "12.1.5.70783" },
+    "forever": { "revision": "58fd9f9d90ffa44c03713b18ec917c48c540a8e4", "version": "1.60.1.70888" },
+    "classic": { "revision": "977256aaebff0540cf1e976314847330d5f9dec7", "version": "5.5.4.70631" },
+    "classic_ptr": { "revision": "40822b940cc4818c1efe0a761c52453d707bb70d", "version": "5.5.4.67849" },
+    "classic_era": { "revision": "3e9d4f14f4b773359a304dac46e57299b9bb2252", "version": "1.15.9.70576" },
+    "classic_anniversary": { "revision": "186bd01168af356974b5cfa861831af1946ff259", "version": "2.5.6.70577" }
   },
   "tests": [
     { "file": "BFL-TableModernSmoke.lua", "arguments": ["{repo}"] },
