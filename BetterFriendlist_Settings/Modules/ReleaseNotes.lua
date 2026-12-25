@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [DRAFT]
+## [3.3.0-beta1]        - 2026-12-25
 
 Turn a QuickFilter into a Smart Group, see your own character above your friends and use less memory at login. Please send me your feedback, suggestions and bug reports.
 
