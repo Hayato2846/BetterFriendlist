@@ -2824,7 +2824,13 @@ end
 
 -- Get display name based on format setting
 -- @param forSorting (boolean) If true, use BattleTag instead of AccountName for BNet friends (prevents sorting issues with protected strings)
-function FriendsList:ResolveStreamerAccountName(mode, battleTag, nickname, note, characterName)
+function FriendsList:ResolveStreamerAccountName(mode, battleTag, nickname, note, characterName, friend)
+	-- Force BattleTag uses the original Title Friend name, including offline.
+	-- Never infer a Title Friend from a missing tag alone.
+	if mode == "battletag" and friend and BFL.GetTitleFriendAccountName then
+		local titleName = BFL.GetTitleFriendAccountName(friend)
+		if titleName then return titleName, "titleAccount" end
+	end
 	local function Label(text)
 		return not BFL:IsSecret(text) and type(text) == "string" and text:find("%S") and text or nil
 	end
@@ -2834,7 +2840,7 @@ function FriendsList:ResolveStreamerAccountName(mode, battleTag, nickname, note,
 	tag = tag and Label(tag:match("^[^#]+"))
 	if tag then return tag end
 	local character = Label(characterName)
-	if character then return character, true end
+	if character then return character, "character" end
 	return L.UNKNOWN or UNKNOWN or "Unknown"
 end
 
@@ -2847,9 +2853,6 @@ end
 -- visible-name cache. Native numeric masks must not change row ordering.
 function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formattedSortKey)
 	local isSelf = friend.bflSelf == true
-	if isSelf and friend.bflSelfPrivate then
-		return formatOverride == "%character%" and "" or L.FRIENDS_SELF_LABEL
-	end
 	-- PERFY OPTIMIZATION: Direct cache access
 	-- [STREAMER MODE] Determine if active (used below to override %name%)
 	local isStreamerMode = self:IsStreamerModeActive()
@@ -2865,9 +2868,6 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 
 	-- PERFY OPTIMIZATION: Direct cache access (Phase 22: Use preset system)
 	local format = formatOverride or self.settingsCache.nameFormatString or "%name%"
-	if isSelf and not formatOverride then
-		format = friend.characterName and "%name% · %character%" or "%name%"
-	end
 	local formatGameName = not forSorting and HasTokenCaseInsensitive(format, "game")
 		and self:GetFormatGameName(friend) or ""
 	local colors = not forSorting and not formatOverride and not isStreamerMode
@@ -2970,7 +2970,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 		titleCharacterName = characterName
 	end
 
-	local streamerTitleFallback = false
+	local streamerSource
 	local name = "Unknown"
 	local battletag = rawBattleTag or ""
 	local privacy = not forSorting and not formattedSortKey and friend.type == "bnet" and BFL.StreamerMode
@@ -2990,7 +2990,9 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 		if isSelf then
 			name = L.FRIENDS_SELF_LABEL
 		elseif isStreamerMode then
-			name, streamerTitleFallback = self:ResolveStreamerAccountName(streamerNameFormat, battletag, nickname, note, characterName)
+			name, streamerSource = self:ResolveStreamerAccountName(
+				streamerNameFormat, battletag, nickname, note, characterName, not forSorting and not formattedSortKey and friend)
+			if streamerSource == "titleAccount" then nickname, battletag = "", "" end
 		elseif forSorting then
 			-- SORTING MODE: Use BattleTag (Short) first
 			if rawBattleTag and rawBattleTag ~= "" then
@@ -3043,8 +3045,9 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 	local result = format
 	-- Collapse the standard Title name/character pair by friend type. Raw account
 	-- labels can render identically without being equal; only explicit aliases matter.
-	if titleCharacterName and (not isStreamerMode or streamerTitleFallback) then
-		result = BFL.GetTitleFriendNameFormat(format, titleCharacterName, not isStreamerMode and titleCustomName or nil, nickname, battletag)
+	if titleCharacterName and (not isStreamerMode or streamerSource) then
+		local alias = streamerSource == "titleAccount" and name or (not isStreamerMode and titleCustomName or nil)
+		result = BFL.GetTitleFriendNameFormat(format, titleCharacterName, alias, nickname, battletag)
 	end
 
 	-- Smart Fallback Logic:
@@ -3065,7 +3068,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 
 	-- A name-only Title layout still represents the character. Color just its
 	-- label, without adding the realm/icons of %character% or coloring offline names.
-	if titleCharacterName and (not isStreamerMode or streamerTitleFallback)
+	if titleCharacterName and (not isStreamerMode or streamerSource == "character")
 		and friend.connected and colorClassNames and hasPublicClassData
 		and result:match("^%s*%%[Nn][Aa][Mm][Ee]%%%s*$")
 	then
@@ -3376,20 +3379,21 @@ end
 			BFL:RegisterEventCallback("QUEST_SESSION_DESTROYED", RefreshInviteAccounts, 10)
 		end
 	end
+	-- Keep the optional local character row current without recollecting the roster.
+	local function RefreshSelfContent()
+		if self.RefreshVisibleSelfRow then self:RefreshVisibleSelfRow(true) end
+	end
 	BFL:RegisterEventCallback("PLAYER_ENTERING_WORLD", function()
 		self:InvalidateReopenRoster()
-		if self.RefreshVisibleSelfRow then self:RefreshVisibleSelfRow() end
+		RefreshSelfContent()
 	end, 10)
-
-	-- Keep the optional local character row current without recollecting the roster.
-	local function RefreshSelf()
-		if self.RefreshVisibleSelfRow then self:RefreshVisibleSelfRow() end
-	end
 	for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP" }) do
-		RegisterOptionalEventCallback(event, RefreshSelf, 10)
+		RegisterOptionalEventCallback(event, RefreshSelfContent, 10)
 	end
 	RegisterOptionalEventCallback("UNIT_FLAGS", function(unit)
-		if not BFL:IsSecret(unit) and unit == "player" then RefreshSelf() end
+		if not BFL:IsSecret(unit) and unit == "player" and self.RefreshVisibleSelfRow then
+			self:RefreshVisibleSelfRow()
+		end
 	end, 10)
 
 	-- Register friend invite events
@@ -6025,11 +6029,30 @@ function FriendsList:FindSimilarNames(roster)
 	if not ok or BFL:IsSecret(matcher) or type(matcher) ~= "table" or (issecrettable and issecrettable(matcher)) then
 		return EMPTY_TABLE
 	end
+	-- Blizzard counts an adjacent swap as two edits, which it allows from
+	-- eight characters on. Build at most six literal alternatives per query.
+	local swaps
+	if #query < 8 then
+		swaps = {}
+		for i = 1, #query - 1 do
+			local left, right = query:sub(i, i), query:sub(i + 1, i + 1)
+			if left ~= right and left:match("%a") and right:match("%a") then
+				swaps[#swaps + 1] = query:sub(1, i - 1) .. right .. left .. query:sub(i + 2)
+			end
+		end
+	end
 	local function matches(name)
 		if not name or name == "" or #name > 128 then return false end
 		if name:find("[\128-\255]") then name = BFL:StripAccents(name) end
 		local success, found = pcall(FuzzySearch.Contains, name, matcher)
-		return success and not BFL:IsSecret(found) and found == true
+		if not success or BFL:IsSecret(found) then return false end
+		if found == true then return true end
+		if swaps and #name >= #query then
+			for _, swapped in ipairs(swaps) do
+				if name:find(swapped, 1, true) then return true end
+			end
+		end
+		return false
 	end
 	local privacy = BFL.StreamerMode
 	local private = self:IsStreamerModeActive() or (privacy and (privacy.maskBattleTag or privacy.maskRealID))
@@ -6068,8 +6091,12 @@ function FriendsList:PassesFilters(friend, matchesName)
 		local found = false
 		RefreshFriendSearchCache(self, friend)
 
-		local streamerMode = self:IsStreamerModeActive()
-		if streamerMode then
+		-- The native search index and cached account fields contain unmasked
+		-- names. Only search the displayed label while either mask is active.
+		local privacy = BFL.StreamerMode
+		local privateSearch = self:IsStreamerModeActive()
+			or (friend.type == "bnet" and privacy and (privacy.maskBattleTag or privacy.maskRealID))
+		if privateSearch then
 			found = SearchCacheContains(NormalizeSearchValue(self:GetDisplayName(friend)), searchNormalized)
 				or SearchCacheContains(friend._bfl_search_characterName, searchNormalized)
 				or SearchCacheContains(friend._bfl_search_gameAccounts, searchNormalized)
@@ -6106,7 +6133,7 @@ function FriendsList:PassesFilters(friend, matchesName)
 				end
 			end
 		end
-		if not found and not streamerMode and friend.type == "bnet" and BFL.NativeFriendsSearch then
+		if not found and not privateSearch and friend.type == "bnet" and BFL.NativeFriendsSearch then
 			found = BFL.NativeFriendsSearch:Matches(friend, self.searchText)
 		end
 

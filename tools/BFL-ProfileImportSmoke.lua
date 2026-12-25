@@ -95,6 +95,44 @@ local function exportedData()
 	return assert(Settings:DeserializeTable(assert(Settings:DecodeString(assert(Settings:ExportSettings())))))
 end
 
+do
+	local profile = reset()
+	profile.raidShortcuts, profile.quickFilterVisibility = 7, false
+	profile.themeSettingsIndependentDefaultsVersion = "1"
+	profile.customGroups.bad = false
+	profile.friendGroups["bnet_Smoke#1234"] = { "old", "bad" }
+	profile.syncGroupsToNote = true
+	DB:Initialize()
+	Groups:Initialize()
+	Registry:Initialize()
+	profile = env.BetterFriendlistDB
+	local damaged = profile.startupRecovery
+	check(damaged and damaged.raidShortcuts == 7 and damaged.quickFilterVisibility == false,
+		"retain malformed local values")
+	check(type(profile.raidShortcuts) == "table" and type(profile.quickFilterVisibility) == "table"
+		and profile.themeSettingsIndependentDefaultsVersion == 1, "repair before migration and filter startup")
+	check(Groups.groups.old and not Groups.groups.bad and not profile.syncGroupsToNote,
+		"keep valid groups and suppress note writes during repair")
+	check(damaged.friendGroups["bnet_Smoke#1234"][2] == "bad" and #profile.friendGroups["bnet_Smoke#1234"] == 1,
+		"orphan cleanup cannot destroy the original mapping")
+	local data = exportedData()
+	check(not data.startupRecovery and importData(data) and env.BetterFriendlistDB.startupRecovery == damaged,
+		"private recovery data never leaves or changes on import")
+	DB:Initialize()
+	check(env.BetterFriendlistDB.startupRecovery == damaged, "no repeat repair")
+	env.BetterFriendlistDB = { customGroups = 11 }
+	DB:Initialize()
+	Groups:Initialize()
+	check(env.BetterFriendlistDB.startupRecovery.customGroups == 11 and not next(env.BetterFriendlistDB.customGroups),
+		"invalid group container cannot stop startup")
+	env.LibStub = function() return { Get = function(n) return n end } end
+	DB:Initialize()
+	DB:SetNickname("bnet_Sample#1234", "Local")
+	check(DB:GetNickname("bnet_Sample#1234") == "Local", "incomplete CustomNames uses local storage")
+	env.LibStub = nil
+	reset()
+end
+
 -- Real serializer output, including Lua 5.1 escaped LF/CR/NUL and all byte values.
 local bytes = {}; for index = 0, 255 do bytes[#bytes + 1] = string.char(index) end
 local strings = { "Ümlaut 中文 한국어", "quote\" slash\\\n\r\0", table.concat(bytes) }

@@ -440,7 +440,7 @@ local function BuildGroups(db, friends, automatic, targetID, renderer)
 	end
 	local function Add(group, index)
 		local id = group.id
-		local style = Groups and Groups:Get(id)
+		local style = Groups and Groups:GetHeaderStyle(id)
 		local configuredName = groupNames[id] and groupNames[id].name
 		local color = colors[id] or (style and style.color) or (Groups and Groups:GetBuiltinDefaultColor(id))
 		local total = group.total
@@ -1165,6 +1165,14 @@ function Review:RefreshHeight()
 	end
 end
 
+-- Keep the split stable as the pointer moves between short and long help texts.
+local function DockWidth(review, width)
+	if not review.sample and Catalog.HasTextOnlyHelp(review.route) then
+		return math.max(268, math.min(300, math.floor(width * 0.30)))
+	end
+	return math.min(432, width - 484)
+end
+
 function Review:Layout()
 	if not self.active then
 		return
@@ -1194,7 +1202,7 @@ function Review:Layout()
 	local detached = hasSideContent and width < 815
 	local host, expanded = BFL:GetModule("SettingsPreviewDock"):Update(self, detached)
 	local beside = hasSideContent and not detached
-	local dockWidth = beside and math.min(432, width - 484) or 0
+	local dockWidth = beside and DockWidth(self, width) or 0
 	local tooltips = detached and not expanded and hasGuides
 	if self.helpTooltips ~= tooltips then
 		self:HideSettingTooltip()
@@ -1233,7 +1241,7 @@ function Review:LayoutPreview(sizing)
 	local detached, tooltips = self.previewDetached, self.helpTooltips
 	local dock = BFL:GetModule("SettingsPreviewDock")
 	local host = detached and dock.window.content
-	local dockWidth = not detached and math.min(432, inset:GetWidth() - 484) or 0
+	local dockWidth = not detached and DockWidth(self, inset:GetWidth()) or 0
 	self.sampleDocked = hasSideContent
 	self.helpVisible = hasGuides and not tooltips
 	self.sampleHeightLimit = detached and math.max(80, host:GetHeight() - (hasGuides and 220 or 0) - 8)

@@ -375,6 +375,25 @@ local function applyRule(ast)
 	local applied = registry:SaveQuickFilterDraft(smartID, smartDraft(ast))
 	return applied and planFor(applied)
 end
+do
+	local friend = { type = "bnet", note = "Private", battleTag = "Test#1234", connected = true }
+	for _, field in ipairs({ "note", "battleTag" }) do
+		local ast = group(group(condition(field, "absent", "contains")))
+		ast.children[1].negate = true
+		local id = assert(registry:SaveQuickFilterDraft(nil, { name = "Privacy", ast = ast, visible = true }))
+		check(registry:EvaluateQuickFilter(id, friend), "prime cached negative rule before masking")
+		db.streamerModeActive = true
+		check(not registry:EvaluateQuickFilter(id, friend), "privacy suppresses cached " .. field .. " filters")
+		check(not registry:EvaluateSettingsFilterAST(ast, friend), "negation cannot reveal private preview fields")
+		check(registry:EvaluateQuickFilter("online", friend), "neutral filters remain available")
+		db.streamerModeActive = false
+		BFL.StreamerMode.maskBattleTag = true
+		check(not registry:EvaluateQuickFilter(id, friend), "native masking suppresses cached " .. field .. " filters")
+		BFL.StreamerMode.maskBattleTag = false
+		check(registry:EvaluateQuickFilter(id, friend), "unmasking restores the original result")
+		registry:DeleteCustomQuickFilter(id)
+	end
+end
 -- The preview's Illidan and Tyrande carry their flags only on the focused
 -- Battle.net game account. A second login must not affect the displayed one.
 do
@@ -477,6 +496,9 @@ local profile = {
 	exportVersion = 3, customGroups = {}, friendGroups = { wow_A = { key } },
 	customQuickFilters = { [importedID] = source }, quickFilterVisibility = { [importedID] = false },
 	groupOrder = { key, key, "smart:missing", "nogroup" }, groupStates = { [key] = true },
+	groupColors = { [key] = { r = 1, g = 0, b = 0, a = 0.5 } },
+	groupCountColors = { [key] = { r = 0, g = 1, b = 0, a = 0 } },
+	groupArrowColors = { [key] = { r = 0, g = 0, b = 1, a = 1 } },
 	groupHeaderBackgrounds = { [key] = { r = 0, g = 1, b = 0, a = 1 } },
 }
 local function stage() return BFL.modules.DB:PrepareImportedProfile(profile) end
@@ -486,6 +508,8 @@ check(staged.customQuickFilters[importedID].smartGroup and not staged.quickFilte
 	and staged.groupOrder[1] == key and staged.groupOrder[2] == "nogroup" and #staged.groupOrder == 2
 	and staged.groupStates[key] and staged.groupHeaderBackgrounds[key].g == 1 and not staged.friendGroups.wow_A,
 	"unsupported client keeps the definition and presentation without manual assignments")
+check(staged.groupColors[key].a == 0.5 and staged.groupCountColors[key].a == 0 and staged.groupArrowColors[key].b == 1,
+	"import preserves independent Smart Group colors and opacity")
 BFL.IsMainline = true
 profile.customGroups[key] = { name = "Collision" }
 check(not stage(), "a static group cannot claim a Smart Group key")

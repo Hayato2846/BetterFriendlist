@@ -225,9 +225,42 @@ local function LayoutLink(state, height)
 	state.height = height
 end
 
-local function CreateLinkLayer(row, template)
+-- On Forever, opening the list before combat avoids blocked Smart Navigation
+-- writes even when the first menu is opened in combat. Prepare just the empty
+-- Blizzard frames, without loading the window or binding any player data.
+local emptyRowFrames, prepareAfterCombat
+function FriendMenu:OnPlayerLogin()
+	if not BFL.IsForever or emptyRowFrames or not self:IsSupported() then return end
+	if InCombatLockdown() then
+		prepareAfterCombat = true
+		return
+	end
+	prepareAfterCombat = nil
+	local settings = BFL:GetModule("FrameSettings")
+	local sizes = settings and settings.db and settings.db.mainFrameSize
+	local size = type(sizes) == "table" and sizes[settings:GetLayoutKey()]
+	-- One viewport at the minimum Table row height, plus partial rows.
+	local savedHeight = type(size) == "table" and tonumber(size.height)
+	local height = math.min(1600, savedHeight or 675)
+	emptyRowFrames = {}
+	for i = 1, math.ceil(height / 24) + 2 do
+		local frame = CreateFrame("Frame", nil, nil, "InlineHyperlinkFrameTemplate")
+		frame:Hide()
+		emptyRowFrames[i] = frame
+	end
+end
+
+local function TakeEmptyRowFrame(row)
+	if not emptyRowFrames or #emptyRowFrames == 0 then return end
+	local protected = row:IsProtected()
+	if BFL:IsSecret(protected) or protected then return end
+	local frame = emptyRowFrames[#emptyRowFrames]
+	if pcall(frame.SetParent, frame, row) then return table.remove(emptyRowFrames) end
+end
+
+local function CreateLinkLayer(row, template, prepared)
 	-- Use Blizzard's own template directly for row and Send Message hardware clicks.
-	local hit = CreateFrame("Frame", nil, row, template or "InlineHyperlinkFrameTemplate")
+	local hit = prepared or CreateFrame("Frame", nil, row, template or "InlineHyperlinkFrameTemplate")
 	hit:Hide()
 	if type(hit:GetScript("OnHyperlinkClick")) ~= "function" then return end
 	hit:SetAllPoints(row)
@@ -261,8 +294,8 @@ local function CreateCatch(row, template)
 	return catch
 end
 
-local function CreateClickLayers(row, catchTemplate, linkTemplate)
-	local state = CreateLinkLayer(row, linkTemplate)
+local function CreateClickLayers(row, catchTemplate, linkTemplate, prepared)
+	local state = CreateLinkLayer(row, linkTemplate, prepared)
 	if not state then return end
 	state.catch = CreateCatch(row, catchTemplate)
 	return state
@@ -282,7 +315,9 @@ local function HideCatch(state)
 end
 
 local function CreateLayers(row, friends, isWho)
-	local state = CreateClickLayers(row, isWho and "BFLNativeWhoCatchTemplate" or "BFLNativeFriendCatchTemplate")
+	local prepared = not isWho and BFL.IsForever and TakeEmptyRowFrame(row)
+	local catchTemplate = isWho and "BFLNativeWhoCatchTemplate" or "BFLNativeFriendCatchTemplate"
+	local state = CreateClickLayers(row, catchTemplate, nil, prepared)
 	if not state then return end
 	local hit, catch = state.hit, state.catch
 	state.who = isWho
@@ -1080,6 +1115,7 @@ function FriendMenu:Initialize()
 			end
 			return
 		end
+		if event == "PLAYER_REGEN_ENABLED" and prepareAfterCombat then self:OnPlayerLogin() end
 		if not self:IsSupported() then return end
 		local wasStreamerChatLink = streamerChatLink
 		streamerChatLink = IsStreamerChatLinkClick() == true

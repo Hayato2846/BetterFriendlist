@@ -200,7 +200,9 @@ do
 end
 
 -- Exercise the actual context menu through opening, clicking and confirming.
-local currentAccount, failLookup
+execute(read("Utils/FriendNotes.lua"), "Utils/FriendNotes.lua")
+execute(read("Utils/FriendActions.lua"), "Utils/FriendActions.lua")
+local currentAccount, failLookup, popupTarget
 local blocks, popups = {}, 0
 env.Enum = { BattleNetFriendLevel = { Title = 1 } }
 env.C_BattleNet = {
@@ -210,15 +212,17 @@ env.C_BattleNet = {
 env.BFL_GetBNetAccountInfo = function() return currentAccount end
 env.BFL_GetContextDisplayName = function() return "Friend" end
 env.StaticPopupDialogs = {}
-env.StaticPopup_Show = function() popups = popups + 1 end
+env.StaticPopup_Show = function(_, _, _, data) popups = popups + 1; popupTarget = data end
 local addBlock = execute(between(read("BetterFriendlist_Interactions/Modules/NativeMenuActions.lua"), "local function BFL_AddIgnoreOrBlockButton(", "local function BFL_AddDeleteCommunityMessageButton(") .. "\nreturn BFL_AddIgnoreOrBlockButton", "context block button")
 local function menu()
 	local root = { buttons = {} }
 	function root:CreateButton(text, callback) self.buttons[#self.buttons + 1] = { text = text, callback = callback } end
-	addBlock(root, { bnetIDAccount = 42 }, true)
+	addBlock(root, { bnetIDAccount = 42,
+		bflFriendAction = BFL.FriendActions.Capture({ type = "bnet", bnetAccountID = 42, battleTag = "First#1234" }),
+	}, true)
 	return root
 end
-currentAccount = { bnetAccountID = 42, friendLevel = 1 }
+currentAccount = { bnetAccountID = 42, friendLevel = 1, battleTag = "First#1234", isFriend = true }
 V:AssertEqual(#menu().buttons, 0, "Title friends have no Block entry")
 currentAccount.friendLevel = nil
 V:AssertEqual(#menu().buttons, 0, "Missing modern levels have no Block entry")
@@ -232,10 +236,28 @@ currentAccount.friendLevel = 2
 root.buttons[1].callback()
 V:AssertEqual(popups, 1, "Eligible friends show the confirmation")
 currentAccount.friendLevel = 1
-env.StaticPopupDialogs.BFL_CONFIRM_BLOCK_BNET_FRIEND.OnAccept()
+local acceptBlock = env.StaticPopupDialogs.BFL_CONFIRM_BLOCK_BNET_FRIEND.OnAccept
+V:Assert(popupTarget and popupTarget.tag == "First#1234", "Popup owns the displayed identity")
+acceptBlock(nil, popupTarget)
 V:AssertEqual(#blocks, 0, "Changing to Title while confirmation is open prevents SetBlocked")
 currentAccount.friendLevel = 2
-env.StaticPopupDialogs.BFL_CONFIRM_BLOCK_BNET_FRIEND.OnAccept()
+currentAccount.battleTag = "Other#5678"
+acceptBlock(nil, popupTarget)
+root.buttons[1].callback()
+V:AssertEqual(popups, 1, "Stale menu cannot prompt for a replacement")
+local originalAccount = currentAccount
+currentAccount = setmetatable({}, { __index = function() error("restricted field read") end })
+env.issecrettable = function(t) return rawequal(t, currentAccount) end
+V:Assert(not BFL.CanBlockBNetAccount(currentAccount), "Restricted account rejected before index")
+acceptBlock(nil, popupTarget)
+env.issecrettable = nil
+currentAccount = nil
+acceptBlock(nil, popupTarget)
+currentAccount = originalAccount
+currentAccount.battleTag = "First#1234"
+acceptBlock(nil, nil)
+V:AssertEqual(#blocks, 0, "Replaced, restricted, missing and unbound targets cannot be blocked")
+acceptBlock(nil, popupTarget)
 V:AssertEqual(blocks[1].id, 42, "Eligible confirmation blocks the intended account")
 V:Assert(blocks[1].blocked, "Eligible confirmation requests a block")
 currentAccount = nil
@@ -245,8 +267,15 @@ V:AssertEqual(#menu().buttons, 0, "Lookup errors fail closed")
 failLookup = false
 env.C_BattleNet.GetAccountInfoByID = nil
 env.Enum = {}
-currentAccount = { bnetAccountID = 42 }
-V:AssertEqual(#menu().buttons, 1, "Legacy account data remains supported")
+currentAccount = { bnetAccountID = 42, battleTag = "First#1234", isFriend = true }
+env.BNGetNumFriends = function() return 1 end
+env.BNGetFriendIndex = function() return 1 end
+env.C_BattleNet.GetFriendAccountInfo = function() return currentAccount end
+V:AssertEqual(#menu().buttons, 1, "Legacy account without friend level remains supported")
+currentAccount.battleTag = "Other#5678"
+acceptBlock(nil, popupTarget)
+V:AssertEqual(#blocks, 1, "Legacy lookup revalidates the full BattleTag")
+env.BNGetNumFriends, env.BNGetFriendIndex, env.C_BattleNet.GetFriendAccountInfo = nil, nil, nil
 
 -- Request menus must use fresh request metadata, not a cached row level.
 env.Enum = { BattleNetFriendLevel = { Title = 1 } }

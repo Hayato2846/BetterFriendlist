@@ -352,9 +352,9 @@ local function PublicValue(value, kind)
 end
 
 function FriendsList:CreateSelfRowDisplayData()
-	local private = not self.settingsSample and BetterFriendlistDB and BetterFriendlistDB.streamerModeActive == true
+	-- Use only the localized label for account identity, even outside Streamer Mode.
 	local friend = {
-		bflSelf = true, bflSelfPrivate = private, type = "bnet", connected = true,
+		bflSelf = true, type = "bnet", connected = true,
 		accountName = L.FRIENDS_SELF_LABEL,
 	}
 	if self.settingsSample then
@@ -364,7 +364,7 @@ function FriendsList:CreateSelfRowDisplayData()
 		friend.areaName = L.SETTINGS_LEGACY_SAMPLE_ZONE
 		friend.factionName = "Horde"
 		if BFL.IsForever then friend.bflSelfRuleset = L.RULESET_TYPE_RP end
-	elseif not private then
+	else
 		local registry = GetFilterSortRegistry()
 		local token = registry and registry:GetPlayerForeverRuleset()
 		friend.characterName, friend.realmName, friend.bflSelfRuleset = BFL.Compat.GetLocalCharacterDisplay(token)
@@ -380,20 +380,25 @@ function FriendsList:CreateSelfRowDisplayData()
 			friend.classID = PublicValue(id, "number")
 		end
 	end
-	if not private then
-		friend.gameName = WORLD_OF_WARCRAFT
-		friend.gameAccountInfo = {
-			clientProgram = BNET_CLIENT_WOW or "WoW",
-			wowProjectID = WOW_PROJECT_ID,
-			realmName = friend.realmName,
-			areaName = friend.areaName,
-			ruleSetDisplayName = friend.bflSelfRuleset,
-			isOnline = true,
-		}
-	end
+	friend.gameName = WORLD_OF_WARCRAFT
+	friend.gameAccountInfo = {
+		clientProgram = BNET_CLIENT_WOW or "WoW",
+		wowProjectID = WOW_PROJECT_ID,
+		realmName = friend.realmName,
+		areaName = friend.areaName,
+		ruleSetDisplayName = friend.bflSelfRuleset,
+		isOnline = true,
+	}
 	local tableView = BFL:GetModule("TableView")
 	local tableMode = tableView and tableView:IsActive() and tableView:HasSelfIdentityColumn()
 	return { buttonType = BUTTON_TYPE_FRIEND, friend = friend, forceCard = not tableMode }
+end
+
+-- The provider keeps only a marker for the local player, never a selectable friend.
+function FriendsList:GetTableSelfRecord(buttonType)
+	if buttonType ~= BUTTON_TYPE_SELF then return end
+	local display = self:CreateSelfRowDisplayData()
+	if not display.forceCard then return display.friend end
 end
 
 local function GetFriendTemplate(self, modern, tableMode)
@@ -457,7 +462,7 @@ function FriendsList:UpdateSelfRow(row, data)
 	return height
 end
 
-function FriendsList:RefreshVisibleSelfRow()
+function FriendsList:RefreshVisibleSelfRow(remeasureColumns)
 	if self.windowPresentationReleased or not (BetterFriendsFrame and BetterFriendsFrame:IsShown()) then return end
 	local db = GetDB()
 	if not (db and db:Get("showSelfInFriendsList", false)) or (self.searchText or "") ~= "" then return end
@@ -466,6 +471,11 @@ function FriendsList:RefreshVisibleSelfRow()
 			self:RenderClassicButtons()
 		end
 	elseif self.scrollBox and self.scrollBox:IsVisible() then
+		-- A zone or level change can affect widths even when the row is scrolled out.
+		local tableView = remeasureColumns and BFL:GetModule("TableView")
+		if tableView and tableView:IsActive() and tableView:HasSelfIdentityColumn() then
+			tableView:QueueContentWidthUpdate(self.scrollBox)
+		end
 		local extentChanged
 		self.scrollBox:ForEachFrame(function(frame, data)
 			if data.buttonType == BUTTON_TYPE_SELF then
@@ -1015,7 +1025,6 @@ local function BuildMultiAccountInfoLine(self, friend)
 end
 
 function FriendsList:FormatInfoLine(friend)
-	if friend.bflSelfPrivate then return nil end
 	local infoPreset = self.settingsCache.infoFormatPreset or "default"
 
 	local function AppendMultiAccountInfo(baseText)

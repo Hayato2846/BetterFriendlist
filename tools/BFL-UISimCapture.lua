@@ -876,8 +876,35 @@ if feedbackScene then
 		Advance()
 		if smartScene then
 			local smart = FindGroup(smartID)
-			assert(smart and smart.backgroundColorButton and smart.renameButton and not smart.deleteButton and not smart.colorButton,
-				"Smart group should have background and edit controls only")
+			assert(smart and smart.backgroundColorButton and smart.renameButton and not smart.deleteButton
+				and smart.colorButton and smart.countColorButton and smart.arrowColorButton, "Missing Smart Group controls")
+			local original, picker, rgb = ColorPickerFrame
+			ColorPickerFrame = {
+				Hide = function() end,
+				SetupColorPickerAndShow = function(_, info) picker = info end,
+				GetColorRGB = function() return unpack(rgb) end,
+				GetColorAlpha = function() return 0.75 end,
+			}
+			local function SetSwatch(button, values)
+				rgb = values
+				button:Click()
+				picker.swatchFunc()
+				button:Click()
+				assert(picker.r == rgb[1] and picker.g == rgb[2] and picker.b == rgb[3] and picker.opacity == 0.75,
+					"Smart Group picker did not reopen with the saved color")
+			end
+			SetSwatch(smart.colorButton, { 0.25, 1, 0.75 })
+			smart.countColorButton:Click("RightButton")
+			assert(groups:GetHeaderStyle(smartID).countColor.r == 0.25, "Count reset did not copy the header color")
+			SetSwatch(smart.countColorButton, { 1, 0.75, 0.25 })
+			SetSwatch(smart.arrowColorButton, { 0.5, 0.75, 1 })
+			rgb = { 0.75, 0, 0 }
+			picker.swatchFunc()
+			picker.cancelFunc({ r = picker.r, g = picker.g, b = picker.b, a = picker.opacity })
+			local style = groups:GetDisplayGroups()[smartID]
+			assert(style.color.r == 0.25 and style.countColor.r == 1 and style.arrowColor.r == 0.5
+				and not groups:Get(smartID), "Smart Group colors are not independent")
+			ColorPickerFrame = original
 			smart.renameButton:Click()
 			Advance()
 			local draft = assert(settingsUI:GetQuickFilterDraft(), "Editing a group did not open its QuickFilter")
@@ -887,6 +914,13 @@ if feedbackScene then
 			Advance()
 			review:PreviewGroup(smartID)
 			Advance()
+			local preview
+			for _, widget in ipairs(review.sampleWidgets) do
+				local entry = widget.elementData
+				if entry and entry.groupId == smartID and entry.sampleColors then preview = entry.sampleColors end
+			end
+			assert(preview and preview.color.r == 0.25 and preview.countColor.r == 1 and preview.arrowColor.r == 0.5
+				and preview.arrowColor.a == 0.75, "The preview lost the Smart Group colors or opacity")
 		end
 	elseif feedbackScene == "groups" then
 		review:Navigate("automatic")
@@ -1884,8 +1918,12 @@ if showTableSettings then
 		model:Draft().title = "Details"
 		model:Draft().format = "%name% - %level%"
 	end
-	BFL:GetModule("Settings"):ShowLegacyReview()
-	BFL:GetModule("LegacySettingsReview"):Navigate("table")
+	if showSelfAndColumnFonts then
+		model:OpenSettings(model.editorView, model.editorID)
+	else
+		BFL:GetModule("Settings"):ShowLegacyReview()
+		BFL:GetModule("LegacySettingsReview"):Navigate("table")
+	end
 	local settingsFrame = assert(BetterFriendlistSettingsFrame)
 	if narrow then settingsFrame:SetSize(760, 620) end
 	if showSelfAndColumnFonts and narrow then settingsFrame:SetScale(0.92) end
@@ -1893,9 +1931,34 @@ if showTableSettings then
 	settingsFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 30, -30)
 	for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
 	local review = BFL:GetModule("LegacySettingsReview")
-	review.scroll:SetVerticalScroll(math.max(0, (review.controlsHeight or 0) - review.scroll:GetHeight()))
+	if showSelfAndColumnFonts and not narrow then
+		settingsFrame:SetSize(1120, 800)
+		for _ = 1, 6 do A_Admin.AdvanceTime(0.016) end
+		BFL:GetModule("TableSettings"):RefreshEditor()
+	end
+	if not showSelfAndColumnFonts or narrow then
+		review.scroll:SetVerticalScroll(math.max(0, (review.controlsHeight or 0) - review.scroll:GetHeight()))
+	end
 	if showSelfAndColumnFonts and model.CanStyleColumn then
 		local editor = BFL:GetModule("TableSettings")
+		local checked = 0
+		for _, column in ipairs(editor.frames) do
+			if column.actionButtons and column.checkBox then
+				local edge = column.checkBox:GetLeft()
+				for _, action in ipairs(column.actionButtons) do
+					if action:IsShown() then
+						assert(action:GetRight() < edge, "Table action overlaps the visibility checkbox or another action")
+						edge = action:GetLeft()
+					end
+				end
+				assert(column.handle:GetRight() < edge, "Drag handle covers the table actions")
+				checked = checked + 1
+			end
+		end
+		assert(checked > 0, "No column controls checked")
+		local reset = editor.focusRows["table.reset.widths"]
+		assert(reset:GetFontString():GetUnboundedStringWidth() < reset:GetWidth(), "Reset label exceeds button width")
+		assert(review.previewDetached or review.hoverHelp:GetWidth() <= 300, "Text-only help takes preview width")
 		local row = assert(editor.focusRows["table.fontSize"], "Column font size control is unavailable")
 		assert(model:Draft().fontSize == 10 and row.BFL_SettingHelpKey == "TABLE_COLUMN_FONT_SIZE")
 		review:ShowSettingHelp(row, 1)

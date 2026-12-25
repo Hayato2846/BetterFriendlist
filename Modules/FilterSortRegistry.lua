@@ -901,7 +901,16 @@ local function GetSearchTagIDs(friend)
 	return ids
 end
 
+local function FilterPrivacyActive()
+	local privacy = BFL.StreamerMode
+	return (BetterFriendlistDB and BetterFriendlistDB.streamerModeActive)
+		or (privacy and (privacy.maskBattleTag or privacy.maskRealID or (privacy.IsActive and privacy:IsActive())))
+end
+
 local function MatchesFilterFieldValue(friend, field, op, expected)
+	-- Drafts can run without a saved plan. Unavailable inputs must stay
+	-- unavailable under negative operators and nested group negation.
+	if (field == "note" or field == "battleTag") and FilterPrivacyActive() then return nil end
 	if friend and ((field == "lastOnline" and IsSecretValue(friend.lastOnlineTime))
 		or (field == "favorite" and IsSecretValue(friend.isFavorite))) then return nil end
 	if field == "tagId" then
@@ -1597,6 +1606,7 @@ local function CollectFilterDependencies(plan, node, depth)
 	if type(node) ~= "table" or depth > Registry.MAX_FILTER_DEPTH then return end
 	if node.type == "condition" then
 		local field = node.field
+		if field == "note" or field == "battleTag" then plan.usesPrivateText = true end
 		if field == "invitable" then
 			plan.usesInviteState = true
 		elseif field == "preset" or MULTI_ACCOUNT_FILTER_FIELDS[field] or field == "multiAccount"
@@ -1785,11 +1795,7 @@ function Registry:GetSmartGroupPlans()
 end
 
 local function SmartReferencesAvailable(plan, db)
-	if plan.private or plan.usesTags then
-		local privacy = BFL.StreamerMode
-		if db.streamerModeActive or (privacy and (privacy.maskBattleTag or privacy.maskRealID
-			or (privacy.IsActive and privacy:IsActive()))) then return false end
-	end
+	if (plan.private or plan.usesTags) and FilterPrivacyActive() then return false end
 	if plan.groupIDs then
 		for _, id in ipairs(plan.groupIDs) do
 			if not db.customGroups or not db.customGroups[id] then return false end
@@ -1981,6 +1987,8 @@ function Registry:EvaluateQuickFilter(id, friend)
 		return GetQuickFilterPlan(self, id).evaluator(friend)
 	end
 	local plan = GetQuickFilterPlan(self, id)
+	-- Privacy can change without invalidating the cached friend or filter.
+	if plan.usesPrivateText and FilterPrivacyActive() then return false end
 	if plan.isCustom and not ReadableFilterTable(friend) then return false end
 	if plan.usesInviteState then
 		local list = BFL:GetModule("FriendsList")

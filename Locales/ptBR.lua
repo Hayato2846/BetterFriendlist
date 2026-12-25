@@ -654,7 +654,7 @@ BFL:RegisterLocale("ptBR", function()
 	L.SETTINGS_LEGACY_TASK_FRIENDS = "Personalizar linhas de amigos"
 	L.SETTINGS_LEGACY_TASK_FRIENDS_DESC = "Escolha o que aparece no nome e na linha de informações dos amigos."
 	L.SETTINGS_LEGACY_TASK_GROUPS = "Organizar grupos"
-	L.SETTINGS_LEGACY_TASK_GROUPS_DESC = "Configure os grupos automáticos e a aparência dos cabeçalhos."
+	L.SETTINGS_LEGACY_TASK_GROUPS_DESC = "Crie grupos e escolha como filtrar e ordenar seus amigos."
 	L.SETTINGS_LEGACY_TASK_STREAM = "Ocultar nomes na transmissão"
 	L.SETTINGS_LEGACY_TASK_STREAM_DESC = "Escolha quais nomes e detalhes ficam visíveis durante uma transmissão."
 
@@ -757,7 +757,7 @@ BFL:RegisterLocale("ptBR", function()
 	L.SETTINGS_SHOW_REALM_NAME = "Mostrar Nome Reino"
 	L.SETTINGS_SHOW_RULESET_NAME = "Mostrar conjunto de regras"
 	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME = "Mostrar contas dos amigos de jogo"
-	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC = "Mostra o nome que você adicionou originalmente com o formato de nome dos amigos do Battle.net. O modo de transmissão oculta o nome da conta."
+	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC = "Mostra o nome que você adicionou originalmente com o formato de nome dos amigos do Battle.net. No modo de transmissão, “Forçar BattleTag” mostra esse nome para amigos de jogo mesmo com esta opção desativada."
 	L.SETTINGS_GRAY_OTHER_FACTION = "Atenuar Outra Facção"
 	L.SETTINGS_GRAY_OTHER_RULESETS = "Atenuar outros conjuntos de regras"
 	L.SETTINGS_GRAY_OTHER_RULESETS_DESC = "Atenua amigos on-line que jogam com outro conjunto de regras do WoW Forever."
@@ -1785,7 +1785,7 @@ BFL:RegisterLocale("ptBR", function()
 		"Escolha se um clique esquerdo simples ou duplo inicia o sussurro."
 	L.SETTINGS_FRIENDLIST_CLICK_WHISPER_MODE_DOUBLE = "Clique duplo"
 	L.SETTINGS_FRIENDLIST_CLICK_WHISPER_MODE_SINGLE = "Clique simples"
-	L.SETTINGS_GROUP_MANAGEMENT = "Grupos automáticos"
+	L.SETTINGS_GROUP_MANAGEMENT = "Opções de grupos"
 	L.SETTINGS_FONT_SETTINGS = "Fonte"
 	L.SETTINGS_GROUP_ORDER = "Ordem Grupos"
 	L.SETTINGS_GROUP_TYPE_BUILTIN = "Integrado"
@@ -2815,7 +2815,7 @@ L.SETTINGS_SHOW_ILVL_COLUMN_DESC = "Mostra uma coluna de nível do item na lista
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_THEME_DESC = "Controla o tema visual do BetterFriendlist."
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_FONTS_DESC = "Controla as fontes da lista de amigos, abas, raide e cabeçalhos de grupo."
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_FRAME_DESC = "Controla as dimensões, a escala e o movimento da janela do BetterFriendlist."
-	L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC = "Controla os grupos automáticos do BetterFriendlist."
+	L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC = "Escolha quais grupos exibir, como expandi-los e como filtrar e ordenar seus amigos por padrão."
 	L.SETTINGS_CENTER_PAGE_GROUPS_HEADERS_DESC = "Controla contagens, setas e alinhamento dos cabeçalhos de grupo."
 
 	-- Modern side-tab position

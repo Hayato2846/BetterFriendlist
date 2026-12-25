@@ -902,7 +902,7 @@ end
 
 local function AppendGroupOptions(self, tab, allFrames, DB)
 	-- Header: Group Management
-	local groupHeader = Components:CreateHeader(tab, L.SETTINGS_GROUP_MANAGEMENT or "Group Management", "SETTINGS_GROUP_MANAGEMENT")
+	local groupHeader = Components:CreateHeader(tab, L.SETTINGS_GROUP_MANAGEMENT or "Group options", "SETTINGS_GROUP_MANAGEMENT")
 	table.insert(allFrames, groupHeader)
 	table.insert(allFrames, Components:CreateButton(tab, L.MENU_CREATE_GROUP, function()
 		BFL.ShowInputDialog("BETTER_FRIENDLIST_CREATE_GROUP")

@@ -835,8 +835,8 @@ local function StartBroker(self)
 		return
 	end
 
-	local LDB = LibStub and LibStub:GetLibrary("LibDataBroker-1.1", true)
-	if not LDB then
+	local LDB = LibStub and type(LibStub.GetLibrary) == "function" and LibStub:GetLibrary("LibDataBroker-1.1", true)
+	if type(LDB) ~= "table" or type(LDB.NewDataObject) ~= "function" then
 		return
 	end
 

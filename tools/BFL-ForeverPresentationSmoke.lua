@@ -249,6 +249,8 @@ friend.titleCustomName = nil
 friend.battleTag = "SafeTag#1234"
 equal(list:GetDisplayName(friend, true), "SafeTag", "Sorting does not receive display color markup")
 streamer = true
+equal(list:GetDisplayName(friend), friend.accountName, "Force BattleTag uses the verified Title account even with a tag in the snapshot")
+friend.friendLevel = env.Enum.BattleNetFriendLevel.BattleTag
 equal(list:GetDisplayName(friend), "SafeTag", "Streamer name-only output remains unchanged")
 streamer = false
 friend.friendLevel, friend.accountName = 1, "Account label"
@@ -277,7 +279,10 @@ equal(list:GetDisplayName(friend), "Ada Lovelace", "Offline Title names remain a
 friend.characterName, friend.battleTag = "Ada Lovelace", "SafeTag#1234"
 equal(list:GetDisplayName(friend, true), "SafeTag (Ada Lovelace)", "Sorting retains its safe BattleTag behavior")
 streamer = true
+equal(list:GetDisplayName(friend), "Ada Lovelace", "A Title account matching the character appears only once")
+friend.friendLevel = env.Enum.BattleNetFriendLevel.RealID
 equal(list:GetDisplayName(friend), "SafeTag (Ada Lovelace)", "Streamer mode does not expose the account name")
+friend.friendLevel = env.Enum.BattleNetFriendLevel.Title
 streamer = false
 friend.note = "Raid lead"
 list.settingsCache.nameFormatString = "%name% (%character%) - %note%"

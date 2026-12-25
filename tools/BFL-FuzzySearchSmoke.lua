@@ -81,6 +81,33 @@ for _, modern in ipairs({ false, true }) do
 	check(#rows == 1 and rows[1] == main, "A filtered-out exact hit does not suppress visible suggestions")
 	check(list.cachedDisplayList[1].similar and list.cachedDisplayList[1].reset, "Suggestion requires an explanation and filter reset before the first row")
 	list.filterMode = "all"
+	local originalName = exact.name
+	exact.name = "Bench-Moonvale"
+	invalidate()
+	local beforeSwap = builds
+	rows = search("bnech")
+	check(#rows == 1 and rows[1] == exact and list.cachedDisplayList[1].similar, "bnech suggests offline Bench")
+	check(builds == beforeSwap + 1, "A swap uses only the original Blizzard matcher")
+	local swapReads = reads
+	check(search("bnech")[1] == exact and reads == swapReads, "Repeated swaps reuse the same result")
+	check(search("BNEC")[1] == exact, "Swaps also work in four-letter partial searches")
+	check(search("ebnch")[1] == exact and search("benhc")[1] == exact, "First and last pairs can be swapped")
+	check(#search("bne") == 0 and #search("bnecx") == 0, "A swap cannot bypass minimum length or stack with another typo")
+	list.filterMode = "online"
+	check(#search("bnech") == 0, "Swaps respect the online filter")
+	list.filterMode = "all"
+	main.accountName = "Bnech"
+	invalidate()
+	rows = search("bnech")
+	check(#rows == 1 and rows[1] == main, "A direct match anywhere suppresses swapped suggestions")
+	exact.name = "Silveria-Moonvale"
+	invalidate()
+	check(search("Silveir")[1] == exact, "Swaps work through seven letters")
+	if native then
+		check(search("Silveira")[1] == exact, "Blizzard handles swaps from eight letters on")
+	end
+	main.accountName, exact.name = "Merlin", originalName
+	invalidate()
 	check(search("Alyxsa")[1] == main, "Character names participate")
 	check(search("Sienne")[1] == main, "BattleTag names participate")
 	check(#search("Sandstane") == 0 and #search("Moonvile") == 0, "Notes and realms never trigger suggestions")
@@ -97,6 +124,7 @@ for _, modern in ipairs({ false, true }) do
 	bfl.StreamerMode = { IsActive = function() return true end }
 	invalidate()
 	check(#search("Sienne") == 0, "Streamer Mode protects BattleTags")
+	check(#search("Sienan") == 0, "Swaps cannot expose hidden BattleTags")
 	bfl.StreamerMode = nil
 	main.accountName, main.battleTag = secret, secret
 	main.gameAccounts = { secret, { characterName = "Talira", isOnline = true } }
@@ -139,8 +167,10 @@ for _, modern in ipairs({ false, true }) do
 	toggled()
 	invalidate()
 	check(not toggle() and updates and #search("Merlyn") == 0, "Disabling immediately returns to exact search")
+	check(#search("Mrelin") == 0, "Disabling also removes swapped suggestions")
 	toggled()
 	invalidate()
+	check(search("Mrelin")[1] == main, "Re-enabling restores swapped suggestions")
 	check(search("Merlyn")[1] == main, "Re-enabling restores suggestions")
 	for _, flavor in ipairs({ "forever", "classic" }) do
 		bfl.IsForever, bfl.IsMainline, bfl.IsClassic = flavor == "forever", flavor == "forever", flavor == "classic"

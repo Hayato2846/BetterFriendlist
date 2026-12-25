@@ -8,7 +8,7 @@ local QuickFilters = BFL:RegisterModule("QuickFilters", {})
 local L = BFL.L
 
 local filterMode = "all"
-local FILTER_ROOT_MENU_WIDTH = 120
+local FILTER_ROOT_MIN_WIDTH = 120
 local FILTER_ROOT_MAX_TAG_ICONS = 2
 local FRIENDS_FILTER_ICON = "Interface\\AddOns\\BetterFriendlist\\Icons\\filter"
 local visibleMenuLabels = setmetatable({}, { __mode = "k" })
@@ -557,13 +557,9 @@ end
 
 function QuickFilters:PopulateMenu(rootDescription)
 	rootDescription:SetTag("MENU_FRIENDS_QUICKFILTER")
-	local active = self:GetActiveCount() > 0
-	local width = active and 255 or FILTER_ROOT_MENU_WIDTH
+	-- Let Blizzard size the menu to the widest row, including the localized reset action.
 	if rootDescription.SetMinimumWidth then
-		rootDescription:SetMinimumWidth(width)
-	end
-	if rootDescription.SetMaximumWidth then
-		rootDescription:SetMaximumWidth(width)
+		rootDescription:SetMinimumWidth(FILTER_ROOT_MIN_WIDTH)
 	end
 	local function IsSelected(mode)
 		return self:GetFilter() == mode
@@ -622,7 +618,7 @@ function QuickFilters:PopulateMenu(rootDescription)
 
 	local tagSubmenu = rootDescription:CreateButton(GetTagLabel())
 	AddDynamicMenuLabel(tagSubmenu, GetTagLabel)
-	if active then
+	if self:GetActiveCount() > 0 then
 		rootDescription:CreateButton(L.QUICK_FILTER_RESET_ALL, function() self:ResetFilters() end)
 	end
 	local tagDefinitions = self:GetTagFilterDefinitions()

@@ -622,12 +622,28 @@ function GuildActions:SetLeader(member)
 end
 
 function GuildActions:InviteToGuild()
-	if not (CanGuildInvite and CanGuildInvite() == true) then
-		ShowActionMessage("GUILD_ACTION_NO_PERMISSION", "You do not have permission to do this.")
-		return
+	local function CanInvite()
+		if not self:IsActionReady() then return false end
+		local allowed = CanGuildInvite and CanGuildInvite()
+		if IsSecretValue(allowed) or allowed ~= true then
+			ShowActionMessage("GUILD_ACTION_NO_PERMISSION", "You do not have permission to do this.")
+			return false
+		end
+		return true
 	end
-	if not self:IsActionReady() then
-		return
+	if not CanInvite() then return end
+
+	local function ConfirmInvite(editBox)
+		if not editBox or not CanInvite() then return end
+		local text = editBox:GetText()
+		if IsSecretValue(text) or type(text) ~= "string" then return end
+		local name = Trim(text)
+		if name == "" then return end
+		if C_GuildInfo and C_GuildInfo.Invite then
+			C_GuildInfo.Invite(name)
+		elseif GuildInvite then
+			GuildInvite(name)
+		end
 	end
 
 	StaticPopupDialogs["BFL_GUILD_INVITE_PLAYER"] = {
@@ -645,26 +661,11 @@ function GuildActions:InviteToGuild()
 			end
 		end,
 		OnAccept = function(dialog)
-			local editBox = GetEditBox(dialog)
-			local name = editBox and Trim(editBox:GetText()) or ""
-			if name ~= "" then
-				if C_GuildInfo and C_GuildInfo.Invite then
-					C_GuildInfo.Invite(name)
-				elseif GuildInvite then
-					GuildInvite(name)
-				end
-			end
+			ConfirmInvite(GetEditBox(dialog))
 		end,
 		EditBoxOnEnterPressed = function(editBox)
 			local parent = editBox:GetParent()
-			local name = Trim(editBox:GetText())
-			if name ~= "" then
-				if C_GuildInfo and C_GuildInfo.Invite then
-					C_GuildInfo.Invite(name)
-				elseif GuildInvite then
-					GuildInvite(name)
-				end
-			end
+			ConfirmInvite(editBox)
 			parent:Hide()
 		end,
 		EditBoxOnEscapePressed = function(editBox)

@@ -708,9 +708,18 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			if isStreamerMode then
 				local friends = BFL:GetModule("FriendsList")
 				local mode = BetterFriendlistDB and BetterFriendlistDB.streamerModeNameFormat or "battletag"
-				name = friends and friends.ResolveStreamerAccountName
-					and friends:ResolveStreamerAccountName(mode, battletag, nickname, note, characterName)
-					or (BFL.L and BFL.L.UNKNOWN) or UNKNOWN or "Unknown"
+				if friends and friends.ResolveStreamerAccountName then
+					local source
+					name, source = friends:ResolveStreamerAccountName(mode, battletag, nickname, note, characterName, friend)
+					if source == "titleAccount" then
+						nickname, battletag = "", ""
+						if characterName ~= "" then
+							format = BFL.GetTitleFriendNameFormat(format, characterName, name, nickname, battletag)
+						end
+					end
+				else
+					name = (BFL.L and BFL.L.UNKNOWN) or UNKNOWN or "Unknown"
+				end
 			else
 				local alias = friend.titleCustomName
 				if BFL:IsSecret(alias) or type(alias) ~= "string" or alias == "" then alias = nil end

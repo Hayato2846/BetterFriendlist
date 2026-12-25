@@ -2991,6 +2991,21 @@ function FriendsUI:ApplyEffectiveStyle(reason)
 	local effective = self:GetEffectiveStyle()
 	if InCombatLockdown and InCombatLockdown() then
 		self.pendingStyle = effective
+		-- A window first created in combat still has the template's fixed-size
+		-- scroll frame. Anchor only the new, unprotected Friends view now.
+		-- Keep tab changes, theme integrations and the full pass deferred.
+		if reason == "show-style-change" and not self.appliedStyle and IsModernStyle(effective)
+			and not BetterFriendsFrame:IsProtected() and self:GetSelectedSection() == "friends"
+			and (effective ~= STYLE_TABLE or BFL:GetModule("TableView"))
+		then
+			self.appliedStyle = effective
+			self.selectedSection = "friends"
+			self:ApplyModernLayout()
+			-- The fixed-width fades otherwise show through the Table until the
+			-- theme pass. Only update the addon's own background textures here.
+			self:ApplyModernContactSurfaceTheme(self.root, self:GetModernThemeColors())
+			self:ApplyModernContentLayout("friends")
+		end
 		return false
 	end
 	if effective == STYLE_TABLE and not BFL:LoadTableView() then

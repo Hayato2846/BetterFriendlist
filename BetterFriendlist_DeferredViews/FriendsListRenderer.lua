@@ -93,7 +93,7 @@ function renderer.UpdateGroupHeaderButton(self, button, elementData)
 	end
 
 	if (Groups or self.settingsSample) and not elementData.virtualTagGroup then
-		local group = self.settingsSample and elementData.sampleColors or (Groups and Groups:Get(groupId))
+		local group = self.settingsSample and elementData.sampleColors or (Groups and Groups:GetHeaderStyle(groupId))
 		if group and group.color then
 			r = group.color.r or group.color[1] or 1
 			g = group.color.g or group.color[2] or 1

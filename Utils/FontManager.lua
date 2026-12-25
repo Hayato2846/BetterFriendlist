@@ -241,7 +241,7 @@ function FontManager:ResolveFontPath(fontName, fallbackPath)
 	end
 	-- Try LibSharedMedia (may be provided by another addon)
 	local media = LibStub and LibStub("LibSharedMedia-3.0", true)
-	if media then
+	if type(media) == "table" and type(media.Fetch) == "function" then
 		local path = media:Fetch("font", fontName, fallbackPath ~= nil)
 		if path then
 			return path
@@ -257,7 +257,7 @@ end
 
 function FontManager:GetFontNames()
 	local media = LibStub and LibStub("LibSharedMedia-3.0", true)
-	return media and media:List("font") or { "Friz Quadrata TT", "Arial Narrow" }
+	return type(media) == "table" and type(media.List) == "function" and media:List("font") or { "Friz Quadrata TT", "Arial Narrow" }
 end
 
 -- ========================================

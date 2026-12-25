@@ -1095,7 +1095,7 @@ function Settings:ShowGroupCountColorPicker(groupId, groupName, colorSwatch, isR
 	-- Handle Reset (Right Click) - Snapshot Group Color (Fix #34: includes alpha)
 	if isReset then
 		local Groups = GetGroups()
-		local group = Groups and Groups:Get(groupId)
+		local group = Groups and Groups:GetHeaderStyle(groupId)
 		local r, g, b, a = 1, 1, 1, 1
 		if group and group.color then
 			r, g, b = group.color.r, group.color.g, group.color.b
@@ -1121,7 +1121,7 @@ function Settings:ShowGroupCountColorPicker(groupId, groupName, colorSwatch, isR
 	local r, g, b = 1, 1, 1
 
 	if Groups then
-		local group = Groups:Get(groupId)
+		local group = Groups:GetHeaderStyle(groupId)
 		if group then
 			-- Start with current count color, or fallback to group color (or default white)
 			if group.countColor then
@@ -1141,7 +1141,7 @@ function Settings:ShowGroupCountColorPicker(groupId, groupName, colorSwatch, isR
 	-- Fix #34: Get existing alpha value for count color
 	local a = 1.0
 	if Groups then
-		local group = Groups:Get(groupId)
+		local group = Groups:GetHeaderStyle(groupId)
 		if group and group.countColor and group.countColor.a then
 			a = group.countColor.a
 		elseif group and group.color and group.color.a then
@@ -1223,7 +1223,7 @@ function Settings:ShowGroupArrowColorPicker(groupId, groupName, colorSwatch, isR
 	-- Handle Reset (Right Click) - Snapshot Group Color (Fix #34: includes alpha)
 	if isReset then
 		local Groups = GetGroups()
-		local group = Groups and Groups:Get(groupId)
+		local group = Groups and Groups:GetHeaderStyle(groupId)
 		local r, g, b, a = 1, 1, 1, 1
 		if group and group.color then
 			r, g, b = group.color.r, group.color.g, group.color.b
@@ -1249,7 +1249,7 @@ function Settings:ShowGroupArrowColorPicker(groupId, groupName, colorSwatch, isR
 	local r, g, b = 1, 1, 1
 
 	if Groups then
-		local group = Groups:Get(groupId)
+		local group = Groups:GetHeaderStyle(groupId)
 		if group then
 			if group.arrowColor then
 				r, g, b = group.arrowColor.r, group.arrowColor.g, group.arrowColor.b
@@ -1268,7 +1268,7 @@ function Settings:ShowGroupArrowColorPicker(groupId, groupName, colorSwatch, isR
 	-- Fix #34: Get existing alpha value for arrow color
 	local a = 1.0
 	if Groups then
-		local group = Groups:Get(groupId)
+		local group = Groups:GetHeaderStyle(groupId)
 		if group and group.arrowColor and group.arrowColor.a then
 			a = group.arrowColor.a
 		elseif group and group.color and group.color.a then
@@ -1350,7 +1350,7 @@ function Settings:ShowColorPicker(groupId, groupName, colorSwatch)
 	local r, g, b = 1, 1, 1
 
 	if Groups then
-		local group = Groups:Get(groupId)
+		local group = Groups:GetHeaderStyle(groupId)
 		if group and group.color then
 			r, g, b = group.color.r, group.color.g, group.color.b
 		else
@@ -1367,7 +1367,7 @@ function Settings:ShowColorPicker(groupId, groupName, colorSwatch)
 	-- Fix #34: Get existing alpha value
 	local a = 1.0
 	if Groups then
-		local group = Groups:Get(groupId)
+		local group = Groups:GetHeaderStyle(groupId)
 		if group and group.color and group.color.a then
 			a = group.color.a
 		end

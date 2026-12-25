@@ -36,6 +36,8 @@ local function setup(nativeRoot)
 	}, { __index = _G })
 	local function execute(content, label) return assert(load(content, "@" .. label, "t", env))("BetterFriendlist", BFL) end
 	execute(read(repo, "Utils/ClassicCompat.lua"), "Utils/ClassicCompat.lua")
+	execute(between(read(repo, "BetterFriendlist.lua"), "local function DisableMenuDecorationInput(",
+		"-- Contacts Menu ("), "Production menu decorations")
 	execute(read(repo, "Modules/NativeFriendMenu.lua"), "Modules/NativeFriendMenu.lua")
 	local rows
 	if nativeRoot then
@@ -50,6 +52,9 @@ local function setup(nativeRoot)
 				Insert = function(self, item, index) table.insert(self.items, index or #self.items + 1, item); return item end }
 			function value:CreateTitle(label) return self:Insert(proxy("title", label)) end
 			function value:CreateDivider() return self:Insert(proxy("divider", "")) end
+			function value:CreateFrame() return self:Insert(proxy("frame")) end
+			function value:AddInitializer(fn) self.initialize = fn end
+			function value:AddResetter(fn) self.reset = fn end
 			function value:CreateButton(label, callback)
 				local button = proxy("button", label); button.callback = callback; return self:Insert(button)
 			end
@@ -216,6 +221,46 @@ for _, backend in ipairs({ forever, classic, false }) do
 		"12.1.7 split context targets the exact friend in the native menu")
 	equal(FromNativeContext({ name = "Ada", server = "OtherRealm" }), otherRealmCharacter.uid,
 		"legacy split context targets the exact friend in the native menu")
+	equal(context.rows()[1].kind, "divider", "Other clients keep the standard divider")
+	equal(context.rows()[2].kind, "title", "Other clients keep the standard title")
+	if backend == forever then
+		BFL.IsForever = true
+		env.NORMAL_FONT_COLOR = { GetRGBA = function() return 1, 0.82, 0, 1 end }
+		env.MenuVariants = {
+			CreateDivider = function() return {} end,
+			CreateFontString = function()
+				return {
+					SetTextToFit = function(font, text) font.text = text end,
+					SetTextColor = function(font, r, g, b) font.gold = r == 1 and g == 0.82 and b == 0 end,
+				}
+			end,
+		}
+		local whisper = function() end
+		BFL.CreateContextMenu({}, function(owner, root)
+			root:CreateButton("Whisper", whisper)
+			env.AddGroupsToFriendMenu(owner, root, { bnetIDAccount = 41 }, first, true)
+		end)
+		local rows = context.rows()
+		equal(rows[1].callback, whisper, "Forever keeps the existing Blizzard Whisper action")
+		for i = 2, 3 do
+			local row, frame = rows[i], {}
+			equal(row.kind, "frame", "Forever decorations avoid native Smart Navigation initializers")
+			function frame:SetScript(name, fn) self[name] = fn end
+			function frame:EnableMouse(enabled) self.mouse = enabled end
+			row.initialize(frame)
+			if i == 2 then
+				check(frame.divider and not frame.fontString, "The BetterFriendlist section starts with a divider")
+			else
+				check(frame.fontString.gold and frame.fontString.text == BFL.L.MENU_TITLE, "The section keeps its title and color")
+			end
+			frame.OnMouseDown = function() end -- Blizzard installs this after initialization.
+			frame:OnShow()
+			check(frame.mouse == false and frame.OnMouseDown == nil, "Menu decorations ignore clicks")
+			row.reset(frame)
+			check(not frame.OnShow and not frame.OnSizeChanged, "Pooled rows release decoration scripts")
+		end
+		equal(rows[4].text, "Set Nickname", "The first BetterFriendlist action follows both decorations")
+	end
 	BFL.StreamerMode = { IsActive = function() return true end, GetFriendMenuLabel = function() return "Masked" end }
 	local label
 	env.StaticPopup_Show = function(_, name, _, data) label, popup = name, data end

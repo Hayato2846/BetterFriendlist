@@ -1032,6 +1032,8 @@ do
 	values.hideEmptyGroups, center = true, false
 	popup.EditBoxOnEnterPressed(dialog.EditBox)
 	assert(hints:IsShown() and dialog.hidden, "Enter saves an empty hidden group")
+	contains(hints.entries[1].path, BFL.L.SETTINGS_LEGACY_GROUPS .. " > " .. BFL.L.SETTINGS_GROUP_MANAGEMENT,
+		"hidden group hint uses the visible category and page")
 	badge.open.scripts.OnClick()
 	equal(opened[1], 1, "Legacy opens General")
 	equal(opened[2], "hideEmptyGroups", "Legacy navigates to the visibility checkbox")
@@ -1129,10 +1131,10 @@ do
 		menu.respond(nil, add)
 		assert(hints:IsShown("favorites.visibility"), "marking a hidden favorite shows guidance")
 		contains(hints.entries[1].path,
-			useCenter and BFL.L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS or BFL.L.SETTINGS_GROUP_MANAGEMENT,
+			useCenter and BFL.L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS or BFL.L.SETTINGS_LEGACY_GROUPS .. " > " .. BFL.L.SETTINGS_GROUP_MANAGEMENT,
 			"the first breadcrumb matches the active UI")
 		contains(hints.entries[2].path,
-			useCenter and BFL.L.SETTINGS_CENTER_PAGE_FRIENDS_DISPLAY or BFL.L.SETTINGS_DISPLAY_OPTIONS,
+			useCenter and BFL.L.SETTINGS_CENTER_PAGE_FRIENDS_DISPLAY or BFL.L.SETTINGS_CENTER_CATEGORY_FRIENDS .. " > " .. BFL.L.SETTINGS_DISPLAY_OPTIONS,
 			"the second breadcrumb matches the active UI")
 		badge.open.scripts.OnClick()
 		equal(opened[1], 1, "favorite group opens in the active settings UI")

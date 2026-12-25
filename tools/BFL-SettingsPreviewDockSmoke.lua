@@ -112,6 +112,11 @@ function review:LayoutSettingHelp() self.helpLayouts=(self.helpLayouts or 0)+1; 
 local file=assert(io.open(root .. "/BetterFriendlist_Settings/Modules/LegacySettingsReview.lua","rb"))
 local source=file:read("*a"):gsub("\r\n","\n");file:close()
 env.Review=review
+BFL.IsMainline = true
+assert(loadfile(root .. "/BetterFriendlist_Settings/Data/LegacySettingsCatalog.lua", "t", env))("BetterFriendlist", BFL)
+env.Catalog = BFL.LegacySettingsCatalog
+local widthSource = assert(source:match("(local function DockWidth.-)function Review:Layout%(%)"))
+env.DockWidth = assert(load(widthSource .. "return DockWidth", "DockWidth", "t", env))()
 for _,name in ipairs({"FitPageLabels","Layout","LayoutPreview","HideSettingTooltip","ShouldHighlightSettingHover","UpdateSettingTooltip","UpdateSettingHelpHover"}) do
 	local start=assert(source:find("function Review:"..name.."(",1,true))
 	local finish=source:find("\nfunction ",start+1,true) or #source+1
@@ -153,6 +158,12 @@ for _,ratio in ipairs({.5,1,1.5}) do
 	check(not window:IsShown(),"wide settings keep the external window open")
 	equal(preview:GetParent(),owner.MainInset,"wide settings did not reintegrate preview")
 	check(help:IsVisible() and not review.helpTooltips,"wide settings did not restore rich help")
+	equal(help:GetWidth(),432,"preview pages retain full width")
+	review.sample,review.route=nil,"table"
+	review:Layout()
+	equal(help:GetWidth(),300,"table help is compact")
+	equal(review.content:GetWidth(),654,"the editor receives the reclaimed space")
+	review.sample,review.route="friends","rows"
 	equal(profile.settingsPreviewCollapsed,true,"embedding overwrote the external collapse preference")
 	owner.MainInset.width=500
 	review:Layout()

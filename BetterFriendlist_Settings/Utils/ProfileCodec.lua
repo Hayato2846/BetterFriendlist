@@ -5,6 +5,7 @@ local Codec = {
 	MAX_DEPTH = 40,
 	MAX_NODES = 200000,
 	LOCAL_KEYS = {
+		startupRecovery = true,
 		knownCharacters = true,
 		appearanceOnboardingVersion = true,
 		appearanceOnboardingResume = true,

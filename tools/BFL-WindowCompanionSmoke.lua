@@ -421,6 +421,7 @@ do
 		env.LibStub = { GetLibrary = function(_, name, silent)
 			check(name == "LibDataBroker-1.1" and silent, "the optional library is queried silently")
 			lookups = lookups + 1
+			if missingLibrary == "partial" then return {} end
 			if not missingLibrary then return ldb end
 		end }
 		owner.L, owner.EventCallbacks = {}, {}
@@ -663,6 +664,19 @@ do
 		object.OnTooltipShow({ AddLine = function() lines = lines + 1 end, AddDoubleLine = noop })
 		check(lines > 0 and not object.OnEnter and #requests == 0, name .. " retains a basic tooltip without interactions")
 	end
+	owner, requests, env, objects = Start(true, true, nil, "partial")
+	check(not next(objects), "partial LibDataBroker leaves both brokers idle")
+	local mediaStartup = between(core, "-- Best Practice: Register LibSharedMedia callbacks", "-- Version-aware success message")
+	local media, registered = {}, 0
+	env.LibStub = function() return media end
+	local register = assert(load(mediaStartup, "@Core.lua media startup", "t", env))
+	register()
+	media.RegisterCallback = function() registered = registered + 1 end
+	register()
+	check(registered == 0, "missing media methods or types cannot register broken callbacks")
+	media.MediaType = { FONT = "font" }
+	register()
+	check(registered == 2, "complete media library receives both font callbacks")
 	owner, requests, env, objects = Start(true, true, nil, true)
 	check(not next(objects) and not next(owner.EventCallbacks), "no live broker callbacks without LibDataBroker")
 	CheckSample(owner)

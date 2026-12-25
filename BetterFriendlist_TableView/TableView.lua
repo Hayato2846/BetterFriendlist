@@ -686,9 +686,8 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		if result.character ~= "" and friends and friends.GetTableCharacterText then
 			result.character = friends:GetTableCharacterText(record)
 		end
-		if Read(record, "bflSelf", "boolean") and not self:FindReadColumn("friends", "name").visible then
-			local label = BFL.L.FRIENDS_SELF_LABEL
-			result.character = result.character ~= "" and label .. " · " .. result.character or label
+		if result.character == "" and Read(record, "bflSelf", "boolean") and not self:FindReadColumn("friends", "name").visible then
+			result.character = BFL.L.FRIENDS_SELF_LABEL
 		end
 	end
 	if Needs(requested, "level") then
@@ -1043,6 +1042,9 @@ function TableView:MeasureContentWidths(host, columns, layout)
 		local record
 		if view == "friends" then
 			record = Read(entry, "friend", "table")
+			if not record and friends and friends.GetTableSelfRecord then
+				record = friends:GetTableSelfRecord(Read(entry, "buttonType", "number"))
+			end
 		elseif not Read(entry, "isHeader", "boolean") and not Read(entry, "isDivider", "boolean") then
 			record = Safe(entry, "table")
 		end

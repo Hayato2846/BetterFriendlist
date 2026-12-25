@@ -904,8 +904,8 @@ for _, modern in ipairs({ false, true }) do
 	equal(list:GetTableCharacterText(friend), "Ada Lovelace", "Table Character keeps the active character")
 	equal(plainBrokerName(), "Original Friend (Ada Lovelace)", "The Broker uses the normal Battle.net name format")
 	bfl.StreamerMode = { IsActive = function() return true end }
-	check(not list:GetDisplayName(friend):find("Original Friend", 1, true), "Streamer Mode masks the opted-in name in the list")
-	check(not brokerName(friend):find("Original Friend", 1, true), "Streamer Mode masks the opted-in name in the Broker")
+	equal(list:GetDisplayName(friend), "Original Friend (Ada Lovelace)", "Force BattleTag keeps the Title account and active character")
+	equal(plainBrokerName(), "Original Friend (Ada Lovelace)", "The Broker uses the same Title identity")
 	bfl.StreamerMode = nil
 	friend.accountName = protectedAccount
 	equal(list:GetDisplayName(friend), "Ada Lovelace", "A secret account name falls back to the compact list title")
@@ -1009,8 +1009,42 @@ do
 end
 
 for _, modern in ipairs({ false, true }) do
+	local account = title(42, false)
+	account.accountName, account.note = "Original Hero", "Private note"
+	local context = setup({ account }, { modern = modern, aliases = { [42] = "Custom name" } })
+	local bfl, list = context.BFL, context.list
+	bfl.StreamerMode = { IsActive = function() return true end }
+	bfl.modules.DB.GetNickname = function() return "Private nickname" end
+	list:UpdateFriendsList()
+	local friend = list.friendsList[1]
+	equal(friend.displayName, "Original Hero", "Offline Force BattleTag uses the Title account without opting in")
+	equal(list:GetTableNameText(friend, true), "Original Hero", "The Table Name cell shows the Title account")
+	equal(list:GetDisplayName(friend, false, "%nickname%"), "Original Hero", "A nickname layout cannot override Force BattleTag")
+	local brokerName = LoadBrokerTooltipFunctions(context, "GetFriendDisplayName")
+	equal(brokerName(friend), "Original Hero", "The Broker uses the offline Title account")
+	local menuTitle
+	bfl.HasSecretValues = true
+	bfl.OpenBetterFriendlistContextMenu = function(_, _, _, data) menuTitle = data.bfl_streamerDisplayName; return true end
+	local menu = { bnetIDAccount = 42, name = "Whisper target" }
+	bfl.OpenContextMenu(nil, "BN_FRIEND_OFFLINE", menu)
+	equal(menuTitle, "Original Hero", "The offline menu uses the Title account")
+	equal(menu.name, "Whisper target", "The Title label never replaces the whisper target")
+	list.settingsCache.streamerModeNameFormat = "nickname"
+	equal(list:GetDisplayName(friend), "Private nickname", "Force Nickname is independent")
+	list.settingsCache.streamerModeNameFormat = "note"
+	equal(list:GetDisplayName(friend), "Private note", "Force Note is independent")
+	list.settingsCache.streamerModeNameFormat = "battletag"
+	friend.accountName = protectedAccount
+	equal(list:GetDisplayName(friend), "Unknown", "An unreadable offline Title account stays hidden")
+	friend.accountName = "Private identity"
+	for _, level in ipairs({ 1, 2, protectedAccount }) do
+		friend.friendLevel = level
+		equal(list:GetDisplayName(friend), "Unknown", "Non-Title and unreadable levels cannot reveal the account")
+	end
+end
+for _, modern in ipairs({ false, true }) do
 	local account = title()
-	account.accountName = "Private Real-ID name"
+	account.accountName = protectedAccount
 	local context = setup({ account }, { modern = modern, aliases = { [42] = "Private title alias" } })
 	context.BFL.StreamerMode = { IsActive = function() return true end }
 	context.list:UpdateFriendsList()
@@ -1020,7 +1054,7 @@ for _, modern in ipairs({ false, true }) do
 		if row.friend then equal(row.friend.displayName, "Ada Lovelace", "The list renders the safe Title fallback") end
 	end
 
-	local menuContext = { bnetIDAccount = 42, name = account.accountName }
+	local menuContext = { bnetIDAccount = 42, name = "Whisper target" }
 	local displayedTitle
 	context.BFL.HasSecretValues = true
 	context.BFL.OpenBetterFriendlistContextMenu = function(_, _, _, data)
@@ -1031,7 +1065,7 @@ for _, modern in ipairs({ false, true }) do
 	equal(displayedTitle, "Ada Lovelace", "BFL prepares the masked title before opening its own context menu")
 	context.BFL.OpenContextMenu(nil, "BN_FRIEND_OFFLINE", { bnetIDAccount = 99, name = account.accountName })
 	equal(displayedTitle, "Unknown", "An unmatched BNet menu cannot fall back to its raw account name")
-	equal(menuContext.name, account.accountName, "Whisper routing keeps its original target")
+	equal(menuContext.name, "Whisper target", "Whisper routing keeps its original target")
 
 	context.list.settingsCache.nameFormatString = "%name%"
 	friend.battleTag = "SafeTag#1234"
@@ -2796,17 +2830,32 @@ for _, modern in ipairs({ false, true }) do
 	check(header(onlineID) ~= nil, "re-enabling beta restores saved groups")
 	context.execute(read("BetterFriendlist_Settings/Modules/FilterSortEditor.lua"), "Smart group editor")
 	saved.groupHeaderBackgrounds[onlineID] = { r = 0, g = 1, b = 0 }
+	local defaults = groups:GetDisplayGroups()[onlineID]
+	for _, field in ipairs({ "color", "countColor", "arrowColor" }) do
+		local color = defaults[field]
+		check(color.r == 1 and color.g == 0.82 and color.b == 0 and color.a == 1,
+			"Smart Group defaults to gold for " .. field)
+	end
+	saved.groupColors = { [onlineID] = { r = 0.25 }, [favoriteID] = { r = 1, g = 1, b = 1, a = 1 } }
+	saved.groupCountColors = { [onlineID] = { r = 0.5 } }
+	saved.groupArrowColors = { [onlineID] = { r = 0, a = 0 } }
 	saved.groupStates[onlineID] = true
 	local edited = { ast = saved.customQuickFilters[online.id].ast, name = "Renamed", smartGroup = true, visible = false }
 	equal(registry:SaveQuickFilterDraft(online.id, edited), online.id, "edit keeps the same id")
 	render()
 	check(header(onlineID).name == "Renamed" and header(onlineID).collapsed, "rename retains collapse and order")
+	local style = groups:GetHeaderStyle(onlineID)
+	check(style.color.r == 0.25 and style.countColor.r == 0.5 and style.arrowColor.a == 0
+		and groups:GetDisplayGroups()[favoriteID].countColor.g == 0.82, "rename retains independent smart header colors")
 	edited.smartGroup = false
 	registry:SaveQuickFilterDraft(online.id, edited)
 	render()
 	check(not header(onlineID) and saved.groupStates[onlineID] and saved.groupOrder[1] == onlineID,
 		"temporary disable preserves preferences and the filter")
 	check(registry:DeleteCustomQuickFilter(online.id), "remove the hidden filter")
+	check(not saved.groupColors[onlineID] and not saved.groupCountColors[onlineID]
+		and not saved.groupArrowColors[onlineID] and groups:GetHeaderStyle(favoriteID).color.b == 1,
+		"deleting a filter clears only its Smart Group colors")
 	check(saved.groupStates[onlineID] == nil and not saved.groupHeaderBackgrounds[onlineID] and saved.groupOrder[1] == "manual"
 		and saved.groupOrder[2] == favoriteID, "deleting an owner removes only its display state")
 	context.env.GetServerTime = function() return 1700000000 end
@@ -3295,13 +3344,51 @@ do
 		end, selfEntry)
 		check(child.Name.text:find("Liora", 1, true) and child.Name.text:find(bfl.L.FRIENDS_SELF_LABEL, 1, true),
 			"The normal name line shows both the player and the You label")
+		local own = list:CreateSelfRowDisplayData().friend
+		equal(child.Name.text, list:GetDisplayName(own, false, "%name% (%character%)"),
+			"Self uses the regular name and parenthesized character")
+		local original = list.settingsCache.nameFormatString
+		for _, format in ipairs({ "%name%", "%character%", "%battletag% (%character%)", "%character% - %name%" }) do
+			list.settingsCache.nameFormatString = format
+			equal(list:GetDisplayName(own), list:GetDisplayName(own, false, format), "Self follows " .. format)
+		end
+		list.settingsCache.nameFormatString = original
 		check(child.Info.text:find("Stormwind", 1, true) and child.Info.text:find("Home", 1, true)
 			and child.displayLevel == 42 and child.displayClass == "MAGE", "The normal row receives zone, realm, level and class")
 		check(not row.friendData and not child.friendData and not selfEntry.friend, "The row is not a selectable contact")
 		env.BetterFriendlistDB.streamerModeActive = true
+		bfl.StreamerMode = { IsActive = function() return true end }
 		list:UpdateSelfRow(row, selfEntry)
-		equal(child.Name.text, bfl.L.FRIENDS_SELF_LABEL, "Streamer Mode keeps the You label")
-		equal(child.Info.text, "", "Streamer Mode clears identifying text")
+		local streamed = list:CreateSelfRowDisplayData().friend
+		check(streamed.accountName == bfl.L.FRIENDS_SELF_LABEL and not streamed.battleTag and not streamed.realID,
+			"Self has only a localized account label")
+		check(child.Name.text:find("Liora", 1, true) and child.Name.text:find(bfl.L.FRIENDS_SELF_LABEL, 1, true)
+			and child.Info.text:find("Stormwind", 1, true) and child.Info.text:find("Home", 1, true),
+			"Streamer Mode keeps the character, zone and realm in the self row")
+		equal(list:GetDisplayName(streamed, false, "%battletag%"), bfl.L.FRIENDS_SELF_LABEL,
+			"Streamer Mode uses You for BattleTag-only formats")
+		if modern then
+			local queued, identity = 0, true
+			bfl.modules.TableView = {
+				IsActive = function() return true end,
+				HasSelfIdentityColumn = function() return identity end,
+				QueueContentWidthUpdate = function(_, box)
+					equal(box, list.scrollBox, "Self changes target the friends table")
+					queued = queued + 1
+				end,
+			}
+			local record = list:GetTableSelfRecord(selfEntry.buttonType)
+			check(record.bflSelf and record.characterName == "Liora" and not selfEntry.friend,
+				"Table measurement uses the current player without mutating the provider")
+			env.GetRealZoneText = function() return "The Hinterlands" end
+			context.events.ZONE_CHANGED_NEW_AREA()
+			equal(queued, 1, "An offscreen self row still requests automatic sizing after a zone change")
+			equal(list:GetTableSelfRecord(selfEntry.buttonType).areaName, "The Hinterlands", "Measurement reads the new zone")
+			identity = false
+			check(not list:GetTableSelfRecord(selfEntry.buttonType), "A standalone self card cannot size table columns")
+			bfl.modules.TableView = nil
+		end
+		bfl.StreamerMode = nil
 		env.BetterFriendlistDB.streamerModeActive = false
 		env.UnitFullName = function() return protectedAccount end
 		list:UpdateSelfRow(row, selfEntry)

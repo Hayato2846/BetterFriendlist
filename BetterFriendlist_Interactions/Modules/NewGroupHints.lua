@@ -43,7 +43,7 @@ function NewGroupHints:OnCreated(friends, assignment)
 	if hiddenWithoutOnline then
 		local root = settings:IsSettingsCenterEnabled()
 				and (L.SETTINGS_CENTER_CATEGORY_GROUPS_SORTING .. " > " .. L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS)
-			or L.SETTINGS_TAB_GENERAL
+			or (L.SETTINGS_LEGACY_GROUPS .. " > " .. L.SETTINGS_GROUP_MANAGEMENT)
 		entries[#entries + 1] = {
 			label = L.SETTINGS_HIDE_EMPTY_GROUPS,
 			text = string.format(L.NEW_GROUP_HINT_EMPTY, L.SETTINGS_HIDE_EMPTY_GROUPS),

@@ -599,6 +599,24 @@ function Groups:GetAll()
 	return self.groups
 end
 
+-- Shared default for manual and Smart Group headers. Each saved swatch
+-- overrides only its own channel, including explicitly selected white.
+local defaultGroupColor = { r = 1, g = 0.82, b = 0, a = 1 }
+local function ApplySmartColors(group, id)
+	local db = BetterFriendlistDB
+	group.color = db.groupColors and db.groupColors[id] or defaultGroupColor
+	group.countColor = db.groupCountColors and db.groupCountColors[id] or defaultGroupColor
+	group.arrowColor = db.groupArrowColors and db.groupArrowColors[id] or defaultGroupColor
+	return group
+end
+
+function Groups:GetHeaderStyle(id)
+	if self.groups[id] then return self.groups[id] end
+	if type(id) == "string" and id:sub(1, 6) == "smart:" then
+		return ApplySmartColors({}, id)
+	end
+end
+
 -- Group order is shared by the settings, roster and detailed broker.
 -- The settings catalog includes empty groups and tags eligible for either surface.
 function Groups:GetDisplayGroups(surface)
@@ -621,11 +639,11 @@ function Groups:GetDisplayGroups(surface)
 		for i, plan in ipairs(plans) do
 			local id = "smart:" .. plan.id
 			if not groups[id] then
-				groups[id] = {
+				groups[id] = ApplySmartColors({
 					id = id, name = plan.name, icon = plan.icon, order = 950 + i / 1000,
 					builtin = true, virtualSmartGroup = true, smartFilterId = plan.id, smartPlan = plan,
 					collapsed = states and states[id] == true or false,
-				}
+				}, id)
 			end
 		end
 	end
@@ -643,7 +661,7 @@ function Groups:RemoveSmartGroupState(filterId)
 	local db = BetterFriendlistDB
 	if not db or type(filterId) ~= "string" then return end
 	local id = "smart:" .. filterId
-	for _, key in ipairs({ "groupStates", "groupHeaderBackgrounds" }) do
+	for _, key in ipairs({ "groupStates", "groupHeaderBackgrounds", "groupColors", "groupCountColors", "groupArrowColors" }) do
 		if type(db[key]) == "table" then db[key][id] = nil end
 	end
 	local order = db.groupOrder
@@ -889,7 +907,7 @@ function Groups:Create(groupName)
 		collapsed = false,
 		builtin = false,
 		order = maxOrder + 1,
-		color = { r = 1.0, g = 0.82, b = 0.0 }, -- Default gold for all groups
+		color = CopyTable(defaultGroupColor),
 		icon = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon",
 	}
 
@@ -902,7 +920,7 @@ function Groups:Create(groupName)
 	})
 
 	-- Initialize color snapshot (Default Gold)
-	local defaultColor = { r = 1.0, g = 0.82, b = 0.0, a = 1 }
+	local defaultColor = defaultGroupColor
 
 	local groupCountColors = DB:Get("groupCountColors") or {}
 	groupCountColors[groupId] = { r = defaultColor.r, g = defaultColor.g, b = defaultColor.b, a = defaultColor.a }
@@ -945,7 +963,7 @@ function Groups:CreateWithOrder(groupName, orderValue)
 		collapsed = false,
 		builtin = false,
 		order = orderValue,
-		color = { r = 1.0, g = 0.82, b = 0.0 }, -- Default gold for all groups
+		color = CopyTable(defaultGroupColor),
 		icon = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon",
 	}
 
@@ -958,7 +976,7 @@ function Groups:CreateWithOrder(groupName, orderValue)
 	})
 
 	-- Initialize color snapshot (Default Gold)
-	local defaultColor = { r = 1.0, g = 0.82, b = 0.0, a = 1 }
+	local defaultColor = defaultGroupColor
 
 	local groupCountColors = DB:Get("groupCountColors") or {}
 	groupCountColors[groupId] = { r = defaultColor.r, g = defaultColor.g, b = defaultColor.b, a = defaultColor.a }

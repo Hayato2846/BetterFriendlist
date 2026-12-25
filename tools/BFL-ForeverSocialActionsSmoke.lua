@@ -441,17 +441,32 @@ BFL.IsGameRuleActive, BFL.FriendsList = originalGameRule, originalFriendsList
 
 -- Exercise the production copy handler for focused accounts and plain contexts.
 local legacy = read(repo, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua")
-local buildCopy = execute(between(legacy, "local function BFL_BuildCopyNameHandler(", "local function BFL_ReplaceCopyNameButton(") .. "\nreturn BFL_BuildCopyNameHandler", "copy menu handler")
+local buildCopy, replaceCopy = execute(between(legacy, "local function ShowCharacterCopy(", "\nlocal function BFL_GetDisplayedInviteTypeSafe(")
+	.. "\nreturn BFL_BuildCopyNameHandler, BFL_ReplaceCopyNameButton", "copy menu handlers")
 local account = { gameAccountInfo = { characterName = "Ada-Lovelace", realmName = "Realm" }, battleTag = "Tag#1234" }
 env.C_BattleNet.GetAccountInfoByID = function() return account end
-function dialog.EditBox:HighlightText() end
-function dialog.EditBox:SetScript() end
+function dialog.EditBox:HighlightText() self.selected = true end
+function dialog.EditBox:SetNumeric(value) self.numeric = value end
+function dialog.EditBox:SetMaxLetters(value) self.limit = value end
+local function copyResult()
+	equal(shownPopup, "BFL_COPY_TEXT", "Character names use the shared copy dialog")
+	local spec, data, box = env.StaticPopupDialogs[shownPopup], popupArgs[3], dialog.EditBox
+	box.selected, box.focused = false, false
+	spec.OnShow(dialog, data)
+	check(box.selected and box.focused, "Copy text is selected and focused")
+	if box.SetReadOnly then check(box.readOnly, "Character name is read-only when supported") end
+	local text = box:GetText()
+	spec.OnHide(dialog, data)
+	check(not box.readOnly and not data.value, "The next input is editable and no copy data remains")
+	return text
+end
 local function copied(context, wrapper)
 	buildCopy(context, wrapper)()
-	env.StaticPopupDialogs.BETTERFRIENDLIST_COPY_URL.OnShow(dialog)
-	return dialog.EditBox:GetText()
+	return copyResult()
 end
 equal(copied({ bnetIDAccount = 42 }), "Ada-Lovelace", "Focused account copy omits the realm")
+function dialog.EditBox:SetReadOnly(value) self.readOnly = value end
+function dialog.EditBox:IsReadOnly() return self.readOnly == true end
 equal(copied({ name = "Ada", surname = "Lovelace", server = "Realm" }), "Ada-Lovelace", "Context copy combines surname, not server")
 env.C_FriendList.GetWhoInfo = function() return { fullName = "Ada-Lovelace" } end
 equal(copied({ name = "Ada", whoIndex = 1 }, "WHO"), "Ada-Lovelace", "Who copy preserves the full surname")
@@ -471,7 +486,6 @@ function friends:GetFriendsForBackground() return self.friendsList end
 function friends:BuildAccountDisplay(raw) return { text = raw.characterName, raw = raw } end
 env.GetFriendsList = function() return friends end
 env.BFL_IsOwnMenuContext = function(context) return context.bflOwn == true end
-local replaceCopy = execute(between(legacy, "local function BFL_ReplaceCopyNameButton(", "\nlocal function BFL_GetDisplayedInviteTypeSafe(") .. "\nreturn BFL_ReplaceCopyNameButton", "multi-account copy menu")
 local function element(text)
 	local value = { text = text, children = {} }
 	function value:SetResponder(callback) self.callback = callback end
@@ -492,8 +506,9 @@ for _, replace in ipairs({ true, false }) do
 	local submenu = copy or root.children[1]
 	equal(#submenu.children, 2, "Multi-account replacement/fallback retains both character choices")
 	submenu.children[1].callback()
-	env.StaticPopupDialogs.BETTERFRIENDLIST_COPY_URL.OnShow(dialog)
-	equal(dialog.EditBox:GetText(), "Ada-Lovelace", "Multi-account choice copies the surname without the realm")
+	equal(copyResult(), "Ada-Lovelace", "Multi-account choice copies the surname without the realm")
+	submenu.children[2].callback()
+	equal(copyResult(), "Grace-Hopper", "Each choice opens a fresh copy of the selected name")
 end
 
 -- The actual Remove Friend action uses fresh metadata and keeps the raw ID.
@@ -734,6 +749,12 @@ local function TestNativeRowInput()
 			self.mouse = value
 		end
 		function f:GetHeight() return self.height end
+		function f:IsProtected() return self.protected or false end
+		function f:SetParent(parent)
+			assert(not self.parent and not self.shown and not self.font, "only unused, hidden frames may be attached")
+			assert(not parent:IsProtected(), "never reparent into a protected row")
+			self.parent = parent
+		end
 		function f:SetAllPoints(target) self.cover = target end
 		function f:SetClipsChildren(value) self.clips = value end
 		function f:GetFrameLevel() return self.level end
@@ -1099,6 +1120,63 @@ end]], "friend display identity")
 	combat = false
 	events:GetScript("OnEvent")(events, "PLAYER_REGEN_ENABLED")
 	check(hit.shown and catch.shown, "native routing resumes as combat ends")
+	do
+		local start = #frames
+		BFL.IsForever = false
+		test:OnPlayerLogin()
+		equal(#frames, start, "other clients keep lazy allocation")
+		BFL.IsForever = true
+		local previous = BFL:GetModule("FrameSettings")
+		BFL:RegisterModule("FrameSettings", {
+			GetLayoutKey = function() return "RetailTable" end,
+			db = { mainFrameSize = { RetailTable = { height = 800 } } },
+		})
+		combat = true
+		test:OnPlayerLogin()
+		equal(#frames, start, "a reload in combat defers preparation")
+		combat = false
+		events:GetScript("OnEvent")(events, "PLAYER_REGEN_ENABLED")
+		local ready = #frames
+		check(ready - start >= 34 and ready - start <= 38, "prepare only one window of blank frames")
+		for i = start + 1, ready do
+			local blank = frames[i]
+			check(not blank.shown and not blank.parent and not blank.font, "no target or visible row at login")
+			equal(blank:GetScript("OnHyperlinkClick"), nativeClick, "the native handler is inherited before combat")
+		end
+		test:OnPlayerLogin()
+		equal(#frames, ready, "preparation is one-shot")
+		combat = true
+		local fresh = frame()
+		fresh.friendData = first
+		test:UpdateRow(friends, fresh, first)
+		equal(#frames, ready + 2, "first combat render only creates the two input catchers")
+		local prepared = frames[ready]
+		check(prepared.shown and prepared.parent == fresh and prepared.cover == fresh, "attach to the actual friend row")
+		equal(prepared:GetScript("OnHyperlinkClick"), nativeClick, "the original Blizzard handler stays installed")
+		equal(prepared.font.format, hit.font.format, "the player link format is unchanged")
+		equal(prepared.font.args[2], 42, "bind the real account only on render")
+		fresh.friendData = second
+		test:UpdateRow(friends, fresh, second)
+		equal(prepared.font.args[2], 91, "recycled rows keep their own frame and update the account")
+		equal(#frames, ready + 2, "rebinding never takes another blank frame")
+		local function renderNewRow(protected)
+			local nextRow = frame()
+			nextRow.protected, nextRow.friendData = protected, first
+			test:UpdateRow(friends, nextRow, first)
+			return nextRow
+		end
+		local protected = renderNewRow(true)
+		equal(frames[#frames - 2].parent, protected, "protected rows keep direct allocation")
+		for i = ready - 1, start + 1, -1 do
+			local nextRow = renderNewRow(false)
+			equal(frames[i].parent, nextRow, "each blank frame is used exactly once")
+		end
+		local extra = renderNewRow(false)
+		equal(frames[#frames - 2].parent, extra, "rows beyond the reserve keep direct allocation")
+		equal(frames[#frames - 2]:GetScript("OnHyperlinkClick"), nativeClick, "overflow keeps the native handler")
+		combat = false
+		BFL:RegisterModule("FrameSettings", previous)
+	end
 	mouseFocus = catch
 	streamer = true
 	test:UpdateRow(friends, row, friend)

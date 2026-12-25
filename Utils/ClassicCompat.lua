@@ -1753,9 +1753,9 @@ function Compat.CanBlockBNetFriendInvite(friendLevel)
 end
 
 function Compat.CanBlockBNetAccount(accountInfo)
-	if not accountInfo or (BFL.IsSecret and BFL:IsSecret(accountInfo.bnetAccountID)) then
-		return false
-	end
+	if (BFL.IsSecret and BFL:IsSecret(accountInfo)) or type(accountInfo) ~= "table" then return false end
+	if issecrettable and issecrettable(accountInfo) then return false end
+	if BFL.IsSecret and BFL:IsSecret(accountInfo.bnetAccountID) then return false end
 	return accountInfo.bnetAccountID ~= nil and Compat.CanBlockBNetFriendInvite(accountInfo.friendLevel)
 end
 

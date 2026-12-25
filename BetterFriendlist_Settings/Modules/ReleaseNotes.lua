@@ -14,83 +14,109 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [DRAFT]
 
-Build a QuickFilter, preview who matches and turn it into a Smart Group. BetterFriendlist also uses less memory at login and explains when a filter hides friends. Please let me know what works for you and where you run into trouble.
+Turn a QuickFilter into a Smart Group, see your own character above your friends and use less memory at login. Please send me your feedback, suggestions and bug reports.
 
 ### All WoW Versions
 
 #### Added
 
-- **QuickFilters** - With Beta Features on, open Filters & sorting to start from a template or build your own filter. Check which sample friends match, see why others are excluded and apply or discard your changes.
-- **Smart Groups** - Select "Also show as Smart Group" in the QuickFilter editor to group matching friends automatically. You can hide the filter from the menu, reorder the group or right-click its header to edit the rules. Your manual group assignments stay unchanged.
-- **Show Your Character** - Turn this on in Friends List display options to see your own character in a regular row above your groups. Your row shows details like your level, zone and WoW Forever ruleset while keeping the friend count the same.
-- **Groups** - In Order & colors, click the last color swatch on a group's row to set its header background in List and Table. Right-click it to restore the theme or tag color.
+- **QuickFilters** - Turn on "Enable Beta Features" under Advanced, then open Groups & Filters > Filters & sorting. Start with a template or your own rules and preview which sample friends match and why.
+- **Smart Groups** - Select "Also show as Smart Group" in the QuickFilter editor to group matches automatically without changing your manual groups. Right-click the group header to edit its rules even if you hide the filter from the menu.
+- **Show your character** - Under Friendlist > Display Options, add your own row above your groups without changing the friend count. Your row can show your level and zone, plus your realm on Retail and Classic or your ruleset on WoW Forever.
+- **Group Header Background** - In Groups & Filters > Order & colors, click the last color swatch to change a group's background or right-click to restore it. Smart Groups use the same gold as regular groups, with separate colors for the name, count and arrow.
 
 #### Improved
 
-- **Friends** - See how many filters and tags are active and clear them together. If a visibility setting hides matching friends, you can show them once. Broker tooltips distinguish filter matches from friends online.
-- **Selection** - When you select several friends, you can see the count, available actions and how many can be invited. You can open pending requests even if you normally hide that tab.
-- **Settings** - Help takes you to the controls for missing friends, sorting and Streamer Mode. Mark new items on the current page as read without changing their values. Long labels and raid shortcuts adapt to the space available.
-- **Tags** - Compare your tag on light and dark rows, choose a contrasting text color and see why a tag is hidden in tooltips or the broker.
-- **Notes and backups** - Check how many notes a cleanup will change and what a profile import will replace or keep. You can cancel a private note edit or undo a pending deletion before saving.
-- **Privacy** - Hiding the Streamer Mode button keeps your protection setting. Turning off Global Sync stops pending changes. You can review whether removing a saved friend will also remove them from your friends list.
-- **Ignore list** - Confirm who to unblock. If you use both Global Ignore List and EnhanceQoL, the globe opens a menu with both choices.
-- **Who and Guild** - See how many searches will be deleted before clearing history. You can find guild members by their displayed nicknames.
-- **Raid** - Choose between similar names in Auto Raid Assist and browse all saved targets. Raid Tools waits for rank changes before reporting promotions and keeps your damage balancing preference when no meter is available.
-- **Performance** - BetterFriendlist loads windows, tools and skins when needed, so you'll see more BetterFriendlist entries in the AddOns list. It also skips unnecessary friends list updates, reuses menu and Settings controls, and frees up memory when you close a window or leave a tab.
-- **AddOns** - If WoW can't load part of BetterFriendlist when you open it, you'll see the reason in chat when available.
-- **Friend Local Time** - With Show Friend Local Time enabled, right-click a friend and choose Set Local Time. Search for a city to follow daylight saving time automatically, set a fixed UTC offset or share a time by copying and pasting it.
+- **Group options** - Create groups, choose when they expand and set your default filter and sorting under Groups & Filters > Group options.
+- **Friends** - See how many filters and tags are active and clear them with "Reset filters and tags". Click "Show once" to reveal matches hidden by group settings.
+- **Data Broker** - The tooltip shows filter matches separately from the total number online.
+- **Selection** - Select several friends to see available actions and how many you can invite.
+- **Settings** - Help links directly to settings for missing friends, sorting and Streamer Mode. You can mark new items on one page as read.
+- **Settings** - Pages with text-only help leave more room for controls. Long labels and raid shortcuts adapt to the window width.
+- **Friend Tags** - Preview tags on light and dark backgrounds, try "Use readable text color" and see why a tag is hidden in tooltips or the broker.
+- **Private Notes** - Cancel edits or undo a deletion before saving.
+- **Note Cleanup Wizard** - Check how many notes will change before cleanup or a restore.
+- **Export / Import Settings** - See what an import will replace or keep before you confirm.
+- **Global Sync** - Where character friends are available, review which lists a removal affects. Turning off "Enable Global Friend Sync" under Data & AddOns > Global Sync stops pending changes.
+- **Streamer Mode** - Turning off "Show Streamer Mode Button" under Privacy > Streamer Mode keeps your privacy settings. "Show your character" can still display your character name and realm on stream.
+- **Friend Local Time** - Enable "Show Friend Local Time" under Friendlist > Display Options, then right-click a friend and choose "Set Local Time". Pick a city for automatic daylight saving changes, enter a fixed UTC offset or paste a shared time.
+- **Ignore List** - Confirm who to unblock. If you use both Global Ignore List and EnhanceQoL, the globe opens a choice of lists.
+- **Who** - See how many saved searches you'll lose before turning off search history.
+- **Guild** - Find members by their displayed nicknames.
+- **Auto Raid Assist** - Browse all saved players and distinguish characters with similar names.
+- **Raid Tools** - Promotions now show success only after the rank changes. "Balance DPS" pauses without a damage meter and remembers your choice.
+- **Performance** - BetterFriendlist skips unnecessary list updates and loads windows, tools and skins as needed. These appear separately in WoW's AddOns list.
+- **AddOns** - If part of BetterFriendlist fails to load, chat shows the reason when WoW provides one.
 
 #### Fixed
 
-- **Friends** - If a friend appeared in several groups, their name could stay highlighted in one group after you selected someone else.
-- **Guild** - Two members could appear selected at the same time after the guild roster changed order.
-- **Auto Raid Assist** - Selected players can receive assist inside raid instances outside combat, even if their names take a moment to load.
-- **Streamer Mode** - The Note Cleanup Wizard, note backups and Auto Raid Assist could reveal a friend's Real ID name or full BattleTag in rows and search results.
+- **Blocking friends** - A block is canceled if the selected Battle.net friend changes or disappears before confirmation.
+- **Startup** - Damaged group, filter, raid shortcut or theme settings could prevent startup. After a group repair, "Sync Groups to Friend Note" stays off until you enable it again.
+- **AddOn compatibility** - Missing features in CustomNames, LibSharedMedia or LibDataBroker could prevent BetterFriendlist from opening.
+- **Friends** - A friend in several groups could stay highlighted after you selected someone else.
+- **Guild** - Two members could appear selected after the roster changed order.
+- **Guild** - Confirming a guild invitation now checks again that you're out of combat and still have permission to invite.
+- **Auto Raid Assist** - Players whose names loaded late could miss promotions inside raid instances. Promotions still wait until combat ends.
+- **Streamer Mode** - The Note Cleanup Wizard, note backups and Auto Raid Assist could expose Real ID names or full BattleTags in lists and searches.
+- **QuickFilters** - Filters could still match private notes or BattleTags while Streamer Mode or Blizzard’s name masking was active.
 
 ### WoW Retail & WoW Forever
 
 #### Added
 
-- **Invitable** - Choose Invitable in the filter menu to show online friends with a character you can invite. BetterFriendlist also checks other characters logged in on the same Battle.net account.
-- **Column Font** - Right-click a table header and choose Column Font to set the font, size, effects or color for that column. You can shrink long notes while keeping character names easy to read.
-- **Table** - Double-click a column edge or use its right-click menu to fit the width to its contents. Turn on Automatic Column Width to keep it fitted as the rows change.
-- **Table** - Show or hide individual column labels in Settings or by right-clicking a column header. You can still sort, move and resize columns with hidden labels.
+- **Invitable** - Filter for online friends you can invite, including those with several characters online on one Battle.net account.
+- **Column font** - Right-click a table header and choose "Column font" to change the font, size, effects or color of that column's text.
+- **Fit width to content** - Double-click a column edge or use the header's right-click menu. Enable "Automatic column width" under Friendlist > Table to keep the width fitted as rows change.
+- **Show Column Label** - Hide individual labels under Friendlist > Table or by right-clicking a header. You can still sort, move and resize the columns.
 
 #### Improved
 
-- **Table** - The header menu separates actions for one column from actions for the entire table. Resetting all widths and automatic sizing asks for confirmation.
-- **Recent Allies and Recruit A Friend** - Clear a search that found no matches directly from the empty list. Quick Join tells you when combat blocks a request.
-- **Ruleset** - When WoW provides a ruleset name for a Battle.net friend, you'll see it separately from their zone in the friends list, Table, tooltips and broker. Ruleset groups, search and filters now recognize WoW Forever Hardcore.
+- **Table** - The header menu separates "This column" from "Entire table". Resetting all widths and automatic sizing asks for confirmation.
+- **Friend Requests** - In Modern and Table, open pending requests from the BetterFriendlist menu even with the tab hidden.
+- **Recent Allies and Recruit a Friend** - Clear a search directly from the empty list when nothing matches.
+- **Quick Join** - See when combat prevents you from requesting an invite.
+- **Ruleset** - Groups, searches and filters now recognize WoW Forever Hardcore.
 
 #### Compatibility
 
-- **Battle.net party invites** - When WoW reports ruleset compatibility, you can invite an eligible character even if another character on the same Battle.net account uses an incompatible ruleset.
-- **Name masking** - BetterFriendlist follows WoW's settings for hiding your BattleTag and your friends' BattleTags and Real ID names. You can still use BetterFriendlist's Streamer Mode for extra privacy.
+- **Ruleset** - Retail 12.2 and WoW Forever 1.60.2 can show a friend's ruleset separately from their zone in the friends list, Table, tooltips and broker.
+- **Party invites** - On Retail 12.2 and WoW Forever 1.60.2, you can invite a compatible character even if another character on the same account has an incompatible ruleset.
+- **Name masking** - BetterFriendlist follows WoW's privacy settings for your BattleTag and your friends' BattleTags and Real ID names. Searching for a hidden name or BattleTag no longer reveals the matching friend.
 
 #### Fixed
 
-- **Table** - Name sorting uses the short BattleTag when WoW provides a Real ID name that can only be displayed.
-- **Table** - When choosing a character to invite, you could lose the game icon or the reason you couldn't invite them while Battle.net was updating.
-- **Friend Requests** - If WoW can't open the confirmation for a Title Friend or BattleTag request, BetterFriendlist leaves the request unsent.
+- **Table** - Name sorting uses the short BattleTag when WoW restricts sorting by Real ID name.
+- **Table** - Game icons and reasons for unavailable invites could disappear during Battle.net updates.
+- **Friend Requests** - If WoW can't open the confirmation for a Title Friend or BattleTag request, it stays unsent.
+
+### WoW Forever
+
+#### Improved
+
+- **Streamer Mode** - With "Force BattleTag" selected under Privacy > Streamer Mode, Title Friends show the account name you originally added, even when offline.
+
+#### Fixed
+
+- **Friends** - Right-clicking a friend in combat could show an “Interface action failed” message even when the menu opened normally.
 
 ### WoW Retail
 
 #### Added
 
-- **Similar names** - In WoW 12.2, if your friends list search finds nothing, it labels similar names as suggestions. You can turn this off in the filter menu.
-- **Recent Allies** - In WoW 12.2, right-click an eligible online ally to request a BattleTag friendship. WoW asks you to confirm before sending the request.
+- **Similar names** - In 12.2, searches with no direct matches can suggest names even if you mistype a letter or swap two adjacent letters. Turn off "Similar names" in the filter menu to hide suggestions.
+- **Recent Allies** - In 12.2, right-click an eligible online ally to send a BattleTag friend request. WoW asks for confirmation first.
 
 #### Improved
 
-- **Copy Links** - In WoW 12.2, you can select and copy links, BattleTags and shared times without accidentally changing the text.
+- **Copy Links** - In 12.2, copy fields for links, BattleTags, character names and shared times are read-only.
 
 #### Fixed
 
-- **Friend Tooltip** - Hovering over a friend playing WoW Forever now shows the localized name of their Skyborne race.
+- **Friend Tooltip** - Hovering over a friend playing WoW Forever now shows the localized Skyborne race name instead of a placeholder.
 
 #### Compatibility
 
-- **Contacts** - In WoW 12.2, the Battle.net broadcast editor is hidden and the classic friend tooltip works without the old broadcast section.
+- **Battle.net** - WoW 12.2 removes broadcasts. BetterFriendlist hides the broadcast editor and omits the broadcast section from the classic friend tooltip.
 
 ## [3.2.9]        - 2026-12-24
 

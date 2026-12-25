@@ -2645,9 +2645,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
 			BFL.modulesInitialized = true
 
 			-- Best Practice: Register LibSharedMedia callbacks (modern approach)
-			-- Ensures fonts update immediately if a new font is registered (e.g. by another addon)
 			local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
-			if LSM then
+			if type(LSM) == "table" and type(LSM.RegisterCallback) == "function"
+				and type(LSM.MediaType) == "table" and LSM.MediaType.FONT then
 				local function OnMediaUpdate(event, mediaType, key)
 					if mediaType == LSM.MediaType.FONT then
 						if BFL.ForceRefreshFriendsList then

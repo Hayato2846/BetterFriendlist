@@ -519,7 +519,7 @@ BFL:RegisterLocale("zhCN", function()
 	L.SETTINGS_LEGACY_TASK_FRIENDS = "自定义好友行"
 	L.SETTINGS_LEGACY_TASK_FRIENDS_DESC = "选择好友姓名和信息栏中显示的内容。"
 	L.SETTINGS_LEGACY_TASK_GROUPS = "整理分组"
-	L.SETTINGS_LEGACY_TASK_GROUPS_DESC = "设置自动分组和分组标题的外观。"
+	L.SETTINGS_LEGACY_TASK_GROUPS_DESC = "创建分组并选择好友的筛选和排序方式。"
 	L.SETTINGS_LEGACY_TASK_STREAM = "在直播中隐藏姓名"
 	L.SETTINGS_LEGACY_TASK_STREAM_DESC = "选择直播时显示的姓名和详细信息。"
 
@@ -554,7 +554,7 @@ BFL:RegisterLocale("zhCN", function()
 	L.SETTINGS_SHOW_REALM_NAME = "显示服务器名称"
 	L.SETTINGS_SHOW_RULESET_NAME = "显示规则集"
 	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME = "显示游戏好友的账号名称"
-	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC = "使用战网好友的名称格式显示最初添加的名字。直播模式会隐藏账号名称。"
+	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC = "使用战网好友的名称格式显示最初添加的名字。在直播模式下选择“强制使用 BattleTag”后，即使关闭此选项，游戏好友也会显示最初添加的名字。"
 	L.SETTINGS_GRAY_OTHER_FACTION = "淡化其他阵营"
 	L.SETTINGS_GRAY_OTHER_RULESETS = "将其他规则集的好友置灰"
 	L.SETTINGS_GRAY_OTHER_RULESETS_DESC = "将使用其他《魔兽世界》Forever 规则集的在线好友置灰。"
@@ -1577,7 +1577,7 @@ BFL:RegisterLocale("zhCN", function()
 		"选择单击左键或双击左键来开始密语。"
 	L.SETTINGS_FRIENDLIST_CLICK_WHISPER_MODE_DOUBLE = "双击"
 	L.SETTINGS_FRIENDLIST_CLICK_WHISPER_MODE_SINGLE = "单击"
-	L.SETTINGS_GROUP_MANAGEMENT = "自动分组"
+	L.SETTINGS_GROUP_MANAGEMENT = "分组选项"
 	L.SETTINGS_FONT_SETTINGS = "字体"
 	L.SETTINGS_GROUP_ORDER = "分组顺序"
 	L.SETTINGS_GROUP_TYPE_BUILTIN = "内置分组"
@@ -2810,7 +2810,7 @@ L.SETTINGS_SHOW_ILVL_COLUMN_DESC = "在公会分页名单中显示物品等级�
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_THEME_DESC = "控制 BetterFriendlist 的视觉主题。"
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_FONTS_DESC = "控制好友名单、分页、团队及群组标题的字体。"
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_FRAME_DESC = "控制 BetterFriendlist 框架的尺寸、缩放及移动。"
-	L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC = "控制 BetterFriendlist 的自动群组。"
+	L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC = "选择要显示的分组、分组展开方式以及好友的默认筛选和排序方式。"
 	L.SETTINGS_CENTER_PAGE_GROUPS_HEADERS_DESC = "控制群组标题的数量、箭头及对齐方式。"
 
 	-- Modern side-tab position

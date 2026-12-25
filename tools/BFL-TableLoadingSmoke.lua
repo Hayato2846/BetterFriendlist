@@ -566,6 +566,12 @@ for _, view in ipairs({ "friends", "recent_allies" }) do
 			and ownRow.tableContext.level ~= "", "Self paints the character, zone and level through normal Table cells")
 		Check(linkCalls == 3 and not ownRow.friendData and not ownRow.bflFriendAction and not ownRow.tableHoverWatcher,
 			"Self skips native menus, action binding and cell tooltips")
+		local nameColumn = model:FindReadColumn("friends", "name")
+		local wasVisible = nameColumn.visible
+		nameColumn.visible = false
+		model:UpdateFriendRow(friends, ownRow, ownData)
+		Check(ownRow.tableContext.character == "Liora", "A lone Character column uses the regular character text")
+		nameColumn.visible = wasVisible
 
 		host.reopening = true
 		model:LayoutHost(host)
@@ -845,6 +851,30 @@ do
 	menuActions[BFL.L.TABLE_FIT_WIDTH]()
 	Check(model:FindReadColumn(view, "name").width == 250, "the native column menu also fits the selected column")
 
+	local friends = modules.FriendsList
+	local previousSelf = friends.GetTableSelfRecord
+	local selfName = string.rep("W", 24)
+	friends.GetTableSelfRecord = function(_, buttonType)
+		if buttonType == 7 then
+			return { bflSelf = true, type = "bnet", name = selfName, characterName = "Liora Winterflower", connected = true }
+		end
+	end
+	items[3] = { buttonType = 7 }
+	grip:GetScript("OnDoubleClick")(grip, "LeftButton")
+	Check(model:FindReadColumn(view, "name").width == 298 and not items[3].friend,
+		"double-click measures the self row without promoting it to a friend")
+	local character = { id = "character", visible = true, hideHeader = true, fontSize = 22 }
+	local function CharacterWidth()
+		return model:MeasureContentWidths(host, { character }, { columns = { character } }).character
+	end
+	items[1].friend.characterName, items[2].friend.characterName = "Jaina", "Tyrande"
+	Check(CharacterWidth() == 208, "the Character column fits the longer local name in its own font")
+	character.fontSize = 16
+	Check(CharacterWidth() == 154, "the local character is remeasured after a font change")
+	items[3] = nil
+	Check(CharacterWidth() == BFL.TableFields.character.min, "a search hiding the self row releases its extra width")
+	model:SetColumnWidth(view, "name", 250)
+
 	model.editorView, model.editorID = view, "name"
 	model.drafts["friends:name"] = nil
 	local draft = model:Draft()
@@ -858,6 +888,14 @@ do
 	Check(host.geometry[1].width == 250 and model:FindReadColumn(view, "name").autoWidth and draft.fontSize == 24,
 		"fitting cooperates with the saved font size")
 
+	items[3] = { buttonType = 7 }
+	model:UpdateContentWidths(host)
+	Check(host.geometry[1].width == 298, "automatic width includes the self row")
+	selfName = "You"
+	model:UpdateContentWidths(host)
+	Check(host.geometry[1].width == 250, "a wider friend still determines automatic width")
+	items[3] = nil
+	friends.GetTableSelfRecord = previousSelf
 	items[2] = nil
 	model:QueueContentWidthUpdate(box)
 	host.contentWidthTimer.callback()
@@ -1791,9 +1829,41 @@ do
 		.. Between("Modules/FriendsUI.lua", "function FriendsUI:ApplyEffectiveStyle(", "function FriendsUI:OnLegacyTabSelected("),
 		"@FriendsUI style change", "t", env))(realUI)
 	function BFL:LoadTableView() return modules.TableView end
+	do
+		local oldCombat, oldProtected = env.InCombatLockdown, frame.IsProtected
+		local oldLayout, oldContent = realUI.ApplyModernLayout, realUI.ApplyModernContentLayout
+		local previousSection = realUI.selectedSection
+		local protected, layouts, contents = true, 0, 0
+		env.InCombatLockdown = function() return true end
+		frame.IsProtected = function() return protected end
+		realUI.ApplyModernLayout = function() layouts = layouts + 1 end
+		realUI.ApplyModernContentLayout = function(_, section)
+			Check(section == "friends", "Initial combat geometry stays on Friends")
+			contents = contents + 1
+		end
+		realUI.appliedStyle, realUI.selectedSection = nil, nil
+		realUI:ApplyEffectiveStyle("show-style-change")
+		Check(layouts == 0 and contents == 0 and realUI.pendingStyle == "table",
+			"A protected window waits for combat to end")
+		protected = false
+		realUI:ApplyEffectiveStyle("show-style-change")
+		Check(layouts == 1 and contents == 1 and realUI.pendingStyle == "table",
+			"A first combat open anchors the Table and leaves the full style pass pending")
+		realUI:ApplyEffectiveStyle("show-style-change")
+		Check(layouts == 1 and contents == 1 and realUI.appliedStyle == "table",
+			"Reopening in the same combat preserves the initialized Table")
+		targetStyle = "modern"
+		realUI:ApplyEffectiveStyle("setting")
+		Check(layouts == 1 and contents == 1 and #scheduled == 0 and realUI.pendingStyle == "modern",
+			"Combat does not switch styles, run the full tab selection or refresh the provider")
+		env.InCombatLockdown, frame.IsProtected = oldCombat, oldProtected
+		realUI.ApplyModernLayout, realUI.ApplyModernContentLayout = oldLayout, oldContent
+		realUI.selectedSection = previousSection
+	end
 	for _, style in ipairs({ "table", "modern" }) do
 		targetStyle, sequence = style, {}
 		realUI:ApplyEffectiveStyle("test")
+		Check(realUI.appliedStyle == style and not realUI.pendingStyle, "A full layout clears the deferred style")
 		Check(#scheduled == 2 and #sequence == 0, "style layout and tab callbacks defer Configure and rendering")
 		table.remove(scheduled, 1)()
 		table.remove(scheduled, 1)()

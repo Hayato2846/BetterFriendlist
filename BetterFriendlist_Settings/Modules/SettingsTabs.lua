@@ -2394,24 +2394,24 @@ function Settings:RefreshGroupsTab()
 				onDragStart,
 				onDragStop,
 				EditGroup,
-				not isTag and not smartID and function(colorSwatch)
+				not isTag and function(colorSwatch)
 					self:ShowColorPicker(groupData.id, groupData.name, colorSwatch)
 				end or nil,
 				not isBuiltin and function()
 						self:DeleteGroup(groupData.id, groupData.name)
 					end or nil,
-				not isTag and not smartID and function(colorSwatch, isReset)
+				not isTag and function(colorSwatch, isReset)
 					self:ShowGroupCountColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
 				end or nil,
-				not isTag and not smartID and function(colorSwatch, isReset)
+				not isTag and function(colorSwatch, isReset)
 					self:ShowGroupArrowColorPicker(groupData.id, groupData.name, colorSwatch, isReset)
 				end or nil,
 				{
 					background = Groups:GetHeaderBackground(groupData.id),
-					count = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
-					arrow = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
-					countSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).countColor,
-					arrowSet = Groups:Get(groupData.id) and Groups:Get(groupData.id).arrowColor,
+					count = groupData.countColor,
+					arrow = groupData.arrowColor,
+					countSet = groupData.countColor,
+					arrowSet = groupData.arrowColor,
 					fallback = { r = 1, g = 1, b = 1 },
 				},
 				{
@@ -2426,8 +2426,8 @@ function Settings:RefreshGroupsTab()
 
 			-- Set initial color for all groups
 			if listItem.colorSwatch then
-				local group = Groups:Get(groupData.id)
-				if group and group.color then
+				local group = groupData
+				if group.color then
 					local alpha = group.color.a
 					if alpha == nil then
 						alpha = 1

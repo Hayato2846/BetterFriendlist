@@ -39,6 +39,41 @@ local function test(label, fn)
 end
 
 local guild, quick = BFL.modules.GuildActions, BFL.modules.QuickJoin
+for _, legacy in ipairs({ false, true }) do
+	for _, enter in ipairs({ false, true }) do
+		test(("guild confirmation legacy=%s enter=%s"):format(legacy, enter), function()
+			local allowed, combat, calls = true, false, 0
+			local function invite(name)
+				assert(name == "Ada-Realm")
+				calls = calls + 1
+			end
+			env.StaticPopupDialogs, env.StaticPopup_Show = {}, function() end
+			env.CanGuildInvite = function() return allowed end
+			BFL.IsActionRestricted = function() return combat end
+			env.C_GuildInfo = not legacy and { Invite = invite } or nil
+			env.GuildInvite = legacy and invite or nil
+			local dialog = { Hide = function() end }
+			local input = " Ada-Realm "
+			local box = { GetParent = function() return dialog end, GetText = function() return input end }
+			dialog.EditBox = box
+			local function confirm(permission, restricted, text)
+				allowed, combat, input = true, false, text
+				guild:InviteToGuild()
+				local popup = assert(env.StaticPopupDialogs.BFL_GUILD_INVITE_PLAYER)
+				allowed, combat = permission, restricted
+				if enter then popup.EditBoxOnEnterPressed(box) else popup.OnAccept(dialog) end
+			end
+			confirm(false, false, "Ada-Realm")
+			confirm(true, true, "Ada-Realm")
+			confirm(true, false, secret)
+			confirm(true, false, " ")
+			assert(calls == 0, "unauthorized or invalid invite")
+			confirm(true, false, " Ada-Realm ")
+			assert(calls == 1, "eligible invite after recovery")
+		end)
+	end
+end
+env.C_GuildInfo, env.GuildInvite, env.CanGuildInvite, BFL.IsActionRestricted = nil, nil, nil, nil
 local member = { name = "Ada-Realm", rankIndex = 2 }
 local match = { name = member.name, guid = "Player-1", guildRankOrder = 7 }
 local members, detail

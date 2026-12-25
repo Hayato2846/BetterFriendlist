@@ -525,7 +525,7 @@ BFL:RegisterLocale("frFR", function()
 	L.SETTINGS_LEGACY_TASK_FRIENDS = "Personnaliser les lignes d’amis"
 	L.SETTINGS_LEGACY_TASK_FRIENDS_DESC = "Choisissez les informations affichées sur les lignes de nom et de détails de vos amis."
 	L.SETTINGS_LEGACY_TASK_GROUPS = "Organiser les groupes"
-	L.SETTINGS_LEGACY_TASK_GROUPS_DESC = "Configurez les groupes automatiques et l’apparence de leurs en-têtes."
+	L.SETTINGS_LEGACY_TASK_GROUPS_DESC = "Créez des groupes et choisissez comment filtrer et trier vos amis."
 	L.SETTINGS_LEGACY_TASK_STREAM = "Masquer les noms en diffusion"
 	L.SETTINGS_LEGACY_TASK_STREAM_DESC = "Choisissez les noms et les détails visibles pendant une diffusion."
 
@@ -757,7 +757,7 @@ BFL:RegisterLocale("frFR", function()
 	L.SETTINGS_SHOW_REALM_NAME = "Afficher Nom du Royaume"
 	L.SETTINGS_SHOW_RULESET_NAME = "Afficher l’ensemble de règles"
 	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME = "Afficher les noms de compte des amis de titre"
-	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC = "Utilise le format des amis Battle.net pour afficher le nom que vous avez ajouté à l’origine. Le mode diffusion masque le nom du compte."
+	L.SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME_DESC = "Utilise le format des amis Battle.net pour afficher le nom que vous avez ajouté à l’origine. Si vous forcez l’affichage du BattleTag en mode diffusion, ce nom reste visible pour les amis de titre même si cette option est désactivée."
 	L.SETTINGS_GRAY_OTHER_FACTION = "Griser Autre Faction"
 	L.SETTINGS_GRAY_OTHER_RULESETS = "Griser les autres règles de jeu"
 	L.SETTINGS_GRAY_OTHER_RULESETS_DESC = "Grise les amis en ligne qui jouent avec d’autres règles de jeu de WoW Forever."
@@ -1790,7 +1790,7 @@ BFL:RegisterLocale("frFR", function()
 		"Choisissez si un clic gauche simple ou un double-clic gauche lance le chuchotement."
 	L.SETTINGS_FRIENDLIST_CLICK_WHISPER_MODE_DOUBLE = "Double-clic"
 	L.SETTINGS_FRIENDLIST_CLICK_WHISPER_MODE_SINGLE = "Clic simple"
-	L.SETTINGS_GROUP_MANAGEMENT = "Groupes automatiques"
+	L.SETTINGS_GROUP_MANAGEMENT = "Options des groupes"
 	L.SETTINGS_FONT_SETTINGS = "Réglages Police"
 	L.SETTINGS_GROUP_ORDER = "Ordre Groupes"
 	L.SETTINGS_GROUP_TYPE_BUILTIN = "Intégré"
@@ -2821,7 +2821,7 @@ L.SETTINGS_SHOW_ILVL_COLUMN_DESC = "Affiche une colonne de niveau d’objet dans
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_THEME_DESC = "Contrôle le thème visuel de BetterFriendlist."
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_FONTS_DESC = "Contrôle les polices de la liste d’amis, des onglets, du raid et des en-têtes de groupe."
 	L.SETTINGS_CENTER_PAGE_APPEARANCE_FRAME_DESC = "Contrôle les dimensions, l’échelle et le déplacement de la fenêtre BetterFriendlist."
-	L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC = "Contrôle les groupes automatiques de BetterFriendlist."
+	L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC = "Choisissez les groupes à afficher, leur mode de déploiement ainsi que le filtre et le tri par défaut de vos amis."
 	L.SETTINGS_CENTER_PAGE_GROUPS_HEADERS_DESC = "Contrôle les nombres, les flèches et l’alignement des en-têtes de groupe."
 
 	-- Modern side-tab position

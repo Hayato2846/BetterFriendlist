@@ -334,7 +334,10 @@ function TableSettings:CreateControls(parent, model, components, ui)
 	local function Button(_, data)
 		local enabled
 		Track(data, function()
-			return components:CreateButton(parent, data.label, data.onClick, data.desc)
+			local button = components:CreateButton(parent, data.label, data.onClick, data.desc)
+			local textWidth = button:GetFontString():GetUnboundedStringWidth()
+			button:SetWidth(math.max(button:GetWidth(), math.ceil(textWidth) + 32))
+			return button
 		end, data.isEnabled and function(row)
 			local current = data.isEnabled() == true
 			if current ~= enabled then row:SetEnabled(current); enabled = current end
@@ -438,19 +441,21 @@ function TableSettings:CreateControls(parent, model, components, ui)
 		end
 
 		local function UpdateActions(row, entry)
-			local offset = -38
+			-- The NEW column moves the checkbox. Keep each action attached to
+			-- its neighbour even when the editor refreshes without a full layout.
+			local anchor = row.checkBox
 			for i, action in ipairs(data.rowActions) do
 				local button = row.actionButtons[i]
 				local shown = not action.visibleWhen or action.visibleWhen(entry, entry.id)
 				button:SetShown(shown)
 				if shown then
 					button:ClearAllPoints()
-					button:SetPoint("RIGHT", offset, 0)
-					offset = offset - button:GetWidth() - 5
+					button:SetPoint("RIGHT", anchor, "LEFT", -5, 0)
+					anchor = button
 				end
 			end
-			row.Label:SetPoint("RIGHT", row, "RIGHT", offset - 8, 0)
-			row.handle:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", offset - 8, 0)
+			row.Label:SetPoint("RIGHT", anchor, "LEFT", -8, 0)
+			row.handle:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMLEFT", -8, 0)
 		end
 		collectors[#collectors + 1] = function(frames)
 			Append(frames, heading, data.id)
@@ -498,7 +503,11 @@ function TableSettings:CreateControls(parent, model, components, ui)
 			end
 			for index = #rows, #entries + 1, -1 do rows[index] = nil end
 			local check = rows[1] and rows[1].checkBox
-			if check then heading.text:SetPoint("CENTER", heading, "RIGHT", (check.BFL_SettingsCheckboxBorderInset or 4) - check:GetWidth() / 2, 0) end
+			local center = check and (check.BFL_SettingsCheckboxBorderInset or 4) - check:GetWidth() / 2
+			if center and heading.checkCenter ~= center then
+				heading.checkCenter = center
+				heading.text:SetPoint("CENTER", heading, "RIGHT", center, 0)
+			end
 		end
 	end
 	local controls = {

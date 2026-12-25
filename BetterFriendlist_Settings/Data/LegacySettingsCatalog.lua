@@ -33,6 +33,10 @@ local helpOnlySettings = {
 	GUILD_BROKER_SETTINGS_CLICK_ACTION = true,
 }
 
+function Catalog.HasTextOnlyHelp(route)
+	return helpOnlyPages[route] == true
+end
+
 function Catalog.ShowIndividualPreview(route, section, key, comparison)
 	return comparison ~= nil and not (
 		helpOnlyPages[route] or (helpOnlySections[section] and not comparison.previewInHelpSection) or helpOnlySettings[key]

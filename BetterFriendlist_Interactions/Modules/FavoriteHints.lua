@@ -13,9 +13,9 @@ function FavoriteHints:OnAdded()
 	local L = BFL.L
 	local center = settings:IsSettingsCenterEnabled()
 	local groupPath = center and (L.SETTINGS_CENTER_CATEGORY_GROUPS_SORTING .. " > " .. L.SETTINGS_CENTER_PAGE_GROUPS_BUILTINS)
-		or (L.SETTINGS_TAB_GENERAL .. " > " .. L.SETTINGS_GROUP_MANAGEMENT)
+		or (L.SETTINGS_LEGACY_GROUPS .. " > " .. L.SETTINGS_GROUP_MANAGEMENT)
 	local iconPath = center and (L.SETTINGS_CENTER_CATEGORY_FRIENDS .. " > " .. L.SETTINGS_CENTER_PAGE_FRIENDS_DISPLAY)
-		or (L.SETTINGS_TAB_GENERAL .. " > " .. L.SETTINGS_DISPLAY_OPTIONS)
+		or (L.SETTINGS_CENTER_CATEGORY_FRIENDS .. " > " .. L.SETTINGS_DISPLAY_OPTIONS)
 	local groupLabel = string.format(L.SETTINGS_SHOW_GROUP_FMT, L.GROUP_FAVORITES)
 	local iconLabel = L.SETTINGS_ENABLE_FAVORITE_ICON
 	return hints:Show({

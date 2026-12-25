@@ -41,7 +41,11 @@ end
 
 -- Fix for "Copy Character Name" protected action error
 -- Replaces the protected Blizzard button with a safe BFL version in generic menus
--- Helper: Build the copy-name click handler (shared between replace and fallback)
+local function ShowCharacterCopy(value)
+	local dialogs = BFL:GetInteractionModule("Dialogs")
+	if dialogs then dialogs:ShowCopy(value or "", L.COPY_CHARACTER_NAME_POPUP_TITLE, 280) end
+end
+
 local function BFL_BuildCopyNameHandler(contextData, menuTypeWrapper)
 	return function()
 		-- Resolve Name Lazy (at click time) for maximum accuracy
@@ -89,40 +93,7 @@ local function BFL_BuildCopyNameHandler(contextData, menuTypeWrapper)
 			end
 		end
 
-		local editBoxWidth = 280
-		StaticPopupDialogs["BETTERFRIENDLIST_COPY_URL"] = {
-			text = L.COPY_CHARACTER_NAME_POPUP_TITLE,
-			button1 = CLOSE,
-			hasEditBox = true,
-			editBoxWidth = editBoxWidth,
-			OnShow = function(self)
-				self.EditBox:SetText(copyNameText or "")
-				self.EditBox:SetFocus()
-				self.EditBox:HighlightText()
-				self.EditBox:SetScript("OnKeyUp", function(editBox, key)
-					if IsControlKeyDown() and key == "C" then
-						editBox:GetParent():Hide()
-					end
-				end)
-				if BFL.BrokerUtils and BFL.BrokerUtils.FixCopyStaticPopupLayout then
-					BFL.BrokerUtils.FixCopyStaticPopupLayout(self, editBoxWidth)
-				end
-			end,
-			EditBoxOnEnterPressed = function(self)
-				self:GetParent():Hide()
-			end,
-			EditBoxOnEscapePressed = function(self)
-				self:GetParent():Hide()
-			end,
-			timeout = 0,
-			whileDead = true,
-			hideOnEscape = true,
-			preferredIndex = 3,
-		}
-		local dialog = StaticPopup_Show("BETTERFRIENDLIST_COPY_URL")
-		if dialog and BFL.BrokerUtils and BFL.BrokerUtils.FixCopyStaticPopupLayout then
-			BFL.BrokerUtils.FixCopyStaticPopupLayout(dialog, editBoxWidth)
-		end
+		ShowCharacterCopy(copyNameText)
 	end
 end
 
@@ -174,40 +145,7 @@ local function BFL_ReplaceCopyNameButton(owner, rootDescription, contextData, me
 	-- Helper: Build a copy handler for a specific name string
 	local function BuildCopyHandler(copyNameText)
 		return function()
-			local editBoxWidth = 280
-			StaticPopupDialogs["BETTERFRIENDLIST_COPY_URL"] = {
-				text = L.COPY_CHARACTER_NAME_POPUP_TITLE,
-				button1 = CLOSE,
-				hasEditBox = true,
-				editBoxWidth = editBoxWidth,
-				OnShow = function(self)
-					self.EditBox:SetText(copyNameText or "")
-					self.EditBox:SetFocus()
-					self.EditBox:HighlightText()
-					self.EditBox:SetScript("OnKeyUp", function(editBox, key)
-						if IsControlKeyDown() and key == "C" then
-							editBox:GetParent():Hide()
-						end
-					end)
-					if BFL.BrokerUtils and BFL.BrokerUtils.FixCopyStaticPopupLayout then
-						BFL.BrokerUtils.FixCopyStaticPopupLayout(self, editBoxWidth)
-					end
-				end,
-				EditBoxOnEnterPressed = function(self)
-					self:GetParent():Hide()
-				end,
-				EditBoxOnEscapePressed = function(self)
-					self:GetParent():Hide()
-				end,
-				timeout = 0,
-				whileDead = true,
-				hideOnEscape = true,
-				preferredIndex = 3,
-			}
-			local dialog = StaticPopup_Show("BETTERFRIENDLIST_COPY_URL")
-			if dialog and BFL.BrokerUtils and BFL.BrokerUtils.FixCopyStaticPopupLayout then
-				BFL.BrokerUtils.FixCopyStaticPopupLayout(dialog, editBoxWidth)
-			end
+			ShowCharacterCopy(copyNameText)
 		end
 	end
 
@@ -928,8 +866,8 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 		expectedGroupKey = DB:GetTitleFriendGroupActionKey(friendUID, note)
 	end
 
-	rootDescription:CreateDivider()
-	rootDescription:CreateTitle(L.MENU_TITLE)
+	BFL.AddMenuDecoration(rootDescription)
+	BFL.AddMenuDecoration(rootDescription, L.MENU_TITLE)
 
 	-- The user can change masking while this menu is open. Resolve again when
 	-- launching a dialog without changing the identity captured by the menu.
@@ -1815,28 +1753,22 @@ end
 
 local function BFL_AddIgnoreOrBlockButton(rootDescription, contextData, isBNet)
 	if isBNet then
-		local function CanBlockAccount()
-			local accountInfo
-			if C_BattleNet and C_BattleNet.GetAccountInfoByID then
-				local ok, info = pcall(C_BattleNet.GetAccountInfoByID, contextData.bnetIDAccount)
-				accountInfo = ok and info or nil
-			else
-				accountInfo = BFL_GetBNetAccountInfo(contextData)
-			end
-			return BFL.CanBlockBNetAccount(accountInfo)
+		-- Pin the row identity before any menu or popup callback can outlive it.
+		local identity = contextData.bflFriendAction
+		if not identity or identity.kind ~= "bnet" or not identity.tag
+			or identity.id ~= contextData.bnetIDAccount or not BFL.CanSetBNetBlocked
+			or not BFL.CanSetBNetBlocked() then return end
+		local function CanBlockAccount(target)
+			if not target or not target.tag then return false end
+			local account = BFL.FriendActions.Resolve(target)
+			return BFL.CanBlockBNetAccount(account)
 		end
-		if not contextData.bnetIDAccount
-			or not BFL.CanSetBNetBlocked
-			or not BFL.CanSetBNetBlocked()
-			or not CanBlockAccount()
-		then
-			return
-		end
+		if not CanBlockAccount(identity) then return end
 		local createButton = BFL.CreateMenuButton or function(root, text, callback)
 			return root:CreateButton(text, callback)
 		end
 		createButton(rootDescription, BN_BLOCK_FRIEND or BLOCK_COMMUNICATION or IGNORE or "Block", function()
-			if not CanBlockAccount() then return end
+			if not CanBlockAccount(identity) then return end
 			local displayName = BFL_GetContextDisplayName(contextData, true)
 			local prompt = displayName
 			if BLOCK_FRIEND_CONFIRMATION then
@@ -1849,9 +1781,9 @@ local function BFL_AddIgnoreOrBlockButton(rootDescription, contextData, isBNet)
 				text = "%s",
 				button1 = ACCEPT,
 				button2 = CANCEL,
-				OnAccept = function()
-					if CanBlockAccount() then
-						BFL.SetBNetBlocked(contextData.bnetIDAccount, true)
+				OnAccept = function(_, target)
+					if CanBlockAccount(target) then
+						BFL.SetBNetBlocked(target.id, true)
 					end
 				end,
 				timeout = 0,
@@ -1859,7 +1791,7 @@ local function BFL_AddIgnoreOrBlockButton(rootDescription, contextData, isBNet)
 				hideOnEscape = 1,
 				preferredIndex = 3,
 			}
-			StaticPopup_Show("BFL_CONFIRM_BLOCK_BNET_FRIEND", prompt)
+			StaticPopup_Show("BFL_CONFIRM_BLOCK_BNET_FRIEND", prompt, nil, identity)
 		end, { destructive = true })
 		return
 	end

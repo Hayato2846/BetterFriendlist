@@ -3808,12 +3808,12 @@ function BFL:OnFallbackContactsMenuReleased(menu)
 	end
 end
 
-local function DisableContactsMenuDecorationInput(frame)
+local function DisableMenuDecorationInput(frame)
 	frame:SetScript("OnMouseDown", nil)
 	frame:EnableMouse(false)
 end
 
-local function AddContactsMenuDecoration(rootDescription, title)
+function BFL.AddMenuDecoration(rootDescription, title)
 	if not (BFL.IsForever and rootDescription.CreateFrame and MenuVariants
 		and MenuVariants.CreateFontString and MenuVariants.CreateDivider) then
 		if title then
@@ -3838,8 +3838,8 @@ local function AddContactsMenuDecoration(rootDescription, title)
 
 		-- Blizzard assigns a shared mouse handler after the initializer, then
 		-- widens each row to the common menu width before showing the menu.
-		frame:SetScript("OnSizeChanged", DisableContactsMenuDecorationInput)
-		frame:SetScript("OnShow", DisableContactsMenuDecorationInput)
+		frame:SetScript("OnSizeChanged", DisableMenuDecorationInput)
+		frame:SetScript("OnShow", DisableMenuDecorationInput)
 	end)
 	row:AddResetter(function(frame)
 		frame:SetScript("OnSizeChanged", nil)
@@ -3853,7 +3853,7 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 	local generator = function(ownerRegion, rootDescription)
 		rootDescription:SetTag("BFL_CONTACTS_MENU")
 
-		AddContactsMenuDecoration(rootDescription, L.MENU_TITLE)
+		BFL.AddMenuDecoration(rootDescription, L.MENU_TITLE)
 
 		local Changelog = BFL:GetModule("Changelog")
 		local settingsEntry = rootDescription:CreateButton(L.MENU_SETTINGS, function()
@@ -3864,7 +3864,7 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 			BFL:GetModule("NewFeatureBadge"):AttachToMenu(settingsEntry)
 		end
 
-		AddContactsMenuDecoration(rootDescription)
+		BFL.AddMenuDecoration(rootDescription)
 
 		local ui = BFL.FriendsUI
 		if ui and ui.AddRequestShortcut then ui:AddRequestShortcut(rootDescription) end
@@ -3908,7 +3908,7 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 				end
 			end
 
-			AddContactsMenuDecoration(rootDescription)
+			BFL.AddMenuDecoration(rootDescription)
 		end
 
 		-- Show Blizzard's Friendlist option (conditional based on setting)
@@ -3967,7 +3967,7 @@ function BetterFriendsFrame_ShowContactsMenu(button)
 			BFL.ShowInputDialog("BETTER_FRIENDLIST_CREATE_GROUP")
 		end)
 
-		AddContactsMenuDecoration(rootDescription)
+		BFL.AddMenuDecoration(rootDescription)
 
 		if BFL.CanEditBattleNetBroadcast() and BNFeaturesEnabled() and BNConnected() then
 			rootDescription:CreateButton(CONTACTS_MENU_BROADCAST_BUTTON_NAME or L.MENU_SET_BROADCAST, function()

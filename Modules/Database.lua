@@ -881,10 +881,11 @@ local function RepairInitializedProfile(self, profile)
 end
 
 local function InitializeCustomNames(self, profile)
-	CustomNamesLib = LibStub and LibStub("CustomNames", true)
-	local lib = CustomNamesLib
-
-	if not lib then return end
+	local lib = LibStub and LibStub("CustomNames", true)
+	CustomNamesLib = nil
+	if type(lib) ~= "table" or type(lib.Get) ~= "function" or type(lib.Set) ~= "function"
+		or type(lib.RegisterCallback) ~= "function" then return end
+	CustomNamesLib = lib
 
 	-- Push existing BFL nicknames to Library (One-way sync on load)
 	if profile.nicknames then
@@ -942,6 +943,58 @@ local function InitializeCustomNames(self, profile)
 	end
 end
 
+-- Only the local login path repairs damaged data. Imports must still pass
+-- the strict, detached profile validator. Keep the first bad value locally.
+local function RetainDamagedField(profile, key)
+	local saved = profile.startupRecovery
+	if type(saved) ~= "table" then
+		saved = {}
+		profile.startupRecovery = saved
+	end
+	if saved[key] == nil then saved[key] = profile[key] end
+end
+
+local function RepairLoginFields(profile)
+	for _, key in ipairs({ "raidShortcuts", "quickFilterVisibility" }) do
+		if profile[key] ~= nil and type(profile[key]) ~= "table" then
+			RetainDamagedField(profile, key)
+			profile[key] = nil
+		end
+	end
+	local version = profile.themeSettingsIndependentDefaultsVersion
+	if version ~= nil and type(version) ~= "number" then
+		RetainDamagedField(profile, "themeSettingsIndependentDefaultsVersion")
+		profile.themeSettingsIndependentDefaultsVersion = tonumber(version)
+	end
+
+	local groups = profile.customGroups
+	local damaged = groups ~= nil and type(groups) ~= "table"
+	if type(groups) == "table" then
+		for _, group in pairs(groups) do
+			if type(group) ~= "table" then damaged = true; break end
+		end
+	end
+	if not damaged then return end
+
+	-- Groups removes orphan assignments during initialization. Protect the
+	-- original mapping before cleanup and never propagate a repair to notes.
+	RetainDamagedField(profile, "customGroups")
+	RetainDamagedField(profile, "friendGroups")
+	RetainDamagedField(profile, "syncGroupsToNote")
+	profile.syncGroupsToNote = false
+	profile.customGroups = {}
+	if type(groups) == "table" then
+		for id, group in pairs(groups) do
+			if type(group) == "table" then profile.customGroups[id] = group end
+		end
+	end
+	if type(profile.friendGroups) == "table" then
+		profile.friendGroups = DB:InternalDeepCopy(profile.friendGroups)
+	else
+		profile.friendGroups = {}
+	end
+end
+
 function DB:Initialize()
 	BFL.SettingsVersion = BFL.SettingsVersion or 1
 	BFL.NicknameCacheVersion = BFL.NicknameCacheVersion or 1
@@ -955,6 +1008,7 @@ function DB:Initialize()
 	-- pre-default migrations see which values actually exist on disk.
 	local wasSparse = getmetatable(BetterFriendlistDB) == profileDefaults
 	setmetatable(BetterFriendlistDB, nil)
+	RepairLoginFields(BetterFriendlistDB)
 	MigrateStoredProfile(self, BetterFriendlistDB)
 	PopulateProfileDefaults(self, BetterFriendlistDB)
 	self:MergeRecentFriendHistory(BetterFriendlistDB)

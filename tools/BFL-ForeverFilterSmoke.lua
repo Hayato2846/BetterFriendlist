@@ -98,8 +98,8 @@ local menu
 menu = function()
 	local root = { children = {}, radios = {} }
 	function root:SetTag() end
-	function root:SetMinimumWidth() end
-	function root:SetMaximumWidth() end
+	function root:SetMinimumWidth(width) self.minWidth = width end
+	function root:SetMaximumWidth(width) self.maxWidth = width end
 	function root:CreateTitle() end
 	function root:CreateButton(label) local child = menu(); child.label = label; self.children[#self.children + 1] = child; return child end
 	function root:CreateRadio(label, selected, select, id) self.radios[#self.radios + 1] = { label = label, selected = selected, select = select, id = id } end
@@ -107,6 +107,8 @@ menu = function()
 end
 local root = menu()
 quickFilters:PopulateMenu(root)
+V:AssertEqual(#root.children, 3, "An active filter includes the reset action")
+V:Assert(root.minWidth == 120 and not root.maxWidth, "The localized reset action determines the menu width above its compact minimum")
 local foreverRadio, ownRulesetRadio, inviteRadio
 for _, radio in ipairs(root.children[1].radios) do
 	if radio.id == "forever" then foreverRadio = radio end
@@ -120,6 +122,12 @@ V:Assert(inviteRadio and inviteRadio.label:find("Invitable", 1, true), "The menu
 inviteRadio.select("invitable")
 V:AssertEqual(env.BetterFriendlistDB.quickFilter, "invitable", "Selecting Invitable saves the stable ID")
 env.BetterFriendlistDB.quickFilter = "all"
+do
+	local idle = menu()
+	quickFilters:PopulateMenu(idle)
+	V:AssertEqual(#idle.children, 2, "Clearing all filters removes the reset action")
+	V:Assert(idle.minWidth == root.minWidth and not idle.maxWidth, "Inactive filters use the same content-based layout")
+end
 foreverRadio.select("forever")
 V:AssertEqual(env.BetterFriendlistDB.quickFilter, "forever", "Selecting Forever saves the stable ID")
 V:AssertEqual(quickFilters:GetFilterText(), "Forever Only", "The header/tooltip label reflects Forever")
@@ -338,7 +346,7 @@ do
 	BFL.modules.Groups = execute([[
 		local Groups = { GetAll = function() return { nogroup = { id = "nogroup", name = "Friends" } } end }
 		function Groups:GetRulesetGroupId() return "ruleset:PVE" end
-	]] .. between(groupSource, "function Groups:GetDisplayGroups(", "function Groups:OpenSmartGroupFilter(")
+	]] .. between(groupSource, "local defaultGroupColor =", "function Groups:OpenSmartGroupFilter(")
 		.. between(groupSource, "function Groups:GetDisplayOrder(", "function Groups:MoveOrderEntry(")
 		.. "\nreturn Groups", "Broker smart display groups")
 	BFL.modules.FriendsList = execute([[

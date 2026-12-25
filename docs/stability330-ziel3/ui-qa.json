@@ -1,0 +1,34 @@
+{
+ "wow-ui-source-classic": {
+  "commit": "ed79d945e8ae1d939ff3823170436f665a317092",
+  "version": "5.5.4.71317"
+ },
+ "wow-ui-source-classic_anniversary": {
+  "commit": "2e34082919ba93651ecc0ff0e485c4b51b924307",
+  "version": "2.5.6.71321"
+ },
+ "wow-ui-source-classic_era": {
+  "commit": "7ad9be457306c17e91c6a4dac64a4c118342c41d",
+  "version": "1.15.9.71313"
+ },
+ "wow-ui-source-classic_ptr": {
+  "commit": "ea6f4ee4ce0d457c02f479787293b702c062f067",
+  "version": "5.5.4.67849"
+ },
+ "wow-ui-source-forever": {
+  "commit": "28a0b3411eda620d36866662e04400b8d27cdd2f",
+  "version": "1.60.1.71427"
+ },
+ "wow-ui-source-live": {
+  "commit": "ff5f9e75ada8a1114ee161bf83b6ae7dcf80dd32",
+  "version": "12.1.7.71423"
+ },
+ "wow-ui-source-ptr": {
+  "commit": "81c2cff54a92038df52e6fa5b5ddb3e3857dc4a8",
+  "version": "12.1.7.71238"
+ },
+ "wow-ui-source-ptr2": {
+  "commit": "f12160a6075f3cb1620c0b7ec8fc22aa547398fa",
+  "version": "12.2.0.71509"
+ }
+}

@@ -74,6 +74,13 @@ check(headers > 0 and refreshes == 0, "Header refresh avoids full roster work")
 local row = { type = "bnet", uid = "bnet_Test#4455", battleTag = "Test#4455", accountName = "Real Name",
 	bnetAccountID = 99, friendLevel = 2, connected = true, characterName = "Character" }
 local function name() return friends:GetDisplayName(row) end
+local function search(query)
+	friends.searchText = query
+	local found = friends:PassesFilters(row)
+	friends.searchText = ""
+	return found
+end
+check(search("Real Name") and search("Test#4455"), "Unmasked search primes both identity fields")
 equal(name(), "Real Name (Test)", "No native masking")
 change("realIDNameMasking", true)
 change("battleTagNameMasking", true)
@@ -83,6 +90,11 @@ friends.lastBuildSignature = true
 change("streamerNameMasking", true)
 equal(friends.lastBuildSignature, nil, "A privacy change must discard cached Table suggestions")
 equal(name(), "7934 (8821)", "Real ID and explicit BattleTag tokens mask independently")
+local originalSearch = BFL.NativeFriendsSearch
+BFL.NativeFriendsSearch = { Matches = function() error("Native search could reveal a masked identity") end }
+check(not search("Real Name") and not search("Test#4455") and not search("Test"), "Masked names cannot match directly")
+check(search("7934") and search("8821") and search("Character"), "Masked labels and public character remain searchable")
+BFL.NativeFriendsSearch = originalSearch
 friends.settingsCache.infoFormatPreset = "custom"
 friends.settingsCache.infoFormatString = "%name% (%battletag%) %statusonline%"
 check(friends:FormatInfoLine(row):find("7934 (8821)", 1, true), "Info line masks both tokens")
@@ -128,6 +140,7 @@ equal(friends:GetDisplayName(row, false, "%name%"), "8821", "Streamer fallback c
 env.BetterFriendlistDB.streamerModeActive = false
 change("realIDNameMasking", false)
 equal(name(), "Real Name (8821)", "Masking only the explicit BattleTag")
+check(search("Real Name") and not search("Test#4455"), "Visible Real ID remains searchable without exposing the tag")
 equal(brokerDisplay(row), "Real Name (8821)", "Broker respects independent settings")
 row.accountName = nil
 equal(name(), "8821 (8821)", "Missing Real ID falls back to the masked BattleTag")
@@ -135,7 +148,9 @@ row.accountName = "Real Name"
 change("realIDNameMasking", true)
 change("battleTagNameMasking", false)
 equal(name(), "7934 (Test)", "Masking Real ID only")
+check(not search("Real Name") and search("Test"), "Visible tag remains searchable without exposing Real ID")
 change("streamerMode", false)
+check(search("Real Name") and search("Test#4455"), "Cached identity search recovers when masking ends")
 equal(name(), "Real Name (Test)", "Restoring unmasked display clears stale caches")
 equal(brokerDisplay(row), "Real Name (Test)", "Broker displays unmasked names again")
 -- Recruit names deliberately mask in the reverse of their alphabetical order.

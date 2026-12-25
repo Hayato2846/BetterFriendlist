@@ -97,10 +97,9 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 	equal(newImport.showBlizzardOption, true, flavor .. " a migrated backup retains the later user choice")
 	-- Run the actual contacts-menu generator in each supported presentation.
 	local source = read("BetterFriendlist.lua")
-	local lifecycle = between(source, "function BFL:CloseFallbackContactsMenu()", "local function DisableContactsMenuDecorationInput")
-	local menuSource = lifecycle .. between(source, "function BetterFriendsFrame_ShowContactsMenu(button)", "-- Show Ignore List")
-	assert(load("local BFL, L, GetDB, AddContactsMenuDecoration = ...\n" .. menuSource,
-		"@production contacts menu", "t", env))(BFL, BFL.L, function() return DB end, function() end)
+	local menuSource = between(source, "function BFL:CloseFallbackContactsMenu()", "-- Show Ignore List")
+	assert(load("local BFL, L, GetDB = ...\n" .. menuSource,
+		"@production contacts menu", "t", env))(BFL, BFL.L, function() return DB end)
 	local broadcastAvailability = between(read("Utils/ClassicCompat.lua"), "function Compat.CanEditBattleNetBroadcast()",
 		"local IsReadableGameAccountInfo")
 	BFL.CanEditBattleNetBroadcast = assert(load("local BFL, Compat = ...\n" .. broadcastAvailability
@@ -112,10 +111,17 @@ for _, flavor in ipairs({ "retail", "forever", "classic", "classic_era", "classi
 	BFL.CreateContextMenu = function(button, generator)
 		menuEntries = {}
 		local released
-		generator(button, { SetTag = function() end, CreateButton = function(_, title, callback)
-			local entry = { callback = callback, SetEnabled = function() end }
-			menuEntries[title] = entry; return entry
-		end, AddMenuReleasedCallback = function(_, callback) released = callback end })
+		generator(button, {
+			SetTag = function() end,
+			CreateDivider = function() end,
+			CreateTitle = function() end,
+			CreateButton = function(_, title, callback)
+				local entry = { callback = callback, SetEnabled = function() end }
+				menuEntries[title] = entry
+				return entry
+			end,
+			AddMenuReleasedCallback = function(_, callback) released = callback end,
+		})
 		local menu = { IsShown = function() return true end }
 		function menu:Close()
 			closeCalls = closeCalls + 1
