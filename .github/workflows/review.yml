@@ -82,5 +82,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-results
-          path: ${{ env.BFL_SMOKE_REPORT }}
+          path: ${{ runner.temp }}/bfl-smoke-results.json
           if-no-files-found: ignore

@@ -347,6 +347,15 @@ exit $LASTEXITCODE
         self.commit()
 
     def test_release_checks_run_once_and_missing_evidence_runs_direct_checks(self):
+        # A second executable name can occur on Ubuntu via /usr/bin and /bin.
+        # Put a nonfunctional copy last so both gate paths must use the first.
+        alternate = self.root / "later-on-path"
+        alternate.mkdir()
+        binary = Path(shutil.which(self.env["BFL_LUA"])).name
+        shadow = alternate / binary
+        shadow.write_bytes(b"#!/bin/sh\nexit 88\n")
+        shadow.chmod(0o755)
+        self.env["PATH"] = self.env["PATH"] + os.pathsep + str(alternate)
         for omit in ("", "yes"):
             self.env["OMIT_REVIEW"] = omit
             self.tool("CreateReleaseTag", "-Version", VERSION, "-ValidateOnly")

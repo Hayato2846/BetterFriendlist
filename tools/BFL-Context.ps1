@@ -22,7 +22,7 @@ if (-not $Repo) {
     }
     $Repo = if ($current) { $current.FullName } else { Split-Path -Parent $PSScriptRoot }
 }
-$cli = @('-B', '-X', 'utf8', "$PSScriptRoot\bfl_context.py", $Action,
+$cli = @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'bfl_context.py'), $Action,
          '--repo', $Repo, '--root', $Root)
 foreach ($file in $Files) { $cli += "--file=$file" }
 if ($TaskId) { $cli += "--task=$TaskId" }

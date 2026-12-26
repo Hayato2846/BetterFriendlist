@@ -176,7 +176,7 @@ $previousCommit = Get-BFLReleaseRef "refs/tags/$previousTag^{commit}"
 Write-Host "Previous release tag: $previousTag ($previousCommit)"
 
 $luaExecutable = if ($env:BFL_LUA) { $env:BFL_LUA } else { 'lua' }
-$luaCommand = Get-Command $luaExecutable -CommandType Application -ErrorAction SilentlyContinue
+$luaCommand = Get-Command $luaExecutable -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -eq $luaCommand) {
     throw 'The local release tag gate requires a Lua interpreter on PATH for localization runtime validation.'
 }

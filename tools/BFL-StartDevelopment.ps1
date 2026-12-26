@@ -44,5 +44,5 @@ if ($Reuse) { $arguments += '--reuse' }
 if ($Initialize) { $arguments += '--initialize' }
 if ($Json) { $arguments += '--json' }
 
-& python -B -X utf8 "$PSScriptRoot\bfl_start.py" @arguments
+& python -B -X utf8 (Join-Path $PSScriptRoot 'bfl_start.py') @arguments
 exit $LASTEXITCODE

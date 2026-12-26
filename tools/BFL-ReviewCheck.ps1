@@ -493,7 +493,7 @@ try {
         $freshReport = [IO.Path]::GetTempFileName()
         $options.ReportPath = $freshReport
         $luaName = if ($env:BFL_LUA) { $env:BFL_LUA } else { 'lua' }
-        $options.Lua = (Get-Command $luaName -CommandType Application -ErrorAction Stop).Source
+        $options.Lua = (Get-Command $luaName -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     }
     & (Join-Path $repoRoot 'tools/BFL-SmokeCheck.ps1') @options
     if ($LASTEXITCODE -ne 0) {
