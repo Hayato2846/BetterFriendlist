@@ -21,12 +21,12 @@ Read the matching reference before performing its work; skip unrelated reference
 | Verify changed native API, event, or template behavior | Affected WoW source skills and [local lookup](references/wow-ui.md) |
 | Create/attach/name a worktree or resolve its setup | [Worktree setup](references/worktree.md) |
 | Investigate a performance regression, change loading or cache lifetimes, or compare builds for memory or responsiveness | [Memory and performance](references/performance.md) |
-| Change visual layout, templates, textures, fonts, colors, scrolling, strata, skins/themes | [Visual UI](references/visual-ui.md) and the relevant `docs/UI_CONVENTIONS.md` sections, before editing |
+| Change visual layout, templates, textures, fonts, colors, scrolling, strata, skins/themes | [Visual UI](references/visual-ui.md) and the relevant `docs/BFL_UI_CONVENTIONS.md` sections, before editing |
 | Change BFL settings windows/editors, including the unified Settings and Friend Tag Editor | [Settings window principles](references/settings-windows.md), in addition to the visual procedure |
 | Edit public changelog/release notes, promote a version, tag/publish/correct a release | [Changelog and release](references/changelog-release.md) |
 | Deploy runtime implementation/fixes for QA, install a release ZIP, or test SavedVariables migrations | [Deployment](references/deployment.md) |
 
-For approved user-visible implementations, update `CHANGELOG.md` under `[DRAFT]` using the changelog reference. Keep runtime code and user-visible behavior changes within the authorized scope.
+For approved user-visible implementations, update `CHANGELOG.md` under `[DRAFT]` using the changelog reference. Keep runtime code and user-visible behavior changes within the authorized scope. After editing the draft, run `python Utils/pre-commit-check.py --sync-changelog` and review the generated changes before validation.
 
 ## Validation and handoff
 

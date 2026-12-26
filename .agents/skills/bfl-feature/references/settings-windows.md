@@ -1,5 +1,7 @@
 ## Settings Window Principles
 
+For affected Settings controls, exercise the [lifecycle checks](../../../../docs/WORKFLOW.md#settings-regression-checks) including the first open after reload.
+
 Use the unified modern BetterFriendlist Settings as the interaction reference for BFL settings windows and editors. Follow `bfl-settings` for current implementation owners. Choose patterns that fit the player's task and the available space.
 
 - **Make the common path the shortest.** Put frequent edits directly on the field they affect. Use a toggle for on/off, a choice control for mutually exclusive values, and a button for an action. Give the main action in each area a clear visual priority. Put a small set of fixed actions directly on the relevant item or section when they fit without crowding its label. Use a menu for larger sets or choices that depend on the current data, and offer recovery actions when there is something to recover.

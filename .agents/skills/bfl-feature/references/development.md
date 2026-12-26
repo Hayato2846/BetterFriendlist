@@ -3,7 +3,7 @@
 ## Choose the task
 
 - A request to implement an addon change for the next update includes choosing the version, preparing or reusing its worktree and setting its development metadata. Respect explicit targets. Continue in an already established checkout for that task. Do not start a version for advice, audits, maintenance of developer tools, translations for an existing target, or routine follow-ups.
-- Check chat attachments, Git root and status. From the intended checkout use `tools/BFL-Context.ps1 -Files <affected paths>` for conflicts, handoffs, QA, deployments and source status. Add `-Json` for details. In older checkouts use the same commands under `$HOME/.codex/skills/betterfriendlist/scripts` with `-Repo <absolute checkout>`. These tools support PowerShell 7, Python 3.10+ and Git.
+- Check chat attachments, Git root and status. From the intended checkout use `tools/BFL-Context.ps1 -Files <affected paths>` for conflicts, handoffs, QA, deployments and source status. Add `-Json` for details. For checkouts without these tools or without beta planning support, use the Context and StartDevelopment commands under `$HOME/.codex/skills/betterfriendlist/scripts/v2` with `-Repo <absolute checkout> -Root <hub>`. Use the same `scripts/v2` folder for focused tests with the same explicit paths. These tools support PowerShell 7, Python 3.10+ and Git.
 - Choose Patch for fixes and small improvements, Minor for substantial new capabilities or larger architecture work, Hotfix for urgent fixes based on the published release. A new major version needs an explicit target. Honor an explicit version or issue number. For GitHub tasks read the issue and relevant discussion first. Never send messages or write GitHub state without the user's authorization.
 
 ## Resolve the release and target
@@ -11,17 +11,27 @@
 1. Via the GitHub connector read `repos/Hayato2846/BetterFriendlist/releases/latest`, check published stable X.Y.Z and resolve its `git/ref/tags/vX.Y.Z`. For an annotated tag follow `git/tags/<object-sha>` to the commit. Compare the full commit to the local tag. If the connector cannot provide the release, use a verified GitHub release and resolved commit from the task. Local tags alone support an offline plan. Report any mismatch before writes.
 2. Plan from a BetterFriendlist checkout. The default base is the verified tag. Inspect main and development ancestry. Prefer a reviewed descendant via `-BaseRef` if it contains intended changes missing from the release. Preserve hotfix isolation.
 
+For an existing beta use `-Type Beta` for the next numbered beta, or `-Type Stable`
+for the final version of that series. The plan reports `betaLines`, `betaTag` and
+`betaCommit`. Select an explicit `-Version` if multiple lines exist. To start a new
+beta series, supply its intended `X.Y.Z-beta1`. Resolve the last published beta via
+GitHub releases and its annotated tag, verify the full local commit and supply it
+as `-BetaCommit` for both creation and initialization. Keep the stable published
+version and commit as separate inputs. Check the reviewed base contains both.
+An urgent stable hotfix stays on the stable tag. A blocked plan returns nonzero.
+Inspect its conflicts and current files before taking any action.
+
 ```powershell
 $start = (Resolve-Path .\tools\BFL-StartDevelopment.ps1).Path
 $options = @{ Type = 'Patch'; PublishedVersion = $releaseTag; PublishedCommit = $releaseCommit }
 # Add Version, Issue or BaseRef when applicable.
 $plan = & $start @options -Json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or -not $plan.baseCommit) { throw 'Development planning failed' }
+if ($LASTEXITCODE -ne 0 -or $plan.status -eq 'blocked' -or -not $plan.baseCommit) { throw "Check the development plan and conflicts: $($plan.conflicts)" }
 ```
 
 3. Inspect status and conflicts even when a plan exits successfully. When a matching target already contains work, verify its scope, owner, branch, ancestry and actual TOCs. Continue in place if intended and coordinated. Never initialize over edits, reset a target, or consume another version to bypass a collision. For an exact, unused or already initialized match, -Create -Reuse verifies its registration. If competing tasks genuinely require a maintainer decision, show the alternatives.
 4. For a clear target, pin `$options.BaseRef = $plan.baseCommit` before creation or reuse. Pass that same full commit ID through initialization so a moving branch or `HEAD` cannot change the approved base. Run `$created = & $start @options -Create -Json | ConvertFrom-Json`. Stop on nonzero exit, unexpected target or a different `$created.baseCommit`. Attach `$created.path` via `attach_worktree`, confirm the attachment, and verify Git root, branch and status there. Then run `& $start @options -Initialize -Repo $created.path` from the original helper. Inspect the diff and refresh the workspace with the main checkout's `tools/BFL-Worktree.ps1 -Action Workspace`.
-5. Initialization aligns the addon, Menu Bridge and tracked BetterFriendlist companion TOCs and opens an undated [DRAFT]. Add the actual player-facing notes there following the changelog guide. Check all affected package and localization requirements. The already selected version stays in place at promotion. Keep release approval, tag validation and publishing separate.
+5. Initialization aligns the addon, Menu Bridge and tracked BetterFriendlist companion TOCs and opens an undated [DRAFT]. Add the actual player-facing notes there following the changelog guide. Check all affected package and localization requirements. The already selected version stays in place at promotion. Keep release approval, tag validation and publishing separate. Generate derived changelog files explicitly with `python Utils/pre-commit-check.py --sync-changelog` when this checkout supports it.
 
 ## Coordinate and resume
 

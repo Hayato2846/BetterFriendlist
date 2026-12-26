@@ -64,7 +64,7 @@ local function FormatSecondaryHeading(content)
 	return string.format("|cff%02x%02x%02x%s|r", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), content)
 end
 
--- Generated from CHANGELOG.md by the package check.
+-- Generated from CHANGELOG.md by the explicit changelog sync.
 local RELEASE_VERSIONS = {
 	"3.3.0-beta1",
 	"3.2.9",

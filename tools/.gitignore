@@ -3,3 +3,5 @@
 !bfl_stress_compare.py
 !stress/test_compare.py
 !stress/measure.py
+!bfl_*.py
+!tests/test_*.py

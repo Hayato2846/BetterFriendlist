@@ -7,24 +7,18 @@ assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened?**
+Describe what you saw and what you expected.
 
-**Version**
-Please tell us which version of BetterFriendlist you have
+**Where did it happen?**
+- BetterFriendlist version including any beta suffix (see the AddOns list)
+- WoW client (Retail, Forever, Classic, Era or Anniversary), live or test realm, and build if known
+- Game language, interface style (Modern, Table or Classic) and theme
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+**Steps to reproduce**
+1. What did you open first after login or reload?
+2. Which action or setting triggered the problem?
+3. Does it happen every time? Mention combat or a second addon if relevant.
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
-
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
-
-**Additional context**
-Add any other context about the problem here.
+**Optional evidence**
+Include the first Lua error and stack trace or a screenshot. Hide names, BattleTags, chat and private notes. If you also reported this on Discord, a link to the public thread is enough.

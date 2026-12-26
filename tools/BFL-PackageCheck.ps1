@@ -1,14 +1,14 @@
 $ErrorActionPreference = 'Stop'
 
 Write-Host '[BFL] Git status'
-& git status --short --branch
+& git --no-optional-locks status --short --branch
 if ($LASTEXITCODE -ne 0) { throw "Git status failed with exit code $LASTEXITCODE." }
 
 Write-Host ''
 Write-Host '[BFL] Whitespace check'
-& git diff --check
+& git --no-optional-locks diff --check
 if ($LASTEXITCODE -ne 0) { throw 'Whitespace check failed in the working tree.' }
-& git diff --cached --check
+& git --no-optional-locks diff --cached --check
 if ($LASTEXITCODE -ne 0) { throw 'Whitespace check failed in the index.' }
 
 Write-Host ''
@@ -153,7 +153,7 @@ if ($classicXmlAtlasViolations.Count -gt 0) {
 Write-Host '[OK] Classic-loaded XML has no direct atlas dependencies.'
 
 Write-Host ''
-Write-Host '[BFL] Project pre-commit check'
+Write-Host '[BFL] Project pre-commit check (working tree, read-only)'
 $checkerOutput = @(& python Utils/pre-commit-check.py 2>&1)
 if ($LASTEXITCODE -ne 0) {
     $checkerOutput | ForEach-Object { Write-Host $_ }
@@ -291,6 +291,9 @@ Write-Host '[OK] Package metadata excludes tracked internal files.'
 Write-Host ''
 Write-Host '[BFL] Companion addon metadata'
 
+. "$PSScriptRoot/BFL-ReleaseMetadata.ps1"
+Assert-BFLSourceMetadata -Root (Get-Location).Path
+
 $mainTocPath = Join-Path (Get-Location) 'BetterFriendlist.toc'
 if (-not (Test-Path -LiteralPath $mainTocPath -PathType Leaf)) {
     throw 'BetterFriendlist.toc is missing.'
@@ -352,7 +355,6 @@ if ($menuBridgeLuaText -notmatch 'BetterFriendlist_MenuBridgeCaptures') {
     throw 'Companion Lua must publish BetterFriendlist_MenuBridgeCaptures for BetterFriendlist import.'
 }
 
-. "$PSScriptRoot/BFL-Paths.ps1"
 $onDemandCompanions = @(Get-BFLCompanionAddonNames | Where-Object { $_ -ne '!BetterFriendlist_MenuBridge' })
 $shipped = @($onDemandCompanions | Where-Object { $_ -ne 'BetterFriendlist_DevTools' })
 $moved = @([regex]::Matches($pkgmetaText, '(?m)^\s*BetterFriendlist/(BetterFriendlist_\w+):') | ForEach-Object { $_.Groups[1].Value })

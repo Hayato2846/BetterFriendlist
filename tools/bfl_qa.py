@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import runpy
 import shutil
@@ -166,6 +166,11 @@ def source_inputs(reference_root, names, use_whole_root):
     return {name: fingerprint_tree(reference_root / f"wow-ui-source-{name}") for name in sorted(names)}
 
 
+def supports_lua_fingerprint(lua):
+    # Ubuntu installs lua5.4 as the binary itself. Its ".4" is part of the version.
+    return lua.suffix.lower() in {"", ".exe"} or (isinstance(lua, PurePosixPath) and lua.name == "lua5.4")
+
+
 def exact_state(repo, reference_root, names, use_whole_root, report, options):
     interpreter = shutil.which(options.lua)
     git_executable = shutil.which("git")
@@ -175,7 +180,7 @@ def exact_state(repo, reference_root, names, use_whole_root, report, options):
            for key, value in os.environ.items()):
         raise FocusedError("Interpreter search paths or startup scripts are customized")
     lua = Path(interpreter).resolve()
-    if lua.suffix.lower() not in {"", ".exe"}:
+    if not supports_lua_fingerprint(lua):
         raise FocusedError(f"Cannot fingerprint Lua launcher: {lua}")
     branch = git(repo, "symbolic-ref", "--short", "HEAD", optional=True)
     references = {

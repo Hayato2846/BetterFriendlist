@@ -2,6 +2,16 @@
 
 Keep one entry per enduring choice. Include date, scope, decision, reason, alternatives already investigated, evidence and when to revisit. Link to active implementation or tests. Leave short-lived task state in local workflow handoffs.
 
+For Discord release corrections see [announcement recovery](discord-release.md).
+
+## 2026-12-26 · Native player links and whisper
+
+Retain Blizzard's player-link route for right-click menus and Whisper on every supported
+client, including combat. Redirecting through an addon menu changes the player interaction
+and can affect protected calls. Do not introduce such a fallback without explicit maintainer
+approval. Revisit when the native contracts change and run the [manual scenarios](../DEPLOYMENT_TESTING.md#native-friend-menu)
+with the maintainer. Record the client build and lockdown state.
+
 ## 2026-12-15 · Development versions
 
 **Decision.** Choose the intended target before editing a new addon feature or fix. Align owned TOCs in its attached worktree and keep the changelog under [DRAFT]. Only designated release work promotes that heading. A release tag or publication still requires its own authorization.

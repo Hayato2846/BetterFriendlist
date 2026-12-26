@@ -3,7 +3,8 @@ param(
     [switch]$SkipPackageCheck,
     [ValidateSet('Portable', 'Full')]
     [string]$SmokeMode = 'Portable',
-    [string]$ReferenceRoot = $env:BFL_REFERENCES_ROOT
+    [string]$ReferenceRoot = $env:BFL_REFERENCES_ROOT,
+    [hashtable]$ReleaseEvidence
 )
 
 Set-StrictMode -Version Latest
@@ -49,30 +50,28 @@ function Normalize-RepoPath {
     return ($Path -replace '\\', '/').TrimStart('/')
 }
 
+function Get-ReviewGitFields {
+    param([string[]]$Arguments)
+
+    $output = @(& git --no-optional-locks @Arguments)
+    if ($LASTEXITCODE -ne 0) { throw "Review failed to enumerate changes with git $Arguments." }
+    # -z avoids Git quoting non-ASCII names. Restore any embedded line breaks.
+    ($output -join "`n") -split "`0" | Where-Object { $_.Length -gt 0 }
+}
+
 function Get-ReviewChangedFiles {
+    param([string]$Base, [string[]]$Untracked, [Collections.Generic.List[string]]$Mixed)
+
     $files = @()
-
-    if (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
-        $baseDiff = @(& git diff --name-only "$BaseRef...HEAD" 2>$null)
-        if ($LASTEXITCODE -eq 0) {
-            $files += $baseDiff
-        } else {
-            Add-Warning "Could not diff against base ref '$BaseRef'. Falling back to local working-tree changes."
-        }
+    if ($Base -ne 'HEAD') {
+        $files += @(Get-ReviewGitFields @('diff', '-M', '--name-only', '-z', $Base, 'HEAD', '--'))
     }
-
-    if ($files.Count -eq 0) {
-        $files += @(& git diff --name-only)
-        $files += @(& git diff --name-only --cached)
+    $staged = @(Get-ReviewGitFields @('diff', '-M', '--name-only', '-z', '--cached', '--'))
+    $unstaged = @(Get-ReviewGitFields @('diff', '-M', '--name-only', '-z', '--'))
+    foreach ($path in $staged) {
+        if ($path -cin $unstaged) { $Mixed.Add($path) }
     }
-    $files += @(& git ls-files --others --exclude-standard)
-
-    return @(
-        $files |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            ForEach-Object { Normalize-RepoPath $_ } |
-            Sort-Object -Unique
-    )
+    ($files + $staged + $unstaged + $Untracked) | ForEach-Object { Normalize-RepoPath $_ } | Sort-Object -CaseSensitive -Unique
 }
 
 function Test-TocReferences {
@@ -235,84 +234,26 @@ function Test-LocaleKeyCoverage {
     }
 }
 
-function Test-IsUntrackedFile {
-    param([string]$File)
-
-    $untracked = @(& git ls-files --others --exclude-standard -- $File 2>$null)
-    return $untracked.Count -gt 0
-}
-
-function Add-ChangedLinesFromDiff {
-    param(
-        [hashtable]$LineLookup,
-        [string[]]$DiffLines
-    )
-
-    $newLine = $null
-    foreach ($diffLine in $DiffLines) {
-        if ($diffLine -match '^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@') {
-            $newLine = [int]$Matches[1]
-            continue
-        }
-
-        if ($null -eq $newLine) {
-            continue
-        }
-
-        if ($diffLine.StartsWith('+++')) {
-            continue
-        }
-
-        if ($diffLine.StartsWith('+')) {
-            $LineLookup[$newLine] = $true
-            $newLine++
-            continue
-        }
-
-        if ($diffLine.StartsWith(' ')) {
-            $newLine++
-        }
-    }
-}
-
 function Get-ChangedLineLookup {
-    param(
-        [string]$File,
-        [string]$BaseRef
-    )
+    param([string]$File, [string[]]$DiffArgs, [hashtable]$Renames)
 
-    if (Test-IsUntrackedFile $File) {
-        return $null
-    }
+    # One diff against the current file keeps offsets valid across committed,
+    # staged and unstaged edits. Include the old path for rename detection.
+    $paths = @($File)
+    if ($Renames.ContainsKey($File)) { $paths += $Renames[$File] }
+    $diffLines = @(& git --no-optional-locks --literal-pathspecs diff --no-color --no-ext-diff -U0 -M @DiffArgs -- @paths)
+    if ($LASTEXITCODE -ne 0) { throw "Could not determine current line changes for $File." }
 
     $lineLookup = @{}
-    $diffSpecs = @()
-    if (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
-        $diffSpecs += @{ Args = @('diff', '-U0', '-M', "$BaseRef...HEAD") }
-    }
-    $diffSpecs += @{ Args = @('diff', '-U0', '-M', '--cached') }
-    $diffSpecs += @{ Args = @('diff', '-U0', '-M') }
-
-    # Moved files only report their edited lines when the old path is in the pathspec.
-    foreach ($spec in $diffSpecs) {
-        $paths = @($File)
-        $renames = @(& git @($spec.Args | Where-Object { $_ -ne '-U0' }) '--name-status' '--diff-filter=R' 2>$null)
-        foreach ($rename in $renames) {
-            $parts = $rename -split "`t"
-            if ($parts.Count -ge 3 -and $parts[2] -eq $File) {
-                $paths += $parts[1]
+    foreach ($diffLine in $diffLines) {
+        if ($diffLine -match '^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@') {
+            $start = [int]$Matches[1]
+            $count = if ($Matches.ContainsKey(2)) { [int]$Matches[2] } else { 1 }
+            for ($offset = 0; $offset -lt $count; $offset++) {
+                $lineLookup[$start + $offset] = $true
             }
         }
-        $spec.Args = @($spec.Args) + @('--') + $paths
     }
-
-    foreach ($spec in $diffSpecs) {
-        $diffLines = @(& git @($spec.Args) 2>$null)
-        if ($LASTEXITCODE -eq 0 -and $diffLines.Count -gt 0) {
-            Add-ChangedLinesFromDiff -LineLookup $lineLookup -DiffLines $diffLines
-        }
-    }
-
     return $lineLookup
 }
 
@@ -320,7 +261,9 @@ function Test-StaticLuaPatterns {
     param(
         [string]$RepoRoot,
         [string[]]$ChangedFiles,
-        [string]$BaseRef
+        [string]$Base,
+        [string[]]$Untracked,
+        [switch]$Index
     )
 
     $luaFiles = @(
@@ -343,13 +286,34 @@ function Test-StaticLuaPatterns {
         @{ Name = 'C_ChallengeMode'; Guard = 'C_ChallengeMode\s+and|BFL\.IsRetail|BFL\.Has' }
     )
 
+    $renames = [hashtable]::new([StringComparer]::Ordinal)
+    $diffArgs = if ($Index) { @('--cached', 'HEAD') } else { @($Base) }
+    $moves = @(Get-ReviewGitFields (@('diff', '-M', '--name-status', '--diff-filter=R', '-z') + $diffArgs + '--'))
+    for ($i = 0; $i -lt $moves.Count; $i += 3) {
+        $renames[$moves[$i + 2]] = $moves[$i + 1]
+    }
+
     foreach ($file in $luaFiles) {
         $path = Join-Path $RepoRoot ($file -replace '/', [System.IO.Path]::DirectorySeparatorChar)
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            continue
+        if ($Index) {
+            # Only inspect staged additions hidden by an unstaged edit or
+            # deletion. A reversed diff also gives line numbers in the index.
+            $changedLineLookup = Get-ChangedLineLookup -File $file -DiffArgs $diffArgs -Renames $renames
+            $hidden = Get-ChangedLineLookup -File $file -DiffArgs @('-R') -Renames @{}
+            foreach ($key in @($changedLineLookup.Keys)) {
+                if (-not $hidden.ContainsKey($key)) { $changedLineLookup.Remove($key) }
+            }
+            if (-not $changedLineLookup.Count) { continue }
+            $lines = @(& git --no-optional-locks show ":$file")
+            if ($LASTEXITCODE -ne 0) { throw "Cannot inspect staged content for $file." }
+            $file = "index $file"
+        } else {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $lines = @(Get-Content -LiteralPath $path -Encoding UTF8)
+            $changedLineLookup = if ($file -cnotin $Untracked) {
+                Get-ChangedLineLookup -File $file -DiffArgs $diffArgs -Renames $renames
+            }
         }
-        $lines = @(Get-Content -LiteralPath $path -Encoding UTF8)
-        $changedLineLookup = Get-ChangedLineLookup -File $file -BaseRef $BaseRef
         $warnedApi = @{}
 
         for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -395,7 +359,8 @@ function Test-StaticLuaPatterns {
         }
     }
 
-    Write-ReviewLine "[OK] Static Lua pattern scan completed for $($luaFiles.Count) changed file(s)."
+    $scope = if ($Index) { 'partially staged' } else { 'changed' }
+    Write-ReviewLine "[OK] Static Lua pattern scan completed for $($luaFiles.Count) $scope file(s)."
 }
 
 function Write-RiskSummary {
@@ -464,10 +429,19 @@ if (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
 }
 
 Write-ReviewSection 'Git Status'
-& git status --short --branch
+& git --no-optional-locks status --short --branch
 
 Write-ReviewSection 'Changed File Risk Summary'
-$changedFiles = @(Get-ReviewChangedFiles)
+$reviewBase = 'HEAD'
+if (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
+    $baseCommit = & git rev-parse --verify --end-of-options "$BaseRef^{commit}"
+    if ($LASTEXITCODE -ne 0) { throw "Could not resolve review base '$BaseRef'." }
+    $reviewBase = & git merge-base HEAD $baseCommit
+    if ($LASTEXITCODE -ne 0) { throw "No merge base for '$BaseRef' and HEAD." }
+}
+$untracked = @(Get-ReviewGitFields @('ls-files', '--others', '--exclude-standard', '-z'))
+$mixed = [Collections.Generic.List[string]]::new()
+$changedFiles = @(Get-ReviewChangedFiles -Base $reviewBase -Untracked $untracked -Mixed $mixed)
 Write-RiskSummary $changedFiles
 
 if (-not $SkipPackageCheck) {
@@ -487,6 +461,7 @@ Test-TocReferences $repoRoot
 
 Write-ReviewSection 'Localization Contract'
 try {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     $localizationScript = Join-Path $repoRoot 'tools/BFL-LocalizationCheck.ps1'
     if (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
         & $localizationScript -Mode Changed -BaseRef $BaseRef
@@ -495,22 +470,51 @@ try {
     }
     if ($LASTEXITCODE -ne 0) {
         Add-Failure "BFL-LocalizationCheck.ps1 exited with code $LASTEXITCODE."
+    } elseif ($null -ne $ReleaseEvidence -and $BaseRef -and $SmokeMode -eq 'Full') {
+        $ReleaseEvidence.FreshnessBase = $BaseRef
+        $ReleaseEvidence.FreshnessSeconds = $timer.Elapsed.TotalSeconds
+        $ReleaseEvidence.Root = [IO.Path]::GetFullPath($repoRoot)
     }
 } catch {
     Add-Failure "BFL-LocalizationCheck.ps1 failed: $($_.Exception.Message)"
 }
 
 Write-ReviewSection 'Static Lua Patterns'
-Test-StaticLuaPatterns -RepoRoot $repoRoot -ChangedFiles $changedFiles -BaseRef $BaseRef
+Test-StaticLuaPatterns -RepoRoot $repoRoot -ChangedFiles $changedFiles -Base $reviewBase -Untracked $untracked
+if ($mixed.Count) { Test-StaticLuaPatterns -RepoRoot $repoRoot -ChangedFiles $mixed.ToArray() -Index }
 
 Write-ReviewSection "Lua Smoke Tests ($SmokeMode)"
+$freshReport = $null
 try {
-    & (Join-Path $repoRoot 'tools/BFL-SmokeCheck.ps1') -Mode $SmokeMode -ReferenceRoot $ReferenceRoot
+    $options = @{ Mode = $SmokeMode; ReferenceRoot = $ReferenceRoot }
+    if ($null -ne $ReleaseEvidence -and $SmokeMode -eq 'Full' -and -not $env:BFL_SMOKE_REPORT) {
+        # A caller's report may predate this execution. Only a new file from
+        # this exact invocation can confirm a runtime test for release.
+        $freshReport = [IO.Path]::GetTempFileName()
+        $options.ReportPath = $freshReport
+        $luaName = if ($env:BFL_LUA) { $env:BFL_LUA } else { 'lua' }
+        $options.Lua = (Get-Command $luaName -CommandType Application -ErrorAction Stop).Source
+    }
+    & (Join-Path $repoRoot 'tools/BFL-SmokeCheck.ps1') @options
     if ($LASTEXITCODE -ne 0) {
         Add-Failure "BFL-SmokeCheck.ps1 exited with code $LASTEXITCODE."
+    } elseif ($freshReport) {
+        try {
+            $report = Get-Content -LiteralPath $freshReport -Raw | ConvertFrom-Json -ErrorAction Stop
+            $runtime = @($report.results | Where-Object { $_.file -ceq 'BFL-LocalizationRuntimeSmoke.lua' })
+            if ($report.mode -ceq 'Full' -and $runtime.Count -eq 1 -and $runtime[0].status -ceq 'PASS' -and
+                $runtime[0].exitCode -eq 0) {
+                $ReleaseEvidence.RuntimeLua = $options.Lua
+                $ReleaseEvidence.RuntimeSeconds = $runtime[0].seconds
+            }
+        } catch {
+            Add-Warning "Could not verify this run's localization smoke report. Release will repeat the test."
+        }
     }
 } catch {
     Add-Failure "BFL-SmokeCheck.ps1 failed: $($_.Exception.Message)"
+} finally {
+    if ($freshReport) { Remove-Item -LiteralPath $freshReport -ErrorAction SilentlyContinue }
 }
 
 Write-ReviewSection 'Result'

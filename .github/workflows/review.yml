@@ -1,6 +1,8 @@
 name: Review Checks
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -21,23 +23,27 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Configure smoke paths
-        run: |
-          echo "BFL_REFERENCES_ROOT=$RUNNER_TEMP/bfl-smoke-references" >> "$GITHUB_ENV"
-          echo "BFL_SMOKE_REPORT=$RUNNER_TEMP/bfl-smoke-results.json" >> "$GITHUB_ENV"
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
 
-      - name: Install Lua 5.4
+      - name: Install Lua 5.4 and ripgrep
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.4
+          sudo apt-get install -y lua5.4 ripgrep
 
-      - name: Test smoke and performance tooling
+      - name: Check portable BetterFriendlist guidance
+        shell: pwsh
+        run: ./tools/BFL-WorkflowCheck.ps1 -RepositoryOnly
+
+      - name: Test developer and release tooling
         run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
+
+      - name: Configure smoke paths
+        run: |
+          echo "BFL_REFERENCES_ROOT=$RUNNER_TEMP/bfl-smoke-references" >> "$GITHUB_ENV"
+          echo "BFL_SMOKE_REPORT=$RUNNER_TEMP/bfl-smoke-results.json" >> "$GITHUB_ENV"
 
       - name: Record offline performance baseline
         run: python tools/bfl_performance.py run --output "$RUNNER_TEMP/bfl-performance"
@@ -60,11 +66,15 @@ jobs:
 
       - name: Run BetterFriendlist review checks
         shell: pwsh
+        env:
+          REVIEW_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          $baseRef = ""
-          if ("${{ github.event_name }}" -eq "pull_request") {
-            $baseRef = "origin/${{ github.base_ref }}"
+          $baseRef = $env:REVIEW_BASE
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -or $baseRef -match '^0+$') {
+            $baseRef = git rev-parse --verify HEAD^
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot determine review base' }
           }
+          if ($baseRef -notmatch '^[a-f0-9]{40}$') { throw 'Missing review base' }
           ./tools/BFL-ReviewCheck.ps1 -BaseRef $baseRef -SmokeMode Full
 
       - name: Upload smoke results

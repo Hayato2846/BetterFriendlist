@@ -54,6 +54,15 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_context_prioritizes_guide_drift_and_identifies_helper(self):
+        (self.repo / "AGENTS.md").write_text("parallel guide\n")
+        data = self.data()
+        self.assertIn("AGENTS.md", data["guidanceDiff"])
+        self.assertEqual(Path(data["helper"]), SCRIPT)
+        self.assertEqual(data["primary"]["path"], str(self.repo))
+        self.assertEqual(data["primary"]["branch"], "feature")
+        self.assertIn("AGENTS.md", self.invoke(as_json=False).stdout)
+
     def test_inventory_is_read_only_and_detects_staged_untracked_and_renamed(self):
         self.git("mv", "shared file", "renamed")
         (self.peer / "shared file").write_text("modified")
@@ -184,10 +193,12 @@ class ContextTests(unittest.TestCase):
             path.write_text(json.dumps(dict(schemaVersion=1, repository=str(self.repo), timestampUtc="time",
                                             status="failed" if name.endswith("02") else status, branch="old",
                                             gitSha="old", client="retail", operation="ReadyForQA",
+                                            runId="fixture-run", qaRunId="fixture-run", inputFingerprint="input-hash",
                                             clientRoot=str(self.root / path.parent.name / "_retail_"),
                                             fingerprint="hash", tests=["test"], logPath="fixture-qa.log")))
         data = self.data()
         self.assertEqual(data["qa"]["operation"], "ReadyForQA")
+        self.assertEqual(data["deployments"][0]["qaRunId"], data["qa"]["runId"])
         self.assertEqual(data["focusedTests"][0]["tests"], ["test"])
         self.assertEqual([r["status"] for r in data["deployments"]], ["success", "failed"])
         for record in [data["qa"], *data["focusedTests"], *data["deployments"]]:
@@ -196,6 +207,8 @@ class ContextTests(unittest.TestCase):
         text = self.invoke(as_json=False)
         self.assertEqual(text.returncode, 0, text.stderr)
         self.assertIn("fixture-qa.log", text.stdout)
+        self.assertIn("fixture-run", text.stdout)
+        self.assertIn("input-hash", text.stdout)
         for root in ("client", "alternate"):
             self.assertIn(str(self.root / root / "_retail_"), text.stdout)
         self.assertTrue(data["warnings"])

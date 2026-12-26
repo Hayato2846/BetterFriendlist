@@ -3,6 +3,8 @@
 Plan a BetterFriendlist development worktree without writing anything by default.
 .DESCRIPTION
 Supply verified -PublishedVersion and full -PublishedCommit before writing.
+Beta continues a beta series. Stable selects its final version. Pass -BetaCommit
+for an existing beta series. A blocked plan returns nonzero and includes conflicts.
 Worktrees default to <Root>\worktrees\BetterFriendlist. Use -WorktreeRoot to override.
 -Create creates an isolated checkout. Add -Reuse to accept an exact existing match.
 After chat attachment, use -Initialize -Repo <target> with the same version inputs.
@@ -14,7 +16,8 @@ param(
     [string]$Repo = (Get-Location).Path,
     [string]$Root,
     [string]$WorktreeRoot,
-    [Alias('Type')][ValidateSet('Patch', 'Minor', 'Hotfix')][string]$Kind = 'Patch',
+    [Alias('Type')][ValidateSet('Patch', 'Minor', 'Hotfix', 'Beta', 'Stable')][string]$Kind = 'Patch',
+    [string]$BetaCommit,
     [string]$Version,
     [ValidateRange(1, 2147483647)][int]$Issue,
     [string]$BaseRef,
@@ -35,6 +38,7 @@ if ($Issue) { $arguments += "--issue=$Issue" }
 if ($BaseRef) { $arguments += "--base-ref=$BaseRef" }
 if ($PublishedVersion) { $arguments += "--published-version=$PublishedVersion" }
 if ($PublishedCommit) { $arguments += "--published-commit=$PublishedCommit" }
+if ($BetaCommit) { $arguments += "--beta-commit=$BetaCommit" }
 if ($Create) { $arguments += '--create' }
 if ($Reuse) { $arguments += '--reuse' }
 if ($Initialize) { $arguments += '--initialize' }

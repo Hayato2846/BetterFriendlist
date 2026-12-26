@@ -7,27 +7,42 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Published tag (for example, v3.1.0)
+        description: Published tag (for example, v3.3.0-beta1)
         required: true
         type: string
       discord_message_link:
-        description: Link to the existing Discord release announcement
+        description: All Discord message links in posting order, space separated (none only for resume)
         required: true
         type: string
+      operation:
+        description: Correct matching parts, resume missing tail, or explicitly handle a changed count
+        type: choice
+        required: true
+        default: correct
+        options:
+          - correct
+          - resume
+          - append
+          - keep-surplus
+      approval:
+        description: Leave blank to preview. To apply, enter the approval code from preview.json
+        type: string
+      channel_checked:
+        description: I checked all existing parts in the channel and approve the preview
+        type: boolean
+        default: false
 
 jobs:
   release:
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      
+
       - name: Package and release
-        if: github.event_name == 'push'
         uses: BigWigsMods/packager@v2
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
@@ -35,258 +50,63 @@ jobs:
           WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish or edit Discord release notes
-        # Announce only first-time stable or beta release tags.
-        # Correction pushes still package and upload, but must not repost release notes.
-        if: success() && (github.event_name == 'workflow_dispatch' || (github.event.created == true && github.event.forced != true && (!contains(github.ref_name, '-') || contains(github.ref_name, 'beta'))))
+  discord:
+    needs: release
+    # Dispatch never uploads packages. Corrections and reruns never auto-announce.
+    if: >-
+      github.run_attempt == '1' && !cancelled() &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && needs.release.result == 'success' &&
+        github.event.created == true && github.event.forced != true &&
+        (!contains(github.ref_name, '-') || contains(github.ref_name, 'beta'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: bfl-discord-${{ inputs.release_tag || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ inputs.release_tag || github.ref_name }}
+      DISCORD_MODE: ${{ github.event_name == 'push' && 'publish' || inputs.operation }}
+      DISCORD_MESSAGE_LINK: ${{ inputs.discord_message_link }}
+      DISCORD_APPROVAL: ${{ inputs.approval }}
+      CHANNEL_CHECKED: ${{ inputs.channel_checked }}
+
+    steps:
+      - name: Use main for dispatch and read the selected tag as data
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/main' || '' }}
+
+      - name: Verify the channel, tagged notes and prior attempts
+        id: prepare
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          VERSION: ${{ inputs.release_tag || github.ref_name }}
-          DISCORD_MESSAGE_LINK: ${{ inputs.discord_message_link }}
-        shell: python
-        run: |
-          import os
-          import json
-          import re
-          import subprocess
-          import time
-          import urllib.error
-          import urllib.parse
-          import urllib.request
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/bfl_discord.py prepare
 
-          EMBED_DESCRIPTION_LIMIT = 4096
-          MESSAGE_EMBED_TEXT_LIMIT = 6000
-          MESSAGE_EMBED_LIMIT = 10
+      - name: Save preview or reserve this attempt before writing
+        uses: actions/upload-artifact@v4
+        with:
+          name: bfl-discord-${{ steps.prepare.outputs.approved == 'true' && 'claim' || 'preview' }}-${{ env.VERSION }}
+          path: ${{ runner.temp }}/bfl-discord/preview.json
+          if-no-files-found: error
 
-          def discord_length(text):
-              # Count UTF-16 units conservatively for characters such as emoji.
-              return len(text.encode("utf-16-le")) // 2
+      - name: Recheck all targets and apply approved changes
+        id: apply
+        if: steps.prepare.outputs.approved == 'true'
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: python3 tools/bfl_discord.py apply
 
-          def split_description(text, limit):
-              # Decode only complete characters if the limit falls inside a surrogate pair.
-              prefix = text[:limit].encode("utf-16-le")[:limit * 2].decode("utf-16-le", errors="ignore")
-              if len(prefix) == len(text):
-                  return text, ""
-
-              # Move intact lines to the next message if the current one has too little room.
-              end = prefix.rfind("\n") + 1
-              if not end:
-                  next_line = text[:EMBED_DESCRIPTION_LIMIT + 1].partition("\n")[0]
-                  if limit < EMBED_DESCRIPTION_LIMIT and discord_length(next_line) <= EMBED_DESCRIPTION_LIMIT:
-                      return "", text
-
-                  # An oversized line can span embeds. Prefer splitting between words.
-                  end = prefix.rfind(" ") + 1 or len(prefix)
-              return text[:end], text[end:]
-
-          def build_messages(description, title, color, footer):
-              message_title = title
-              while description:
-                  remaining = MESSAGE_EMBED_TEXT_LIMIT - discord_length(message_title) - discord_length(footer)
-                  embeds = []
-                  while description and remaining and len(embeds) < MESSAGE_EMBED_LIMIT:
-                      chunk, description = split_description(description, min(EMBED_DESCRIPTION_LIMIT, remaining))
-                      if not chunk:
-                          break
-                      if not chunk.strip():
-                          continue
-
-                      embed = {"description": chunk, "color": color}
-                      if not embeds:
-                          embed.update(title=message_title, footer={"text": footer})
-                      embeds.append(embed)
-                      remaining -= discord_length(chunk)
-
-                  yield embeds
-                  message_title = f"{title} (continued)"
-
-          def discord_request(request, payload=None):
-              data = json.dumps(payload).encode("utf-8") if payload is not None else None
-              for attempt in range(3):
-                  try:
-                      with urllib.request.urlopen(request, data, timeout=30) as response:
-                          return response.status, json.load(response)
-                  except urllib.error.HTTPError as error:
-                      retry_after = error.headers.get("Retry-After")
-                      if error.code != 429 or retry_after is None or attempt == 2:
-                          raise
-                      error.close()
-                      time.sleep(float(retry_after))
-
-          def format_discord_markdown(markdown):
-              formatted_lines = []
-              in_code_block = False
-
-              for line in markdown.splitlines():
-                  stripped = line.strip()
-                  if stripped.startswith("```"):
-                      in_code_block = not in_code_block
-                      formatted_lines.append(line)
-                      continue
-
-                  if not in_code_block:
-                      if stripped == "---":
-                          continue
-
-                      # Discord supports Markdown headings only through level 3.
-                      # Preserve those and render deeper changelog headings as bold labels.
-                      heading = re.fullmatch(r"#{4,6}\s+(.+?)(?:\s+#+)?", stripped)
-                      if heading:
-                          line = f"**{heading.group(1)}**"
-
-                  formatted_lines.append(line)
-
-              return "\n".join(formatted_lines)
-
-          webhook_url = os.environ.get('DISCORD_WEBHOOK')
-          if not webhook_url:
-              print("Error: DISCORD_WEBHOOK secret is missing. Please add it to GitHub Secrets.")
-              exit(1)
-
-          version = os.environ.get('VERSION', 'Unknown')
-          editing = os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
-          if editing:
-              target = re.fullmatch(
-                  r"https://discord\.com/channels/[0-9]+/([0-9]+)/([0-9]+)",
-                  os.environ.get('DISCORD_MESSAGE_LINK', '').strip(),
-              )
-              if not target or not re.fullmatch(r"v\d+\.\d+\.\d+(?:-beta[0-9]*)?", version):
-                  raise SystemExit("Provide a release tag and a Discord message link.")
-              tag_changelog = subprocess.run(
-                  ["git", "show", f"refs/tags/{version}:CHANGELOG.md"],
-                  capture_output=True, encoding="utf-8", check=True,
-              ).stdout
-          
-          # Clean version string (remove 'v' prefix for the title)
-          clean_version = version
-          if version.startswith('v'):
-              clean_version = version[1:]
-          is_beta = "beta" in clean_version.lower()
-
-          # Extract content from CHANGELOG.md
-          changelog_body = ""
-          try:
-              if os.path.exists('CHANGELOG.md'):
-                  with open('CHANGELOG.md', 'r', encoding='utf-8') as f:
-                      content = tag_changelog if editing else f.read()
-                      
-                      # Find start of current version section (e.g. "## [2.0.6]")
-                      start_marker = f"## [{clean_version}]"
-                      start_pos = content.find(start_marker)
-                      
-                      if start_pos != -1:
-                          # Find end of this section (start of next section "## [" or end of file)
-                          # Start searching after the marker to avoid finding the current one
-                          end_pos = content.find("## [", start_pos + len(start_marker))
-                          
-                          if end_pos == -1:
-                              section = content[start_pos:]
-                          else:
-                              section = content[start_pos:end_pos]
-                              
-                          # Remove the first line (header) and strip whitespace
-                          lines = section.split('\n')
-                          if len(lines) > 0:
-                              changelog_body = '\n'.join(lines[1:]).strip()
-                              print(f"Successfully extracted changelog for version {clean_version}")
-                      else:
-                          print(f"Version {clean_version} not found in CHANGELOG.md")
-          except Exception as e:
-              print(f"Error reading CHANGELOG.md: {e}")
-
-          # Normalize changelog Markdown for Discord's supported heading levels.
-          if changelog_body:
-              changelog_body = format_discord_markdown(changelog_body)
-          elif editing:
-              raise SystemExit("The specified tag has no matching changelog entry.")
-
-          # Use changelog body if found, otherwise fallback to release body
-          fallback_body = "New beta version available for testing!" if is_beta else "New version released!"
-          body = changelog_body.strip() if changelog_body else fallback_body
-
-          # Define Project Links
-          links = (
-              "[CurseForge](https://www.curseforge.com/wow/addons/betterfriendlist/files) | "
-              "[Wago](https://addons.wago.io/addons/betterfriendlist/versions) | "
-              "[WoWInterface](https://www.wowinterface.com/downloads/info26984-BetterFriendlist.html)"
-          )
-
-          beta_notice = ""
-          if is_beta:
-              beta_notice = (
-                  "**Beta Version:** This is a preview build for testing before the next stable release. "
-                  "Please report issues on Discord or GitHub.\n\n"
-              )
-
-          embed_title = (
-              f"Beta Version {clean_version} available for testing!"
-              if is_beta
-              else f"Version {clean_version} released!"
-          )
-          embed_color = 5793266 if is_beta else 16766720 # Discord blurple for beta, gold for stable
-          webhook_username = "BetterFriendlist Beta" if is_beta else "BetterFriendlist Release"
-          footer_text = (
-              "BetterFriendlist Beta - World of Warcraft Addon"
-              if is_beta
-              else "BetterFriendlist - World of Warcraft Addon"
-          )
-
-          # Confirm each message before sending the next, preserving options such as thread_id.
-          webhook = urllib.parse.urlsplit(webhook_url)
-          query = urllib.parse.parse_qsl(webhook.query, keep_blank_values=True)
-          query = [(key, value) for key, value in query if key != "wait"]
-          description = f"{links}\n\n{beta_notice}{body}"
-          messages = build_messages(description, embed_title, embed_color, footer_text)
-
-          if editing:
-              channel_id, message_id = target.groups()
-              embeds = next(messages, None)
-              if not embeds or next(messages, None) is not None:
-                  raise SystemExit("The corrected notes must fit in the existing Discord message.")
-
-              endpoint = webhook._replace(
-                  path=f"{webhook.path.rstrip('/')}/messages/{message_id}",
-                  query=urllib.parse.urlencode(query),
-              ).geturl()
-              headers = {"Content-Type": "application/json", "User-Agent": "GitHub-Action"}
-              try:
-                  _, original = discord_request(urllib.request.Request(endpoint, headers=headers))
-                  if (
-                      original.get("channel_id") != channel_id
-                      or original.get("id") != message_id
-                      or (original.get("embeds") or [{}])[0].get("title") != embed_title
-                  ):
-                      raise SystemExit("The Discord message does not match the requested release and channel.")
-                  _, updated = discord_request(
-                      urllib.request.Request(endpoint, headers=headers, method="PATCH"),
-                      {"embeds": embeds, "allowed_mentions": {"parse": []}},
-                  )
-                  if updated.get("id") != message_id or [
-                      embed.get("description") for embed in updated.get("embeds", [])
-                  ] != [embed["description"] for embed in embeds]:
-                      raise SystemExit("Discord returned unexpected content after the edit.")
-              except urllib.error.HTTPError as error:
-                  raise SystemExit(f"Discord returned HTTP {error.code} while editing the release message.")
-              except (urllib.error.URLError, TimeoutError):
-                  raise SystemExit("The Discord edit request could not reach the API.")
-              print(f"Updated existing Discord release message {message_id} for {version}.")
-              exit(0)
-
-          query.append(("wait", "true"))
-          req = urllib.request.Request(webhook._replace(query=urllib.parse.urlencode(query)).geturl())
-          req.add_header("Content-Type", "application/json")
-          req.add_header("User-Agent", "GitHub-Action")
-
-          for number, embeds in enumerate(messages, start=1):
-              payload = {
-                  "username": webhook_username,
-                  "avatar_url": "https://media.forgecdn.net/avatars/thumbnails/1514/711/64/64/638983629917728143.png",
-                  "embeds": embeds,
-              }
-
-              try:
-                  status, _ = discord_request(req, payload)
-                  print(f"Discord message {number} sent successfully. Status code: {status}")
-              except Exception as error:
-                  print(f"Failed to send Discord message {number}: {error}")
-                  exit(1)
+      - name: Save confirmed IDs and text hashes even on partial failure
+        if: always() && steps.prepare.outputs.approved == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apply.outputs.receipts || 'bfl-discord-unconfirmed' }}
+          path: ${{ runner.temp }}/bfl-discord/receipts.jsonl
+          if-no-files-found: warn

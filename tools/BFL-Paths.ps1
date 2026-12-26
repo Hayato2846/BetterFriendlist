@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 
-$script:BFLDefaultRoot = Join-Path $env:USERPROFILE 'Documents\BFL'
+$script:BFLDefaultRoot = Join-Path $HOME 'Documents\BFL'
 $script:BFLDefaultWowRoot = 'C:\Program Files (x86)\World of Warcraft'
 
 function Get-BFLClientMap {

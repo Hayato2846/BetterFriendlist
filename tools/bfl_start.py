@@ -14,6 +14,7 @@ from bfl_context import check_git_environment, load_handoffs
 
 
 STABLE = re.compile(r"v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
+BETA = re.compile(STABLE.pattern + r"-beta([1-9][0-9]*)")
 TOC = re.compile(r"BetterFriendlist\.toc|(!?BetterFriendlist_[A-Za-z0-9_-]+)/\1\.toc")
 VERSION_LINE = re.compile(r"(?mi)^(##[ \t]*Version:[ \t]*)([^\r\n]*?)([ \t]*\r?)$")
 MAIN = "BetterFriendlist.toc"
@@ -42,6 +43,42 @@ def version(value):
 
 def formatted(numbers):
     return ".".join(map(str, numbers))
+
+
+def choose_target(args, tags, published, report):
+    """Keep the stable baseline independent from any reviewed beta ancestor."""
+    series = {}
+    for tag in tags:
+        match = BETA.fullmatch(tag)
+        if match and version(match[1]) > published:
+            series.setdefault(version(match[1]), []).append((int(match[2]), tag))
+    report["betaLines"] = [max(series[key])[1] for key in sorted(series)]
+    explicit = BETA.fullmatch(args.version or "")
+    if explicit:
+        if args.kind not in ("Patch", "Beta"):
+            raise ValueError(f"{args.kind} cannot target a beta version")
+        args.kind = "Beta"
+    major, minor, patch = published
+    default = (major, minor + 1, 0) if args.kind in ("Minor", "Beta") else (major, minor, patch + 1)
+    if args.kind in ("Beta", "Stable") and not args.version and series:
+        if len(series) > 1:
+            raise ValueError("Multiple beta lines exist. Choose the exact target with -Version.")
+        default = next(iter(series))
+    target = version(explicit[1] if explicit else args.version) if args.version else default
+    number = formatted(target)
+    previous = None
+    if args.kind in ("Beta", "Stable"):
+        candidates = sorted(series.get(target, []))
+        if len(candidates) > 1 and candidates[-1][0] == candidates[-2][0]:
+            raise ValueError("Ambiguous beta tags for the selected version")
+        last, previous = candidates[-1] if candidates else (0, None)
+        if args.kind == "Stable" and not previous:
+            raise ValueError("Stable requires a beta line. Use Patch or Minor for a new stable line.")
+        if args.kind == "Beta":
+            if explicit and int(explicit[2]) != last + 1:
+                raise ValueError(f"Expected {number}-beta{last + 1} after the last local tag")
+            number += f"-beta{last + 1}"
+    return target, number, previous
 
 
 @contextmanager
@@ -194,24 +231,37 @@ def run(args, report):
     tag = max(stable, key=version)
     latest = version(tag)
     published = version(args.published_version) if args.published_version else latest
-    major, minor, patch = published
-    default = (major, minor + 1, 0) if args.kind == "Minor" else (major, minor, patch + 1)
-    target = version(args.version) if args.version else default
-    number = formatted(target)
+    target, number, beta_tag = choose_target(args, tags, published, report)
     prefix = f"issue-{args.issue}-" if args.issue else ""
     branch = "codex/" + prefix + number
     root = args.worktree_root.resolve()
     path = root / (prefix + number.replace(".", "-")) / "BetterFriendlist"
-    base = args.base_ref or "refs/tags/" + tag
+    base = args.base_ref or "refs/tags/" + (beta_tag or tag)
     release = revision(repo, "refs/tags/" + tag)
-    commit = revision(repo, base) if args.base_ref else release
+    commit = revision(repo, base)
     conflicts = []
+    if args.kind not in ("Beta", "Stable") and any(
+            tag.removeprefix("v").startswith(number + "-beta") for tag in report["betaLines"]):
+        conflicts.append(f"{number} already has a beta. Choose Beta to continue it or Stable to finalize it.")
+    predecessor = formatted(published)
+    if beta_tag:
+        predecessor = beta_tag.removeprefix("v")
+        beta_commit = revision(repo, "refs/tags/" + beta_tag)
+        report.update(betaTag=beta_tag, betaCommit=beta_commit)
+        if args.beta_commit and args.beta_commit.lower() != beta_commit:
+            conflicts.append("Local beta tag does not match -BetaCommit")
+        if (args.create or args.initialize) and not args.beta_commit:
+            conflicts.append("Verify the published beta and supply its full -BetaCommit before writing")
+        if git(repo, "merge-base", beta_commit, commit).decode().strip() != beta_commit:
+            conflicts.append(f"Base {base} does not contain {beta_tag}")
+    elif args.beta_commit:
+        conflicts.append("No matching preceding beta for -BetaCommit")
     report.update(kind=args.kind, version=number, branch=branch, path=str(path), baseRef=base,
                   baseCommit=commit, latestLocalVersion=formatted(latest), releaseCommit=release,
                   publishedVersion=formatted(published) if args.published_version else None,
                   conflicts=conflicts)
     main = git(repo, "for-each-ref", "--format=%(objectname)", "refs/heads/main").decode().strip()
-    if main and main != release and git(repo, "rev-list", "--count", main + ".." + release).strip() == b"0":
+    if main and main != release and git(repo, "rev-list", "--count", main + ".." + release, "--").strip() == b"0":
         report["mainAheadCommit"] = main
     if len([item for item in stable if version(item) == latest]) > 1:
         conflicts.append("Ambiguous latest stable tag: check prefixed and unprefixed tag names")
@@ -251,7 +301,8 @@ def run(args, report):
     branch_ref = "refs/heads/" + branch
     exact = current is not None and current.get("branch") == branch_ref
     report["existing"] = exact
-    marker = re.compile(r"(?<![0-9])" + r"[.-]".join(map(str, target)) + r"(?![0-9])")
+    suffix = number[len(formatted(target)):]
+    marker = re.compile(r"(?<![0-9])" + r"[.-]".join(map(str, target)) + re.escape(suffix) + r"(?![0-9])")
     refs = git(repo, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
     for ref in refs.decode().splitlines():
         if marker.search(ref) and not (exact and ref == branch_ref):
@@ -303,19 +354,19 @@ def run(args, report):
         conflicts.append("Supply verified -PublishedVersion and full -PublishedCommit before writing")
     if conflicts:
         report["status"] = "blocked"
-        return int(args.create or args.initialize)
+        return 1
 
     files = metadata(repo, commit)
     report["metadataFiles"] = list(files)
     for name, raw in files.items():
-        align(name, raw, formatted(published), number)
+        align(name, raw, predecessor, number)
     if args.create and not exact:
         git(repo, "worktree", "add", "--no-track", "-b", branch, str(path), commit)
         if dict(worktrees(repo)).get(path, {}).get("branch") != branch_ref:
             raise ValueError(f"Unexpected checkout registration. Inspect {path}")
         report["status"] = "created"
     elif exact:
-        changes = inspect_target(path, branch_ref, commit, files, formatted(published), number)
+        changes = inspect_target(path, branch_ref, commit, files, predecessor, number)
         if args.initialize:
             apply_changes(path, changes)
             report.update(status="initialized" if changes else "unchanged", changedFiles=list(changes))
@@ -331,7 +382,8 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--root", type=Path, help="Local coordination hub used by BFL-Context")
     parser.add_argument("--worktree-root", type=Path, required=True)
-    parser.add_argument("--kind", type=str.title, choices=["Patch", "Minor", "Hotfix"], default="Patch")
+    parser.add_argument("--kind", type=str.title, choices=["Patch", "Minor", "Hotfix", "Beta", "Stable"], default="Patch")
+    parser.add_argument("--beta-commit")
     parser.add_argument("--version")
     parser.add_argument("--issue", type=int)
     parser.add_argument("--base-ref")

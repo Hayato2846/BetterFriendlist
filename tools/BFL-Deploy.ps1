@@ -3,10 +3,11 @@ param(
     [string]$Mode = 'CleanCopy',
 
     [ValidateSet('retail', 'ptr', 'xptr', 'beta', 'forever', 'classic_beta', 'classic', 'classic_ptr', 'classic_era', 'anniversary', 'all')]
-    [string[]]$Client = @('retail'),
+    [string[]]$Client,
 
     [string]$Source = (Get-Location).Path,
     [string]$Zip,
+    [string]$ReleaseVersion,
     [string]$Root,
     [string]$WowRoot,
     [ValidateSet('Junction', 'SymbolicLink')]
@@ -18,10 +19,15 @@ param(
     [switch]$QABuild,
     [switch]$Force,
     [switch]$Verify,
-    [switch]$Json
+    [switch]$Json,
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$QARunId,
+    [scriptblock]$QAInputCheck
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Verify -and -not $PSBoundParameters.ContainsKey('Client')) { $Client = @('retail') }
+if (-not $Client) { throw 'Explicit -Client required. Choose a confirmed client or specify all explicitly.' }
 
 . "$PSScriptRoot\BFL-Paths.ps1"
 
@@ -519,6 +525,9 @@ function Invoke-BFLClientDeployment {
 }
 
 if ($Json -and -not $Verify) { throw '-Json is available with -Verify.' }
+if (([bool]$QARunId -ne [bool]$QAInputCheck) -or ($QARunId -and ($Verify -or $Mode -ne 'CleanCopy'))) {
+    throw 'QA run ID and input check must be supplied together for CleanCopy.'
+}
 $clients = @(Resolve-BFLClients $Client | Select-Object -Unique)
 $rootPath = Resolve-BFLRoot $Root
 $sourceRoot = [System.IO.Path]::GetFullPath($Source)
@@ -547,6 +556,7 @@ try {
                 Write-Host "$($result.client): $($result.verification)$detail"
                 if ($result.receipt) {
                     Write-Host "  $($result.receipt.mode) from $($result.receipt.sourcePath) at $($result.receipt.timestampUtc)"
+                    if ($result.receipt.PSObject.Properties['qaRunId']) { Write-Host "  QA run: $($result.receipt.qaRunId)" }
                 }
             }
         }
@@ -591,11 +601,16 @@ try {
             startedUtc = $started.ToString('o')
             timestampUtc = $started.ToString('o')
         }
+        if ($QARunId) { $receipt.qaRunId = $QARunId }
         Write-BFLDeploymentReceipt -Path $receiptPath -Receipt $receipt
         try {
             # Record an attempted build even when the archive or QA inputs are missing.
             if ($null -eq $sourceIdentity) {
                 $sourceIdentity = Get-BFLDeploySourceIdentity -Path $sourcePath -Mode $Mode
+                if ($Mode -eq 'Zip') {
+                    . "$PSScriptRoot/BFL-ReleaseMetadata.ps1"
+                    Assert-BFLReleaseZip -Zip $Zip -Version $ReleaseVersion
+                }
                 if ($QABuild) { $qaToc = Get-BFLQAToc -SourceRoot $sourceRoot }
             }
             foreach ($key in $sourceIdentity.Keys) { $receipt[$key] = $sourceIdentity[$key] }
@@ -605,6 +620,8 @@ try {
                 # preflight must invalidate the previous deployment receipt.
                 & "$PSScriptRoot/BFL-UISimCapture.ps1" -AddonSource $sourceRoot -WowRoot $WowRoot -CheckRuntime -Profile friend_requests -Variant normal
             }
+            # The checkout may have changed while waiting for the lock or running preflight.
+            if ($QAInputCheck) { & $QAInputCheck }
             $zipSnapshot = Invoke-BFLClientDeployment $info
             if ($Mode -eq 'Zip') { $sourceSnapshot = $zipSnapshot }
             $receipt.companionPackageIncluded = $sourceSnapshot.Contains('menuBridge')

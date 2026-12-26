@@ -16,7 +16,7 @@ try {
     # Keep the real deployment and verification code. The miniature addon
     # has no UI, so supply a controllable simulator in this fixture only.
     $fixtureTools = New-Item -ItemType Directory -Path (Join-Path $Fixture 'tools')
-    foreach ($file in 'BFL-Deploy.ps1', 'BFL-Paths.ps1', 'BFL-DeploymentReceipts.ps1', 'BFL-QA.toc') {
+    foreach ($file in 'BFL-Deploy.ps1', 'BFL-Paths.ps1', 'BFL-ReleaseMetadata.ps1', 'BFL-DeploymentReceipts.ps1', 'BFL-QA.toc') {
         Copy-Item -LiteralPath (Join-Path $Tools $file) -Destination $fixtureTools.FullName
     }
     $Deploy = Join-Path $fixtureTools.FullName 'BFL-Deploy.ps1'
@@ -50,8 +50,10 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'fail-runtime')) { throw 'Ru
     foreach ($name in '.agents', '.codex', '.rtk') {
         New-Item -ItemType File -Path (Join-Path $Source "$name\fixture.json") -Force | Out-Null
     }
+    $runId = [guid]::NewGuid().ToString('N')
+    $guard = { if (-not (Test-Path -LiteralPath 'main.lua')) { throw 'Wrong deployment source.' } }
     Push-Location -LiteralPath $Source
-    try { & $Deploy -Mode CleanCopy -Client all -Root $Hub -WowRoot $Wow -Source . }
+    try { & $Deploy -Mode CleanCopy -Client all -Root $Hub -WowRoot $Wow -Source . -QARunId $runId -QAInputCheck $guard }
     finally { Pop-Location }
     foreach ($name in '.agents', '.codex', '.rtk', 'BetterFriendlist_DevTools', 'BetterFriendlist_Settings', 'Utils\QA.lua') {
         if (Test-Path -LiteralPath (Join-Path $AddOns "BetterFriendlist\$name")) {
@@ -59,7 +61,7 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'fail-runtime')) { throw 'Ru
         }
     }
     $verified = @((& $Deploy -Verify -Client retail -Root $Hub -WowRoot $Wow -Json) | ConvertFrom-Json)[0]
-    if ($verified.verification -ne 'verified' -or -not $verified.receipt.dirty -or
+    if ($verified.verification -ne 'verified' -or -not $verified.receipt.dirty -or $verified.receipt.qaRunId -ne $runId -or
         $verified.receipt.branch -ne 'main' -or $verified.receipt.components.menuBridge.fileCount -ne 2 -or
         $verified.receipt.components.BetterFriendlist_Settings.fileCount -ne 3) {
         throw "Unexpected deployment receipt: $(ConvertTo-Json $verified -Depth 10 -Compress)"
@@ -81,6 +83,19 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'fail-runtime')) { throw 'Ru
     $failedCheck = @((& $Deploy -Verify -Client retail -Root $Hub -WowRoot $Wow -Json) | ConvertFrom-Json)[0]
     if ($failedCheck.receipt.status -ne 'failed') { throw 'Preflight left a stale receipt.' }
     Remove-Item -LiteralPath $failureFlag
+    Set-Content -LiteralPath (Join-Path $Source 'main.lua') 'return 99'
+    try {
+        & $Deploy -Mode CleanCopy -Client retail -Root $Hub -WowRoot $Wow -Source $Source -QARunId $runId -QAInputCheck { throw 'Changed QA inputs.' }
+        throw 'Changed QA inputs were deployed.'
+    } catch {
+        if ($_.Exception.Message -ne 'Changed QA inputs.') { throw }
+    }
+    $blocked = @((& $Deploy -Verify -Client retail -Root $Hub -WowRoot $Wow -Json) | ConvertFrom-Json)[0]
+    if ($blocked.receipt.status -ne 'failed' -or $blocked.receipt.qaRunId -ne $runId -or
+        (Get-Content -LiteralPath (Join-Path $AddOns 'BetterFriendlist/main.lua')) -ne 'return 3') {
+        throw 'QA input guard ran too late or lost the QA run ID.'
+    }
+    Set-Content -LiteralPath (Join-Path $Source 'main.lua') 'return 3'
     & $Deploy -Mode CleanCopy -Client retail -Root $Hub -WowRoot $Wow -Source $Source
     Set-Content -LiteralPath (Join-Path $AddOns 'BetterFriendlist_Settings\view.lua') 'return 9'
     $changed = @((& $Deploy -Verify -Client retail -Root $Hub -WowRoot $Wow -Json) | ConvertFrom-Json)[0]

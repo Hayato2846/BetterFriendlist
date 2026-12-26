@@ -6,42 +6,23 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Normalize-BFLPath {
-    param([Parameter(Mandatory = $true)][string]$Path)
+function Read-BFLWarnings {
+    param([Parameter(Mandatory = $true)][string]$Json)
 
-    return ($Path -replace '\\', '/').TrimStart('/')
-}
-
-function Get-BFLPreCommitWarnings {
-    param([string[]]$Lines)
-
-    $warnings = @()
-    foreach ($line in $Lines) {
-        if ($line -match '^\s+\[([A-Z0-9-]+)\]\s+(.+?):(\d+)\s*$') {
-            $type = $Matches[1]
-            $path = Normalize-BFLPath $Matches[2]
-            $lineNumber = [int]$Matches[3]
-            $warnings += [PSCustomObject]@{
-                Type = $type
-                Path = $path
-                Line = $lineNumber
-                Signature = "$type|$path|$lineNumber"
-            }
+    $report = $Json | ConvertFrom-Json
+    if (!$report.PSObject.Properties['schemaVersion'] -or $report.schemaVersion -ne 2) {
+        throw 'Expected warning schema 2 with relative paths and code context. Review legacy entries before migration.'
+    }
+    $unique = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($row in $report.warnings) {
+        if (!$row.Signature.StartsWith("$($row.Type)|$($row.Path)|", [StringComparison]::Ordinal) -or
+            $row.Signature -cnotmatch '\|[0-9a-f]{64}\|[1-9]\d*$' -or
+            !$unique.Add($row.Signature)) {
+            throw "Malformed or duplicate warning signature: $($row.Signature)"
         }
     }
-
-    return @($warnings | Sort-Object Signature -Unique)
-}
-
-function Read-BFLBaselineWarnings {
-    param([Parameter(Mandatory = $true)][string]$Path)
-
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw "Baseline is missing. Run with -UpdateBaseline first: $Path"
-    }
-
-    $baseline = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json
-    return @($baseline.warnings)
+    if ($unique.Count -ne $report.warningCount) { throw 'Incorrect warning count.' }
+    return $report.warnings
 }
 
 $repoRootOutput = @(& git rev-parse --show-toplevel 2>$null)
@@ -59,33 +40,29 @@ if ([string]::IsNullOrWhiteSpace($BaselinePath)) {
 }
 
 Write-Host '[BFL] Pre-commit warning delta'
-$output = @(& python (Join-Path $repoRoot 'Utils\pre-commit-check.py') 2>&1)
+$output = @(& python (Join-Path $repoRoot 'Utils\pre-commit-check.py') --warnings-json 2>&1)
 $exitCode = $LASTEXITCODE
-$warnings = @(Get-BFLPreCommitWarnings -Lines $output)
-
-$errorLines = @($output | Where-Object { $_ -match '\[ERROR\]' })
-if ($errorLines.Count -gt 0) {
-    Write-Host '[BFL] Pre-commit errors'
-    $errorLines | ForEach-Object { Write-Host $_ }
+if ($exitCode -ne 0) {
+    $output | ForEach-Object { Write-Host $_ }
+    exit $exitCode
 }
+$warnings = @(Read-BFLWarnings -Json ($output -join [Environment]::NewLine))
 
 if ($UpdateBaseline) {
     $baseline = [ordered]@{
+        schemaVersion = 2
         generatedAt = (Get-Date).ToString('o')
         source = 'Utils/pre-commit-check.py'
         warningCount = $warnings.Count
-        warnings = @($warnings | Select-Object Type, Path, Line, Signature)
+        warnings = $warnings
     }
     $baseline | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $BaselinePath -Encoding UTF8
     Write-Host "Updated baseline: $BaselinePath"
     Write-Host "Baseline warnings: $($warnings.Count)"
-    if ($exitCode -ne 0) {
-        Write-Warning "pre-commit-check.py exited with code $exitCode while updating the baseline."
-    }
-    exit $exitCode
+    exit 0
 }
 
-$baselineWarnings = @(Read-BFLBaselineWarnings -Path $BaselinePath)
+$baselineWarnings = @(Read-BFLWarnings -Json (Get-Content -Raw -LiteralPath $BaselinePath))
 $baselineSignatures = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 foreach ($warning in $baselineWarnings) {
     [void]$baselineSignatures.Add([string]$warning.Signature)
@@ -123,9 +100,6 @@ if ($resolvedWarnings.Count -gt 0) {
     }
 }
 
-if ($exitCode -ne 0) {
-    exit $exitCode
-}
 if ($newWarnings.Count -gt 0) {
     exit 1
 }

@@ -189,11 +189,14 @@ paths, or repository roots.
 
 ## Codex Workflow
 
-Codex should run the needed scripts directly instead of asking the user to trigger VSCode
-tasks. After changing addon runtime files, package metadata, or deployment tooling, Codex
-should run the relevant checks and deploy a fresh `CleanCopy` before handing the turn back.
+Follow [the current deployment policy](../AGENTS.md#in-game-qa-deployment). Check the intended
+client, the actual AddOns folder and overlapping work first. Examples assume the
+maintainer has already selected the named client. For ordinary tests use a clean
+copy without developer tools. Both deployment commands require an explicit
+`-Client` for writes. ZIP validation with `-ValidateOnly` needs no target.
+Tooling-only changes use isolated tests.
 
-Default target is Retail:
+For example, after Retail was confirmed:
 
 ```powershell
 .\tools\BFL-Deploy.ps1 -Mode CleanCopy -Client retail -Source .
@@ -325,16 +328,9 @@ backup. Use `-Action RestorePerfy` and a fresh CleanCopy when returning Retail t
 ordinary use. The probe belongs to the measurement install and can be disabled
 in the addon list when the comparison is over.
 
-Use `-Client all` when the change affects cross-flavor loading, TOC/XML structure,
-compatibility code, or release packaging.
-
-The WoW Forever beta currently uses the `classic_beta` client key, which resolves to
-the Blizzard installation folder `_classic_beta_`. The `forever` key remains available
-for a future standalone `_forever_` installation.
-
-The `forever` target resolves to the conventional `_forever_` WoW client folder. If that
-client is not installed yet, `-Client all` reports it as skipped without affecting the
-detected Retail, PTR, Beta, or Classic clients.
+Plan cross-flavor coverage for shared changes. Use `-Client all` only on an explicit
+request for all clients. Confirm skipped installations separately. The `forever`
+key maps to `_forever_`. The separate `classic_beta` key maps to `_classic_beta_`.
 
 ## CleanCopy Troubleshooting
 
@@ -377,7 +373,7 @@ Deploy the current checkout to Retail:
 .\tools\BFL-Deploy.ps1 -Mode CleanCopy -Client retail -Source .
 ```
 
-Deploy the current checkout to every detected client:
+Deploy to every detected client only on explicit request:
 
 ```powershell
 .\tools\BFL-Deploy.ps1 -Mode CleanCopy -Client all -Source .
@@ -428,22 +424,29 @@ Back up Retail SavedVariables:
 1. Identify the authorized version and the refs to publish. Merge the intended changes into
    `main` locally. Keep `codex/*` branches local.
 2. Create a release-candidate worktree from `main`.
-3. Check every owned TOC against the authorized version and date the entry in `CHANGELOG.md`. Run
-   `.\tools\BFL-PackageCheck.ps1` to sync the release index and Settings release notes and verify package exclusions.
+3. Check every owned TOC, the release channel in `.pkgmeta` and the dated entry
+   in `CHANGELOG.md`. Run `python Utils/pre-commit-check.py --sync-changelog`,
+   review the generated files, then use `./tools/BFL-PackageCheck.ps1` to verify the result.
 4. **Review the exact public copy.** Read the entire version entry through its last line and
    compare it with the in-game entry. Inspect every slash command, including text carried forward
    from the draft. Remove test, debug, diagnostic, and internal recovery commands. Describe the
    player-visible result and leave storage and implementation details in technical documentation.
    Review the entry as it will appear on download sites and Discord.
-5. Deploy the candidate with `CleanCopy` to Retail and the relevant Classic clients. Test with
-   clean and migrated SavedVariables profiles.
+5. Plan tests for Retail, Forever and supported Classic clients with clean and migrated
+   SavedVariables. Deploy a CleanCopy only to confirmed test clients. Verify the installed
+   payload and document live results and remaining gaps.
 6. Commit the reviewed candidate and run
    `.\tools\BFL-CreateReleaseTag.ps1 -Version X.Y.Z -ValidateOnly`. The gate checks locale
    coverage, English leakage, placeholder and markup parity, translation freshness, runtime
    locale switching, and package readiness.
-7. Publish the agreed `main` commit with `git push origin refs/heads/main:refs/heads/main`.
-   Confirm that `origin/main` points at the reviewed commit. Use
-   `.\tools\BFL-CreateReleaseTag.ps1 -Version X.Y.Z -Push` only for the authorized version.
+7. Fast-forward local `main` to the reviewed candidate after its final commit, with
+   explicit integration approval. If that is impossible, review and revalidate the
+   actual integration commit. Push the approved commit using
+   `git push --no-follow-tags origin refs/heads/main:refs/heads/main`. Check the
+   remote commit. Only after publication approval run
+   `./tools/BFL-CreateReleaseTag.ps1 -Version X.Y.Z -CandidateCommit <full-sha> -Push`.
+   To resume a local annotated tag that was never published, add
+   `-ResumeLocalTag <existing-tag-object-sha>` after verifying remote absence.
 8. Check the release run against the tag and commit. Verify the version and embedded changelog
    in the published ZIP, check the upload result for each download site, and check the Discord
    step separately. Use `BFL-InstallRelease.ps1` for an exact-package smoke test.
@@ -460,17 +463,18 @@ Back up Retail SavedVariables:
   unpeeled ref. After pushing the corrected `main`, run the guarded replacement.
 
   ```powershell
-  .\tools\BFL-CreateReleaseTag.ps1 -Version X.Y.Z -ReplaceTagObject <existing-tag-object-sha> -Push
+  .\tools\BFL-CreateReleaseTag.ps1 -Version X.Y.Z -ReplaceTagObject <existing-tag-object-sha> -CandidateCommit <full-sha> -Push
   ```
 
+  For an interrupted replacement with the authorized old object still on the remote,
+  add `-ResumeLocalTag <new-local-object-sha>` to that command. Check both unpeeled
+  objects and the candidate before resuming. Keep the remote lease on the old object.
   If the ref changed or the release gate fails, stop and recheck the target. Verify the updated
   tag, published ZIP, and each upload separately.
-- A tag replacement skips the automatic Discord announcement. To fix the existing message, open
-  **Actions → Package and Release → Run workflow** on `main`, enter `release_tag` and
-  `discord_message_link`, then verify the edit in the job log. This mode updates one existing
-  webhook message using the changelog from the named tag. It skips packaging and requires the
-  full entry to fit in one Discord message. For a release split across multiple messages, plan
-  the edits for the affected posts before changing any of them.
+- Tag replacements skip automatic announcements. For corrections or a partial
+  announcement use the [Discord recovery procedure](decisions/discord-release.md).
+  Verify the complete ordered set of messages before approving a write. Never
+  repeat the package upload to retry a Discord message.
 - If an unintended tag starts a run, check its status and cancel it while possible. Record which
   destinations already received files or messages. GitHub refs, the GitHub release, download sites,
   and Discord are separate destinations. Verify cleanup at each affected destination before
@@ -562,10 +566,11 @@ The same gates run. Warnings and failed steps remain visible. The full log is sa
 `workflow/qa-logs/` under the hub or the selected `-ReportRoot`, with a temporary log
 for checkouts outside the hub. `BFL-Context.ps1` shows the most recent log for the checkout.
 Omit `-Compact` for the normal verbose output.
-The local release-tag gate inherits that full run and retains its earlier mandatory
-localization-runtime gate before creating a tag. No release-tag checks move into GitHub.
+The local release-tag gate verifies the full run, translation freshness and language
+switching before creating a tag. See [QA evidence](WORKFLOW.md#qa-evidence) for
+same-run verification and fallback checks. No release-tag checks move into GitHub.
 
-On pull requests and manual review runs, GitHub installs Lua 5.4, tests the runner's failure
+On pushes to `main`, pull requests and manual review runs, GitHub installs Lua 5.4 and ripgrep, tests the runner's failure
 handling, prepares cached Blizzard sources at the exact revisions/builds in the manifest,
 and runs `BFL-ReviewCheck.ps1 -SmokeMode Full`. Results appear in the job summary and in the
 `smoke-results` JSON artifact. No live WoW client, credentials, or player contacts are used.
@@ -620,9 +625,9 @@ Recommended daily setup:
 - Treat editor diagnostics as the first pass only. WoW Lua LS, Ketho WoW API, LuaLS, and
   Error Lens help catch missing globals, nil/arity issues, and flavor-only APIs, but API
   decisions still need the local Retail and Classic `wow-ui-source` clones.
-- For normal hand-test loops, run the VSCode task `QA: Package + Deploy Retail`. Use
-  `QA: Package + Deploy All` when TOC/XML, package metadata, compatibility code, or release
-  packaging could affect multiple flavors.
+- Check the VSCode task's source and target against the [deployment policy](../AGENTS.md#in-game-qa-deployment).
+  Use the CLI if no task matches the confirmed clients. Assess compatibility for every
+  affected flavor independently of installation.
 - Use the VSCode task `Review Check` before opening or refreshing a pull request.
 - Keep XML auto-close/rename support available, but do not format WoW XML on save.
 - Use GitLens and GitHub Actions after pushing branches to review history and CI without

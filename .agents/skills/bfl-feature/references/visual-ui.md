@@ -1,6 +1,6 @@
 # Visual UI verification
 
-Before visual Lua/XML or skin/theme edits, read the relevant sections of `docs/UI_CONVENTIONS.md`. If absent, check the same relative path in the main repo at `C:\Users\hofer\Documents\BFL\repos\BetterFriendlist`; if both are absent, report this and use available conventions.
+Before visual Lua/XML or skin/theme edits, read the relevant sections of `docs/BFL_UI_CONVENTIONS.md`. Older branches can use their local UI_CONVENTIONS.md if present.
 
 For the unified Settings and editors matching it, follow `bfl-settings` and [Settings window principles](settings-windows.md). Reuse the current BFL controls and style owners identified there.
 

@@ -104,7 +104,7 @@ class StartTests(unittest.TestCase):
         self.assertEqual((target / start.MAIN).read_bytes(), TOC)
         self.invoke("--initialize", repo=target, with_commit=False, fail=True)
         self.invoke("--create", fail=True)
-        other = self.invoke("--issue", "11")
+        other = self.invoke("--issue", "11", fail=True)
         self.assertEqual(other["status"], "blocked")
         self.assertEqual(other["existingWorktrees"][0]["path"], str(target))
         self.invoke("--initialize", fail=True)
@@ -137,6 +137,40 @@ class StartTests(unittest.TestCase):
         result = self.invoke("--initialize", "--base-ref", created["baseCommit"], repo=target)
         self.assertEqual(result["status"], "initialized")
 
+    def test_continue_beta_and_prepare_stable(self):
+        for name in (start.MAIN, start.BRIDGE, COMPANION):
+            (self.repo / name).write_bytes(TOC.replace(b"3.2.10", b"3.3.0-beta1"))
+        (self.repo / start.LOG).write_bytes(LOG.replace(b"## [3", b"## [3.3.0-beta1] - 2026-01-02\n\n## [3"))
+        self.git("commit", "-am", "beta")
+        self.git("update-ref", "refs/tags/v3.3.0-beta1", "HEAD")
+        beta = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.invoke("--kind", "Hotfix")["baseRef"], "refs/tags/v3.2.10")
+        self.assertEqual(self.invoke("--kind", "Stable")["baseCommit"], beta)
+        for mode in ("Minor", "Patch", "Hotfix"):
+            self.assertEqual(self.invoke("--kind", mode, "--version", "3.3.0", fail=True)["status"], "blocked")
+        plan = self.invoke("--version", "3.3.0-beta2")
+        self.assertEqual(plan["kind"], "Beta")
+        self.assertEqual(plan["baseCommit"], beta)
+        self.invoke("--kind", "Beta", "--create", fail=True)
+        self.invoke("--kind", "Beta", "--create", "--beta-commit", "0" * 40, fail=True)
+        self.invoke("--kind", "Hotfix", "--version", "3.3.0-beta2", fail=True)
+        self.invoke("--kind", "Beta", "--base-ref", "v3.2.10", fail=True)
+        opts = ["--kind", "Beta", "--beta-commit", beta, "--base-ref", beta]
+        created = self.invoke(*opts, "--create")
+        self.assertEqual(created["version"], "3.3.0-beta2")
+        target = Path(created["path"])
+        self.invoke(*opts, "--initialize", repo=target)
+        self.assertIn(b"3.3.0-beta2", (target / COMPANION).read_bytes())
+        self.assertIn(b"## [DRAFT]\n\n## [3.3.0-beta1]", (target / start.LOG).read_bytes())
+        self.assertEqual(self.invoke("--kind", "Beta", fail=True)["status"], "blocked")
+        self.assertEqual(self.git("status", "--short"), "")
+
+    def test_first_beta_uses_stable_and_rejects_bad_series(self):
+        self.assertEqual(self.invoke("--version", "3.3.0-beta1")["baseRef"], "refs/tags/v3.2.10")
+        for value in ("3.3.0-beta0", "3.3.0-beta2", "3.2.10-beta1"):
+            self.invoke("--version", value, fail=True)
+        self.invoke("--kind", "Stable", fail=True)
+
     def test_existing_draft_and_partial_failure(self):
         draft = LOG.replace(b"## [3", b"## [DRAFT]\n\nApproved text\n\n## [3")
         self.assertEqual(start.align(start.LOG, draft, "3.2.10", "3.2.11"), draft)
@@ -162,7 +196,7 @@ class StartTests(unittest.TestCase):
         self.invoke("--initialize", "--kind", "Minor", repo=target, fail=True)
         self.git("worktree", "unlock", str(target))
         (target / "pending").write_text("keep")
-        plan = self.invoke("--kind", "Minor")
+        plan = self.invoke("--kind", "Minor", fail=True)
         self.assertTrue(plan["existingWorktrees"][0]["dirty"])
         self.assertEqual(plan["existingWorktrees"][0]["tocVersion"], "3.2.10")
         self.assertNotIn("-Reuse", str(plan["conflicts"]))

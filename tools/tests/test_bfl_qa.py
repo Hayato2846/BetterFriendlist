@@ -2,7 +2,7 @@
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import subprocess
 import sys
@@ -12,6 +12,18 @@ import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
 LUA = os.environ.get("BFL_LUA", "lua")
+sys.path.insert(0, str(TOOLS))
+import bfl_qa
+
+
+class LuaExecutableTests(unittest.TestCase):
+    def test_linux_ci_binary_and_launcher_extensions(self):
+        self.assertTrue(bfl_qa.supports_lua_fingerprint(PurePosixPath("/usr/bin/lua5.4")))
+        self.assertTrue(bfl_qa.supports_lua_fingerprint(PurePosixPath("/usr/bin/lua")))
+        self.assertTrue(bfl_qa.supports_lua_fingerprint(PureWindowsPath("C:/Lua/lua.exe")))
+        for launcher in ("lua5.4.sh", "run.4", "lua.cmd", "lua.bat"):
+            self.assertFalse(bfl_qa.supports_lua_fingerprint(PurePosixPath(launcher)))
+        self.assertFalse(bfl_qa.supports_lua_fingerprint(PureWindowsPath("C:/Lua/lua5.4")))
 
 
 class FocusedTests(unittest.TestCase):

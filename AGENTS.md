@@ -5,7 +5,7 @@
 - Work in `C:\Users\hofer\Documents\BFL\repos\BetterFriendlist` or the intended worktree, never a deployment folder. Before coding/workflow changes run `git rev-parse --show-toplevel` and `git status --short --branch`.
 - Use [development start](.agents/skills/bfl-feature/references/development.md) for a new addon change. Determine its version, find the intended checkout or prepare and attach a new one, then align owned TOCs and open `[DRAFT]`. Continue existing work in place. Tooling, analysis and documentation alone need no version bump.
 - One worktree per feature, issue or parallel chat unless the maintainer requests shared work. Follow [worktree setup](.agents/skills/bfl-feature/references/worktree.md). Keep `codex/*` local. Preserve unrelated changes and recheck overlapping diffs.
-- Start substantial, parallel or resumed work with `tools/BFL-Context.ps1 -Files <affected paths>`. Inspect `-Json` for detailed overlaps or history. Resolve conflicts against current files and verify installed builds with `tools/BFL-Deploy.ps1 -Verify -Client <client> -Json` before relying on them.
+- Start substantial, parallel or resumed work with `tools/BFL-Context.ps1 -Files <affected paths>`. Verify the reported checkout and helper, check guidance drift against `main` and review `-Json` for overlap details. See [workflow](docs/WORKFLOW.md) for staging, checks and handoff. Resolve conflicts against current files and verify installed builds with `tools/BFL-Deploy.ps1 -Verify -Client <client> -Json` before relying on them.
 - GitHub writes require explicit instructions; issue/PR implementation alone does not authorize comments, reactions, metadata or state changes. Use the connector for current remote facts; read the issue/PR body, state and relevant discussion before planning its edits.
 - The maintainer performs live WoW tests. Never use Computer Use, desktop automation or remote input for BFL, or request test contacts/account access. Prepare builds, exact live steps, and analyze supplied results.
 
@@ -45,8 +45,8 @@ For substantial or risky changes and release candidates, request an [independent
 
 ## Releases
 
-- A development version authorizes no release. Keep notes under `[DRAFT]` until authorized promotion. Follow the changelog/release reference. No test/debug/recovery commands in public notes.
-- Never create/push release tags with raw Git. Use `tools/BFL-CreateReleaseTag.ps1 -Version X.Y.Z`; `-Push` only for explicitly requested publication. Full localization, translation-freshness and Lua locale-switching smoke must pass before a tag exists; never bypass/weaken these gates or move them to CI.
+- A development version authorizes no release. Keep notes under `[DRAFT]` until authorized promotion. Follow the changelog/release reference. No test/debug/recovery commands in public notes. Generate changed release text explicitly with `python Utils/pre-commit-check.py --sync-changelog`. Checks must leave tracked files and the index unchanged.
+- Never create/push release tags with raw Git. Use `tools/BFL-CreateReleaseTag.ps1 -Version X.Y.Z`; `-CandidateCommit <reviewed-full-SHA> -Push` only for explicitly requested publication. Full localization, translation-freshness and Lua locale-switching smoke must pass before a tag exists; never bypass/weaken these gates or move them to CI.
 - Corrections retain the authorized version; tag replacement or a different version needs explicit authorization. Follow the release reference and `docs/DEPLOYMENT_TESTING.md#release-candidate-flow`, including integration and per-destination verification.
 
 ## Context efficiency

@@ -36,7 +36,7 @@ def git(repo, *args, allowed=(0,)):
 def divergence(repo, head, ref):
     if not ref:
         return None
-    ahead, behind = git(repo, "rev-list", "--left-right", "--count", head + "..." + ref).split()
+    ahead, behind = git(repo, "rev-list", "--left-right", "--count", head + "..." + ref, "--").split()
     return dict(ahead=int(ahead), behind=int(behind))
 
 
@@ -255,7 +255,7 @@ def evidence(workflow, repo, warnings):
                 row = read_record(path)
                 deployments.append({k: row.get(k) for k in (
                     "client", "clientRoot", "sourcePath", "branch", "gitSha", "dirty", "mode", "timestampUtc",
-                    "status", "payloadFingerprint")})
+                    "status", "payloadFingerprint", "qaRunId")})
             except (ValueError, OSError) as exc:
                 warnings.append(f"{path}: {exc}")
     focused = sorted(focused, key=lambda x: str(x["timestampUtc"]), reverse=True)[:3]
@@ -318,6 +318,11 @@ def snapshot(args):
     if not current:
         raise ValueError("Current checkout is not registered")
     info = refs(repo, current["head"])
+    guide_paths = ("AGENTS.md", ".agents/skills", "docs/DEPLOYMENT_TESTING.md", "docs/BFL_UI_CONVENTIONS.md",
+                   "docs/WORKFLOW.md", "docs/decisions", "tools/hooks/README.md")
+    guide_diff = set(git(repo, "ls-files", "--others", "--exclude-standard", "--", *guide_paths).splitlines())
+    if info["main"]:
+        guide_diff.update(git(repo, "diff", "--name-only", info["main"], "--", *guide_paths).splitlines())
     warnings = []
     with ThreadPoolExecutor(max_workers=8) as pool:
         source_status = pool.submit(references, repo, args.root, warnings)
@@ -335,6 +340,8 @@ def snapshot(args):
                  for r in handoffs):
             tree["action"] = "continue"
     return dict(schemaVersion=1, repo=str(repo), version=version[1].strip() if version else None,
+                helper=str(Path(__file__).resolve()), guidanceDiff=sorted(guide_diff),
+                primary={key: trees[0].get(key) for key in ("path", "branch", "head", "dirty")},
                 branch=current["branch"], head=current["head"], **info, worktrees=trees,
                 overlaps=overlaps(trees, args.file, handoffs), handoffs=handoffs,
                 qa=qa, focusedTests=focused, deployments=deployments,
@@ -350,6 +357,13 @@ def summary(data):
           f"latest {latest.get('tag', '?')} vs main {latest.get('vsMain') or '?'}")
     print(f"{len(trees)} worktrees, {sum(bool(t.get('dirty')) for t in trees)} dirty | "
           f"this checkout {len(current.get('changes', []))} changed paths | {len(data['overlaps'])} overlap/target hits")
+    print("Helper", data["helper"])
+    primary = data["primary"]
+    if primary["branch"] != "main" or primary["dirty"]:
+        print(f"Primary checkout: {primary['branch'] or 'detached'} at {primary['path']} "
+              f"(dirty={primary['dirty']}). Check the intended base before starting.")
+    if data["guidanceDiff"]:
+        print("Guidance differs from main:", ", ".join(data["guidanceDiff"]))
     branches = {t["path"]: t["branch"] or "detached@" + t["head"][:8] for t in trees}
     hits = sorted(data["overlaps"], key=lambda h: all(c["repo"] != data["repo"] for c in h["changes"]))
     for hit in hits[:8]:
@@ -374,12 +388,15 @@ def summary(data):
         print("Historical records only (unverified)")
         if data["qa"]:
             print("  ReadyForQA", data["qa"].get("status"), data["qa"].get("timestampUtc"), data["qa"].get("gitSha"))
+            if data["qa"].get("runId"):
+                print("  Run", data["qa"]["runId"], "inputs", data["qa"].get("inputFingerprint"))
             if data["qa"].get("logPath"):
                 print("  QA log", data["qa"]["logPath"])
         for row in data["focusedTests"][:1]:
             print("  Focused tests passed", row["timestampUtc"], row["gitSha"])
         for row in data["deployments"]:
-            print(" ", row["client"], row["clientRoot"], row["status"], row["branch"], row["timestampUtc"])
+            print(" ", row["client"], row["clientRoot"], row["status"], row["branch"], row["timestampUtc"],
+                  "QA", row.get("qaRunId") or "unlinked")
     for warning in data["warnings"]:
         print("Warning:", warning)
 
