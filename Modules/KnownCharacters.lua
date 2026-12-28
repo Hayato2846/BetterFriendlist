@@ -149,15 +149,25 @@ local function CharacterKey(name) return name:lower() end
 local function DisplayedCharacter(friend)
 	if not SafeTable(friend) or Secret(friend.type) then return nil end
 	if friend.type == "wow" then return Name(friend.name, friend.realmName) end
-	if friend.type ~= "bnet" then return nil end
+	if friend.type ~= "bnet" or Secret(friend.connected) or friend.connected == false
+		or Secret(friend.knownCharacterAppearOffline) or friend.knownCharacterAppearOffline == true
+		or Secret(friend.knownCharacterIsFriend) or friend.knownCharacterIsFriend == false
+		or Secret(friend.appearOffline) or friend.appearOffline == true
+		or Secret(friend.isFriend) or friend.isFriend == false then return nil end
 	local game = friend.gameAccountInfo
 	if not SafeTable(game) or Secret(game.isOnline) or game.isOnline ~= true
+		or Secret(game.isAppearOffline) or game.isAppearOffline == true
 		or Secret(game.clientProgram) or game.clientProgram ~= "WoW"
 	then return nil end
 	local project, region = Number(game.wowProjectID), Number(game.regionID)
 	if not project or project ~= Number(WOW_PROJECT_ID) or not region or region ~= Region() then return nil end
 	return Name(game.characterName, game.realmName)
 end
+function Known:DisplayedSpecCharacter(friend)
+	local name = DisplayedCharacter(friend)
+	return name and CharacterKey(name)
+end
+
 local function ValidOwner(owner)
 	if Secret(owner) or type(owner) ~= "string" or #owner > 256 then return false end
 	local kind, family, project, region, identity = owner:match("^([bpt]):([a-z]+):(%d+):(%d+):(.+)$")
@@ -168,6 +178,7 @@ local function ValidOwner(owner)
 	return name ~= nil and CharacterKey(name) == identity
 end
 local function Subject(owner, anchor, friend, titleUID)
+	if not owner then return nil end
 	if IsTitleOwner(owner) then
 		local account = NativeAccount(friend)
 		local subject = {
@@ -182,7 +193,11 @@ local function Subject(owner, anchor, friend, titleUID)
 	if owner and owner:sub(1, 2) == "b:" then
 		return { battleTag = BattleTag(owner:match("^b:[a-z]+:%d+:%d+:(.+)$")) }
 	end
-	return { type = "wow", name = anchor }
+	local subject = { type = "wow", name = anchor }
+	-- Pin character-only Title links to their own group, even if a different
+	-- account also records that name while the menu is open.
+	if friend.type ~= "wow" or titleSubjects[friend] then titleSubjects[subject] = owner end
+	return subject
 end
 local function SafeGroup(group)
 	return SafeTable(group) and SafeTable(group.characters)
@@ -194,13 +209,64 @@ local function Active(module, method, ...)
 	return value ~= nil and value ~= false
 end
 
+-- Suppression is not a contact. true pauses an entire account, a set skips
+-- only the named characters. Old account-wide blocks keep their original scope.
+local MAX_SUPPRESSIONS = MAX_CONTACTS * MAX_CHARACTERS
+local function Suppress(store, owner, key)
+	if owner:sub(1, 2) == "p:" then return true end
+	local existing = store.suppressed[owner]
+	if existing == true then return true end
+	if not existing and Count(store.suppressed) >= MAX_SUPPRESSIONS then return false end
+	if not key then
+		store.suppressed[owner] = true
+	else
+		if existing and not existing[key] and Count(existing) >= MAX_CONTACTS then return false end
+		existing = existing or {}
+		existing[key] = true
+		store.suppressed[owner] = existing
+	end
+	return true
+end
+
+local function RestoreLink(store, owner, key)
+	local excluded = store.suppressed[owner]
+	if type(excluded) == "table" then
+		excluded[key] = nil
+		if not next(excluded) then store.suppressed[owner] = nil end
+	end
+end
+
 function Known:Sanitize(store)
+	local suppressed = {}
+	if SafeTable(store.suppressed) then
+		local total = 0
+		for owner, value in pairs(store.suppressed) do
+			total = total + 1
+			if total > MAX_SUPPRESSIONS then break end
+			if ValidOwner(owner) and owner:sub(1, 2) ~= "p:" then
+				if Secret(value) or value == true then
+					suppressed[owner] = true
+				elseif SafeTable(value) then
+					local keys, n = {}, 0
+					for key, flag in pairs(value) do
+						n = n + 1
+						if n > MAX_CONTACTS then break end
+						local name = Text(key)
+						if name and not Secret(flag) and flag == true then keys[CharacterKey(name)] = true end
+					end
+					if next(keys) then suppressed[owner] = keys end
+				end
+			end
+		end
+	end
+	store.suppressed = suppressed
 	local contacts, scanned = {}, 0
 	for owner, group in pairs(store.contacts) do
 		scanned = scanned + 1; if scanned > MAX_CONTACTS then break end
 		if ValidOwner(owner) and SafeGroup(group)
 		then
-			local safe = { characters = {}, blocked = Secret(group.blocked) or group.blocked == true }
+			local safe = { characters = {} }
+			if Secret(group.blocked) or group.blocked == true then Suppress(store, owner) end
 			local characterCount = 0
 			for _, entry in pairs(group.characters) do
 				characterCount = characterCount + 1; if characterCount > MAX_CHARACTERS then break end
@@ -208,15 +274,17 @@ function Known:Sanitize(store)
 				if name then
 					local character = { name = name, source = entry.source, lastSeen = stamp }
 					CopyDetails(character, entry)
+					if self.CopySpecChoices then self:CopySpecChoices(character, entry) end
 					safe.characters[CharacterKey(name)] = character
 				end
 			end
 			local main = Text(group.main)
 			safe.main = main and safe.characters[main] and main or nil
-			contacts[owner] = safe
+			if next(safe.characters) then contacts[owner] = safe end
 		end
 	end
 	store.contacts = contacts
+	if self.SanitizeSpecColors then self:SanitizeSpecColors(store) end
 	store.maxTooltipCharacters = math.min(10, Number(store.maxTooltipCharacters) or 3)
 	self.validatedStore, self.validatedContacts = store, contacts
 	InvalidateSearch()
@@ -254,18 +322,13 @@ function Known:CanUse()
 	return not Active(preview, "IsComponentEnabled", "friends")
 end
 
-function Known:HideSurfaces()
-	if self.dialog then self.dialog:Hide() end -- Our ordinary UIParent child only.
-	if self.menuOwner then
-		self.menuOwner:Hide()
-		if Menu and Menu.GetManager then
-			local menu = Menu.GetManager():GetOpenMenu()
-			if menu and menu.GetOwnerRegion and menu:GetOwnerRegion() == self.menuOwner then menu:Close() end
-		end
+function Known:HideSurfaces(keepEditor)
+	if not keepEditor then
+		self.editorGeneration = (self.editorGeneration or 0) + 1
+		local editor = BFL:GetModule("KnownCharacterEditor")
+		if editor then editor:Hide() end
 	end
-	if BFLKnownCharactersMenu and UIDROPDOWNMENU_OPEN_MENU == BFLKnownCharactersMenu and CloseDropDownMenus then
-		CloseDropDownMenus() -- Legacy fallback: never close an unrelated dropdown.
-	end
+	if self.dialog then self.dialog:Hide() end
 	if FriendsTooltip and FriendsTooltip.KnownCharacterLines then
 		for _, line in ipairs(FriendsTooltip.KnownCharacterLines) do line:SetText(""); line:Hide() end
 	end
@@ -292,6 +355,7 @@ function Known:SetSetting(key, value)
 		if key == "enabled" then
 			InvalidateSearch()
 			RefreshActiveSearch()
+			if self.RefreshSpecViews then self:RefreshSpecViews() end
 		end
 		if value == true and not Secret(store.observeBattleNet) and store.observeBattleNet == true
 			and self:CanUse() and BFL.ScheduleFriendsListRefresh
@@ -303,7 +367,7 @@ function Known:SetSetting(key, value)
 end
 
 function Known:ResolveIdentity(friend)
-	if not SafeTable(friend) or Secret(friend._isMock) or friend._isMock then return nil end
+	if not SafeTable(friend) or Secret(friend.type) or Secret(friend._isMock) or friend._isMock then return nil end
 	local scope = Scope()
 	if not scope then return nil end
 	local game = SafeTable(friend.gameAccountInfo) and friend.gameAccountInfo or nil
@@ -317,10 +381,16 @@ function Known:ResolveIdentity(friend)
 	else
 		owner = AccountOwner(friend, scope)
 	end
+	-- Account rows never borrow another account's links from a character
+	-- name. Unlinked Title Friends may keep a local, character-only group.
+	if not owner and friend.type ~= "wow" then
+		if not (BFL.IsForever and BFL.IsTitleFriend and BFL.IsTitleFriend(NativeAccount(friend))) then return nil end
+		name = DisplayedCharacter(friend)
+	end
+	if not owner and name then owner = "p:" .. scope .. ":" .. CharacterKey(name) end
 	local expected = titleSubjects[friend]
 	if expected and owner ~= expected then return nil end
 	if owner then return owner, name, scope end
-	if name then return "p:" .. scope .. ":" .. CharacterKey(name), name, scope end
 	return nil
 end
 
@@ -329,23 +399,30 @@ local function AdoptLegacyTitleContact(self, owner, scope, name)
 	local store = self:GetStore(false)
 	local legacyKey = "p:" .. scope .. ":" .. CharacterKey(name)
 	local legacy = store.contacts[legacyKey]
-	if not SafeGroup(legacy) then return end
+	local excluded = store.suppressed[owner]
+	if not SafeGroup(legacy) or excluded == true then return end
 	local group = store.contacts[owner]
-	if SafeGroup(group) then
-		if group.blocked then return end
-		local total = Count(group.characters)
-		for key in pairs(legacy.characters) do
-			if not group.characters[key] then total = total + 1 end
+	local total = group and Count(group.characters) or 0
+	local incoming = {}
+	for key, character in pairs(legacy.characters) do
+		if not (excluded and excluded[key]) then
+			if not group or not group.characters[key] then total = total + 1 end
+			incoming[key] = character
 		end
-		if total > MAX_CHARACTERS then return end
-		for _, character in pairs(legacy.characters) do
-			self:Put(owner, character.name, character.source, character.lastSeen, character)
-		end
-		group.main = group.main or legacy.main
-		group.blocked = legacy.blocked
-	else
-		store.contacts[owner] = legacy
 	end
+	if total > MAX_CHARACTERS then return end
+	if not group and next(incoming) then
+		group = { characters = {} }
+		store.contacts[owner] = group
+	end
+	for key, character in pairs(incoming) do
+		self:Put(owner, character.name, character.source, character.lastSeen, character)
+		local target = group.characters[key]
+		if target and not target.specs and not target.specClass and self.CopySpecChoices then
+			self:CopySpecChoices(target, character)
+		end
+	end
+	if group and not group.main and legacy.main and incoming[legacy.main] then group.main = legacy.main end
 	store.contacts[legacyKey] = nil
 	InvalidateSearch()
 end
@@ -358,7 +435,7 @@ function Known:FindOwner(friend)
 	if IsTitleOwner(owner) then AdoptLegacyTitleContact(self, owner, scope, name) end
 	if SafeGroup(store.contacts[owner]) or owner:sub(1, 2) ~= "p:" or not name then return owner, name, scope end
 	local match, titleUID, scanned = nil, nil, 0
-	local isWoWCharacter = not Secret(friend.type) and friend.type == "wow"
+	if friend.type ~= "wow" or titleSubjects[friend] then return owner, name, scope end
 	for key, group in pairs(store.contacts) do
 		scanned = scanned + 1; if scanned > MAX_CONTACTS then break end
 		if not Secret(key) and type(key) == "string" and key:sub(3, #scope + 3) == scope .. ":" and SafeGroup(group) then
@@ -366,7 +443,7 @@ function Known:FindOwner(friend)
 			local recordedName = SafeTable(entry) and Text(entry.name)
 			if recordedName and CharacterKey(recordedName) == CharacterKey(name) then
 				local titleMatch = IsTitleOwner(key)
-				local db = titleMatch and isWoWCharacter and BFL:GetModule("DB")
+				local db = titleMatch and BFL:GetModule("DB")
 				local uid = db and db:FindVerifiedTitleFriendUID(TitleOwnerMarker(key))
 				if not titleMatch or uid then
 					if match then return nil end -- Ambiguous associations never reveal a guessed account.
@@ -401,7 +478,10 @@ function Known:Put(owner, name, source, timestamp, details, fromGameAccount)
 		InvalidateSearch(group)
 	end
 	-- Observation enriches manual links without changing how they were established.
-	if source == "manual" then entry.source = "manual" end
+	if source == "manual" then
+		entry.source = "manual"
+		RestoreLink(self:GetStore(false), owner, key)
+	end
 	if timestamp and (not previousStamp or timestamp >= previousStamp) then
 		entry.lastSeen = timestamp
 		CopyDetails(entry, details, fromGameAccount)
@@ -416,14 +496,18 @@ function Known:AddManual(friend, value)
 	if not owner or not name then return false, BFL.L.KC_INVALID end
 	local group = self:EnsureGroup(owner)
 	if not group then return false, BFL.L.KC_FULL end
+	-- A verified Title contact already has a stable owner. Its displayed
+	-- character may have been explicitly unlinked earlier in the same editor.
+	if IsTitleOwner(owner) or (owner:sub(1, 2) == "p:" and next(group.characters)) then anchor = nil end
 	local needed = not group.characters[CharacterKey(name)] and 1 or 0
 	if anchor and CharacterKey(anchor) ~= CharacterKey(name) and not group.characters[CharacterKey(anchor)] then needed = needed + 1 end
 	if Count(group.characters) + needed > MAX_CHARACTERS then return false, BFL.L.KC_FULL end
 	if anchor then self:Put(owner, anchor, "manual") end
 	self:Put(owner, name, "manual")
-	self:HideSurfaces()
+	self:HideSurfaces(true)
 	RefreshActiveSearch()
-	return true
+	if self.RefreshSpecViews then self:RefreshSpecViews() end
+	return true, nil, name
 end
 
 local function IsVisibleAccount(account)
@@ -446,8 +530,7 @@ local function ObservationOwner(self, account)
 	local owner = AccountOwner(account, scope, account.note)
 	if not owner then return nil end
 	if IsTitleOwner(owner) and account.isFriend ~= true then return nil end
-	local group = store.contacts[owner]
-	if SafeTable(group) and (Secret(group.blocked) or group.blocked == true) then return nil end
+	if store.suppressed[owner] == true then return nil end
 	return owner, scope, project, region
 end
 
@@ -459,10 +542,10 @@ local function ObserveGame(self, owner, scope, project, region, stamp, game)
 	then return end
 	local name = Name(game.characterName, game.realmName)
 	if name then
+		local excluded = self:GetStore(false).suppressed[owner]
+		if excluded == true or (excluded and excluded[CharacterKey(name)]) then return end
 		if IsTitleOwner(owner) then
 			AdoptLegacyTitleContact(self, owner, scope, name)
-			local group = self:GetStore(false).contacts[owner]
-			if SafeGroup(group) and group.blocked then return end
 		end
 		-- Put copies only readable metadata into the existing history entry.
 		self:Put(owner, name, "observed", stamp, game, true)
@@ -517,7 +600,7 @@ function Known:GetSearchNames(friend)
 	-- Search returns the owning contact. Reverse matches are for detail views.
 	local owner, name, scope = self:ResolveIdentity(friend)
 	local group = owner and store.contacts[owner]
-	if not SafeGroup(group) and IsTitleOwner(owner) and name then
+	if not SafeGroup(group) and IsTitleOwner(owner) and name and not store.suppressed[owner] then
 		group = store.contacts["p:" .. scope .. ":" .. CharacterKey(name)]
 	end
 	if not SafeGroup(group) then return nil end
@@ -550,6 +633,7 @@ function Known:GetEntries(friend)
 		if name then
 			local character = { name = name, source = entry.source, lastSeen = stamp, isMain = Text(group.main) == CharacterKey(name) }
 			CopyDetails(character, entry)
+			if self.CopySpecChoices then self:CopySpecChoices(character, entry) end
 			entries[#entries + 1] = character
 		end
 	end
@@ -572,49 +656,62 @@ function Known:SetMain(friend, name)
 		if not name or not ReadCharacter(group.characters[CharacterKey(name)]) then return false end
 	end
 	group.main = name and CharacterKey(name) or nil
-	self:HideSurfaces()
+	self:HideSurfaces(true)
+	if self.RefreshSpecViews then self:RefreshSpecViews() end
 	return true
 end
 
 function Known:Remove(friend, name)
-	if not self:CanUse() then return false end
+	if InCombat() or not self:CanUse() then return false end
 	name = Name(name)
 	local owner = self:FindOwner(friend)
 	local store = self:GetStore(false)
 	local group = owner and store and store.contacts[owner]
 	if not name or not SafeGroup(group) then return false end
 	local key = CharacterKey(name)
+	if not group.characters[key] or not Suppress(store, owner, key) then return false end
 	group.characters[key] = nil
 	if Text(group.main) == key then group.main = nil end
 	InvalidateSearch(group)
-	group.blocked = true -- A deleted observation must not return at the next event.
-	if owner:sub(1, 2) == "p:" and next(group.characters) == nil then store.contacts[owner] = nil end
-	self:HideSurfaces()
+	if next(group.characters) == nil then store.contacts[owner] = nil end
+	self:HideSurfaces(true)
 	RefreshActiveSearch()
+	if self.RefreshSpecViews then self:RefreshSpecViews() end
 	return true
 end
 
 function Known:ClearContact(friend)
-	if not self:CanUse() then return end
+	if InCombat() or not self:CanUse() then return false end
 	local owner = self:FindOwner(friend)
 	local store = self:GetStore(false)
-	local observes = owner and owner:sub(1, 2) ~= "p:"
-	if owner and store and (not observes or self:EnsureGroup(owner)) then
-		store.contacts[owner] = observes and { blocked = true, characters = {} } or nil
-		InvalidateSearch()
-	end
-	self:HideSurfaces()
+	if not owner or not store or not store.contacts[owner] or not Suppress(store, owner) then return false end
+	store.contacts[owner] = nil
+	InvalidateSearch()
+	self:HideSurfaces(true)
 	RefreshActiveSearch()
+	if self.RefreshSpecViews then self:RefreshSpecViews() end
+	return true
+end
+
+function Known:Resume(friend)
+	if not self:CanUse() or InCombat() then return false end
+	local owner = self:FindOwner(friend)
+	local store = owner and self:GetStore(false)
+	if not store or store.suppressed[owner] ~= true then return false end
+	store.suppressed[owner] = nil
+	if BFL.ScheduleFriendsListRefresh then BFL:ScheduleFriendsListRefresh("known-characters") end
+	return true
 end
 
 function Known:ClearAll()
 	local store = self:GetStore(true)
 	if store then
-		store.contacts, store.observeBattleNet = {}, false
+		store.contacts, store.suppressed, store.observeBattleNet = {}, {}, false
 		InvalidateSearch()
 	end
 	self:HideSurfaces()
 	RefreshActiveSearch()
+	if self.RefreshSpecViews then self:RefreshSpecViews() end
 end
 
 function Known:GetTooltipEntries(friend, tooltip)
@@ -630,6 +727,7 @@ function Known:GetTooltipEntries(friend, tooltip)
 	end
 	local entries = self:GetEntries(friend)
 	if #entries == 0 then return nil end
+	local summary = self.GetSpecSummary and self:GetSpecSummary(friend, entries)
 	-- The native tooltip already names the displayed character. Keep it in the
 	-- stored associations/menu, but reserve tooltip space for other characters.
 	local current = DisplayedCharacter(friend)
@@ -639,22 +737,35 @@ function Known:GetTooltipEntries(friend, tooltip)
 			if CharacterKey(entry.name) ~= currentKey then others[#others + 1] = entry end
 		end
 		entries = others
-		if #entries == 0 then return nil end
+		if #entries == 0 and not summary then return nil end
 	end
 	local store = self:GetStore(false)
 	if tooltip and tooltip.GetOwner then visibleTooltips[tooltip] = tooltip:GetOwner() end
-	return entries, math.min(10, Number(store and store.maxTooltipCharacters) or 3)
+	return entries, math.min(10, Number(store and store.maxTooltipCharacters) or 3), summary
 end
 
 function Known:GetTooltipLines(friend)
-	local entries, limit = self:GetTooltipEntries(friend)
-	if entries then return self:FormatTooltipLines(entries, limit) end
+	local entries, limit, summary = self:GetTooltipEntries(friend)
+	if entries then return self:FormatTooltipLines(entries, limit, summary) end
 end
 
 
-function Known:FormatTooltipLines(entries, count)
+function Known:SpecTooltipLines(summary)
+	local lines = {}
+	if summary.charspecs ~= "" then
+		local label = summary.rolesOnly and BFL.L.KC_CHARACTER_ROLES or BFL.L.KC_CHARACTER_SPECS
+		lines[#lines + 1] = label .. ": " .. summary.charspecs
+	end
+	lines[#lines + 1] = BFL.L.KC_ACCOUNT_ROLES .. ": " .. summary.accountroles
+	return lines
+end
+
+function Known:FormatTooltipLines(entries, count, summary)
 	local limit = math.min(10, Number(count) or 3)
 	local lines = { BFL.L.KC_TITLE }
+	if summary then
+		for _, line in ipairs(self:SpecTooltipLines(summary)) do lines[#lines + 1] = line end
+	end
 	for i = 1, math.min(limit, #entries) do
 		local entry = entries[i]
 		local name = entry.name
@@ -665,6 +776,7 @@ function Known:FormatTooltipLines(entries, count)
 			name = BFL.L.KC_OBSERVED:format(name, ok and dateText or "?")
 		end
 		lines[#lines + 1] = name
+		if entry.specText then lines[#lines + 1] = entry.specText end
 		local details = {}
 		if entry.level then details[#details + 1] = BFL.L.LEVEL_FORMAT:format(entry.level) end
 		if entry.raceName then details[#details + 1] = entry.raceName end
@@ -700,9 +812,8 @@ function Known:AddGuildTooltipLines(tooltip, fullName)
 	return self:AddTooltipLines(tooltip, { type = "wow", name = fullName })
 end
 
-function Known:ShowDialog(friend, clearAll)
-	if InCombat() or (not clearAll and not self:CanUse()) then return false end
-	if not clearAll and not self:FindOwner(friend) then return false end
+function Known:ConfirmClearAll()
+	if InCombat() then return false end
 	local frame = self.dialog
 	if not frame then
 		frame = CreateFrame("Frame", nil, UIParent, "BasicFrameTemplateWithInset")
@@ -714,90 +825,68 @@ function Known:ShowDialog(friend, clearAll)
 		frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
 		frame.prompt = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 		frame.prompt:SetPoint("TOPLEFT", 20, -36); frame.prompt:SetWidth(380); frame.prompt:SetJustifyH("LEFT")
-		frame.editBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-		frame.editBox:SetPoint("TOPLEFT", 20, -80); frame.editBox:SetSize(380, 24)
-		frame.editBox:SetAutoFocus(false); frame.editBox:SetMaxLetters(128)
-		frame.error = frame:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-		frame.error:SetPoint("TOPLEFT", 20, -110); frame.error:SetWidth(380); frame.error:SetJustifyH("LEFT")
 		local save = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 		save:SetPoint("BOTTOMRIGHT", -14, 12); save:SetSize(150, 24)
 		local cancel = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 		cancel:SetPoint("BOTTOMLEFT", 14, 12); cancel:SetSize(120, 24); cancel:SetText(CANCEL)
 		cancel:SetScript("OnClick", function() frame:Hide() end)
-		local function Accept()
+		save:SetText(BFL.L.KC_FORGET)
+		save:SetScript("OnClick", function()
 			if InCombat() then frame:Hide(); return end
-			if frame.clearAll then Known:ClearAll(); return end
-			if not Known:CanUse() then frame:Hide(); return end
-			local ok, reason = Known:AddManual(frame.friend, frame.editBox:GetText())
-			if ok then frame:Hide() else frame.error:SetText(reason) end
-		end
-		save:SetScript("OnClick", Accept)
-		frame.editBox:SetScript("OnEnterPressed", Accept)
-		frame.editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
-		frame:SetScript("OnHide", function() frame.friend = nil; frame.editBox:SetText(""); frame.editBox:ClearFocus() end)
+			Known:ClearAll()
+		end)
+		frame.prompt:SetText(BFL.L.KC_CLEAR_CONFIRM)
 		frame.save = save
 		self.dialog = frame
 	end
-	-- Capture only safe identities, never a recycled row or an account index.
-	local owner, anchor, _, titleUID = self:FindOwner(friend)
-	frame.friend = Subject(owner, anchor, friend, titleUID)
-	frame.clearAll = clearAll == true
-	frame.prompt:SetText(clearAll and BFL.L.KC_CLEAR_CONFIRM or BFL.L.KC_PROMPT)
-	frame.error:SetText(""); frame.editBox:SetText("")
-	frame.editBox:SetShown(not clearAll)
-	frame.save:SetText(clearAll and BFL.L.KC_FORGET or BFL.L.KC_ADD)
 	frame:Show()
-	if not clearAll then frame.editBox:SetFocus() end
 	return true
 end
 
+function Known:IsEditorCurrent(session, entry)
+	if not session or session.generation ~= self.editorGeneration or InCombat() or not self:CanUse()
+		or self:GetStore(false) ~= session.store or self:FindOwner(session.subject) ~= session.owner then return false end
+	if not entry then return true end
+	local group = session.store.contacts[session.owner]
+	return SafeGroup(group) and group.characters[CharacterKey(entry.name)] == entry
+end
+
 function Known:PopulateMenu(root, friend)
-	if not self:CanUse() or not self:FindOwner(friend) or not root or not root.CreateButton then return false end
-	-- Own menus only; the caller deliberately excludes native Blizzard menus.
+	if not root or not root.CreateButton or not self:CanUse() then return false end
 	local owner, anchor, _, titleUID = self:FindOwner(friend)
+	if not owner then return false end
+	-- Keep only the verified identity and readable displayed name, never a recycled row.
 	local subject = Subject(owner, anchor, friend, titleUID)
+	local current = DisplayedCharacter(friend)
+	local game = SafeTable(friend.gameAccountInfo) and friend.gameAccountInfo
+	local className = current and ((game and PlainText(game.className)) or PlainText(friend.className))
+	local privacy = BFL.StreamerMode or BFL:GetModule("StreamerMode")
+	local masked = privacy and Active(privacy, "ShouldMaskFriend", friend.friendLevel)
+	local label = not masked and PlainText(friend.displayName) or current
+	local online = not Secret(friend.connected) and friend.connected == true
+	local store, generation = self:GetStore(false), self.editorGeneration
 	root:CreateButton(BFL.L.KC_TITLE, function()
-		if not self:CanUse() or InCombat() then return end
-		local currentOwner = self:FindOwner(subject)
-		if not currentOwner then return end
-		if not self.menuOwner then
-			self.menuOwner = CreateFrame("Frame", nil, UIParent)
-			self.menuOwner:SetSize(1, 1)
-			self.menuOwner:SetPoint("CENTER", UIParent, "CENTER")
+		local session = { owner = owner, subject = subject, current = current, className = className, label = label, online = online,
+			store = store, generation = generation }
+		if not self:IsEditorCurrent(session) then return end
+		local editor = BFL:GetWindow("KnownCharacterEditor")
+		if editor and self:IsEditorCurrent(session) then
+			self.editorGeneration = (self.editorGeneration or 0) + 1
+			session.generation = self.editorGeneration
+			editor:ShowContact(session)
 		end
-		self.menuOwner:Show()
-		local entries = self:GetEntries(subject)
-		local items = { { type = "title", text = BFL.L.KC_TITLE },
-			{ text = BFL.L.KC_ADD, disabled = InCombat(), func = function() self:ShowDialog(subject) end } }
-		if #entries > 0 then
-			local choices, hasMain = {}, false
-			for _, entry in ipairs(entries) do
-				local name = entry.name
-				hasMain = hasMain or entry.isMain
-				choices[#choices + 1] = { type = "radio", text = name, checked = entry.isMain,
-					func = function() self:SetMain(subject, name) end }
-				items[#items + 1] = { text = BFL.L.KC_REMOVE:format(name), destructive = true, func = function() self:Remove(subject, name) end }
-			end
-			choices[#choices + 1] = { text = BFL.L.KC_CLEAR_MAIN, disabled = not hasMain, func = function() self:SetMain(subject, nil) end }
-			table.insert(items, 3, { text = BFL.L.KC_SELECT_MAIN, children = choices })
-		end
-		items[#items + 1] = { text = BFL.L.KC_CLEAR_CONTACT, destructive = true, func = function() self:ClearContact(subject) end }
-		local store = self:GetStore(false)
-		local group = store and store.contacts[currentOwner]
-		if SafeGroup(group) and not Secret(group.blocked) and group.blocked == true
-			and not Secret(store.observeBattleNet) and store.observeBattleNet == true
-		then
-			items[#items + 1] = { text = BFL.L.KC_RESUME, func = function()
-				if self:CanUse() then
-					local currentOwner = self:FindOwner(subject)
-					local current = currentOwner and self:GetStore(false).contacts[currentOwner]
-					if SafeGroup(current) then current.blocked = false end
-				end
-			end }
-		end
-		BFL.OpenSimpleContextMenu(self.menuOwner, "BFLKnownCharactersMenu", items)
 	end)
 	return true
+end
+
+function Known:LinkCurrent(session)
+	if not self:IsEditorCurrent(session) or not session.current then return false end
+	local ok, reason, name = self:AddManual(session.subject, session.current)
+	if ok and session.className then
+		local entry = session.store.contacts[session.owner].characters[CharacterKey(name)]
+		if not entry.className then entry.className = session.className end
+	end
+	return ok, reason, name
 end
 
 function Known:RegisterLegacyControls(parent, components, frames)
@@ -818,14 +907,28 @@ function Known:RegisterLegacyControls(parent, components, frames)
 		function(value) Known:SetSetting("maxTooltipCharacters", value) end)
 	slider:SetStep(1)
 	table.insert(frames, slider)
+	if self.HasSpecCatalog and self:HasSpecCatalog() then
+		local colors = components:CreateButton(parent, BFL.L.KC_SPEC_COLORS, function()
+			if InCombat() then return end
+			local editor = BFL:GetWindow("KnownCharacterEditor")
+			if editor then editor:ShowColors() end
+		end, BFL.L.KC_COLORS_HELP)
+		colors:SetWidth(math.max(colors:GetWidth(), colors:GetFontString():GetStringWidth() + 24))
+		table.insert(frames, colors)
+	end
 	local clear = components:CreateButton(parent, BFL.L.KC_CLEAR_ALL,
-		function() Known:ShowDialog(nil, true) end, BFL.L.KC_CLEAR_CONFIRM)
+		function() Known:ConfirmClearAll() end, BFL.L.KC_CLEAR_CONFIRM)
 	clear:SetWidth(math.max(clear:GetWidth(), clear:GetFontString():GetStringWidth() + 24))
 	table.insert(frames, clear)
 end
 
 function Known:Initialize()
-	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", function() if self.dialog then self.dialog:Hide() end end, 10)
+	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", function()
+		self.editorGeneration = (self.editorGeneration or 0) + 1
+		local editor = BFL:GetModule("KnownCharacterEditor")
+		if editor then editor:Hide() end
+		if self.dialog then self.dialog:Hide() end
+	end, 10)
 end
 
 return Known

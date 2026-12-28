@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [DRAFT]
 
-This beta fixes problems with the Settings preview, friend searches and raid sorting. Let me know how the new options work for you.
+You can now keep track of which friends can tank, heal or deal damage. This beta also fixes problems with the Settings preview, friend searches and raid sorting. Let me know how the new options work for you.
 
 ### All WoW Versions
 
+#### Added
+
+- **Known characters** - Open Known characters from a friend’s menu to link their current character, pick a main and star a preferred spec for each character. On Classic Era and Anniversary, choose roles directly.
+
 #### Improved
 
+- **Known characters** - Unlinking one character now leaves automatic observation on for the others. Set spec colors for all friends in Settings under Known characters.
 - **Private Notes** - BetterFriendlist now archives older private notes it can't safely match to a Battle.net friend. Full backups include them, and the import preview shows the archived count.
 
 #### Fixed
@@ -64,6 +69,10 @@ This beta fixes problems with the Settings preview, friend searches and raid sor
 - **Guild** - Fixed a bug where the recipe tooltip could appear in English instead of your language.
 
 ### WoW Retail & WoW Forever
+
+#### Added
+
+- **Table** - Add Character specs, Account specs or Account roles to your friends list. The preferred spec appears first with a star in Character specs.
 
 #### Fixed
 

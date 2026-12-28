@@ -6,13 +6,13 @@ local DEFAULT = "blizzard"
 local PREFIX = "jiberish:"
 local SETTING = "tableClassIconStyle"
 
-local function GetProvider()
+local function GetProvider(kind)
 	if not (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(ADDON)) then return end
 	local engine = _G.JiberishIcons
 	local provider = type(engine) == "table" and engine[1]
 	if type(provider) ~= "table" or type(provider.GetIdentityIcon) ~= "function" then return end
 	local merged = provider.mergedStylePacks
-	local group = type(merged) == "table" and merged.class
+	local group = type(merged) == "table" and merged[kind or "class"]
 	if type(group) == "table" and type(group.styles) == "table" then return provider, group end
 end
 
@@ -71,6 +71,8 @@ function Packs:GetSelection()
 end
 
 function Packs:Refresh()
+	local editor = BFL:GetModule("KnownCharacterEditor")
+	if editor then editor:Refresh() end
 	local model = BFL:GetModule("TableView")
 	if model and model:IsActive() then
 		model:Refresh("friends")
@@ -111,11 +113,24 @@ function Packs:Initialize()
 	end)
 end
 
-local function GetIcon(classFile, settings)
-	if type(classFile) ~= "string" or BFL:IsSecret(classFile) then return end
-	local provider, id, expectedPath = FindStyle(GetConfiguredStyle(settings))
+-- Jiberish keeps class and spec artwork in separate sheets. Prefer its
+-- matching spec set, or the bundled specialization sheet for class-only packs.
+local function FindSpecStyle(selection)
+	local provider, classID = FindStyle(selection)
 	if not provider then return end
-	local ok, icon, path, size = pcall(provider.GetIdentityIcon, provider, classFile, nil, id)
+	local _, group = GetProvider("spec")
+	if not group then return end
+	local id = group.styles[classID] and classID or "fabledspecializations"
+	local path = GetStylePath(group, id, group.styles[id])
+	if path then return provider, id, path end
+end
+
+local function GetIcon(classFile, settings, specID)
+	if type(classFile) ~= "string" or BFL:IsSecret(classFile) then return end
+	local resolver = specID and FindSpecStyle or FindStyle
+	local provider, id, expectedPath = resolver(GetConfiguredStyle(settings))
+	if not provider then return end
+	local ok, icon, path, size = pcall(provider.GetIdentityIcon, provider, classFile, nil, id, specID)
 	-- Jiberish may return a different sheet if the selected asset is missing.
 	if not ok or path ~= expectedPath or type(icon) ~= "table" or type(icon.texCoords) ~= "table" then return end
 	local coords = icon.texCoords
@@ -127,11 +142,20 @@ local function GetIcon(classFile, settings)
 	return path, coords, size
 end
 
-function Packs:Apply(texture, classFile, settings)
-	local path, coords = GetIcon(classFile, settings)
+local function ApplyIcon(texture, classFile, settings, specID)
+	local path, coords = GetIcon(classFile, settings, specID)
 	if not path or texture:SetTexture(path) == false then return false end
 	texture:SetTexCoord(unpack(coords, 1, 8))
 	return true
+end
+
+function Packs:Apply(texture, classFile, settings)
+	return ApplyIcon(texture, classFile, settings)
+end
+
+function Packs:ApplySpec(texture, classFile, specID)
+	if BFL:IsSecret(specID) or type(specID) ~= "number" then return false end
+	return ApplyIcon(texture, classFile, nil, specID)
 end
 
 function Packs:GetMarkup(classFile, iconSize)

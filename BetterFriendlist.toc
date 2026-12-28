@@ -77,6 +77,7 @@ Modules\TitleFriendNotes.lua
 Modules\ContactIdentity.lua
 Modules\FriendLocalTime.lua
 Modules\KnownCharacters.lua
+Modules\KnownCharacterSpecs.lua
 Modules\FriendTags.lua
 Modules\TagChips.lua
 Modules\ContactMemory.lua

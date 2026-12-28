@@ -14,6 +14,9 @@ BFL.TableFields = {
 	ruleset = { key = "BROKER_COLUMN_RULESET", width = 110, min = 75 },
 	faction = { key = "SORT_FACTION", width = 62, min = 52, iconOnly = true, expand = false },
 	note = { key = "FILTER_BUILDER_FIELD_NOTE", width = 160, min = 90 },
+	charspecs = { key = "KC_CHARACTER_SPECS", width = 185, min = 100 },
+	accountspecs = { key = "KC_ACCOUNT_SPECS", width = 220, min = 100 },
+	accountroles = { key = "KC_ACCOUNT_ROLES", width = 165, min = 95 },
 	tags = { key = "FRIEND_TAGS_TITLE", width = 130, min = 80 },
 	lastonline = { key = "FILTER_BUILDER_FIELD_LAST_ONLINE", width = 110, min = 85, numeric = true },
 	favorite = { key = "FILTER_BUILDER_FIELD_FAVORITE", width = 76, min = 60, numeric = true, iconOnly = true },
@@ -25,6 +28,6 @@ BFL.TableFields = {
 	request = { key = "TABLE_REQUEST", width = 100, min = 80 },
 }
 BFL.TableFieldOrder = {
-	friends = { "status", "name", "character", "level", "class", "zone", "game", "realm", "faction", "note", "tags", "lastonline", "favorite", "accountdetails", "nickname" },
+	friends = { "status", "name", "character", "level", "class", "zone", "game", "realm", "faction", "note", "tags", "lastonline", "favorite", "accountdetails", "nickname", "charspecs", "accountspecs", "accountroles" },
 	recent_allies = { "status", "name", "level", "class", "zone", "interaction", "realm", "note", "interactiontime", "pin", "pinexpiration", "request" },
 }

@@ -942,6 +942,8 @@ function PreviewMode:EnableLegacyCombined()
 	self.settingsRefreshPending = false
 	self.pendingSettingKeys = {}
 	self.enabled = true
+	local known = BFL:GetModule("KnownCharacters")
+	if known then known:HideSurfaces() end
 	self.mockFriendsRenderState = nil
 
 	-- Generate mock friends (mix of online and offline)
@@ -1383,6 +1385,8 @@ function PreviewMode:PrepareProfileActivation(profileID, debugActivation)
 	-- events for the whole activation so neither the quiet nor traced path can
 	-- publish a partially populated model.
 	self.activationRenderGate = self:IsComponentEnabled("friends")
+	local known = self.activationRenderGate and BFL:GetModule("KnownCharacters")
+	if known then known:HideSurfaces() end
 	if self.activationDebug then
 		self:PrintProfileStep(normalizedID, "starting")
 	end

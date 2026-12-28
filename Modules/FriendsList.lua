@@ -472,6 +472,7 @@ end
 local RENDER_ONLY_REFRESH_REASONS = {
 	["friend-tags"] = true,
 	["friend-tags-assignment"] = true,
+	["character-specs"] = true,
 	["group-order"] = true,
 	["native-friend-search"] = true,
 	["native-friend-search-release"] = true,

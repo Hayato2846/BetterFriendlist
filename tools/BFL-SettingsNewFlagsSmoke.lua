@@ -225,6 +225,21 @@ local function checkNewRow(key, id)
 	return option
 end
 
+profile.settingsNewReadState["knownCharacters.specs"] = nil
+openRoute("knownCharacters")
+local knownOption = checkNewRow("KC_ENABLE", "knownCharacters.specs")
+check(review.subButtons[1].BFL_NewBadgeShown, "Known characters navigation points to the character editor")
+flags:MarkRead("knownCharacters.specs", review)
+check(not knownOption.BFL_NewBadgeShown and not review.subButtons[1].BFL_NewBadgeShown,
+	"Reading Known characters clears both badges")
+modules.KnownCharacters = { HasSpecCatalog = function() return true end }
+profile.settingsNewReadState["knownCharacters.colors"] = nil
+openRoute("knownCharacters")
+local palette = checkNewRow("KC_SPEC_COLORS", "knownCharacters.colors")
+check(review.subButtons[1].BFL_NewBadgeShown, "Spec colors badge reaches the category")
+flags:MarkRead("knownCharacters.colors", review)
+check(not palette.BFL_NewBadgeShown and not review.subButtons[1].BFL_NewBadgeShown, "Palette read clears the category badge")
+modules.KnownCharacters = nil
 openRoute("headers")
 profile.settingsNewReadState.groupHeaderBackgrounds = nil
 local function groupRow(index, slot)
@@ -340,6 +355,7 @@ modules.TableView = {
 openRoute("table")
 check(not review.subButtons[1].BFL_NewBadgeShown, "inactive Table page has an unread badge")
 tableActive = true
+profile.settingsNewReadState["table.columns"] = "3.2.0"
 openRoute("table")
 checkNewRow("TABLE_COLUMNS", "table.columns")
 flags:MarkRead("table.columns", review)

@@ -1987,6 +1987,7 @@ end
 BFL.WINDOW_ADDONS = {
 	AppearanceOnboarding = "BetterFriendlist_Tools",
 	FriendTagEditor = "BetterFriendlist_Tools",
+	KnownCharacterEditor = "BetterFriendlist_Tools",
 	HelpFrame = "BetterFriendlist_DeferredViews",
 	IconSelector = "BetterFriendlist_Tools",
 	NoteCleanupWizard = "BetterFriendlist_Settings",

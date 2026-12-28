@@ -85,7 +85,40 @@ do
 	saved.tableLayouts = before
 end
 local friends, recent = model:GetLayout("friends"), model:GetLayout("recent_allies")
-Check(#friends.columns == 15 and #recent.columns == 12, "context-specific catalogs include optional friend-only favorites and account details")
+Check(#friends.columns == 18 and #recent.columns == 12, "context-specific catalogs include optional friend-only favorites and account details")
+do
+	local reads = 0
+	modules.KnownCharacters = { GetSpecSummary = function()
+		reads = reads + 1
+		return { charspecs = "Guardian", accountspecs = "Blood, Guardian", accountroles = "Tank" }
+	end }
+	for _, id in ipairs({ "charspecs", "accountspecs", "accountroles" }) do
+		Check(model:FindColumn("friends", id).visible == false and not model:FindColumn("recent_allies", id),
+			"Manual tracker columns are optional and friends-only")
+	end
+	model:Context("friends", {}, nil, nil, { fields = { level = true } })
+	model:Context("friends", {})
+	Check(reads == 0, "Other projections and ordinary rows with hidden tracker columns never read spec data")
+	local tracker = { fields = { charspecs = true, accountspecs = true, accountroles = true } }
+	local result = model:Context("friends", {}, nil, nil, tracker)
+	Check(reads == 1 and result.charspecs == "Guardian" and result.accountspecs == "Blood, Guardian"
+		and result.accountroles == "Tank", "A projection resolves all three columns together")
+	private = true
+	result = model:Context("friends", {}, nil, nil, tracker)
+	Check(reads == 1 and not result.accountroles, "Streamer mode skips all spec columns")
+	private = false
+	local layout = model:GetLayout("friends")
+	table.insert(layout.columns, { id = "custom:71", format = "%accountroles%", visible = true })
+	model:SaveLayout("friends", layout, "layout")
+	Check(model:Context("friends", {}).accountroles == "Tank", "Visible custom columns request the referenced data")
+	layout.columns[#layout.columns].format, layout.columns[#layout.columns].sortField = "%name%", "accountroles"
+	layout.sort = { id = "custom:71" }
+	model:SaveLayout("friends", layout)
+	Check(model:UsesSpecColumns(), "A custom sort by a hidden tracker field is refreshed on edits")
+	model:SaveLayout("friends", friends, "layout")
+	Check(not model:Context("friends", {}).accountroles, "Hiding the last tracker field releases the data")
+	modules.KnownCharacters = nil
+end
 Check(model:FindColumn("friends", "guild") == nil, "unsupported guild column is unavailable")
 do
 	local original = model:GetLayout("friends")
@@ -128,8 +161,8 @@ model:MoveColumn("friends", "status", "name", false)
 Check(model:GetLayout("friends").columns[1].id == "status", "moving left before the first column keeps the insertion edge")
 Check(model:GetLayout("recent_allies").columns[1].id == "status", "independent view order")
 local invalid = model:NormalizeLayout("friends", { columns = { { id = "name", visible = false }, { id = "name", visible = false }, { id = "bogus" } } })
-Check(#invalid.columns == 15 and invalid.columns[1].visible, "deduplicate, recover missing fields and retain a visible column")
-Check(#model:NormalizeLayout("friends", secret).columns == 15, "secret layout is never indexed")
+Check(#invalid.columns == 18 and invalid.columns[1].visible, "deduplicate, recover missing fields and retain a visible column")
+Check(#model:NormalizeLayout("friends", secret).columns == 18, "secret layout is never indexed")
 local migrated = model:NormalizeLayout("friends", { columns = { { id = "guild", visible = true }, { id = "name", visible = true } } })
 Check(migrated.columns[1].id == "name", "saved layouts discard the unsupported guild column")
 Check(model:ValidateFormat("friends", "%NAME% (%level%)"), "case-insensitive supported placeholders")

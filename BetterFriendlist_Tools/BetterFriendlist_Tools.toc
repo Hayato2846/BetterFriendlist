@@ -21,6 +21,7 @@
 
 Namespace.lua
 Modules\FriendTagEditor.lua
+Modules\KnownCharacterEditor.lua
 Modules\IconSelector.lua
 Modules\AppearanceOnboardingDialog.lua [AllowLoadGameType mainline]
 AppearanceOnboarding.xml [AllowLoadGameType mainline]

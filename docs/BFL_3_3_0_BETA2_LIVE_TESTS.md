@@ -1,5 +1,17 @@
 # BetterFriendlist 3.3.0-beta2 · Kurzer Nachtest auf Retail
 
+## Spezialisierungen und Rollen
+
+Ein kurzer Durchlauf mit einem Battle.net-Freund reicht. Es muss niemand eingeladen oder angeschrieben werden.
+
+- [ ] „Bekannte Charaktere“ in den Einstellungen aktivieren. Den Eintrag im BetterFriendlist-Freundesmenü öffnen. Es erscheint direkt das Charakterfenster. Den aktuellen Charakter bei Bedarf per Klick verknüpfen. Zwei Specs anhaken und eine mit dem Stern bevorzugen. Einen anderen Charakter zum Hauptcharakter machen. Die Auswahl bleibt im Fenster.
+- [ ] Für einen manuell verknüpften Charakter die Klasse wählen, Specs setzen, einen Klassenwechsel abbrechen und dann bestätigen. Beim Abbrechen bleibt die Auswahl erhalten. Beim Bestätigen werden die bisherigen Specs entfernt.
+- [ ] In den Einstellungen unter „Bekannte Charaktere“ die Farbe einer Spec ändern und zurücksetzen. Mit JiberishIcons einen Klassenstil auswählen. Klassen- und Spec-Symbole sowie Blizzard-Fallback ohne Paket prüfen.
+- [ ] Im Tooltip und in den drei optionalen Tabellenspalten Charakter, Account und Rollen prüfen. Der Stern steht beim Charakter, die Account-Rollen sind eindeutig. Nach `/reload` bleiben Häkchen, Stern und Farben erhalten. Im Streamer-Modus verschwindet das Fenster. Beim Kampfstart darf es keine geschützte Aktion auslösen.
+- [ ] Nur mit Testdaten einen Twink trennen. Andere Charaktere werden weiter beobachtet. „Charaktere dieses Kontakts vergessen“ erst nach Bestätigung ausführen und die Beobachtung gezielt wieder aufnehmen.
+
+Bei Gelegenheit auf Classic Era oder Anniversary die direkte Rollenauswahl im Tooltip prüfen. Die Tabelle gibt es auf Retail und Forever.
+
 ## Vorheriger Nachtest auf Retail
 
 Für die zwei Korrekturen am ersten Teststand war ein gemeinsamer Durchlauf vorgesehen. Falls die Einstellungen gerade angedockt sind, vorher einmal abdocken.

@@ -532,6 +532,8 @@ function ThemeManager:ApplyCurrentTheme(reason)
 	end
 	local tagEditor = BFL:GetModule("FriendTagEditor")
 	if tagEditor then tagEditor:RefreshAppearance() end
+	local characterEditor = BFL:GetModule("KnownCharacterEditor")
+	if characterEditor then characterEditor:RefreshAppearance() end
 	local dialogs = BFL:GetModule("Dialogs")
 	if dialogs and dialogs.RefreshFriendLocalTimeAppearance then dialogs:RefreshFriendLocalTimeAppearance() end
 	local iconSelector = BFL:GetModule("IconSelector")

@@ -1312,19 +1312,22 @@ end
 
 local function AddModernKnownCharacters(tooltip, friend)
 	local known = BFL:GetModule("KnownCharacters")
-	local entries, limit
-	if known and known.GetTooltipEntries then entries, limit = known:GetTooltipEntries(friend, tooltip) end
+	local entries, limit, summary
+	if known and known.GetTooltipEntries then entries, limit, summary = known:GetTooltipEntries(friend, tooltip) end
 	if not entries then return end
 
 	local screenHeight = UIParent and UIParent:GetHeight() or 0
 	if screenHeight > 0 and tooltip.NumLines then
 		-- Account for headings and wrapped text above the history, plus
 		-- room for each character's wrapped name and details.
-		local remainingHeight = screenHeight - 100 - tooltip:NumLines() * 23
-		limit = math.max(0, math.min(limit, math.floor(remainingHeight / 90)))
+		local remainingHeight = screenHeight - 100 - tooltip:NumLines() * 23 - (summary and 72 or 0)
+		limit = math.max(0, math.min(limit, math.floor(remainingHeight / (summary and 126 or 90))))
 	end
 	AddModernSeparator(tooltip)
 	AddModernText(tooltip, BFL.L.KC_TITLE, NORMAL_FONT_COLOR)
+	if summary then
+		for _, line in ipairs(known:SpecTooltipLines(summary)) do AddModernText(tooltip, line, TOOLTIP_MUTED) end
+	end
 	for index = 1, math.min(limit, #entries) do
 		local entry = entries[index]
 		local title = ModernCharacterName(entry, ClassColorTextForGameAccount(entry, entry.name))
@@ -1335,6 +1338,7 @@ local function AddModernKnownCharacters(tooltip, friend)
 			if dateOK then title = BFL.L.KC_OBSERVED:format(title, observedDate) end
 		end
 		AddModernText(tooltip, title, TOOLTIP_MUTED)
+		if entry.specText then AddModernText(tooltip, entry.specText, TOOLTIP_MUTED) end
 		local area = entry.zone
 		local ruleset = entry.rulesetKey and BFL.L[entry.rulesetKey]
 		AddModernCharacterDetails(tooltip, entry.level, entry.className, entry.raceName, entry.factionName,

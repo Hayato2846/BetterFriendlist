@@ -2539,6 +2539,10 @@ do
 	end
 	local row = scan()
 	equal(#history(row), 0, "A session ID without a verified Title marker stores no observation")
+	local other = { type = "bnet", battleTag = "Different#1234" }
+	check(known:AddManual(other, account.gameAccountInfo.characterName), "An unrelated account can have the same manual name")
+	equal(#history(row), 0, "An unlinked Title account never inherits a BattleTag group by character name")
+	known:ClearContact(other)
 	check(known:AddManual(row, "Old Manual"), "An unlinked Title Friend still supports manual links")
 	check(known:SetMain(row, "Old Manual"), "An existing manual Title group can hold a selected main")
 	account.note = marker
@@ -2594,6 +2598,21 @@ do
 	account.note = notes.AppendTitleGroupToken("", "BCDE2345")
 	check(not complete({ alt }), "A changed Title marker invalidates the batch even when its session ID is unchanged")
 	account.note = marker
+	check(known:Remove(row, "Third Lovelace") and known:AddManual(row, "New Alt"), "A separate manual link is allowed")
+	equal(#history(row), 4, "A new link must not restore the excluded Title character")
+	account.note = ""
+	account.gameAccountInfo.characterName = "Future Lovelace"
+	db:InvalidateTitleFriendGroupKeys()
+	row = scan()
+	check(known:AddManual(row, "Legacy Alt"), "Unverified Title links stay local")
+	check(known:AddManual(row, "Third Lovelace"), "An unverified group can share a name with an exclusion")
+	check(known:SetMain(row, "Third Lovelace"), "A legacy main may be excluded by the destination")
+	account.note = marker
+	db:InvalidateTitleFriendGroupKeys()
+	row = scan()
+	local merged = env.BetterFriendlistDB.knownCharacters.contacts[groupKey]
+	check(merged.characters["legacy alt"] and not merged.characters["third lovelace"], "Title merge respects individual exclusions")
+	check(not env.BetterFriendlistDB.knownCharacters.contacts["p:forever:18:3:future lovelace"], "Adoption frees legacy contact slot")
 	known:ClearContact(row)
 	row = scan()
 	equal(#history(row), 0, "Forgetting a Title contact blocks future sightings")

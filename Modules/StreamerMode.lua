@@ -120,6 +120,8 @@ local function RefreshNativeNames(self)
 	local tag, real = MaskingEnabled("battleTagNameMasking"), MaskingEnabled("realIDNameMasking")
 	if tag == self.maskBattleTag and real == self.maskRealID then return end
 	self.maskBattleTag, self.maskRealID = tag, real
+	local known = BFL:GetModule("KnownCharacters")
+	if known and known.HideSurfaces then known:HideSurfaces() end
 	local friends = BFL:GetModule("FriendsList")
 	if friends then
 		friends.displayNameCache, friends.formattedButtonText = nil, nil

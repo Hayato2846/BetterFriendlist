@@ -131,7 +131,7 @@ known:ObserveAccount(account); equal(known:GetTooltipLines(friend), nil, "Previe
 preview = false
 combat = true
 check(not known:AddManual(friend, "Combat-Home"), "No combat-time manual editor mutations")
-check(not known:ShowDialog(friend), "Combat never opens or queues an editor")
+check(not known:ConfirmClearAll(), "Combat never opens or queues an editor")
 known:ObserveAccount(account)
 check(known:GetTooltipLines(friend) ~= nil, "Read-only local tooltips remain usable in combat")
 equal(creates, 0, "Combat needs no frame creation")
@@ -139,7 +139,10 @@ combat = false
 known:Remove(friend, "Ada-Home")
 known:ObserveAccount(account)
 equal(#known:GetEntries(friend), 19, "Removing an observation blocks automatic re-addition")
+known:ObserveAccount({battleTag = friend.battleTag, gameAccountInfo = game("FreshAlt")})
+equal(#known:GetEntries(friend), 20, "Unlinking one character must still observe a different alt")
 known:ClearContact(friend); known:ObserveAccount(account)
+equal(next(known:GetStore(false).contacts), nil, "A suppression never takes up a contact slot")
 equal(#known:GetEntries(friend), 0, "Forgetting a contact remains effective across native events")
 known:ClearAll()
 check(not known:GetStore(false).observeBattleNet, "Deleting all data revokes automatic-observation consent")
@@ -191,21 +194,20 @@ env.CreateFrame = function(kind, name, parent, template)
 	if kind == "Frame" then equal(parent, env.UIParent, "Editor parent is independent UIParent"); object.TitleText, object.CloseButton = widget(), widget() end
 	return object
 end
-check(known:ShowDialog(friend), "The manual editor opens outside combat")
-known.dialog.editBox:SetText("Editor-Home")
-known.dialog.save.scripts.OnClick()
-equal(#known:GetEntries(friend), 1, "Editor Save links only local data")
-equal(known.dialog.editBox.text, "", "Closing erases typed identity text")
-check(not known.dialog.shown and known.dialog.friend == nil, "Closing discards the captured contact")
+check(known:AddManual(friend, "Editor-Home"), "Manual linking outside combat")
+equal(#known:GetEntries(friend), 1, "Manual linking stores only local data")
 local linked = { type = "wow", name = "Editor-Home" }
 local linkedRoot = { CreateButton = function(self, _, callback) self.callback = callback end }
 check(known:PopulateMenu(linkedRoot, linked), "A linked WoW character can manage the existing Battle.net group")
-local linkedItems
-BFL.OpenSimpleContextMenu = function(_, _, items) linkedItems = items end
-linkedRoot.callback(); linkedItems[2].func()
-known.dialog.editBox:SetText("LinkedAgain-Home"); known.dialog.save.scripts.OnClick()
+local editor = { Hide = function(self) self.session = nil end }
+function editor:ShowContact(session) self.session = session end
+BFL.modules.KnownCharacterEditor = editor
+function BFL:GetWindow(key) return self.modules[key] end
+BFL.OpenSimpleContextMenu = function() error("Friend entry must open the character editor directly") end
+linkedRoot.callback()
+check(editor.session and known:AddManual(editor.session.subject, "LinkedAgain-Home"), "Explicit link via reverse lookup")
 equal(#known:GetEntries(friend), 2, "The editor preserves a stable BattleTag even when entered via a WoW reverse match")
-known:ShowDialog(friend); combat = true; callbacks.PLAYER_REGEN_DISABLED()
+known:ConfirmClearAll(); combat = true; callbacks.PLAYER_REGEN_DISABLED()
 check(not known.dialog.shown, "Combat entry hides only the addon-owned editor")
 combat = false
 local root = { CreateButton = function(self, _, callback) self.callback = callback end }
@@ -220,44 +222,31 @@ env.friendData, env.rootDescription = friend, root
 root.callback = nil
 execute(menuBlock, "Own-menu integration")
 check(root.callback ~= nil, "The real BFL menu integration appends known characters only for own readable contexts")
-local items
-BFL.OpenSimpleContextMenu = function(_, _, value) items = value end
 root.callback()
-equal(items[2].text, BFL.L.KC_ADD, "Menu contains an explicit Link action")
+check(editor.session and editor.session.owner == known:FindOwner(friend), "One click opens this contact")
 streamer = true
-items[2].func()
-check(not known.dialog.shown, "A stale menu cannot reopen private UI after Streamer Mode activates")
+editor:Hide()
+root.callback()
+check(not editor.session, "A stale menu cannot open private UI after Streamer Mode activates")
 streamer = false
+known:PopulateMenu(root, friend); root.callback()
+check(editor.session, "An active editor is ready for privacy changes")
 -- The actual StreamerMode entry point must scrub an already-open editor and
 -- addon-owned tooltip text, not merely prevent future additions.
-known:ShowDialog(friend)
+known:ConfirmClearAll()
 env.FriendsTooltip = { KnownCharacterLines = { widget(), widget() } }
 for _, line in ipairs(env.FriendsTooltip.KnownCharacterLines) do line:SetText("Private"); line:Show() end
-local ownMenuClosed, classicMenuClosed = 0, 0
-local ownMenu = { GetOwnerRegion = function() return known.menuOwner end,
-	Close = function() ownMenuClosed = ownMenuClosed + 1 end }
-env.Menu = { GetManager = function() return { GetOpenMenu = function() return ownMenu end } end }
-env.BFLKnownCharactersMenu = {}
-env.UIDROPDOWNMENU_OPEN_MENU = env.BFLKnownCharactersMenu
-env.CloseDropDownMenus = function() classicMenuClosed = classicMenuClosed + 1 end
 env.StreamerMode = BFL.StreamerMode
 local streamerSource = read("Modules/StreamerMode.lua")
 local streamerStart = assert(streamerSource:find("function StreamerMode:UpdateState()", 1, true))
 execute(streamerSource:sub(streamerStart), "Streamer privacy callback")
 streamer = true; env.StreamerMode:UpdateState()
 check(not known.dialog.shown, "Actual StreamerMode state changes close the editor")
-equal(ownMenuClosed, 1, "Streamer Mode closes its own character-management menu through the public menu API")
-equal(classicMenuClosed, 1, "Streamer Mode closes only its own legacy dropdown")
-check(not known.menuOwner.shown, "Streamer Mode hides the addon-owned menu owner")
-ownMenu.GetOwnerRegion = function() return env.UIParent end
-env.UIDROPDOWNMENU_OPEN_MENU = {}
-known:HideSurfaces()
-equal(ownMenuClosed, 1, "Closing private surfaces never touches a foreign modern menu")
-equal(classicMenuClosed, 1, "Closing private surfaces never touches a foreign Classic dropdown")
+check(not editor.session, "Streamer Mode scrubs the character editor")
 for _, line in ipairs(env.FriendsTooltip.KnownCharacterLines) do check(not line.shown and line.text == "", "Actual StreamerMode state changes scrub visible addon-owned character lines") end
 streamer = false
 known:SetSetting("enabled", false)
-check(known:ShowDialog(nil, true), "Private data can be erased even with the feature disabled")
+check(known:ConfirmClearAll(), "Private data can be erased even with the feature disabled")
 known.dialog.save.scripts.OnClick()
 equal(next(known:GetStore(false).contacts), nil, "The real confirmation callback forgets all data")
 
@@ -324,10 +313,8 @@ known:ObserveAccount(account)
 known:ClearContact(friend)
 local resumeRoot = { CreateButton = function(self, _, callback) self.callback = callback end }
 known:PopulateMenu(resumeRoot, friend); resumeRoot.callback()
-local resume
-for _, item in ipairs(items) do if item.text == BFL.L.KC_RESUME then resume = item.func end end
-check(resume ~= nil, "A blocked contact exposes an explicit observation-resume action")
-resume(); known:ObserveAccount(account)
+check(known:GetStore(false).suppressed[editor.session.owner] == true and known:Resume(editor.session.subject), "Resume a blocked contact even with no linked characters")
+known:ObserveAccount(account)
 equal(#known:GetEntries(friend), 1, "Only an explicit resume allows a forgotten contact to be observed again")
 known:ClearAll()
 
@@ -543,16 +530,11 @@ streamer = false
 
 check(known:PopulateMenu(root, history), "The existing Known Characters menu provides main selection")
 root.callback()
-equal(items[3].text, BFL.L.KC_SELECT_MAIN, "Main choices use the existing submenu")
-local select = items[3].children
-check(select[#select].disabled, "Clear main starts disabled")
-for _, choice in ipairs(select) do if choice.text == "Souvenir-BlackRock" then choice.func() end end
+check(known:SetMain(editor.session.subject, "Souvenir-BlackRock"), "Main can be selected in this editor")
 check(known:GetEntries(history)[1].isMain, "Main selection is stored and sorts first")
 check(table.concat(known:GetTooltipLines(history), "\n"):find("(main)", 1, true), "Tooltips mark the selected main")
 root.callback()
-select = items[3].children
-check(select[1].checked and not select[#select].disabled, "The selected radio and clear action reflect the stored main")
-select[#select].func()
+check(known:SetMain(editor.session.subject, nil), "Clear the selected main")
 check(not known:GetEntries(history)[1].isMain, "Clear main returns to recency order")
 check(not known:SetMain(history, "Unknown-Home"), "Cannot select an unlinked character")
 combat = true
@@ -575,4 +557,304 @@ check(known:Remove(history, "Souvenir-BlackRock"), "The selected main can be unl
 equal(#known:GetEntries(history), 1, "Unlink removes only the requested character")
 check(not known:GetEntries(history)[1].isMain, "Unlink clears the selected main")
 check(not table.concat(known:GetSearchNames(history), "\n"):find("souvenir", 1, true), "Deleted links leave the search cache")
+-- Exercise the real menus with native class/spec metadata, never unit inspection.
+do
+	known:ClearAll()
+	BFL.IsForever, BFL.IsClassicEra, BFL.IsTBCClassic = false, false, false
+	BFL.AreRegionalUniqueNamesEnabled = function() return false end
+	env.LOCALIZED_CLASS_NAMES_MALE = { DRUID = "Druid", DEATHKNIGHT = "Death Knight", MONK = "Monk" }
+	env.RAID_CLASS_COLORS = { DRUID = { r = 1, g = 0.5, b = 0 } }
+	env.TANK, env.HEALER, env.DAMAGER = "Tank", "Healer", "Damage"
+	env.C_Timer = { After = function(_, callback) callback() end }
+	local calls, catalog = 0, {
+		[6] = { { 250, "Blood", "TANK" }, { 252, "Unholy", "DAMAGER" } },
+		[10] = { { 268, "Brewmaster", "TANK" } },
+		[11] = { { 104, "Guardian", "TANK" }, { 105, "Restoration", "HEALER" } },
+	}
+	env.C_SpecializationInfo = { GetAllClassIDs = function() return { 6, 10, 11 } end,
+		GetNumSpecializationsForClassID = function(id) calls = calls + 1; return #catalog[id] end }
+	env.GetClassInfo = function(id)
+		local token = BFL.ClassUtils:GetClassFileFromClassID(id)
+		return env.LOCALIZED_CLASS_NAMES_MALE[token], token, id
+	end
+	env.GetSpecializationInfoForClassID = function(id, slot)
+		local spec = catalog[id][slot]
+		return spec[1], spec[2], nil, nil, spec[3], false, false -- boost eligibility is unrelated
+	end
+	execute(read("Utils/ClassUtils.lua"), "ClassUtils")
+	execute(read("Modules/KnownCharacterSpecs.lua"), "KnownCharacterSpecs")
+	local contact = { type = "bnet", battleTag = "Roles#123", connected = true, gameAccountInfo = game("Leaf", "Home") }
+	check(known:AddManual(contact, "Rune-Home") and known:AddManual(contact, "Chi-Home"), "Three linked characters")
+	equal(known:GetSpecSummary(contact), nil, "No guesses or specializations by default")
+	equal(calls, 0, "Untouched characters load no specialization catalog")
+	local session, entry
+	local function open(name, class)
+		check(known:PopulateMenu(root, contact), "Open the real known characters editor")
+		root.callback()
+		session = editor.session
+		entry = known:GetStore(false).contacts[session.owner].characters[name:lower()]
+		if class then
+			for _, info in ipairs(known:GetClasses()) do
+				if info.name == class then check(known:SetSpecClass(session, entry, info), "Set manual class") end
+			end
+		end
+	end
+	local function find(label)
+		local captured, target = session, entry
+		for _, option in ipairs(known:GetSpecChoices(known:GetSpecClass(entry))) do
+			if option.label == label then
+				return { func = function() known:ToggleSpec(captured, target, option) end,
+					checked = function() return target.specs and target.specs[option.id] end, choice = option }
+			end
+		end
+		error("Missing choice: " .. tostring(label))
+	end
+	local countSpecs = env.C_SpecializationInfo.GetNumSpecializationsForClassID
+	env.C_SpecializationInfo.GetNumSpecializationsForClassID = function() return 0 end
+	open("Leaf-Home", "Druid")
+	check(#known:GetSpecChoices(known:GetSpecClass(entry)) == 0, "Temporarily missing metadata cannot produce orphaned role choices")
+	env.C_SpecializationInfo.GetNumSpecializationsForClassID = countSpecs
+	open("Leaf-Home")
+	local guardian = find("Guardian")
+	guardian.func(); find("Restoration").func()
+	check(guardian.checked(), "Checkbox reflects the current selection")
+	local summary = known:GetSpecSummary(contact)
+	check(summary.charspecs:find("|cffff8000Guardian|r") and summary.charspecs:find("Restoration"), "Multi-select uses class colors")
+	check(known:ToggleSpec(session, entry, find("Restoration").choice, true), "Preferred spec may be selected")
+	check(known:GetSpecSummary(contact).charspecs:find("Restoration") < known:GetSpecSummary(contact).charspecs:find("Guardian"), "Preferred spec sorts first")
+	local replacement = known:GetClasses()[1]
+	check(not known:SetSpecClass(session, entry, replacement) and entry.preferredSpec == 105, "Unconfirmed class switch leaves selections intact")
+	known:Sanitize(known:GetStore(false))
+	open("Leaf-Home")
+	equal(entry.preferredSpec, 105, "Preferred spec survives reloading")
+	find("Restoration").func()
+	equal(entry.preferredSpec, nil, "Unchecking the preferred spec removes the preference")
+	find("Restoration").func()
+	open("Rune-Home", "Death Knight")
+	find("Blood").func(); find("Unholy").func()
+	open("Chi-Home", "Monk")
+	find("Brewmaster").func()
+	summary = known:GetSpecSummary(contact)
+	equal(summary.accountroles, "Tank, Healer, Damage", "Account roles are distinct and in stable order")
+	check(summary.accountspecs:find("Blood") and summary.accountspecs:find("Brewmaster")
+		and not summary.charspecs:find("Brewmaster"), "Character and account summaries are distinct")
+	equal(calls, 3, "Only requested class catalogs are loaded once")
+	local function tooltip() return table.concat(known:GetTooltipLines(contact), "\n") end
+	check(tooltip():find("Guardian") and tooltip():find("Blood") and tooltip():find("Tank"), "Tooltip includes current and related characters")
+	for _, tag in ipairs({ secret, "" }) do
+		local unknown = { type = "bnet", battleTag = tag, bnetAccountID = 8888, connected = true, gameAccountInfo = game("Leaf", "Home") }
+		equal(known:GetSpecSummary(unknown), nil, "An unidentified account cannot use a reverse name match")
+		unknown.gameAccountInfo.regionID = 5
+		equal(known:GetSpecSummary(unknown), nil, "An unrelated region cannot expose another account's roles")
+		check(not known:PopulateMenu(root, unknown), "An unidentified account cannot edit another account's choices")
+	end
+	local original = contact.gameAccountInfo
+	check(known:Put(known:FindOwner(contact), "Leaf-Home", "observed", 1795564800, { className = "Druid" }),
+		"An observation can update class details independently of manual choices")
+	equal(known:GetSpecSummary(contact).charspecs, summary.charspecs, "New sightings keep both manual picks")
+	contact.gameAccountInfo = game("Rune", "Home")
+	check(known:GetSpecSummary(contact).charspecs:find("Unholy"), "Switches to the displayed character")
+	contact.gameAccountInfo.regionID = 5
+	equal(known:GetSpecSummary(contact).charspecs, "", "No match across regions")
+	contact.gameAccountInfo = original
+	contact.connected = false
+	equal(known:GetSpecSummary(contact).charspecs, "", "An offline Battle.net friend has no current spec")
+	contact.connected = true
+	for _, field in ipairs({ "knownCharacterAppearOffline", "knownCharacterIsFriend", "appearOffline", "isFriend" }) do
+		for _, flag in ipairs({ field:lower():find("offline") ~= nil, secret }) do
+			contact[field] = flag
+			equal(known:GetSpecSummary(contact).charspecs, "", "Hidden or private " .. field .. " is never the current character")
+			local entries = known:GetTooltipEntries(contact)
+			equal(#entries, 3, "Private presence keeps all three locally stored characters in history")
+		end
+		contact[field] = nil
+	end
+	original.isAppearOffline = true
+	equal(known:GetSpecSummary(contact).charspecs, "", "Hidden game account does not identify a current character")
+	original.isAppearOffline = nil
+	known:Sanitize(known:GetStore(false))
+	equal(known:GetSpecSummary(contact).accountspecs, summary.accountspecs, "Survives load-time validation")
+	local change, cancel
+	BFL.ShowColorPicker = function(_, _, _, _, set, reset) change, cancel = set, reset end
+	open("Leaf-Home")
+	known:PickSpecColor(known:GetSpecClass(entry), find("Guardian").choice)
+	change(0, 1, 0)
+	check(known:GetSpecSummary(contact).charspecs:find("|cff00ff00Guardian|r"), "Custom spec color")
+	cancel()
+	equal(known:GetSpecSummary(contact).charspecs, summary.charspecs, "Cancel restores class color")
+	open("Leaf-Home")
+	guardian = find("Guardian")
+	combat = true; guardian.func(); combat = false
+	streamer = true; guardian.func()
+	equal(known:GetSpecSummary(contact), nil, "Private mode hides local selections")
+	streamer, preview = false, true
+	equal(known:GetSpecSummary(contact), nil, "Settings previews never read private choices")
+	preview = false
+	equal(known:GetSpecSummary(contact).charspecs, summary.charspecs, "Stale and blocked writes do nothing")
+	known:Remove(contact, "Leaf-Home"); known:AddManual(contact, "Leaf-Home")
+	guardian.func()
+	equal(known:GetSpecSummary(contact).charspecs, "", "Re-linking never revives or inherits stale specs")
+	open("Rune-Home")
+	find("Blood").func(); find("Unholy").func()
+	equal(known:GetSpecSummary(contact).accountspecs:find("Blood"), nil, "All specializations may be unchecked")
+	known:ClearAll()
+	BFL.IsClassicEra = true
+	check(known:AddManual(contact, "Leaf-Home"), "Link on a client with talent trees")
+	open("Leaf-Home")
+	find("Tank").func(); find("Healer").func()
+	equal(known:GetSpecSummary(contact).accountroles, "Tank, Healer", "Classic manual roles")
+	check(tooltip():find("Healer"), "A lone current character still has a useful tooltip")
+	BFL.IsClassicEra, BFL.IsTBCClassic = false, true
+	equal(known:GetSpecSummary(contact).accountroles, "Tank, Healer", "Anniversary uses explicit roles even if shared APIs exist")
+	known:ClearContact(contact)
+	equal(known:GetSpecSummary(contact), nil, "Forgetting a contact forgets all role choices")
+	-- Drive the lazy Tools window using production actions and a minimal frame mock.
+	BFL.IsTBCClassic = false
+	local noop = function() end
+	local created = 0
+	local function region()
+		created = created + 1
+		local obj = { scripts = {}, visible = true }
+		function obj:SetScript(key, fn) self.scripts[key] = fn end
+		function obj:Show() self.visible = true end
+		function obj:Hide()
+			if self.visible and self.scripts.OnHide then self.scripts.OnHide(self) end
+			self.visible = false
+		end
+		function obj:SetShown(show) self.visible = show end
+		function obj:IsShown() return self.visible end
+		function obj:SetText(text) self.text = text end
+		function obj:GetText() return self.text end
+		function obj:GetHeight() return self.height or 340 end
+		function obj:GetWidth() return self.width or 800 end
+		function obj:SetSize(w, h) self.width, self.height = w, h end
+		function obj:SetVerticalScroll(offset) self.offset = offset end
+		function obj:GetVerticalScroll() return self.offset or 0 end
+		function obj:GetFrameLevel() return 1 end
+		function obj:SetTexture(texture) self.texture = texture end
+		function obj:SetChecked(checked) self.checked = checked end
+		function obj:Click() self.scripts.OnClick(self) end
+		obj.HookScript, obj.CreateTexture, obj.CreateFontString = obj.SetScript, region, region
+		for method in ("SetPoint SetWidth SetHeight SetWordWrap SetJustifyH SetColorTexture SetAllPoints SetTextColor " ..
+			"SetTexCoord SetHighlightTexture SetAlpha SetDesaturated SetFrameStrata SetNormalFontObject SetHighlightFontObject SetToplevel SetMovable EnableMouse " ..
+			"EnableMouseWheel SetClampedToScreen RegisterForDrag StartMoving StopMovingOrSizing SetScrollChild SetFrameLevel " ..
+			"SetMaxLetters SetAutoFocus ClearFocus SetFocus SetScale ClearAllPoints Raise"):gmatch("%S+") do obj[method] = noop end
+		return obj
+	end
+	env.UIParent, env.CreateFrame = region(), region
+	env.GameTooltip = { GetOwner = noop }
+	BFL.modules.Settings = { CreateSettingsScrollFrame = region }
+	BFL.modules.LegacySettingsStyle = { CreateRule = region, GetWindowStyle = noop, SkinActions = noop,
+		RefreshWindowBackground = noop, SkinAuxiliaryWindow = noop }
+	BFL.SettingsComponents = {
+		CreateButton = function(_, _, label, fn)
+			local button = region(); button:SetScript("OnClick", fn); button:SetText(label); return button
+		end,
+		CreateDropdown = function(_, _, _, _, _, fn)
+			local holder = region(); holder.DropDown = region(); holder.choose = fn; return holder
+		end,
+	}
+	BFL.SetDropdownText = function(obj, text) obj:SetText(text) end
+	BFL.SetRoleIconTexture = function(tex, role) tex:SetTexture(role) end
+	BFL.GetRoleIconMarkup = function() return "" end
+	execute(read("BetterFriendlist_Tools/Modules/KnownCharacterEditor.lua"), "KnownCharacterEditor")
+	editor = BFL:GetModule("KnownCharacterEditor")
+	check(not editor.frame, "Tools load creates no character window")
+	known:ClearAll()
+	contact.displayName = "Private Name"
+	BFL.StreamerMode.ShouldMaskFriend = function() return true end
+	known:PopulateMenu(root, contact); root.callback()
+	local frame = editor.frame
+	check(frame:IsShown() and frame.current:IsShown() and not frame.title.text:find("Private Name"), "No masked account title")
+	contact.knownCharacterAppearOffline = true
+	known:PopulateMenu(root, contact); root.callback()
+	check(not frame.current:IsShown() and not frame.title.text:find("Leaf"), "A hidden login is never used as the account title")
+	contact.knownCharacterAppearOffline = nil
+	known:PopulateMenu(root, contact); root.callback()
+	frame.current:Click()
+	equal(editor.selected, "leaf-home", "Link current selects the visible character")
+	check(frame.picker:IsShown(), "A manual character with no class offers a picker")
+	frame.picker.choose(11)
+	frame.options[2].star:Click()
+	equal(editor.entry.preferredSpec, 105, "A star selects its specialization")
+	frame.picker.choose(6)
+	frame.prompt.cancel:Click()
+	equal(editor.entry.preferredSpec, 105, "Cancelling a class change preserves the star")
+	frame.picker.choose(6)
+	frame.prompt.accept:Click()
+	check(editor.entry.specClass == 6 and not editor.entry.specs and not editor.entry.preferredSpec, "Confirmed class change clears choices")
+	frame.main:Click()
+	check(frame:IsShown() and editor.isMain, "Main selection stays in place")
+	frame.add:Click()
+	frame.prompt.input:SetText("Rune-Home")
+	frame.prompt.accept:Click()
+	check(frame:IsShown() and editor.selected == "rune-home" and frame.prompt.input.text == "", "Adding selects the new row and clears input")
+	frame.list[1]:Click()
+	equal(editor.selected, "leaf-home", "Click selects the correct list row")
+	frame.options[1]:Click()
+	check(frame.options[1].check.checked and frame.roles.text:find("Tank"), "Visible role summary follows selection")
+	known:SetSetting("observeBattleNet", true)
+	known:PopulateMenu(root, contact); root.callback()
+	frame.remove:Click()
+	frame.prompt.cancel:Click()
+	equal(#known:GetEntries(contact), 2, "Unlink requires confirmation")
+	frame.remove:Click()
+	frame.prompt.accept:Click()
+	equal(#known:GetEntries(contact), 1, "Confirmed unlink removes one row")
+	check(not frame.resume:IsShown(), "A single exclusion is not a contact-wide pause")
+	check(not known:Resume(editor.session.subject), "Resume cannot erase individual exclusions")
+	frame.current:Click()
+	check(not editor.entry.specs, "Explicit re-link starts with no stale choices")
+	frame.forget:Click(); frame.prompt.accept:Click()
+	check(frame.resume:IsShown() and not editor.entry, "An account-wide pause is reversible in the empty editor")
+	frame.resume:Click()
+	check(not frame.resume:IsShown(), "Resuming clears a contact-wide pause")
+	frame.current:Click()
+	frame.add:Click(); frame.prompt.input:SetText("Never-Persist")
+	callbacks.PLAYER_REGEN_DISABLED()
+	check(not frame:IsShown() and not editor.session and frame.name.text == "" and frame.prompt.input.text == "", "Close clears names and draft")
+	local n = created
+	known:PopulateMenu(root, contact); root.callback()
+	check(editor.frame == frame and n == created, "Reopen reuses the same controls")
+	known:HideSurfaces()
+	editor:ShowColors()
+	check(editor.colors and not editor.session and not frame.main:IsShown(), "Colors open without a captured friend")
+	frame.options[1]:Click(); change(0, 1, 0)
+	check(known:GetStore(false).specColors[frame.options[1].choice.id] == "00ff00", "Palette writes only the selected spec")
+	frame.reset:Click()
+	check(not known:GetStore(false).specColors, "Reset returns current class to defaults")
+	editor:Hide()
+	BFL.IsClassicEra = true
+	known:PopulateMenu(root, contact); root.callback()
+	check(not frame.options[1].star:IsShown() and frame.options[1].icon.texture == "TANK", "Classic renders direct roles without spec stars")
+	frame.options[1]:Click()
+	check(known:GetSpecSummary(contact).accountroles == "Tank", "Classic roles work in the production editor")
+	editor:Hide()
+	known:ClearAll()
+	local offline = { type = "wow", name = "Anchor-Home", connected = false }
+	known:AddManual(offline, "Second-Home")
+	known:Remove(offline, "Anchor-Home")
+	known:AddManual(offline, "Third-Home")
+	equal(#known:GetEntries(offline), 2, "Adding a character never silently relinks an explicitly removed WoW anchor")
+	known:PopulateMenu(root, offline); root.callback()
+	frame.current:Click()
+	for _, item in ipairs(frame.list) do
+		check(not item.detail.text:find(BFL.L.ONLINE_STATUS, 1, true), "An offline WoW friend is never shown as online")
+	end
+	editor:Hide()
+	known:ClearAll()
+	for i = 1, 200 do
+		local user = { type = "bnet", battleTag = "Tester" .. i .. "#1177" }
+		check(known:AddManual(user, "Test-Home") and known:Remove(user, "Test-Home"), "A removed contact releases its history slot")
+	end
+	known:Sanitize(known:GetStore(false))
+	check(known:AddManual(friend, "Fresh-Home"), "An empty history can accept a new contact after 200 exclusions")
+	local previous = known:GetStore(false)
+	local own = known:FindOwner(friend)
+	previous.contacts[own].blocked = true
+	known:Sanitize(previous)
+	check(previous.suppressed[own] == true and not previous.contacts[own].blocked, "Old contact-wide blocks survive migration")
+	known:ClearAll()
+	check(not next(previous.suppressed), "Erase removes all suppressions")
+end
 io.write("[OK] Known characters smoke: " .. assertions .. " assertions (production module/callbacks, mocked engine; live taint QA required)\n")

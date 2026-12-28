@@ -28,7 +28,12 @@ Flags.definitions = {
 	showInterfaceStyleSwitch = { route="layout", key="TABLE_SHOW_STYLE_SWITCH", revision="3.2.0", available=IsTableSelectable },
 	showWindowLockButton = { route="layout", key="SETTINGS_SHOW_WINDOW_LOCK_BUTTON", revision="3.2.0" },
 	externalThemeChoices = { route="theme", key="SETTINGS_THEME_DROPDOWN", revision="3.2.0", available=HasNewTheme },
-	["table.columns"] = { route="table", key="TABLE_COLUMNS", revision="3.2.0" },
+	["knownCharacters.colors"] = { route="knownCharacters", key="KC_SPEC_COLORS", revision="3.3.0", available=function()
+		local known = BFL:GetModule("KnownCharacters")
+		return known and known.HasSpecCatalog and known:HasSpecCatalog()
+	end },
+	["knownCharacters.specs"] = { route="knownCharacters", key="KC_ENABLE", revision="3.3.0" },
+	["table.columns"] = { route="table", key="TABLE_COLUMNS", revision="3.3.0" },
 	["table.savedViews"] = { route="table", key="TABLE_SAVED_VIEWS", revision="3.2.0" },
 	["table.classIcons"] = { route="table", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles },
 	["rows.classIcons"] = { route="rows", key="TABLE_CLASS_ICON_STYLE", revision="3.2.0", available=HasClassIconStyles, readKey="table.classIcons" },

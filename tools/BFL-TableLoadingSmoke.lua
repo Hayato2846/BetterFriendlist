@@ -1064,7 +1064,18 @@ do
 	local rosterIcon = New(nil, "Texture")
 	Check(BFL.ClassUtils:ApplyClassIcon(rosterIcon, "MAGE") and rosterIcon.texture == "Custom/custom",
 		"the shared class renderer applies the pack independently of Table and Modern")
+	local provider = env.JiberishIcons[1]
+	provider.mergedStylePacks.spec = { path = "Spec/", styles = { fabledspecializations = { name = "Specializations" } } }
+	local getClass = provider.GetIdentityIcon
+	function provider:GetIdentityIcon(token, race, style, spec)
+		if not spec then return getClass(self, token, race, style) end
+		assert(token == "MAGE" and spec == 64 and style == "fabledspecializations")
+		return { texCoords = { .1, .2, .1, .3, .2, .2, .2, .3 } }, missing and "Class/fabled" or "Spec/fabledspecializations", 1024
+	end
+	Check(packs.ApplySpec and packs:ApplySpec(rosterIcon, "MAGE", 64) and rosterIcon.texture == "Spec/fabledspecializations",
+		"Known characters use the specialization sheet for the selected Jiberish class style")
 	missing = true
+	Check(not packs:ApplySpec(rosterIcon, "MAGE", 64), "A class fallback never substitutes for the spec icon")
 	model:LayoutRow(row, host)
 	Check(factionCell.icon.atlas == "classicon-MAGE" and factionCell.icon.uv[1] == 0,
 		"missing pack media recovers Blizzard's atlas and coordinates on the same cell")

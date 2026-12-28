@@ -3757,6 +3757,8 @@ function Review:ShowResults(query)
 	end
 	local packs = BFL:GetModule("ClassIconPacks")
 	local hasClassIconChoices = packs and packs:HasChoices()
+	local characters = BFL:GetModule("KnownCharacters")
+	local hasSpecColors = characters and characters.HasSpecCatalog and characters:HasSpecCatalog()
 	local currentTheme = BFL:GetEffectiveTheme()
 	local customFormatSections = {
 		SETTINGS_NAME_FORMAT_HEADER = db and db:Get("nameFormatPreset") == "custom",
@@ -3790,6 +3792,7 @@ function Review:ShowResults(query)
 							or key == "BROKER_SETTINGS_REALM_COLOR"
 						local foreverOnly = ruleset or key == "SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME"
 						local wrongClient = (foreverOnly and not BFL.IsForever) or (realm and BFL.IsForever)
+							or (key == "KC_SPEC_COLORS" and not hasSpecColors)
 						local hiddenFormatColor = (key == "SETTINGS_FORMAT_COLOR_FIELD" or key == "SETTINGS_FORMAT_FIELD_COLOR")
 							and not customFormatSections[section]
 						local hiddenClassIconStyle = key == "TABLE_CLASS_ICON_STYLE" and not hasClassIconChoices

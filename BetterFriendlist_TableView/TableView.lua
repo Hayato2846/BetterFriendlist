@@ -231,6 +231,21 @@ local function SetStoredLayouts(db, saved)
 	TableView.draftLayoutsSource = GetStoredLayouts()
 end
 
+local SPEC_FIELDS = { charspecs = true, accountspecs = true, accountroles = true }
+local function HasSpecColumns(layout)
+	for _, column in ipairs(layout.columns) do
+		if column.visible then
+			if SPEC_FIELDS[column.id] or (layout.sort and layout.sort.id == column.id and SPEC_FIELDS[column.sortField]) then return true end
+			if column.format then
+				for field in column.format:gmatch("%%([%w_]+)%%") do
+					if SPEC_FIELDS[field:lower()] then return true end
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Renderers, Settings, and open menus read the same snapshot. Writes use GetLayout or Draft.
 function TableView:GetReadLayout(view)
 	view = orders[view] and view or "friends"
@@ -244,10 +259,16 @@ function TableView:GetReadLayout(view)
 		cached = {
 			saved = saved, version = version, layout = layout, indices = indices,
 			separateCharacter = view == "friends" and character ~= nil and character.visible,
+			usesSpecs = view == "friends" and HasSpecColumns(layout),
 		}
 		readLayouts[view] = cached
 	end
 	return cached.layout, cached.separateCharacter, cached.indices
+end
+
+function TableView:UsesSpecColumns()
+	self:GetReadLayout("friends")
+	return readLayouts.friends.usesSpecs
 end
 
 function TableView:FindReadColumn(view, id)
@@ -268,6 +289,11 @@ function TableView:SaveLayout(view, layout, refreshMode, sortOnly)
 	for key, value in pairs(Safe(db:Get("tableLayouts"), "table") or {}) do saved[key] = value end
 	saved.version = 1
 	saved[view] = self:NormalizeLayout(view, layout)
+	-- A geometry-only pass reuses old cell data. Populate or discard the
+	-- private fields when the first such column appears or the last disappears.
+	if view == "friends" and refreshMode == "layout" and self:UsesSpecColumns() ~= HasSpecColumns(saved[view]) then
+		refreshMode = nil
+	end
 	SetStoredLayouts(db, saved)
 	self.heightGeometryCache = nil
 	self:Refresh(view, refreshMode)
@@ -775,6 +801,17 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 	end
 	if Needs(requested, "game") or Needs(requested, "games") or Needs(requested, "accountdetails") or Needs(requested, "accounts") then
 		FillGameFields(record, account, friends, db, connected, isBattleNet, projection, result, numeric, visual)
+	end
+	if not private and not (friends and friends.settingsSample) and not Read(record, "bflSelf", "boolean")
+		and ((requested and (requested.charspecs or requested.accountspecs or requested.accountroles))
+			or (not requested and self:UsesSpecColumns())) then
+		local known = BFL:GetModule("KnownCharacters")
+		local summary = known and known:GetSpecSummary(record)
+		if summary then
+			if Needs(requested, "charspecs") then result.charspecs = summary.charspecs end
+			if Needs(requested, "accountspecs") then result.accountspecs = summary.accountspecs end
+			if Needs(requested, "accountroles") then result.accountroles = summary.accountroles end
+		end
 	end
 	if Needs(requested, "tags") then
 		local tagChips = not Read(record, "bflSelf", "boolean") and BFL:GetModule("TagChips")
