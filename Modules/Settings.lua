@@ -151,6 +151,10 @@ function Settings:OnPlayerLogin()
 end
 
 function Settings:ShowLegacy(categoryID, focusSection)
+	local frameSettings = BFL:GetModule("FrameSettings")
+	if not BetterFriendsFrame and BFL.EnsureFriendsWindow and frameSettings and not frameSettings:IsSettingsWindowDetached() then
+		BFL:EnsureFriendsWindow()
+	end
 	local review = self:LoadReview()
 	if self.ShowLoadedSettings then
 		self:ShowLoadedSettings(review, categoryID, focusSection)
@@ -833,8 +837,8 @@ function Settings:OnEnableRecentlyAddedGroupChanged(checked)
 
 	-- Notify the module about the state change
 	local RecentlyAddedModule = BFL:GetModule("RecentlyAdded")
-	if RecentlyAddedModule and checked then
-		RecentlyAddedModule:OnFeatureEnabled()
+	if RecentlyAddedModule then
+		RecentlyAddedModule:ResetTracking()
 	end
 
 	-- Affects group structure - needs full refresh

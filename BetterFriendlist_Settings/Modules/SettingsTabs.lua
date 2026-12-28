@@ -3579,7 +3579,7 @@ function Settings:RefreshRaidTab()
 
 			-- Live refresh: Update all raid buttons
 			local RaidFrame = BFL:GetModule("RaidFrame")
-			if RaidFrame then
+			if RaidFrame and RaidFrame.UpdateAllMemberButtons then
 				RaidFrame:UpdateAllMemberButtons()
 			end
 
@@ -3689,7 +3689,7 @@ function Settings:RefreshRaidTab()
 
 					-- Live refresh: Update all raid buttons
 					local RaidFrame = BFL:GetModule("RaidFrame")
-					if RaidFrame then
+					if RaidFrame and RaidFrame.UpdateAllMemberButtons then
 						RaidFrame:UpdateAllMemberButtons()
 					end
 
@@ -3751,7 +3751,7 @@ function Settings:RefreshRaidTab()
 
 					-- Live refresh: Update all raid buttons
 					local RaidFrame = BFL:GetModule("RaidFrame")
-					if RaidFrame then
+					if RaidFrame and RaidFrame.UpdateAllMemberButtons then
 						RaidFrame:UpdateAllMemberButtons()
 					end
 

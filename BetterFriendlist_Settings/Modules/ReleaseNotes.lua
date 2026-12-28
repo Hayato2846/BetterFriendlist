@@ -12,6 +12,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [DRAFT]
+
+This beta fixes problems with the Settings preview, friend searches and raid sorting. Let me know how the new options work for you.
+
+### All WoW Versions
+
+#### Improved
+
+- **Private Notes** - BetterFriendlist now archives older private notes it can't safely match to a Battle.net friend. Full backups include them, and the import preview shows the archived count.
+
+#### Fixed
+
+- **Settings** - Fixed a bug that could cause an error or warning when you opened Settings before your friends list. Detached Settings now open on their own.
+- **Show your character** - Fixed a bug that could break the preview when you enabled this option. Turning it off now removes your row even with help pinned.
+- **Settings** - Fixed a bug that could leave Whisper Click or Favorite Icon grayed out after you turned on the feature.
+- **Dynamic Tag Groups** - Fixed a bug that could leave the contact filter and group priority options grayed out after you changed your group settings.
+- **Settings Search** - Fixed a bug where searching for ElvUI could point to a removed checkbox.
+- **Name Formatting** - Fixed a bug where pressing Escape could undo a change you had already saved with Enter.
+- **Name Formatting** - Fixed a bug where an old custom format could return after you chose the default and reloaded the game.
+- **Name Formatting** - Fixed a bug where a friend's level or zone could stop updating in custom names. Hide Max Level now works there too.
+- **Name Formatting** - Fixed a bug that could leave out a WoW friend's character name or show their realm twice.
+- **Nicknames** - Fixed a bug that could leave old nicknames on screen after you imported a profile or undid an import.
+- **Show Mobile as AFK** - Fixed a bug that could mark friends using the Battle.net desktop app as away.
+- **Search** - Fixed a bug where searching by note could miss WoW friends.
+- **Migrate from FriendGroups** - Fixed a bug where pressing Escape could start the migration instead of canceling it.
+- **Note Cleanup Wizard** - Fixed a bug where the wizard could save edits you made after confirming the cleanup.
+- **Private Notes** - Fixed a bug where hovering over a friend could save contact details even with Private Notes turned off.
+- **Private Notes and Friend Tags** - Fixed a bug that could cut a letter or symbol in half in long note previews and tag names.
+- **Friend Tags** - Fixed a bug where the editor said the Basic broker tooltip showed individual tags. It only shows a count.
+- **Global Sync** - Fixed a bug where the remove button could stop working after your friends list refreshed.
+- **Groups** - Fixed a bug where collapsing one group could clear your selection in another.
+- **Accordion Groups** - Fixed a bug where opening a tag group could leave another group open.
+- **Groups** - Fixed a bug where a new group could inherit a deleted group's colors, position or collapsed state.
+- **Recently Added** - Fixed a bug that could leave your first WoW friend out of the group even when WoW confirmed the addition by name.
+- **Recently Added** - Fixed a bug where the 14-day filter could miss friends who had already dropped out of the group.
+- **QuickFilters and Smart Groups** - Fixed a bug that could leave WoW friends out of results when you filtered by guild or chose WoW as the client.
+- **Tag Source** - Fixed a bug where friends with both Blizzard and custom tags could fail to match either source.
+- **Sorting** - Fixed a bug where reversing the Favorite sort had no effect.
+- **Secondary Sort** - Fixed a bug where friends with the same status could appear out of order.
+- **Custom Sorter** - Fixed a bug where both name options were labeled "Name (A-Z)". Choose "Display name (A-Z)" to sort by the name shown in your list.
+- **Raid Shortcuts** - Fixed a bug that could cause an error if you changed a shortcut before opening the Raid tab.
+- **Raid Shortcuts** - Fixed a bug where shortcuts for Main Tank and Main Assist could fail with two modifier keys.
+- **Sort Raid** - Fixed a bug that could leave players in a temporary group if combat interrupted sorting. Sorting can resume after combat if the raid lineup still matches.
+- **Sort Raid** - Fixed a bug where a delayed raid update could cause an error during sorting.
+- **Raid Tools** - Fixed a bug where splitting a raid could leave someone out. If there isn't enough room for both halves, nobody moves.
+- **Friends Broker** - Fixed a bug where filters could count the wrong friends. The broker now distinguishes Retail from Forever and checks for a WoW login even when a friend is on mobile.
+- **Broker Tooltips** - Fixed a bug where large text could overlap the hints in the Friends and Guild tooltips.
+- **Broker Tooltips** - Fixed a bug where the left-click hint could show the default action instead of the one you chose.
+- **Guild Broker** - Fixed a bug that could prevent you from whispering a guildmate who wasn't on your friends list.
+- **Guild Broker** - Fixed a bug where collapsing all groups could make the tooltip say nobody was online.
+- **Guild Broker** - Fixed a bug where hiding all columns could leave blank rows. The tooltip now shows guildmates' names.
+- **Guild Broker** - Fixed a bug that could hide professions even when they were visible in the Guild tab.
+- **Guild Broker** - Fixed a bug where "Show Icon" had no effect if you weren't in a guild.
+- **Who** - Fixed a bug where selecting a race could hide valid class choices on non-English clients.
+- **Guild** - Fixed a bug where the recipe tooltip could appear in English instead of your language.
+
+### WoW Retail & WoW Forever
+
+#### Fixed
+
+- **Friend Info Formatting** - Fixed a bug that left the formatting controls disabled after you switched from Table back to Modern.
+- **Interface Style** - Fixed a bug where the NEW badge could cover the dropdown arrow after you toggled Simple Mode.
+- **Interface Style** - Fixed a bug where hovering over Modern could cause an error on clients that didn't support it.
+- **Recent Allies** - Fixed a bug where group headings ignored your theme's accent color.
+- **Quick Join** - Fixed a bug that could show a dungeon icon for a Raid Finder group.
+
+### WoW Forever
+
+#### Improved
+
+- **Private Notes** - You can save private notes for Title Friends without a BattleTag when BetterFriendlist can verify their friend link.
+
+#### Fixed
+
+- **Note Cleanup Wizard** - Fixed a bug where a successful backup could look incomplete. The total now excludes Title Friends whose notes are managed separately.
+
+### WoW Classic
+
+#### Fixed
+
+- **Compact Mode** - Fixed a bug that could stop you from scrolling to the last friend in a long list.
+- **Who** - Fixed a bug that showed races from later expansions in Burning Crusade and Wrath.
+
 ## [3.3.0-beta1]        - 2026-12-25
 
 Turn a QuickFilter into a Smart Group, see your own character above your friends and use less memory at login. Please send me your feedback, suggestions and bug reports.

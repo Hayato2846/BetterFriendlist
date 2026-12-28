@@ -751,7 +751,7 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 	end
 	if Needs(requested, "status") then
 		local program = Read(account, "clientProgram")
-		local mobileAFK = db and db:Get("showMobileAsAFK", false) and (program == "BSAp" or program == "App")
+		local mobileAFK = db and db:Get("showMobileAsAFK", false) and program == "BSAp"
 		result.status = not connected and (FRIENDS_LIST_OFFLINE or "") or (Read(record, "isDND", "boolean") or Read(record, "dnd", "boolean") or Read(account, "isDND", "boolean") or Read(account, "isGameBusy", "boolean")) and (DND or "") or (mobileAFK or Read(record, "isAFK", "boolean") or Read(record, "afk", "boolean") or Read(account, "isAFK", "boolean") or Read(account, "isGameAFK", "boolean")) and (AFK or "") or (FRIENDS_LIST_ONLINE or "")
 	end
 	if Needs(requested, "lastonline") then

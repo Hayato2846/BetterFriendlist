@@ -184,7 +184,7 @@ local defaults = {
 	externalMenuBridgeEnabled = true, -- Add supported addon actions to supported BFL context menus (default: ON)
 	externalMenuBridgeDefaultMigrationVersion = 1, -- v2.9.1 one-time enablement; later user choices remain untouched
 	contactMemory = {
-		version = 1,
+		version = 2,
 		enabled = false,
 		contacts = {},
 		tags = {},
@@ -706,6 +706,39 @@ local function MigrateStoredProfile(self, profile)
 		profile.fontFlagsMigratedToPerFont = true
 	end
 
+	-- MIGRATION: Name Display Format (Phase 15 -> Phase 22 Preset System)
+	-- Step 1: Convert ancient boolean flags to nameDisplayFormat string (legacy path)
+	if
+		profile.showNotesAsName ~= nil
+		or profile.showNicknameAsName ~= nil
+		or profile.showNicknameInName ~= nil
+	then
+		local showNotes = profile.showNotesAsName
+		local showNick = profile.showNicknameAsName
+		local showNickInName = profile.showNicknameInName
+
+		local format = "%name%"
+
+		if showNick then
+			format = "%nickname%"
+		elseif showNotes then
+			format = "%note%"
+		end
+
+		if showNickInName then
+			if format ~= "%nickname%" then
+				format = format .. " (%nickname%)"
+			end
+		end
+
+		profile.nameDisplayFormat = format
+
+		-- Remove old keys
+		profile.showNotesAsName = nil
+		profile.showNicknameAsName = nil
+		profile.showNicknameInName = nil
+	end
+
 	-- Derive a missing preset from legacy nameDisplayFormat before defaults supply one.
 	if not profile.nameFormatPreset and profile.nameDisplayFormat then
 		local oldFormat = profile.nameDisplayFormat
@@ -731,6 +764,9 @@ local function MigrateStoredProfile(self, profile)
 			profile.nameFormatCustom = oldFormat .. " (%character%)"
 		end
 	end
+
+	-- Sparse defaults can remove the preset on save. Never migrate the old value twice.
+	profile.nameDisplayFormat = nil
 
 	-- MIGRATION: Fix removed preset keys from earlier versions -> map to "custom" or "default"
 	local currentPreset = profile.nameFormatPreset
@@ -812,39 +848,6 @@ local function RepairInitializedProfile(self, profile)
 		and profile.groupCountColors == profile.groupArrowColors
 	then
 		profile.groupArrowColors = self:InternalDeepCopy(profile.groupCountColors)
-	end
-
-	-- MIGRATION: Name Display Format (Phase 15 -> Phase 22 Preset System)
-	-- Step 1: Convert ancient boolean flags to nameDisplayFormat string (legacy path)
-	if
-		profile.showNotesAsName ~= nil
-		or profile.showNicknameAsName ~= nil
-		or profile.showNicknameInName ~= nil
-	then
-		local showNotes = profile.showNotesAsName
-		local showNick = profile.showNicknameAsName
-		local showNickInName = profile.showNicknameInName
-
-		local format = "%name%"
-
-		if showNick then
-			format = "%nickname%"
-		elseif showNotes then
-			format = "%note%"
-		end
-
-		if showNickInName then
-			if format ~= "%nickname%" then
-				format = format .. " (%nickname%)"
-			end
-		end
-
-		profile.nameDisplayFormat = format
-
-		-- Remove old keys
-		profile.showNotesAsName = nil
-		profile.showNicknameAsName = nil
-		profile.showNicknameInName = nil
 	end
 
 	-- Migration: Ensure defaultFrameWidth meets new minimum (380px)
@@ -955,6 +958,10 @@ local function RetainDamagedField(profile, key)
 end
 
 local function RepairLoginFields(profile)
+	if profile.nameDisplayFormat ~= nil and type(profile.nameDisplayFormat) ~= "string" then
+		RetainDamagedField(profile, "nameDisplayFormat")
+		profile.nameDisplayFormat = nil
+	end
 	for _, key in ipairs({ "raidShortcuts", "quickFilterVisibility" }) do
 		if profile[key] ~= nil and type(profile[key]) ~= "table" then
 			RetainDamagedField(profile, key)
@@ -995,6 +1002,30 @@ local function RepairLoginFields(profile)
 	end
 end
 
+-- A numeric Battle.net ID alone cannot identify the original note owner.
+-- Keep an append-only list: distinct old contacts can have the same number.
+function DB:MigratePrivateNotes(store, importing)
+	if type(store) ~= "table" then return end
+	local version = defaults.contactMemory.version
+	if not importing and store.version == version then return end
+	if store.archivedNotes ~= nil and type(store.archivedNotes) ~= "table" then return end
+	if type(store.contacts) == "table" then
+		for key, contact in pairs(store.contacts) do
+			if type(key) == "string" and key:match("^bnet:%d+$") and type(contact) == "table"
+				and type(contact.privateNote) == "string" then
+				local archive = store.archivedNotes or {}
+				store.archivedNotes = archive
+				archive[#archive + 1] = { key = key, contact = contact }
+				-- FriendTags migrates legacy assignments independently.
+				local tags = contact.tags
+				store.contacts[key] = type(tags) == "table" and next(tags)
+					and { tags = self:InternalDeepCopy(tags) } or nil
+			end
+		end
+	end
+	store.version = version
+end
+
 function DB:Initialize()
 	BFL.SettingsVersion = BFL.SettingsVersion or 1
 	BFL.NicknameCacheVersion = BFL.NicknameCacheVersion or 1
@@ -1011,6 +1042,7 @@ function DB:Initialize()
 	RepairLoginFields(BetterFriendlistDB)
 	MigrateStoredProfile(self, BetterFriendlistDB)
 	PopulateProfileDefaults(self, BetterFriendlistDB)
+	self:MigratePrivateNotes(BetterFriendlistDB.contactMemory)
 	self:MergeRecentFriendHistory(BetterFriendlistDB)
 	if wasSparse then
 		for key, value in pairs(BetterFriendlistDB) do
@@ -1295,8 +1327,16 @@ end
 -- Delete custom group
 function DB:DeleteCustomGroup(groupId)
 	BetterFriendlistDB.customGroups[groupId] = nil
-	local backgrounds = BetterFriendlistDB.groupHeaderBackgrounds
-	if type(backgrounds) == "table" then backgrounds[groupId] = nil end
+	local order = BetterFriendlistDB.groupOrder
+	if type(order) == "table" then
+		for i = #order, 1, -1 do
+			if order[i] == groupId then table.remove(order, i) end
+		end
+	end
+	for _, key in ipairs({ "groupHeaderBackgrounds", "groupStates", "groupColors", "groupCountColors", "groupArrowColors" }) do
+		local overrides = BetterFriendlistDB[key]
+		if type(overrides) == "table" then overrides[groupId] = nil end
+	end
 	BFL.SettingsVersion = (BFL.SettingsVersion or 0) + 1
 end
 

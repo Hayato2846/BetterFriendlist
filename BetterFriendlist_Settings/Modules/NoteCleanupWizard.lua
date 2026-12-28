@@ -430,6 +430,11 @@ function NoteCleanupWizard:BackupNotes()
 	ReconcilePending(snapshot)
 	RefreshCurrentRows(snapshot)
 	scanTotal, scanComplete = snapshot.total, snapshot.complete
+	if BFL.TitleFriendNotes then
+		for _, account in pairs(snapshot.bnet) do
+			if account and BFL.TitleFriendNotes:ManagesAccount(account) then scanTotal = scanTotal - 1 end
+		end
+	end
 
 	local backup = {}
 	local count = 0
@@ -540,7 +545,7 @@ function NoteCleanupWizard:ApplyCleanedNotes(scope)
 				return false
 			end
 			protectedBackups[data.backupKey] = protected and protected.entry == saved and protected or { entry = saved }
-			table.insert(toUpdate, data)
+			table.insert(toUpdate, { row = data, target = data.cleanedNote, original = data.originalNote })
 		else
 			data.status = nil
 		end
@@ -551,7 +556,7 @@ function NoteCleanupWizard:ApplyCleanedNotes(scope)
 		return
 	end
 
-	for _, data in ipairs(toUpdate) do data.status = "queued" end
+	for _, job in ipairs(toUpdate) do job.row.status = "queued" end
 	isApplying = true
 	operationVersion = operationVersion + 1
 	local version = operationVersion
@@ -582,12 +587,12 @@ function NoteCleanupWizard:ApplyCleanedNotes(scope)
 			return
 		end
 
-		local data = toUpdate[currentIndex]
+		local job = toUpdate[currentIndex]
+		local data, target = job.row, job.target
 		data.status = "pending"
-		local target = data.cleanedNote
 		protectedBackups[data.backupKey].lastSubmitted = target
 		local completed = false
-		WriteEntry(data, data.characterName, target, data.originalNote, "cleanup", function(success)
+		WriteEntry(data, data.characterName, target, job.original, "cleanup", function(success)
 			if version ~= operationVersion then return end
 			completed = true
 			if success then
@@ -798,6 +803,7 @@ function NoteCleanupWizard:RefreshRows(snapshot)
 		end
 
 		-- Set cleaned note input
+		row.cleanedInput:SetEnabled(not isApplying and not isRestoring)
 		row.cleanedInput:SetMaxLetters(data.isBNet and 127 or 48)
 		row.cleanedInput:SetCountInvisibleLetters(true)
 		row.cleanedInput:SetText(data.cleanedNote)
@@ -805,7 +811,7 @@ function NoteCleanupWizard:RefreshRows(snapshot)
 		-- Store reference to data for the EditBox callback
 		row.cleanedInput.dataRef = data
 		row.cleanedInput:SetScript("OnTextChanged", function(self, userInput)
-			if userInput and self.dataRef then
+			if userInput and self.dataRef and not isApplying and not isRestoring then
 				self.dataRef.cleanedNote = self:GetText()
 			end
 		end)

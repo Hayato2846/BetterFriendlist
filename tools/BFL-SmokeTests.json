@@ -63,6 +63,7 @@
     { "file": "BFL-SocialKeybindSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-PTRForeverSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-RaidMenuSmoke.lua", "arguments": ["{repo}", "{live}"] },
+    { "file": "BFL-Beta2RegressionSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-RecentlyAddedSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-RulesetInviteListSmoke.lua", "arguments": ["{repo}"] },
     { "file": "BFL-RulesetInviteSmoke.lua", "arguments": ["{repo}", "{forever}"] },

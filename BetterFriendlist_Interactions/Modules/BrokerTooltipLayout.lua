@@ -2,6 +2,11 @@
 local _, namespace = ...
 local BrokerUtils = namespace.BFL.BrokerUtils
 
+-- The baseline layout reserves 12 points for text and 10 for hints.
+function BrokerUtils.GetFooterLineExtra(settings)
+	return math.max(0, BrokerUtils.GetBrokerRowIconSize(settings) - 12)
+end
+
 function BrokerUtils.AnchorFixedFooter(tooltip, height)
 	local footer = tooltip.footerFrame
 	if not footer then

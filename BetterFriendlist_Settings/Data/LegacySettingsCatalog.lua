@@ -141,7 +141,6 @@ Catalog.comparisons = {
 	},
 	layout = {
 		SETTINGS_FRIENDS_UI_STYLE = { "friendsFrameStyle", header = "layout", region = "search" },
-		SETTINGS_ENABLE_ELVUI_SKIN = { "enableElvUISkin", theme = true, themeToggle = true },
 		SETTINGS_FRAME_WIDTH = { "width", geometry = true, examples = { 410, 650 }, inputRange = { 380, 800 } },
 		SETTINGS_FRAME_HEIGHT = { "height", geometry = true, examples = { 675, 950 }, inputRange = { 400, 1200 } },
 		SETTINGS_FRAME_SCALE = { "windowScale", geometry = true, examples = { 1, 1.5 }, inputRange = { 0.5, 3, true } },
@@ -631,9 +630,6 @@ Catalog.search = {
 			"SETTINGS_FRIENDS_UI_STYLE_HEADER",
 			"SETTINGS_FRIENDS_UI_STYLE",
 			"SETTINGS_SMOOTH_SCROLLING",
-		},
-		SETTINGS_DISPLAY_OPTIONS = {
-			"SETTINGS_ENABLE_ELVUI_SKIN",
 		},
 		SETTINGS_BEHAVIOR_HEADER = {
 			"SETTINGS_USE_UI_PANEL_SYSTEM",

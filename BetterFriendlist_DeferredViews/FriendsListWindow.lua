@@ -475,7 +475,8 @@ function FriendsList:InitializeClassicScrollFrame(scrollFrame) -- Store referenc
 
 		-- Set OnVerticalScroll handler
 		fauxScroll:SetScript("OnVerticalScroll", function(self, offset)
-			FauxScrollFrame_OnVerticalScroll(self, offset, CLASSIC_BUTTON_HEIGHT, function()
+			local compact = BFL.FriendsList.settingsCache.compactMode
+			FauxScrollFrame_OnVerticalScroll(self, offset, compact and CLASSIC_COMPACT_BUTTON_HEIGHT or CLASSIC_BUTTON_HEIGHT, function()
 				BFL.FriendsList:RenderClassicButtons()
 			end)
 		end)

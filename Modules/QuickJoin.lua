@@ -1679,10 +1679,9 @@ function QuickJoin:GetGroupInfo(groupGUID)
 				info.activityIcon = 236396 -- User Selected: PvP
 			elseif queueData.queueType == "lfg" then
 				-- BFL:DebugPrint("  QueueType: LFG (Dungeon/Raid Finder)")
-				info.groupTitle = self:ResolveQueueName(info.queues[1]) or "Dungeon Finder"
-
-				-- Try to determine if it's a raid or dungeon for icon
-				if info.groupTitle:find(SOCIAL_QUEUE_FORMAT_RAID or "(Raid)") then
+				local title, isRaid = self:ResolveQueueName(info.queues[1])
+				info.groupTitle = title or "Dungeon Finder"
+				if isRaid then
 					info.activityIcon = 1536895 -- Raid
 				else
 					info.activityIcon = 525134 -- Dungeon
@@ -1780,7 +1779,7 @@ function QuickJoin:ResolveQueueName(queue)
 
 	if queueType == "lfg" then
 		-- Dungeon/Raid Finder
-		local names = {}
+		local names, isRaid = {}, false
 		if queueData.lfgIDs then
 			for _, lfgID in ipairs(queueData.lfgIDs) do
 				local name, typeID, subtypeID, _, _, _, _, _, _, _, _, _, _, _, isHoliday, _, _, isTimeWalker =
@@ -1795,10 +1794,8 @@ function QuickJoin:ResolveQueueName(queue)
 					elseif subtypeID == LFG_SUBTYPEID_HEROIC then
 						-- SOCIAL_QUEUE_FORMAT_HEROIC_DUNGEON = "%s (Heroic)"
 						name = string.format(SOCIAL_QUEUE_FORMAT_HEROIC_DUNGEON or "%s (Heroic)", name)
-					elseif subtypeID == LFG_SUBTYPEID_RAID then
-						-- SOCIAL_QUEUE_FORMAT_RAID = "%s (Raid)"
-						name = string.format(SOCIAL_QUEUE_FORMAT_RAID or "%s (Raid)", name)
-					elseif subtypeID == LFG_SUBTYPEID_FLEXRAID then
+					elseif subtypeID == LFG_SUBTYPEID_RAID or subtypeID == LFG_SUBTYPEID_FLEXRAID then
+						isRaid = true
 						name = string.format(SOCIAL_QUEUE_FORMAT_RAID or "%s (Raid)", name)
 					elseif subtypeID == LFG_SUBTYPEID_WORLDPVP then
 						-- SOCIAL_QUEUE_FORMAT_WORLDPVP = "%s (PvP)"
@@ -1810,7 +1807,7 @@ function QuickJoin:ResolveQueueName(queue)
 		end
 
 		if #names > 0 then
-			return table.concat(names, " + ")
+			return table.concat(names, " + "), isRaid
 		end
 	elseif queueType == "pvp" then
 		-- PvP Queues

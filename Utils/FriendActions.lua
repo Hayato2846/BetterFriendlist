@@ -74,7 +74,7 @@ end
 function Actions.Same(first, second)
 	if not first or not second then return first == second end
 	return first.kind == second.kind and first.id == second.id and first.tag == second.tag
-		and first.groupKey == second.groupKey and first.guid == second.guid and first.name == second.name
+		and first.guildIndex == second.guildIndex and first.groupKey == second.groupKey and first.guid == second.guid and first.name == second.name
 end
 
 local function HasUniqueTitleLink(identity, fresh)
@@ -109,6 +109,16 @@ end
 
 function Actions.Resolve(identity, fresh, allowRosterFallback)
 	if not identity then return end
+	if identity.kind == "guild" then
+		if not BFL.GetGuildRosterInfo or not IsID(identity.guildIndex) then return end
+		local ok, name, _, _, _, _, _, _, _, online, _, _, _, _, _, _, _, guid =
+			pcall(BFL.GetGuildRosterInfo, identity.guildIndex)
+		if ok and Name(name) and name:gsub(" ", "") == identity.name
+			and not BFL:IsSecret(online) and online and (not identity.guid or Name(guid) == identity.guid) then
+			return identity
+		end
+		return
+	end
 	if identity.kind == "bnet" then
 		local getAccount = C_BattleNet and C_BattleNet.GetAccountInfoByID
 		if not getAccount then return (Actions.ResolveBNetIndex(identity, fresh)) end

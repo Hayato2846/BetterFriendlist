@@ -77,7 +77,7 @@ function GuildFrame:SetupMemberButton(button, settingsSample)
 		GameTooltip:SetOwner(actionButton, "ANCHOR_RIGHT")
 		local professionName = GetMemberProfession(actionButton:GetParent().memberData, self.professionFilterID)
 		GameTooltip:SetText(string.format(
-			(L and L.GUILD_PROFESSION_VIEW_RECIPES) or "View %s Recipes",
+			BFL.L.GUILD_PROFESSION_VIEW_RECIPES or "View %s Recipes",
 			professionName or self.professionFilterName or PROFESSIONS_COLUMN_LABEL or "Profession"
 		))
 		GameTooltip:Show()

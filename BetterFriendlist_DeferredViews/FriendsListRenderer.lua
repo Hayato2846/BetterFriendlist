@@ -1086,7 +1086,7 @@ function renderer.UpdateFriendButton(self, button, elementData)
 
 		if friend.connected then
 			local isMobile = friend.gameAccountInfo
-				and (friend.gameAccountInfo.clientProgram == "BSAp" or friend.gameAccountInfo.clientProgram == "App")
+				and friend.gameAccountInfo.clientProgram == "BSAp"
 			-- Check both account status (App) and game status (WoW /afk)
 			local isAFK = friend.isAFK
 				or (friend.gameAccountInfo and (friend.gameAccountInfo.isAFK or friend.gameAccountInfo.isGameAFK))

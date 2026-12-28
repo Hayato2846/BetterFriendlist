@@ -910,10 +910,11 @@ do
 	noteText = "Hidden only while streaming"
 	Accept()
 	assert(not hints:IsShown(), "streamer-only suppression produces no tooltip-setting hint")
+	equal(notes:GetContact(key).privateNote, "Visible note", "hidden popup cannot save in streamer mode")
 	values.streamer = false
 
 	notes:SetSetting("showTooltipSection", false)
-	noteText = "  Hidden only while streaming  "
+	noteText = "  Visible note  "
 	Accept()
 	assert(not hints:IsShown(), "unchanged normalized text produces no hint")
 	assert(notes:SetPrivateNote(key, "Direct write"))
@@ -983,6 +984,13 @@ do
 	save()
 	equal(notes:GetContact(key), nil, "blank text still clears the note")
 	assert(not hints:IsShown(), "clearing a note produces no hint")
+	local previousMenu = notes:GetMenuItems(key, "Masked")
+	notes:ShowNoteDialog(key, "Masked")
+	dialog.editBox:SetText("old profile draft")
+	notes:OnProfileChanged()
+	previousMenu[1].func()
+	save()
+	assert(not dialog:IsShown() and not notes:GetContact(key), "an earlier editor or menu wrote to a new profile")
 end
 io.write("PASS: private-note save callbacks, tooltip gating, session deduplication and both settings links\n")
 do

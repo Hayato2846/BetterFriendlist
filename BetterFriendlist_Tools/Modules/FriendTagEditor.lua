@@ -1854,7 +1854,10 @@ function FriendTagEditor:RefreshPreview()
 		if not profile.visible or not requested or not hasContent then return "FRIEND_TAGS_COMPACT_HIDDEN" end
 		if not sectionVisible then return "TAG_REASON_SECTION" end
 		if settings.enabled == false then return "TAG_REASON_TAGS" end
-		if surface == "broker" and not db:Get("brokerEnabled", false) then return "TAG_REASON_BROKER" end
+		if surface == "broker" then
+			if not db:Get("brokerEnabled", false) then return "TAG_REASON_BROKER" end
+			if db:Get("brokerTooltipMode", "advanced") == "basic" then return "BROKER_TOOLTIP_BASIC" end
+		end
 		if not tags:CanDisplayTags(surface, nil, streamer, settings) then return "TAG_REASON_SURFACE" end
 		return "FRIEND_TAGS_EDITOR_STATUS_SHOWN"
 	end
@@ -1870,6 +1873,8 @@ function FriendTagEditor:RefreshPreview()
 		route, sectionKey, key = "tags", "SETTINGS_TAB_FRIEND_TAGS", "FRIEND_TAGS_ENABLE"
 	elseif broker == "TAG_REASON_BROKER" then
 		route, sectionKey, key = "broker", "BROKER_SETTINGS_HEADER_INTEGRATION", "BROKER_SETTINGS_ENABLE"
+	elseif broker == "BROKER_TOOLTIP_BASIC" then
+		route, sectionKey, key = "broker", "BROKER_SETTINGS_HEADER_INTEGRATION", "BROKER_SETTINGS_TOOLTIP_MODE"
 	elseif broker == "TAG_REASON_SURFACE" or tooltip == "TAG_REASON_SURFACE" then
 		route, sectionKey = "tags", "FRIEND_TAGS_SETTINGS_VISIBILITY"
 		key = broker == "TAG_REASON_SURFACE" and "FRIEND_TAGS_SHOW_BROKER_CHIPS" or "FRIEND_TAGS_SHOW_TOOLTIP_CHIPS"

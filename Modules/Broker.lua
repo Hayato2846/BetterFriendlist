@@ -100,13 +100,21 @@ local function InvalidateBattleNetCountsCache()
 	bnetCountsHardInvalidated = true
 end
 
+local GetBNetFilterGameAccounts
+local function HasNonMobileLogin(index, online, client)
+	if not online then return false end
+	if client ~= "BSAp" then return true end
+	local _, playing = GetBNetFilterGameAccounts(index, false, { clientProgram = client, isOnline = true })
+	return playing == true
+end
+
 local function CountBattleNetOnlineFriends(numTotal)
 	local onlineCount = 0
 	local nonMobileOnlineByAccountID = {}
 	for i = 1, numTotal or 0 do
 		if BNGetFriendInfo then
 			local accountID, _, _, _, _, _, client, isOnline = BNGetFriendInfo(i)
-			local isNonMobileOnline = isOnline and client ~= "BSAp" or false
+			local isNonMobileOnline = HasNonMobileLogin(i, isOnline, client)
 			if accountID then
 				nonMobileOnlineByAccountID[accountID] = isNonMobileOnline
 			end
@@ -117,7 +125,7 @@ local function CountBattleNetOnlineFriends(numTotal)
 			local accountInfo = BFL.GetBNetFriendInfo and BFL.GetBNetFriendInfo(i)
 			local gameInfo = accountInfo and accountInfo.gameAccountInfo
 			local client = gameInfo and gameInfo.clientProgram or "App"
-			local isNonMobileOnline = accountInfo and gameInfo and gameInfo.isOnline and client ~= "BSAp" or false
+			local isNonMobileOnline = HasNonMobileLogin(i, gameInfo and gameInfo.isOnline, client)
 			if accountInfo and accountInfo.bnetAccountID then
 				nonMobileOnlineByAccountID[accountInfo.bnetAccountID] = isNonMobileOnline
 			end
@@ -283,26 +291,16 @@ local function PreviewFriendPassesFilter(friend, currentFilter, isOnline)
 		return isOnline
 	elseif currentFilter == "offline" then
 		return not isOnline
-	elseif currentFilter == "wowonline" then
-		return isOnline and (friend.type == "wow" or client == wowClient)
-	elseif currentFilter == "wow" then
+	elseif currentFilter == "wowonline" or currentFilter == "wow" or currentFilter == "retail" or currentFilter == "ingame" then
+		local registry = GetFilterSortRegistry()
+		if registry then return isOnline and registry:EvaluateQuickFilter(currentFilter, friend) end
 		return isOnline and (friend.type == "wow" or client == wowClient)
 	elseif currentFilter == "bnet" then
-		return isOnline and friend.type == "bnet" and client ~= wowClient
+		return isOnline and friend.type == "bnet"
 	elseif currentFilter == "hideafk" then
 		local registry = GetFilterSortRegistry()
 		if registry then return isOnline and registry:EvaluateQuickFilter(currentFilter, friend) end
 		return isOnline and not (friend.isAFK or friend.isDND)
-	elseif currentFilter == "retail" then
-		if not isOnline or not (friend.type == "wow" or client == wowClient) then
-			return false
-		end
-		return not friend.wowProjectID or friend.wowProjectID == (WOW_PROJECT_MAINLINE or WOW_PROJECT_ID)
-	elseif currentFilter == "ingame" then
-		if friend.type == "wow" then
-			return isOnline
-		end
-		return isOnline and client ~= "" and client ~= "App" and client ~= "BSAp"
 	end
 
 	local Registry = GetFilterSortRegistry()
@@ -336,6 +334,13 @@ local function GetPreviewFriendCounts(currentFilter, friends)
 	end
 
 	return wowFiltered, wowTotal, bnetFiltered, bnetTotal
+end
+
+function Broker:GetClickHint(settings)
+	local action = settings and settings.brokerClickAction
+	if action == "settings" then return " " .. L("BROKER_CLICK_SETTINGS") end
+	if action == "friends" then return " " .. L("BROKER_CLICK_FRIENDS") end
+	return L("BROKER_HINT_TOGGLE")
 end
 
 -- The first number is the filter result, which may include offline friends.
@@ -401,7 +406,7 @@ local function GetBrokerBNetFriend(index, inviteState)
 	return account, BFL.FriendActions.CaptureBNetAccount(account) or false
 end
 
-local function GetBNetFilterGameAccounts(friendIndex, inviteState, mobileFocus)
+GetBNetFilterGameAccounts = function(friendIndex, inviteState, mobileFocus)
 	local countAPI = (C_BattleNet and C_BattleNet.GetFriendNumGameAccounts) or BNGetNumFriendGameAccounts
 	if type(countAPI) ~= "function" or not BFL.GetBNetFriendGameAccountInfo then
 		return nil
@@ -485,7 +490,8 @@ local function GetFilteredFriendCounts()
 	local inviteState = inviteFilter or (Registry and Registry.QuickFilterUsesInviteState
 		and Registry:QuickFilterUsesInviteState(currentFilter))
 	local inviteList = inviteFilter and BFL:GetModule("FriendsList")
-	local useRegistryFilter = resolvedFilter and (resolvedFilter.isCustom or foreverFilter or inviteFilter)
+	local gameFilter = currentFilter == "wow" or currentFilter == "wowonline" or currentFilter == "retail" or currentFilter == "ingame"
+	local useRegistryFilter = resolvedFilter and (resolvedFilter.isCustom or foreverFilter or inviteFilter or gameFilter or currentFilter == "bnet")
 	local tagFilter = GetBrokerTagFilter()
 	local useSimpleCounts = not useRegistryFilter and not tagFilter and (currentFilter == "all" or currentFilter == "online")
 	filteredCountEventGate.active = not useSimpleCounts and not viewState.previewData
@@ -541,7 +547,7 @@ local function GetFilteredFriendCounts()
 					}
 				end
 				if useRegistryFilter then
-					passes = Registry:EvaluateQuickFilter(currentFilter, friendForRegistry)
+					passes = (not gameFilter or connected) and Registry:EvaluateQuickFilter(currentFilter, friendForRegistry)
 				elseif currentFilter == "all" or currentFilter == "online" then
 					passes = connected
 				elseif currentFilter == "offline" then
@@ -589,7 +595,7 @@ local function GetFilteredFriendCounts()
 
 					-- An online mobile focus can coexist with an invitable WoW login.
 					if treatMobileAsOffline and isMobile and not inviteFilter then
-						isOnline = false
+						isOnline = not useRegistryFilter and HasNonMobileLogin(i, isOnline, client)
 					end
 
 					local passes = false
@@ -631,20 +637,22 @@ local function GetFilteredFriendCounts()
 						}
 						-- A copied presence preset or a negated invitation check may
 						-- depend on a different login than the focused one.
-						if foreverFilter or (custom and (custom.usesGameAccounts or inviteState) and gameInfo.isOnline) then
+						local mobileFocus = useRegistryFilter and gameInfo.isOnline and isMobile and not isOnline and gameInfo
+						if foreverFilter or mobileFocus
+							or (custom and (custom.usesGameAccounts or inviteState) and gameInfo.isOnline) then
 							local alsoPlaying
 							friendForRegistry.gameAccounts, alsoPlaying = GetBNetFilterGameAccounts(i, inviteState,
-								custom and isMobile and not isOnline and gameInfo)
+								mobileFocus)
 							if alsoPlaying then friendForRegistry.connected = true end
 						end
 					end
 					if useRegistryFilter then
 						friendForRegistry.bflFriendAction = identity
-						passes = Registry:EvaluateQuickFilter(currentFilter, friendForRegistry)
-						-- Counts only need one match. Read additional game accounts
-						-- only when the focused login could not satisfy the filter.
-						if inviteFilter and not passes then
-							friendForRegistry.gameAccounts = GetBNetFilterGameAccounts(i, true)
+						passes = (not (gameFilter or currentFilter == "bnet") or friendForRegistry.connected)
+							and Registry:EvaluateQuickFilter(currentFilter, friendForRegistry, gameFilter)
+						-- Only read secondary logins if the focused login did not match.
+						if (inviteFilter or (gameFilter and isOnline)) and not passes then
+							friendForRegistry.gameAccounts = GetBNetFilterGameAccounts(i, inviteFilter)
 							if friendForRegistry.gameAccounts and #friendForRegistry.gameAccounts > 0 then
 								passes = Registry:EvaluateQuickFilter(currentFilter, friendForRegistry)
 							end
@@ -658,7 +666,7 @@ local function GetFilteredFriendCounts()
 					elseif currentFilter == "wow" then
 						passes = isOnline and (client == BNET_CLIENT_WOW_LOCAL)
 					elseif currentFilter == "bnet" then
-						passes = isOnline and (client ~= BNET_CLIENT_WOW_LOCAL)
+						passes = isOnline
 					elseif statusRow then
 						statusRow.isAFK, statusRow.isDND = accountInfo.isAFK, accountInfo.isDND
 						statusRow.gameAccountInfo = gameInfo
@@ -899,7 +907,7 @@ local function CreateBasicTooltip(gameTooltip, sample)
 
 	if settings and settings.brokerShowHints ~= false then
 		gameTooltip:AddLine(" ")
-		gameTooltip:AddLine(L("BROKER_TOOLTIP_FOOTER_LEFT"), 0.5, 0.9, 1, 1)
+		gameTooltip:AddLine(L("BROKER_HINT_LEFT_CLICK") .. Broker:GetClickHint(settings), 0.5, 0.9, 1, 1)
 		gameTooltip:AddLine(L("BROKER_TOOLTIP_FOOTER_RIGHT"), 0.5, 0.9, 1, 1)
 		gameTooltip:AddLine(L("BROKER_HINT_CYCLE_FILTER_FULL"), 0.5, 0.9, 1, 1)
 	end

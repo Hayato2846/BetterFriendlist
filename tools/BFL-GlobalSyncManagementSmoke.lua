@@ -357,6 +357,19 @@ BFL.RemoveFriend = function(name)
 	removeName = name
 	return true
 end
+do
+	local entry = reset()
+	entry.guid = liveFriend.guid
+	liveFriend.notes = entry.notes
+	sync:ExportFriends("Alliance", "Realm")
+	liveFriend.notes = nil
+	local plan = assert(sync:PlanRemoval("Alliance", "Retail-Realm"))
+	local guid = liveFriend.guid
+	liveFriend.guid = secret
+	check(not sync:DeleteStoredFriend("Alliance", "Retail-Realm", plan) and not removeName, "lost character identity accepted a stale removal")
+	liveFriend.guid = guid
+	check(env.BetterFriendlistDB.GlobalFriends.Alliance["Retail-Realm"] == entry, "export invalidates the displayed removal target")
+end
 for _, propagate in ipairs({ true, false }) do
 	active = reset()
 	env.BetterFriendlistDB.enableGlobalSyncDeletion = propagate
@@ -451,5 +464,25 @@ check(sync.updateTimer and env.BetterFriendlistDB.enableGlobalSyncDeletion, "Re-
 queuedUpdate.callback()
 check(not noteName, "Callback from a previous generation wrote notes after re-enabling")
 sync:CancelSync()
+
+-- The success event may fire synchronously, before AddFriend returns.
+active, deleted = reset()
+env.UnitName = env.UnitNameUnmodified
+local ignoredName, ignoredKey, calls
+modules.RecentlyAdded = { IgnoreSyncedFriend = function(_, name, key, cooldown)
+	check(cooldown == 30, "Restoration should use the sync cooldown")
+	ignoredName, ignoredKey = name, key
+end }
+BFL.AddFriend = function(name)
+	calls = (calls or 0) + 1
+	check(ignoredName == name and ignoredKey == "Retail-Realm", "Sync did not identify restoration before dispatch")
+	ignoredName, ignoredKey = nil, nil
+	return true
+end
+check(sync:RestoreStoredFriend("Alliance", "Retail-Realm"), "Restore did not dispatch")
+sync:CancelSync()
+sync:ProcessAddQueue({ { key = "Retail-Realm", name = "Retail", faction = "Alliance" } })
+sync.addQueueTicker.callback(sync.addQueueTicker)
+check(calls == 2, "Both restore paths should call AddFriend")
 
 io.write("[OK] Global Sync management smoke: " .. checks .. " checks (production callbacks, mocked engine)\n")

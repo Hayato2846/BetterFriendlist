@@ -993,8 +993,9 @@ function Review:RenderSample()
 		end
 	end
 	local tableView = GetTableSampleView(data)
-	local selfGuide = self.guideEntry and self.guideEntry[4] and self.guideEntry[4].selfExample
-	if self.route == "rows" and (selfGuide or db:Get("showSelfInFriendsList", false)) then
+	local showSelf = self.route == "rows" and db:Get("showSelfInFriendsList", false)
+	local selfGuide = showSelf and self.guideEntry and self.guideEntry[4] and self.guideEntry[4].selfExample
+	if showSelf then
 		table.insert(data, 1, { selfExample = true })
 	end
 	local note = filterNote
@@ -2109,6 +2110,7 @@ function Review:RenderComparisonLane(lane, guide, db, value, width, top)
 	local friends = BuildFriends(renderer, guide.group ~= nil or guide.filterEditor ~= nil, filterExample, guide.tags)
 	if filterExample then PrepareFilterSamples(friends) end
 	local data = { friends[guide.friend or 1] }
+	if guide.selfExample and value then table.insert(data, 1, { selfExample = true }) end
 	if guide.titleFriend then
 		local friend = data[1].friend
 		local friendLevels = Enum and Enum.BattleNetFriendLevel

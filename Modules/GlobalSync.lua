@@ -118,12 +118,18 @@ local function TryFriendAction(action, ...)
 	return ok and not IsSecret(dispatched) and dispatched == true
 end
 
+local function AddStoredFriend(name, key)
+	local recent = BFL:GetModule("RecentlyAdded")
+	if recent and recent.IgnoreSyncedFriend then recent:IgnoreSyncedFriend(name, key, ADD_RETRY_DELAY) end
+	return BFL.AddFriend(name)
+end
+
 function GlobalSync:RestoreStoredFriend(faction, key)
 	local entry = GetStoredFriend(faction, key)
 	if not self:IsEnabled() or not entry or not self:ShouldAddFriend(key) then
 		return false
 	end
-	if TryFriendAction(BFL.AddFriend, key) then
+	if TryFriendAction(AddStoredFriend, key, key) then
 		self.pendingRestores = self.pendingRestores or {}
 		self.pendingRestores[entry] = true
 		self:OnFriendListUpdate()
@@ -140,7 +146,7 @@ local function FindLocalFriend(sync, key, entry)
 		if info and (MatchesName(sync:GetFriendKey(info.name, realm), key)
 			or (IsName(entry.guid) and not IsSecret(info.guid) and info.guid == entry.guid))
 		then
-			return info.name
+			return info.name, IsName(info.guid) and info.guid or nil
 		end
 	end
 end
@@ -151,16 +157,18 @@ function GlobalSync:PlanRemoval(faction, key)
 	local entry = GetStoredFriend(faction, key)
 	if not entry or entry.deleted or not self:IsEnabled() then return end
 	local propagate = self:CanPropagateRemoval()
+	local name, guid
+	if propagate then name, guid = FindLocalFriend(self, key, entry) end
 	return {
 		entry = entry, generation = self.storageGeneration, propagate = propagate,
-		name = propagate and FindLocalFriend(self, key, entry) or nil,
+		name = name, guid = guid,
 	}
 end
 
 function GlobalSync:DeleteStoredFriend(faction, key, plan)
 	local current = self:PlanRemoval(faction, key)
 	if not current or not plan or current.entry ~= plan.entry or current.generation ~= plan.generation
-		or current.propagate ~= plan.propagate or current.name ~= plan.name then return false end
+		or current.propagate ~= plan.propagate or current.name ~= plan.name or current.guid ~= plan.guid then return false end
 	if current.name and not TryFriendAction(BFL.RemoveFriend, current.name) then return false end
 	local entry = current.entry
 	entry.deleted, entry.deletedTime = true, time()
@@ -697,12 +705,12 @@ function GlobalSync:ExportFriends(faction, realm)
 
 			-- Only update if NOT marked as deleted (unless we want to force un-delete, but AddFriend hook handles that)
 			if not isDeleted then
-				-- Update DB entry
-				BetterFriendlistDB.GlobalFriends[faction][friendUID] = {
-					notes = noteToSave,
-					guid = IsName(info.guid) and info.guid or (dbEntry and dbEntry.guid),
-					lastSeen = time(),
-				}
+				-- Open rows and confirmation plans refer to this table. Keep it only
+				-- for the same identity, replacing it if the character changed.
+				local guid = IsName(info.guid) and info.guid or (dbEntry and dbEntry.guid)
+				local entry = dbEntry and dbEntry.guid == guid and dbEntry or {}
+				entry.notes, entry.guid, entry.lastSeen = noteToSave, guid, time()
+				BetterFriendlistDB.GlobalFriends[faction][friendUID] = entry
 				count = count + 1
 			end
 		end
@@ -878,7 +886,7 @@ function GlobalSync:ProcessAddQueue(queue)
 			local entry = queue[index]
 			local friends = BetterFriendlistDB.GlobalFriends[entry.faction]
 			local stored = friends and friends[entry.key]
-			if self:IsLegacyRecord(stored) and not stored.deleted and TryFriendAction(BFL.AddFriend, entry.name) then
+			if self:IsLegacyRecord(stored) and not stored.deleted and TryFriendAction(AddStoredFriend, entry.name, entry.key) then
 				-- AddFriend has no server acknowledgement. A later update may retry
 				-- a still-missing friend after the cooldown, with a per-session cap.
 				local attempt = self.attemptedAdds[entry.key]

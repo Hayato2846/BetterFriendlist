@@ -672,6 +672,19 @@ function Groups:RemoveSmartGroupState(filterId)
 	end
 end
 
+function Groups:SetTagGroupsCollapsed(collapsed, except)
+	local tags = BFL:GetModule("FriendTags")
+	if not tags or not tags.GetDynamicGroups then return false end
+	local db, changed = BFL:GetModule("DB"), false
+	for _, group in ipairs(tags:GetDynamicGroups()) do
+		if group.id ~= except and group.collapsed ~= collapsed then
+			db:SetGroupState(group.id, collapsed)
+			changed = true
+		end
+	end
+	return changed
+end
+
 function Groups:SetSmartGroupsCollapsed(collapsed, except)
 	local registry = BFL:GetModule("FilterSortRegistry")
 	local plans = registry and registry.GetSmartGroupPlans and registry:GetSmartGroupPlans()

@@ -123,6 +123,15 @@ end
 local function TitleOwnerMarker(owner)
 	return owner:match("([^:]+)$")
 end
+-- Private notes use the same project/region boundary as character history.
+function Known:GetTitleMarkerForCurrentScope(owner)
+	if not BFL.IsForever or Secret(owner) or type(owner) ~= "string" or not IsTitleOwner(owner) then return end
+	local scope, marker = Scope(), TitleOwnerMarker(owner)
+	if scope and marker and owner == "t:" .. scope .. ":" .. marker and BFL.FriendNotes.IsTitleFriendToken(marker) then
+		return marker
+	end
+end
+
 local function Name(value, realm)
 	value = Text(value)
 	if not value then return nil end

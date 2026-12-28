@@ -648,12 +648,26 @@ local CLASS_RACE_COMPATIBILITY_CLASSIC = {
 local CLASS_RACE_COMPATIBILITY
 if BFL.IsClassicEra then
 	CLASS_RACE_COMPATIBILITY = CLASS_RACE_COMPATIBILITY_CLASSIC
+elseif BFL.IsTBCClassic or BFL.IsWrathClassic then
+	CLASS_RACE_COMPATIBILITY = CLASS_RACE_COMPATIBILITY_CLASSIC
+	local additions = {
+		Draenei = { "Warrior", "Paladin", "Hunter", "Priest", "Shaman", "Mage" },
+		["Blood Elf"] = { "Paladin", "Hunter", "Rogue", "Priest", "Mage", "Warlock" },
+	}
+	for race, classes in pairs(additions) do
+		for _, class in ipairs(classes) do table.insert(CLASS_RACE_COMPATIBILITY[class], race) end
+	end
+	if BFL.IsWrathClassic then
+		CLASS_RACE_COMPATIBILITY["Death Knight"] = {
+			"Human", "Dwarf", "Night Elf", "Gnome", "Draenei", "Orc", "Undead", "Tauren", "Troll", "Blood Elf",
+		}
+	end
 elseif BFL.IsCataClassic then
 	CLASS_RACE_COMPATIBILITY = CLASS_RACE_COMPATIBILITY_CATA
 elseif BFL.IsMoPClassic then
 	CLASS_RACE_COMPATIBILITY = CLASS_RACE_COMPATIBILITY_MOP
 else
-	-- Retail (including Wrath/TBC classic if they exist)
+	-- Mainline
 	CLASS_RACE_COMPATIBILITY = CLASS_RACE_COMPATIBILITY_RETAIL
 end
 
@@ -678,11 +692,33 @@ local function IsRaceClassCompatible(raceName, className)
 end
 
 -- Helper: Get races compatible with a class
+local raceNames = {
+	["Human"] = 1, ["Orc"] = 2, ["Dwarf"] = 3, ["Night Elf"] = 4, ["Undead"] = 5, ["Tauren"] = 6,
+	["Gnome"] = 7, ["Troll"] = 8, ["Goblin"] = 9, ["Blood Elf"] = 10, ["Draenei"] = 11, ["Worgen"] = 22,
+	["Pandaren"] = 24, ["Nightborne"] = 27, ["Highmountain Tauren"] = 28, ["Void Elf"] = 29,
+	["Lightforged Draenei"] = 30, ["Zandalari Troll"] = 31, ["Kul Tiran"] = 32, ["Dark Iron Dwarf"] = 34,
+	["Vulpera"] = 35, ["Mag'har Orc"] = 36, ["Mechagnome"] = 37, ["Dracthyr"] = 52, ["Earthen"] = 84,
+}
+local localizedRaces = {}
+local function LocalRaceName(race)
+	if not localizedRaces[race] then
+		local id = raceNames[race]
+		local info = id and C_CreatureInfo and C_CreatureInfo.GetRaceInfo and C_CreatureInfo.GetRaceInfo(id)
+		localizedRaces[race] = info and info.raceName or race
+	end
+	return localizedRaces[race]
+end
+
 local function GetCompatibleRacesForClass(className)
 	if not className or className == "" then
 		return nil -- All races
 	end
-	return CLASS_RACE_COMPATIBILITY[className]
+	for class, races in pairs(CLASS_RACE_COMPATIBILITY) do
+		local token = class:upper():gsub(" ", "")
+		if className == class or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[token] == className) then
+			return races
+		end
+	end
 end
 
 -- Helper: Get classes compatible with a race
@@ -695,8 +731,8 @@ local function GetCompatibleClassesForRace(raceName)
 	local compatibleTokens = {}
 	for className, races in pairs(CLASS_RACE_COMPATIBILITY) do
 		for _, race in ipairs(races) do
-			if race == raceName then
-				-- Convert English name to token: "Death Knight" -> "DEATHKNIGHT"
+			if race == raceName or LocalRaceName(race) == raceName then
+				-- Convert the English class name to its token.
 				local token = className:upper():gsub(" ", "")
 				compatibleTokens[token] = true
 				break
@@ -714,7 +750,8 @@ local function GetCompatibleClassesForRace(raceName)
 		end
 	end
 
-	return compatibleClasses
+	-- Free-text queries and new races can have no mapping. Leave all classes available.
+	return #compatibleClasses > 0 and compatibleClasses or nil
 end
 
 -- Helper: Check if a race exists in the current CLASS_RACE_COMPATIBILITY table
@@ -1104,7 +1141,7 @@ function WhoFrame:CreateSearchBuilder(whoFrame)
 					return
 				end
 				if not compatibleRaces or tContains(compatibleRaces, raceName) then
-					tempRaces[#tempRaces + 1] = raceName
+					tempRaces[#tempRaces + 1] = LocalRaceName(raceName)
 				end
 			end
 

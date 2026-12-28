@@ -2202,7 +2202,7 @@ local function RegisterBuiltInTests()
 
 				local contactMemoryDB = ContactMemory:NormalizeDB()
 				V:AssertType(tempDB.contactMemory, "table", "contactMemory should be a table")
-				V:AssertEqual(contactMemoryDB.version, 1, "Contact Memory schema version should be 1")
+				V:AssertEqual(contactMemoryDB.version, 2, "Contact Memory schema version should be 2")
 				V:AssertEqual(contactMemoryDB.enabled, false, "Contact Memory should default to disabled")
 				V:AssertType(contactMemoryDB.contacts, "table", "contacts should be a table")
 				V:AssertType(contactMemoryDB.tags, "table", "tags should be a table")
@@ -2315,15 +2315,15 @@ local function RegisterBuiltInTests()
 					enabled = true,
 				},
 				contactMemory = {
-					enabled = false,
+					enabled = true,
 				},
 			}, function()
 				local ContactMemory = BFL:GetModule("ContactMemory")
 				V:AssertNotNil(ContactMemory, "ContactMemory module should exist")
 
+				V:Assert(not ContactMemory:SetPrivateNote("bnet:42", "Raid caller"), "Numeric aliases cannot own private notes")
 				V:Assert(
-					ContactMemory:SetPrivateNote("bnet:42", "Raid caller"),
-					"Private note should be saved under BNet account aliases"
+					ContactMemory:SetPrivateNote("bnet:Player#1234", "Raid caller"), "BattleTag can own a note"
 				)
 				local bnetTooltipKey = ContactMemory:FindTooltipContactKey(ContactMemory:GetRelatedContactKeysFromFriend({
 					type = "bnet",
@@ -2332,8 +2332,8 @@ local function RegisterBuiltInTests()
 				}, "bnet:Player#1234"))
 				V:AssertEqual(
 					bnetTooltipKey,
-					"bnet:42",
-					"Tooltip lookup should find notes stored under the BNet account ID alias"
+					"bnet:Player#1234",
+					"Tooltip lookup should use the BattleTag instead of an account alias"
 				)
 
 				local tooltip = {
@@ -2351,7 +2351,7 @@ local function RegisterBuiltInTests()
 						battleTag = "Player#1234",
 						bnetAccountID = 42,
 					}),
-					"Friend tooltip should display a note saved under a related key"
+					"Friend tooltip should display a saved BattleTag note"
 				)
 				V:AssertEqual(tooltip.lines[#tooltip.lines], "Raid caller", "Tooltip should include the private note")
 

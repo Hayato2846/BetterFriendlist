@@ -6,7 +6,6 @@ local ADDON_NAME, BFL = ...
 local ContactMemory = BFL:RegisterModule("ContactMemory", {})
 local ContactIdentity = BFL:GetModule("ContactIdentity")
 
-local CONTACT_MEMORY_VERSION = 1
 local SETTINGS_DESIGNER_PAGE_ID = "privacy.notes"
 
 local DEFAULT_SETTINGS = {
@@ -54,17 +53,18 @@ local function RefreshSurfaces(refreshCallback)
 	end
 end
 
-local function SavePrivateNote(contactKey, text, refreshCallback)
-	local saved, hasNewText = ContactMemory:SetPrivateNote(contactKey, text)
+local function SavePrivateNote(contactKey, text, refreshCallback, uid)
+	local saved, hasNewText = ContactMemory:SetPrivateNote(contactKey, text, uid)
+	if not saved then return false end
 	RefreshSurfaces(refreshCallback)
-	if not (saved and hasNewText and ContactMemory:IsEnabled())
+	if not (hasNewText and ContactMemory:IsEnabled())
 		or ContactMemory:GetSetting("showTooltipSection", true) ~= false then
-		return
+		return true
 	end
 
 	local hints = BFL:GetInteractionModule("FeatureHints")
 	local settings = BFL:GetModule("Settings")
-	if not (hints and settings) then return end
+	if not (hints and settings) then return true end
 
 	local L = BFL.L
 	local path = L.CONTACT_MEMORY_TITLE .. " > " .. L.CONTACT_MEMORY_SETTINGS_TOOLTIPS
@@ -86,6 +86,7 @@ local function SavePrivateNote(contactKey, text, refreshCallback)
 			},
 		},
 	})
+	return true
 end
 
 local function NotifySettingsChanged(refreshCallback)
@@ -118,7 +119,8 @@ function ContactMemory:NormalizeDB()
 
 	local db = BetterFriendlistDB.contactMemory
 	if db.version == nil then
-		db.version = CONTACT_MEMORY_VERSION
+		local database = BFL:GetModule("DB")
+		if database and database.MigratePrivateNotes then database:MigratePrivateNotes(db) end
 	end
 	if db.enabled == nil then
 		db.enabled = false
@@ -136,11 +138,18 @@ function ContactMemory:NormalizeDB()
 	for key, value in pairs(DEFAULT_SETTINGS) do
 		if db.settings[key] == nil then
 			db.settings[key] = value
-	if self.noteDialog and not self:CanDisplayPrivateData() then self.noteDialog:Hide() end
 		end
 	end
 
 	return db
+end
+
+-- A successful import replaces the profile in place. Invalidate callbacks
+-- from the old profile even when the new note has exactly the same text.
+function ContactMemory:OnProfileChanged()
+	self.profileVersion = (self.profileVersion or 0) + 1
+	if self.noteDialog then self.noteDialog:Hide() end
+	if StaticPopup_Hide then StaticPopup_Hide("BFL_CONTACT_MEMORY_SET_NOTE") end
 end
 
 function ContactMemory:Initialize()
@@ -153,6 +162,11 @@ function ContactMemory:Initialize()
 		hasEditBox = true,
 		editBoxWidth = 260,
 		OnShow = function(dialog, data)
+			if not data or not self:CanUseNoteKey(data.contactKey, nil, false) or not self:CanDisplayPrivateData() then
+				dialog:Hide()
+				return
+			end
+			data.profileVersion = self.profileVersion
 			local editBox = GetPopupEditBox(dialog)
 			if editBox then
 				editBox:SetText(data and data.note or "")
@@ -162,14 +176,14 @@ function ContactMemory:Initialize()
 		end,
 		OnAccept = function(dialog, data)
 			local editBox = GetPopupEditBox(dialog)
-			if data and data.contactKey and editBox then
+			if data and data.profileVersion == self.profileVersion and data.contactKey and editBox and self:CanDisplayPrivateData() then
 				SavePrivateNote(data.contactKey, editBox:GetText(), data.refreshCallback)
 			end
 		end,
 		EditBoxOnEnterPressed = function(editBox, data)
 			local dialog = editBox:GetParent()
 			local popupData = data or (dialog and dialog.data)
-			if popupData and popupData.contactKey then
+			if popupData and popupData.profileVersion == self.profileVersion and popupData.contactKey and self:CanDisplayPrivateData() then
 				SavePrivateNote(popupData.contactKey, editBox:GetText(), popupData.refreshCallback)
 			end
 			if dialog then
@@ -259,10 +273,6 @@ function ContactMemory:IsPrivateNoteVisible(hideInStreamerMode, streamerActive)
 	return not (hideInStreamerMode and streamerActive)
 end
 
-function ContactMemory:GetContactKeyFromBattleTag(battleTag)
-	return ContactIdentity:GetContactKeyFromBattleTag(battleTag)
-end
-
 function ContactMemory:NormalizePlayerName(name, realm)
 	return ContactIdentity:NormalizePlayerName(name, realm)
 end
@@ -271,20 +281,96 @@ function ContactMemory:GetContactKeyFromPlayerName(name, realm)
 	return ContactIdentity:GetContactKeyFromPlayerName(name, realm)
 end
 
-function ContactMemory:ResolveContactKeyFromFriend(friend)
-	return ContactIdentity:ResolveContactKeyFromFriend(friend)
+-- Only private notes retire numeric aliases. Shared contact identities still
+-- serve tags and other callers with their own lifetime rules.
+local function Secret(value)
+	return BFL.IsSecret and BFL:IsSecret(value)
+end
+
+local function Readable(value)
+	return not Secret(value) and type(value) == "table" and not (issecrettable and issecrettable(value))
+		and not (canaccesstable and not canaccesstable(value))
+end
+
+local function StableKey(key)
+	if not Secret(key) and type(key) == "string" and key ~= "" and key ~= "bnet:unknown"
+		and not key:match("^bnet:%d+$") then return key end
+end
+
+local function IsTitleKey(key)
+	return key and key:sub(1, 2) == "t:"
+end
+
+-- Keep the session UID only in the action that opened the editor. Matching
+-- the marker alone after the menu opened would let a moved marker retarget it.
+function ContactMemory:CanUseNoteKey(key, uid, fresh)
+	if not StableKey(key) then return false end
+	if not IsTitleKey(key) then return true end
+	local known = BFL:GetModule("KnownCharacters")
+	local token = known and known:GetTitleMarkerForCurrentScope(key)
+	local db = BFL:GetModule("DB")
+	return BFL.IsForever and token and uid and db and db:GetVerifiedTitleFriendToken(uid, fresh, not fresh) == token
+end
+
+function ContactMemory:GetNoteActionUID(key)
+	if StableKey(key) and IsTitleKey(key) then
+		local known = BFL:GetModule("KnownCharacters")
+		local token = known and known:GetTitleMarkerForCurrentScope(key)
+		local db = BFL:GetModule("DB")
+		if token and db then return db:FindVerifiedTitleFriendUID(token) end
+	end
+end
+
+function ContactMemory:GetContactKeyFromBattleTag(battleTag)
+	if Secret(battleTag) or type(battleTag) ~= "string" then return end
+	return StableKey(ContactIdentity:GetContactKeyFromBattleTag(battleTag))
+end
+
+function ContactMemory:ResolveContactKeyFromFriend(friend, expectedGroupKey)
+	if Readable(friend) then
+		if Secret(friend.type) then return end
+		if friend.type == "bnet" then
+			local tag = self:GetContactKeyFromBattleTag(friend.battleTag)
+			if tag then return tag end
+			if not BFL.IsForever then return end
+			local account, game = friend.accountInfo, friend.gameAccountInfo
+			if Secret(account) or (account ~= nil and not Readable(account))
+				or Secret(game) or (game ~= nil and not Readable(game)) then return end
+			account = account or friend
+			local uid = BFL.FriendNotes.GetTitleFriendUID(account)
+			if not uid or Secret(friend.bnetAccountID)
+				or (friend.bnetAccountID and friend.bnetAccountID ~= account.bnetAccountID) then return end
+			-- ResolveIdentity checks this row's exact marker against the
+			-- already verified roster and scopes it by project and region.
+			local known = BFL:GetModule("KnownCharacters")
+			local owner = known and known:ResolveIdentity(friend)
+			if IsTitleKey(owner) then
+				if expectedGroupKey ~= nil and expectedGroupKey ~= "bnet_title_" .. owner:match("([^:]+)$") then return end
+				return owner, uid
+			end
+			return
+		end
+	elseif Secret(friend) or type(friend) ~= "string" then
+		return
+	end
+	return StableKey(ContactIdentity:ResolveContactKeyFromFriend(friend))
 end
 
 function ContactMemory:ResolveContactKeyFromContext(contextData)
-	return ContactIdentity:ResolveContactKeyFromContext(contextData)
+	if not Readable(contextData) then return end
+	if Secret(contextData.bnetIDAccount) or contextData.bnetIDAccount ~= nil then
+		return self:GetContactKeyFromBattleTag(contextData.battleTag)
+	end
+	return StableKey(ContactIdentity:ResolveContactKeyFromContext(contextData))
 end
 
 function ContactMemory:ResolveContactKeyFromIgnore(squelchType, index)
-	return ContactIdentity:ResolveContactKeyFromIgnore(squelchType, index)
+	local key, name = ContactIdentity:ResolveContactKeyFromIgnore(squelchType, index)
+	return StableKey(key), name
 end
 
 function ContactMemory:GetContact(contactKey, create)
-	if type(contactKey) ~= "string" or contactKey == "" then
+	if not StableKey(contactKey) then
 		return nil
 	end
 	local PreviewMode = BFL:GetModule("PreviewMode")
@@ -358,7 +444,8 @@ function ContactMemory:CleanupContact(contactKey)
 	end
 end
 
-function ContactMemory:SetPrivateNote(contactKey, note)
+function ContactMemory:SetPrivateNote(contactKey, note, uid)
+	if not self:CanUseNoteKey(contactKey, uid, true) then return false end
 	local contact = self:GetContact(contactKey, true)
 	if not contact then
 		return false
@@ -484,7 +571,7 @@ function ContactMemory:GetContactTagNames(contactKey)
 end
 
 local function AddUniqueKey(target, seen, key)
-	if type(key) ~= "string" or key == "" or seen[key] then
+	if not StableKey(key) or seen[key] then
 		return
 	end
 	seen[key] = true
@@ -500,14 +587,12 @@ function ContactMemory:GetRelatedContactKeysFromFriend(friend, primaryKey)
 		AddUniqueKey(keys, seen, self:ResolveContactKeyFromFriend(friend))
 		return keys
 	end
-	if type(friend) ~= "table" then
-		return keys
-	end
+	if not Readable(friend) or Secret(friend.type) or IsTitleKey(keys[1]) then return keys end
 
-	local gameAccountInfo = type(friend.gameAccountInfo) == "table" and friend.gameAccountInfo or nil
+	local gameAccountInfo = Readable(friend.gameAccountInfo) and friend.gameAccountInfo or nil
 	if friend.type == "bnet" then
 		AddUniqueKey(keys, seen, self:GetContactKeyFromBattleTag(friend.battleTag))
-		AddUniqueKey(keys, seen, self:GetContactKeyFromBattleTag(friend.bnetAccountID))
+		if not keys[1] then return keys end
 		AddUniqueKey(keys, seen, self:GetContactKeyFromPlayerName(
 			ContactIdentity:FirstCleanString(friend.characterName, gameAccountInfo and gameAccountInfo.characterName),
 			ContactIdentity:FirstCleanString(friend.realmName, gameAccountInfo and gameAccountInfo.realmName)
@@ -532,11 +617,11 @@ function ContactMemory:FindTooltipContactKey(contactKeys)
 			return contactKey
 		end
 	end
-	return contactKeys[1]
+	return StableKey(contactKeys[1])
 end
 
-function ContactMemory:GetTooltipSummary(contactKey)
-	if not self:CanDisplayPrivateData() then
+function ContactMemory:GetTooltipSummary(contactKey, uid)
+	if not self:CanUseNoteKey(contactKey, uid, false) or not self:CanDisplayPrivateData() then
 		return nil
 	end
 
@@ -556,7 +641,11 @@ function ContactMemory:GetTooltipSummary(contactKey)
 	end
 
 	if note and note:len() > 260 then
-		note = note:sub(1, 257) .. "..."
+		local last = 257
+		while last > 0 and note:byte(last + 1) >= 128 and note:byte(last + 1) < 192 do
+			last = last - 1
+		end
+		note = note:sub(1, last) .. "..."
 	end
 
 	return {
@@ -598,11 +687,10 @@ function ContactMemory:AddTooltipSummaryLines(tooltip, summary)
 end
 
 function ContactMemory:GetTooltipSummaryForFriend(friendData, includeFriendTags)
-	local key = self:ResolveContactKeyFromFriend(friendData)
-	if not key then
-		return nil
-	end
-	local tooltipKey = self:FindTooltipContactKey(self:GetRelatedContactKeysFromFriend(friendData, key)) or key
+	if Secret(friendData) or (type(friendData) == "table" and not Readable(friendData)) then return end
+	local key, uid = self:ResolveContactKeyFromFriend(friendData)
+	local canDisplay = key and self:CanDisplayPrivateData()
+	local tooltipKey = canDisplay and self:FindTooltipContactKey(self:GetRelatedContactKeysFromFriend(friendData, key)) or key
 
 	local displayName
 	local battleTag
@@ -613,12 +701,14 @@ function ContactMemory:GetTooltipSummaryForFriend(friendData, includeFriendTags)
 		displayName = friendData:gsub("^bnet_", ""):gsub("^wow_", "")
 	end
 
-	self:UpsertContact("friend-tooltip", {
-		key = key,
-		displayName = displayName,
-		battleTag = battleTag,
-	})
-	local summary = self:GetTooltipSummary(tooltipKey)
+	if canDisplay then
+		self:UpsertContact("friend-tooltip", {
+			key = key,
+			displayName = displayName,
+			battleTag = battleTag,
+		})
+	end
+	local summary = canDisplay and self:GetTooltipSummary(tooltipKey, uid) or nil
 	if includeFriendTags == false then return summary, tooltipKey, key end
 	local FriendTags = BFL:GetModule("FriendTags")
 	local friendTagText = FriendTags and FriendTags.GetTooltipTextForFriend and FriendTags:GetTooltipTextForFriend(friendData, false)
@@ -653,6 +743,7 @@ function ContactMemory:AddTooltipLinesForFriend(tooltip, friendData)
 end
 
 function ContactMemory:AddTooltipLinesForIgnore(tooltip, squelchType, index)
+	if not self:CanDisplayPrivateData() then return false end
 	local key, displayName = self:ResolveContactKeyFromIgnore(squelchType, index)
 	if not key then
 		return false
@@ -678,7 +769,7 @@ function ContactMemory:EnsureNoteDialog()
 	frame:SetScript("OnDragStart", frame.StartMoving)
 	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
 	frame:SetScript("OnHide", function(owner)
-		owner.contactKey, owner.refreshCallback, owner.original, owner.removing = nil, nil, nil, nil
+		owner.contactKey, owner.refreshCallback, owner.original, owner.removing, owner.titleUID = nil, nil, nil, nil, nil
 		if owner.editBox then
 			owner.editBox:ClearFocus()
 			owner.editBox:SetText("")
@@ -781,7 +872,11 @@ function ContactMemory:EnsureNoteDialog()
 			frame.targetLabel:SetText(L.CONTACT_NOTE_CHANGED)
 			return
 		end
-		SavePrivateNote(frame.contactKey, frame.removing and "" or frame.editBox:GetText(), frame.refreshCallback)
+		local saved = SavePrivateNote(frame.contactKey, frame.removing and "" or frame.editBox:GetText(), frame.refreshCallback, frame.titleUID)
+		if not saved then
+			frame.targetLabel:SetText(L.CONTACT_NOTE_CHANGED)
+			return
+		end
 		frame:Hide()
 	end)
 
@@ -789,8 +884,8 @@ function ContactMemory:EnsureNoteDialog()
 	return frame
 end
 
-function ContactMemory:ShowNoteDialog(contactKey, displayName, refreshCallback, remove)
-	if not contactKey or not self:CanDisplayPrivateData() then return end
+function ContactMemory:ShowNoteDialog(contactKey, displayName, refreshCallback, remove, uid)
+	if not self:CanDisplayPrivateData() or not self:CanUseNoteKey(contactKey, uid, true) then return end
 	local contact = self:GetContact(contactKey, false)
 	local dialog = self:EnsureNoteDialog()
 	if dialog:IsShown() and (dialog.removing or dialog.editBox:GetText() ~= dialog.original) then
@@ -801,7 +896,7 @@ function ContactMemory:ShowNoteDialog(contactKey, displayName, refreshCallback, 
 	if type(displayName) == "function" then displayName = displayName() end
 	if BFL:IsSecret(displayName) or type(displayName) ~= "string" or displayName == "" then displayName = BFL.L.UNKNOWN end
 	local prompt = (BFL.L and BFL.L.CONTACT_MEMORY_NOTE_PROMPT) or "Private note for %s:"
-	dialog.contactKey = contactKey
+	dialog.contactKey, dialog.titleUID = contactKey, uid
 	dialog.refreshCallback = refreshCallback
 	dialog.title:SetText((BFL.L and BFL.L.CONTACT_MEMORY_EDIT_NOTE) or "Edit Private Note")
 	dialog.targetLabel:SetText(string.format(prompt, displayName))
@@ -816,13 +911,15 @@ function ContactMemory:ShowNoteDialog(contactKey, displayName, refreshCallback, 
 end
 
 function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, includeTitle)
-	if not self:CanDisplayPrivateData() or not contactKey then
+	local uid = self:GetNoteActionUID(contactKey)
+	if not self:CanDisplayPrivateData() or not self:CanUseNoteKey(contactKey, uid, false) then
 		return {}
 	end
 
 	local L = BFL.L or {}
 	local contact = self:GetContact(contactKey, false)
 	local items = {}
+	local version = self.profileVersion
 
 	if includeTitle then
 		items[#items + 1] = {
@@ -834,7 +931,7 @@ function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, in
 	items[#items + 1] = {
 		text = L.CONTACT_MEMORY_EDIT_NOTE or "Edit Private Note",
 		func = function()
-			self:ShowNoteDialog(contactKey, displayName, refreshCallback)
+			if self.profileVersion == version then self:ShowNoteDialog(contactKey, displayName, refreshCallback, false, uid) end
 		end,
 	}
 
@@ -842,7 +939,7 @@ function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, in
 		items[#items + 1] = {
 			text = L.CONTACT_MEMORY_CLEAR_NOTE or "Clear Private Note",
 			func = function()
-				self:ShowNoteDialog(contactKey, displayName, refreshCallback, true)
+				if self.profileVersion == version then self:ShowNoteDialog(contactKey, displayName, refreshCallback, true, uid) end
 			end,
 		}
 	end
@@ -851,21 +948,25 @@ function ContactMemory:GetMenuItems(contactKey, displayName, refreshCallback, in
 end
 
 function ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, refreshCallback)
-	if not rootDescription or not rootDescription.CreateButton or not self:CanDisplayPrivateData() or not contactKey then
+	local uid = self:GetNoteActionUID(contactKey)
+	if not rootDescription or not rootDescription.CreateButton or not self:CanDisplayPrivateData()
+		or not self:CanUseNoteKey(contactKey, uid, false) then
 		return false
 	end
 	-- The friend menu already recorded the contact. Its dialog label can be masked.
 	local L = BFL.L or {}
 	local contact = self:GetContact(contactKey, false)
+	local version = self.profileVersion
 	rootDescription:CreateButton(L.CONTACT_MEMORY_EDIT_NOTE or "Edit Private Note", function()
+		if self.profileVersion ~= version then return end
 		local label = displayName
 		if type(label) == "function" then label = label() or L.UNKNOWN end
-		self:ShowNoteDialog(contactKey, label, refreshCallback)
+		self:ShowNoteDialog(contactKey, label, refreshCallback, false, uid)
 	end)
 
 	if contact and contact.privateNote then
 		rootDescription:CreateButton(L.CONTACT_MEMORY_CLEAR_NOTE or "Clear Private Note", function()
-			self:ShowNoteDialog(contactKey, displayName, refreshCallback, true)
+			if self.profileVersion == version then self:ShowNoteDialog(contactKey, displayName, refreshCallback, true, uid) end
 		end)
 	end
 
@@ -873,7 +974,7 @@ function ContactMemory:PopulateMenu(rootDescription, contactKey, displayName, re
 end
 
 function ContactMemory:OpenMenu(anchor, contactKey, displayName, refreshCallback)
-	if not self:IsEnabled() or not contactKey then
+	if not self:IsEnabled() or not StableKey(contactKey) then
 		return false
 	end
 
@@ -883,7 +984,9 @@ function ContactMemory:OpenMenu(anchor, contactKey, displayName, refreshCallback
 		return false
 	end
 
+	local version = self.profileVersion
 	return BFL.OpenSimpleContextMenu(anchor or UIParent, "BFLContactMemoryDropdown", function()
+		if self.profileVersion ~= version then return {} end
 		return self:GetMenuItems(contactKey, displayName, refreshCallback, true)
 	end)
 end

@@ -213,9 +213,8 @@ function Flags:RefreshRow(row)
 		if row.BFL_NewLayoutBound then self:LayoutRowBadge(row) end
 		return
 	end
-	if not row.BFL_NewLayoutBound then
-		row.BFL_NewLayoutBound = true
-		local layout = row:GetScript("OnSizeChanged")
+	local layout = row:GetScript("OnSizeChanged")
+	if not row.BFL_NewLayoutBound or layout ~= row.BFL_NewLayoutBound then
 		-- This is a BFL component row. Restore its original anchors before its
 		-- own layout runs, then reserve the column once; repeated resizing must
 		-- not accumulate offsets or confuse changed dropdown/slider widths.
@@ -227,6 +226,7 @@ function Flags:RefreshRow(row)
 			if layout then layout(frame, ...) end
 			self:LayoutRowBadge(frame)
 		end)
+		row.BFL_NewLayoutBound = row:GetScript("OnSizeChanged")
 	end
 	self:LayoutRowBadge(row)
 end

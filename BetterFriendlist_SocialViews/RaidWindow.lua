@@ -122,7 +122,7 @@ local function ClearRaidButtonAttributes(button)
 	if not button then
 		return
 	end
-	for _, mod in ipairs({ "", "shift-", "ctrl-", "alt-", "shift-ctrl-", "shift-alt-", "ctrl-alt-" }) do
+	for _, mod in ipairs({ "", "shift-", "ctrl-", "alt-", "ctrl-shift-", "alt-shift-", "alt-ctrl-" }) do
 		for i = 1, 5 do
 			button:SetAttribute(mod .. "type" .. i, nil)
 			button:SetAttribute(mod .. "action" .. i, nil)

@@ -171,6 +171,34 @@ execute(between(friendSource, "function FriendsList:GetDisplayLocation(", "local
 	.. between(friendSource, "function FriendsList:ColorFormatField(", "-- Info Line Formatting (Phase 22)")
 	.. between(friendSource, "function FriendsList:ResolveStreamerAccountName(", "-- Update \"Send Message\" button state"), "FriendsList display name")
 local list = env.FriendsList
+do
+	local direct = { uid = "wow_Ada", type = "wow", name = "Ada", level = 41, area = "Durotar", connected = true }
+	list.settingsCache.colorLevelByDifficulty = false
+	list.settingsCache.nameFormatString = "%name% - %level% %zone%"
+	equal(list:GetDisplayName(direct), "Ada - 41 Durotar", "Initial level and area")
+	direct.level, direct.area = 42, "Feralas"
+	equal(list:GetDisplayName(direct), "Ada - 42 Feralas", "Name cache observes level and area")
+	list.settingsCache.nameFormatString = "%character% - %level%"
+	equal(list:GetDisplayName(direct), "Ada - 42", "Direct WoW character name")
+	BFL.GetMaxLevel = function() return 42 end
+	list.settingsCache.hideMaxLevel = true
+	equal(list:GetDisplayName(direct), "Ada -", "Hide max level also affects the name")
+	list.settingsCache = { nameFormatString = "%name% (%character%)", colorClassNames = false }
+	direct.level = nil
+	equal(list:GetDisplayName(direct), "Ada", "Default name does not repeat the character")
+	for _, token in ipairs({ "%nickname%", "%battletag%" }) do
+		list.settingsCache.nameFormatString = token .. " (%character%)"
+		equal(list:GetDisplayName(direct), "Ada", token .. " fallback does not repeat the character")
+	end
+	local priorForever, priorProject = BFL.IsForever, env.WOW_PROJECT_ID
+	regional, BFL.IsForever, env.WOW_PROJECT_ID = false, false, 1
+	direct.name, direct.realmName = "Ada-Away", "Away"
+	list.settingsCache.showRealmName = true
+	list.settingsCache.nameFormatString = "%character% - %realm%"
+	equal(list:GetDisplayName(direct), "Ada - Away", "An explicit realm is not added twice")
+	regional, BFL.IsForever, env.WOW_PROJECT_ID = true, priorForever, priorProject
+	list.settingsCache = { nameFormatString = "%name% (%character%)", colorClassNames = false }
+end
 local friend = { uid = "title-42", type = "bnet", friendLevel = 3, accountName = "Ada Lovelace",
 	characterName = "Ada Lovelace", className = "Warrior", realmName = "Home" }
 equal(list:GetDisplayName(friend), "Ada Lovelace", "Title names are not repeated")

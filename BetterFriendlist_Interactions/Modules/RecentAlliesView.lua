@@ -388,7 +388,10 @@ function RecentAllies:InitializeHeader(header, elementData)
 	header.elementData = elementData
 	header.Text:SetText(elementData.headerText or "")
 	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
-	local palette, themed = FriendsUI and FriendsUI.GetModernThemeColors and FriendsUI:GetModernThemeColors()
+	local palette, themed
+	if FriendsUI and FriendsUI.GetModernThemeColors then
+		palette, themed = FriendsUI:GetModernThemeColors()
+	end
 	if IsModernSocialUIActive() and themed and palette then
 		local surface = palette.control or palette.surface or { 0.035, 0.035, 0.04, 0.82 }
 		header.Background:SetColorTexture(surface[1] or 0.035, surface[2] or 0.035, surface[3] or 0.04, surface[4] or 0.82)

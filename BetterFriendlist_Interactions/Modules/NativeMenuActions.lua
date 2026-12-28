@@ -643,11 +643,14 @@ local function BFL_AddGroupMembershipButtons(groupsButton, friendUID, usePrivate
 	end
 end
 
-local function AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID, getDisplayName, contextName, battleTag)
-	if ContactMemory and ContactMemory.IsEnabled and ContactMemory:IsEnabled() then
-		local contactKey = friendData and ContactMemory:ResolveContactKeyFromFriend(friendData)
-			or ContactMemory:ResolveContactKeyFromContext(contextData)
-			or ContactMemory:ResolveContactKeyFromFriend(friendUID)
+local function AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID, getDisplayName, contextName, battleTag, groupKey)
+	if ContactMemory and ContactMemory:CanDisplayPrivateData() then
+		local contactKey = friendData and ContactMemory:ResolveContactKeyFromFriend(friendData, groupKey)
+		-- Never fall back to a character name or a number after a failed Title Friend check.
+		if not contactKey and not friendUID:match("^bnet_%d+$") and friendUID ~= "bnet_unknown" then
+			contactKey = ContactMemory:ResolveContactKeyFromContext(contextData)
+				or ContactMemory:ResolveContactKeyFromFriend(friendUID)
+		end
 		if contactKey then
 			ContactMemory:UpsertContact("friend-menu", {
 				key = contactKey,
@@ -936,7 +939,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 	local ContactMemory = BFL:GetModule("ContactMemory")
 	if hasBFLFriend then
 		AppendContactNoteActions(ContactMemory, rootDescription, contextData, friendData, friendUID,
-			GetMenuDisplayName, contextName, battleTag)
+			GetMenuDisplayName, contextName, battleTag, expectedGroupKey)
 	end
 
 	if hasBFLFriend and FriendTags and tagFriendData then

@@ -551,7 +551,7 @@ local function GetSettingsWindowSize(saved, maxWidth, maxHeight)
 end
 
 function FrameSettings:FitSettingsWindow(frame)
-	local parentRatio = frame:GetParent():GetEffectiveScale() / UIParent:GetEffectiveScale()
+	local parentRatio = (frame:GetParent() or UIParent):GetEffectiveScale() / UIParent:GetEffectiveScale()
 	local preferredScale = frame.BFL_DockDisabled and BFL.MainFrame and BFL.WindowGeometry:GetRatio(BFL.MainFrame) or 1
 	frame:SetScale(math.min(preferredScale, (UIParent:GetWidth() - 24) / (SETTINGS_MIN_WIDTH * parentRatio),
 		(UIParent:GetHeight() - 42) / (SETTINGS_MIN_HEIGHT * parentRatio)))
@@ -817,8 +817,10 @@ function FrameSettings:InitializeSettingsWindow(frame)
 		if detached then
 			local saved = db:Get("settingsWindowPosition")
 			if type(saved) ~= "table" or not saved.x then self:SaveSettingsWindowPosition(frame) end
-		elseif BetterFriendsFrame and not BetterFriendsFrame:IsShown() then
+		elseif not BetterFriendsFrame or not BetterFriendsFrame:IsShown() then
+			-- A detached first open leaves the friends window unloaded until we dock.
 			if ShowBetterFriendsFrame then ShowBetterFriendsFrame() end
+			if not BetterFriendsFrame or not BetterFriendsFrame:IsShown() then return end
 		end
 		db:Set("settingsWindowDetached", detached)
 		BFL:GetModule("Settings"):RefreshVisibleWindowAnchor()

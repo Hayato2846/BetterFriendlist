@@ -2895,6 +2895,10 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 	if BFL:IsSecret(characterName) or type(characterName) ~= "string" then
 		characterName = ""
 	end
+	local level = not BFL:IsSecret(friend.level) and tonumber(friend.level) or 0
+	local zone = friend.areaName
+	if BFL:IsSecret(zone) or not zone then zone = friend.area end
+	if BFL:IsSecret(zone) or type(zone) ~= "string" then zone = "" end
 	local rawAccountName = friend.accountName
 	local titleAccountName = not isStreamerMode and not forSorting
 		and not isSelf and self.settingsCache.showTitleFriendAccountName == true and BFL.GetTitleFriendAccountName(friend)
@@ -2952,6 +2956,10 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 		and cacheEntry.classFilename == friend.classFilename
 		and cacheEntry.nicknameVersion == nicknameVersion
 		and cacheEntry.characterName == characterName
+		and cacheEntry.level == level
+		and cacheEntry.hideMaxLevel == self.settingsCache.hideMaxLevel
+		and cacheEntry.zone == zone
+		and cacheEntry.colorLevelByDifficulty == self.settingsCache.colorLevelByDifficulty
 	then -- Phase 6: Check version instead of value
 		return cacheEntry.result
 	end
@@ -3051,12 +3059,14 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 	end
 
 	-- Smart Fallback Logic:
+	local usesNameFallback = false
 	if
 		nickname == ""
 		and HasTokenCaseInsensitive(result, "nickname")
 		and not HasTokenCaseInsensitive(result, "name")
 	then
 		nickname = name
+		usesNameFallback = true
 	end
 	if
 		battletag == ""
@@ -3064,6 +3074,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 		and not HasTokenCaseInsensitive(result, "name")
 	then
 		battletag = name
+		usesNameFallback = true
 	end
 
 	-- A name-only Title layout still represents the character. Color just its
@@ -3087,6 +3098,11 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 
 	-- Phase 22b: Unified token system - all tokens available in name format
 	local character = characterName
+	if friend.type == "wow" and character == "" and not usesNameFallback and not HasTokenCaseInsensitive(format, "name")
+		and not BFL:IsSecret(rawName) and type(rawName) == "string" then
+		character = (not showRealmName and not HasTokenCaseInsensitive(format, "realm")) and name
+			or (BFL.AreRegionalUniqueNamesEnabled() and rawName or strsplit("-", rawName))
+	end
 	local realm = locationText
 	-- For rulesets, %realm% is a legacy alias. An explicit field wins over
 	-- the automatic suffix, and %ruleset% wins when both fields are present.
@@ -3106,7 +3122,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 
 		-- Realm name
 		if showRealmName and realm ~= "" and not explicitRuleset
-			and not (locationKind == "ruleset" and HasTokenCaseInsensitive(format, "realm")) then
+			and not HasTokenCaseInsensitive(format, "realm") then
 			local playerRealm = GetRealmName()
 			if realm ~= playerRealm then
 				decoratedChar = decoratedChar .. " - " .. realm
@@ -3168,9 +3184,9 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 
 	-- Info tokens available in name format (Phase 22b: Unified tokens)
 	if not forSorting then
-		local level = friend.level or 0
 		local levelText = ""
-		if level > 0 then
+		if level > 0 and HasTokenCaseInsensitive(format, "level")
+			and not (self.settingsCache.hideMaxLevel and level == BFL.GetMaxLevel()) then
 			local colorLevelByDifficulty = self.settingsCache.colorLevelByDifficulty
 			if colorLevelByDifficulty == nil then
 				colorLevelByDifficulty = true
@@ -3181,7 +3197,6 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 				levelText = tostring(level)
 			end
 		end
-		local zone = friend.areaName or friend.area or ""
 		local className = friend.className or ""
 		result = ReplaceTokenCaseInsensitive(result, "level", levelText, colors)
 		result = ReplaceTokenCaseInsensitive(result, "zone", zone, colors)
@@ -3227,7 +3242,11 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 			isStreamerMode = isStreamerMode,
 			streamerNameFormat = streamerNameFormat,
 			note = note,
-			nicknameVersion = nicknameVersion, -- Phase 6: Store version
+			nicknameVersion = nicknameVersion,
+			level = level,
+			hideMaxLevel = self.settingsCache.hideMaxLevel,
+			zone = zone,
+			colorLevelByDifficulty = self.settingsCache.colorLevelByDifficulty,
 			rawName = rawName,
 			rawBattleTag = rawBattleTag,
 			rawAccountName = rawAccountName,
@@ -5774,8 +5793,8 @@ local function SortComparator(a, b)
 	end
 
 	-- Favorites (within same primary bucket)
-	if a.isFavorite ~= b.isFavorite then
-		return a.isFavorite
+	if (a.isFavorite == true) ~= (b.isFavorite == true) then
+		return a.isFavorite == true
 	end
 
 	-- Secondary numeric comparison
@@ -5957,7 +5976,9 @@ local function RefreshFriendSearchCache(self, friend)
 	friend._bfl_search_characterName = NormalizeSearchValue(friend.characterName)
 	friend._bfl_search_gameAccounts, friend._bfl_search_rulesets = GetGameAccountSearchData(friend)
 	friend._bfl_search_realmName = NormalizeSearchValue(friend.realmName)
-	friend._bfl_search_note = NormalizeSearchValue(friend.note)
+	local note = friend.note
+	if friend.type == "wow" then note = friend.notes end
+	friend._bfl_search_note = NormalizeSearchValue(note)
 	friend._bfl_search_name = NormalizeSearchValue(friend.name)
 
 	local DB = GetDB()
@@ -6724,11 +6745,11 @@ function FriendsList:OptimizedGroupToggle(groupId, expanding, groupFriends) -- O
 	for i = 1, #newItems do
 		newProvider:Insert(newItems[i])
 	end
-	-- The provider owns the entries now. Only release the scratch references.
-	wipe(items)
-	wipe(newItems)
+	-- Reconcile against the installed provider, before releasing the scratch rows.
 	self.scrollBox:SetDataProvider(newProvider, true) -- retainScrollPosition
 	if self.friendSelection then self:ReconcileFriendSelection(newItems) end
+	wipe(items)
+	wipe(newItems)
 
 	-- OptimizedGroupToggle bypasses BuildDisplayList and installs a provider made
 	-- from the previous provider plus transient entries. It therefore cannot
@@ -6759,7 +6780,7 @@ function FriendsList:ToggleGroup(groupId)
 		if not BetterFriendlistDB then
 			return
 		end
-		local groups = smart and GetGroups()
+		local groups = GetGroups()
 		if smart then
 			local filter = BetterFriendlistDB.customQuickFilters and BetterFriendlistDB.customQuickFilters[smart]
 			if not groups or not BetterFriendlistDB.enableBetaFeatures or not filter or not filter.smartGroup then return end
@@ -6769,11 +6790,12 @@ function FriendsList:ToggleGroup(groupId)
 		BetterFriendlistDB.groupStates[groupId] = newCollapsed
 		local broker = BFL:GetModule("Broker")
 		if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
-		if smart and not newCollapsed and self.settingsCache.accordionGroups then
+		if groups and not newCollapsed and self.settingsCache.accordionGroups then
 			for id, group in pairs(groups.groups) do
 				if not group.collapsed then groups:SetCollapsed(id, true, true) end
 			end
 			groups:SetSmartGroupsCollapsed(true, groupId)
+			groups:SetTagGroupsCollapsed(true, groupId)
 			self.lastBuildSignature = nil
 			self:RenderDisplay()
 			return
@@ -6804,6 +6826,7 @@ function FriendsList:ToggleGroup(groupId)
 		-- If we are expanding a closed group
 		if group and group.collapsed then
 			needsFullRefresh = Groups.SetSmartGroupsCollapsed and Groups:SetSmartGroupsCollapsed(true)
+			if Groups.SetTagGroupsCollapsed and Groups:SetTagGroupsCollapsed(true) then needsFullRefresh = true end
 			for gid, gData in pairs(Groups.groups) do
 				if gid ~= groupId and not gData.collapsed then
 					-- Force collapse, suppress update

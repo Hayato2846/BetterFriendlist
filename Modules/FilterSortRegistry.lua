@@ -208,6 +208,7 @@ local function GetGameInfo(friend)
 end
 
 local function GetClient(friend)
+	if friend and friend.type == "wow" then return BNET_CLIENT_WOW or "WoW" end
 	local gameInfo = GetGameInfo(friend)
 	return (friend and friend.client) or (gameInfo and gameInfo.clientProgram) or ""
 end
@@ -555,7 +556,15 @@ local function GetFieldValue(friend, field)
 	elseif field == "faction" then
 		return friend.factionName
 	elseif field == "guild" then
-		return friend.guildName
+		if IsSecretValue(friend.guildName) or friend.guildName then return friend.guildName end
+		if friend.type == "wow" and friend.connected and GetGuildInfo
+			and not IsSecretValue(friend.name) and type(friend.name) == "string" then
+			return GetGuildInfo(friend.name)
+		end
+		local game = GetGameInfo(friend)
+		if ReadableFilterTable(game) and not IsSecretValue(game.clientProgram) and game.clientProgram == (BNET_CLIENT_WOW or "WoW") then
+			return game.guildName
+		end
 	elseif field == "client" then
 		return GetClient(friend)
 	elseif field == "game" then
@@ -696,7 +705,7 @@ end
 local SORT_FIELDS = {
 	{ id = "status", labelKey = "SORT_STATUS", type = "number", defaultDirection = "asc" },
 	{ id = "name", labelKey = "SORT_NAME", type = "string", defaultDirection = "asc" },
-	{ id = "displayName", labelKey = "SORT_NAME", type = "string", defaultDirection = "asc" },
+	{ id = "displayName", labelKey = "SORT_DISPLAY_NAME", type = "string", defaultDirection = "asc" },
 	{ id = "nickname", labelKey = "FILTER_BUILDER_FIELD_NICKNAME", type = "string", defaultDirection = "asc" },
 	{ id = "favorite", labelKey = "FILTER_BUILDER_FIELD_FAVORITE", type = "boolean", defaultDirection = "desc" },
 	{ id = "level", labelKey = "SORT_LEVEL", type = "number", defaultDirection = "desc" },
@@ -913,7 +922,13 @@ local function MatchesFilterFieldValue(friend, field, op, expected)
 	if (field == "note" or field == "battleTag") and FilterPrivacyActive() then return nil end
 	if friend and ((field == "lastOnline" and IsSecretValue(friend.lastOnlineTime))
 		or (field == "favorite" and IsSecretValue(friend.isFavorite))) then return nil end
-	if field == "tagId" then
+	if field == "tagSource" then
+		local sources = GetFieldValue(friend, field)
+		if IsSecretValue(sources) then return nil end
+		local values = {}
+		for source in sources:gmatch("%S+") do values[#values + 1] = source end
+		return MatchesConditionValue(values, op, expected)
+	elseif field == "tagId" then
 		local ids = GetSearchTagIDs(friend)
 		if not ids then return nil end
 		return MatchesConditionValue(ids, op, expected)
@@ -1974,7 +1989,7 @@ function Registry:QuickFilterUsesInviteState(id)
 	return GetQuickFilterPlan(self, id).usesInviteState == true
 end
 
-function Registry:EvaluateQuickFilter(id, friend)
+function Registry:EvaluateQuickFilter(id, friend, uncached)
 	local cacheKey = tostring(id or self.FALLBACK_FILTER)
 	if cacheKey == self.FALLBACK_FILTER then
 		return true
@@ -2002,7 +2017,7 @@ function Registry:EvaluateQuickFilter(id, friend)
 		return evaluator(friend)
 	end
 
-	local useFriendCache = type(friend) == "table"
+	local useFriendCache = not uncached and type(friend) == "table"
 	if useFriendCache then
 		local cacheVersion = self.cacheVersion or 0
 		local settingsVersion = BFL.SettingsVersion or 0
@@ -2107,7 +2122,7 @@ local function GetSortValue(friend, field, plan)
 	elseif field == "level" then
 		return friend._sort_level or tonumber(GetFieldValue(friend, "level")) or nil
 	elseif field == "favorite" then
-		return friend.isFavorite and 1 or 0
+		return not IsSecretValue(friend.isFavorite) and friend.isFavorite == true
 	elseif field == "lastOnline" then
 		return GetLastOnlineAgeDays(friend)
 	elseif field == "recentlyAdded" then
@@ -2265,7 +2280,7 @@ function Registry:CompareFriendsWithSortPlan(a, b, plan)
 		return result
 	end
 
-	if not tertiary and primary and not plan.primaryContainsFavorite and a.isFavorite ~= b.isFavorite then
+	if not tertiary and primary and not plan.primaryContainsFavorite and (a.isFavorite == true) ~= (b.isFavorite == true) then
 		return a.isFavorite and true or false
 	end
 
@@ -2281,7 +2296,7 @@ function Registry:CompareFriendsWithSortPlan(a, b, plan)
 		if result ~= nil then
 			return result
 		end
-		if primary and not plan.primaryContainsFavorite and a.isFavorite ~= b.isFavorite then
+		if primary and not plan.primaryContainsFavorite and (a.isFavorite == true) ~= (b.isFavorite == true) then
 			return a.isFavorite and true or false
 		end
 	end

@@ -68,6 +68,17 @@ local brokerDisplay = assert(load(between(broker, "local function GetDisplayLoca
 	.. between(broker, "local function ReplaceTokenCaseInsensitive(", "-- Helper: Get colored level text")
 	.. "\nreturn GetFriendDisplayName", "@production broker location formatter", "t", env))()
 equal(brokerDisplay(friend), "Ada Lovelace PvP", "broker name tokens use ruleset")
+do
+	local db, settings = BFL.modules.DB, env.BetterFriendlistDB
+	local oldFormat, oldCap, oldHide = db.GetNameFormatString, BFL.GetMaxLevel, settings.hideMaxLevel
+	local direct = { type = "wow", name = "Ada", level = 60 }
+	BFL.GetMaxLevel, settings.hideMaxLevel = function() return 60 end, true
+	for _, format in ipairs({ "%name% (%character%)", "%nickname% (%character%)", "%battletag% (%character%)", "%name% (%level%)" }) do
+		db.GetNameFormatString = function() return format end
+		equal(brokerDisplay(direct), "Ada", "broker direct character fallback " .. format)
+	end
+	db.GetNameFormatString, BFL.GetMaxLevel, settings.hideMaxLevel = oldFormat, oldCap, oldHide
+end
 local brokerLocation = assert(load(between(broker, "local function GetDisplayLocation(", "local function IsWoWRosterFilter(")
 	.. "\nreturn GetDisplayLocation", "@production broker location", "t", env))()
 do

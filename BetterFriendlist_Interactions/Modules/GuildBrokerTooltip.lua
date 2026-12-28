@@ -156,11 +156,11 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 		if showHints then
 			height = height + 95 -- 6 hint lines (6*14) + 2 separators (2*5) + spacing = 94, +1 padding
 		end
-		return height
+		return height + BFL.BrokerUtils.GetFooterLineExtra(settings) * (showHints and 8 or 2)
 	end
 
-	local function FormatGuildBrokerClickHint()
-		return C("ltblue", L("GUILD_BROKER_HINT_LEFT_CLICK")) .. L("GUILD_BROKER_HINT_TOGGLE")
+	local function FormatGuildBrokerClickHint(settings)
+		return C("ltblue", L("GUILD_BROKER_HINT_LEFT_CLICK")) .. GuildBroker:GetClickHint(settings)
 	end
 
 	local function RenderFixedFooter(footerFrame, sample, settings)
@@ -190,6 +190,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			return region
 		end
 
+		local contentWidth = 0
 		local function AddLine(text, fontObject)
 			fontObject = fontObject or "GameTooltipText"
 			local fs = NextRegion(function()
@@ -197,6 +198,9 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			end)
 			ApplyBrokerFontToFontString(fs, fontObject == "GameTooltipTextSmall" and -2 or 0, settings)
 			fs:SetText(text)
+			fs:SetWordWrap(false)
+			local width = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+			contentWidth = math.max(contentWidth, width)
 			return fs
 		end
 
@@ -208,6 +212,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			return line
 		end
 
+		local extra = BFL.BrokerUtils.GetFooterLineExtra(settings)
 		local yOffset = -5
 
 		-- Separator
@@ -226,7 +231,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 		local totalLine = AddLine(L("GUILD_BROKER_TOOLTIP_HEADER") .. ": " .. C("green", totalText), "GameTooltipText")
 		totalLine:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 		totalLine:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-		yOffset = yOffset - 18
+		yOffset = yOffset - 18 - extra
 
 		-- Filter line
 		local currentFilter = settings and settings.guildBrokerFilter or "online"
@@ -239,7 +244,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 		local filterLine = AddLine(L("GUILD_BROKER_FILTER_LABEL") .. C("ltyellow", filterText), "GameTooltipText")
 		filterLine:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 		filterLine:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-		yOffset = yOffset - 18
+		yOffset = yOffset - 18 - extra
 
 		-- Hints
 		local showHints = settings and settings.guildBrokerShowHints ~= false
@@ -251,7 +256,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 
 			local hint1 = AddLine(C("ltgray", L("GUILD_BROKER_HINT_MEMBER_ACTIONS")), "GameTooltipTextSmall")
 			hint1:SetPoint("TOP", footerFrame, "TOP", 0, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint2 = AddLine(
 				C("ltblue", L("GUILD_BROKER_HINT_CLICK_WHISPER"))
@@ -263,7 +268,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			)
 			hint2:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint2:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint3 = AddLine(
 				C("ltblue", L("GUILD_BROKER_HINT_ALT_CLICK"))
@@ -275,7 +280,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			)
 			hint3:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint3:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local sep3 = AddSeparator()
 			sep3:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
@@ -284,15 +289,15 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 
 			local hint4 = AddLine(C("ltgray", L("GUILD_BROKER_HINT_ICON_ACTIONS")), "GameTooltipTextSmall")
 			hint4:SetPoint("TOP", footerFrame, "TOP", 0, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint5 = AddLine(
-				FormatGuildBrokerClickHint(),
+				FormatGuildBrokerClickHint(settings),
 				"GameTooltipTextSmall"
 			)
 			hint5:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint5:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint6 = AddLine(
 				C("ltblue", L("GUILD_BROKER_HINT_RIGHT_CLICK"))
@@ -305,6 +310,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			hint6:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint6:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
 		end
+		return math.ceil(contentWidth) + 20
 	end
 
 	local function CreateDetailTooltip(cell, data)
@@ -452,7 +458,12 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 		end
 
 		if #activeColumns == 0 then
-			table.insert(activeColumns, columns[1])
+			for _, column in ipairs(columns) do
+				if column.key == "Name" then
+					table.insert(activeColumns, column)
+					break
+				end
+			end
 		end
 
 		local numColumns = #activeColumns
@@ -544,7 +555,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 					local hint1Cell = hint1:GetCell(1)
 					hint1Cell:SetColSpan(numColumns)
 					hint1Cell:SetJustifyH("CENTER")
-					hint1Cell:SetText(C("ltblue", L("GUILD_BROKER_HINT_LEFT_CLICK")) .. L("GUILD_BROKER_HINT_TOGGLE"))
+					hint1Cell:SetText(FormatGuildBrokerClickHint(settings))
 
 					local hint2 = tt:AddRow()
 					local hint2Cell = hint2:GetCell(1)
@@ -565,7 +576,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			local footerHeight = comparison and 0 or GetFooterHeight(settings)
 			BFL.BrokerUtils.AnchorFixedFooter(tt, footerHeight)
 
-			if footerHeight > 0 then RenderFixedFooter(tt.footerFrame, sample, settings) end
+			local footerWidth = footerHeight > 0 and RenderFixedFooter(tt.footerFrame, sample, settings) or 0
 			tt:SetMaxHeight(MAX_TOOLTIP_HEIGHT)
 			tt:UpdateLayout()
 
@@ -584,7 +595,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 
 			if comparison and comparison.hints then
 				if settings.guildBrokerShowHints ~= false then
-					BFL.BrokerUtils.AddSettingsComparisonRow(tt, comparison, { FormatGuildBrokerClickHint() })
+					BFL.BrokerUtils.AddSettingsComparisonRow(tt, comparison, { FormatGuildBrokerClickHint(settings) })
 				end
 				ApplyBrokerFontToTooltip(tt, nil, settings)
 				tt:UpdateLayout()
@@ -784,6 +795,8 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 					friendMenu:UpdateBrokerRow(row, {
 						type = "wow",
 						name = member.fullName:gsub(" ", ""),
+						guildIndex = member.guildIndex or member.index,
+						guid = member.guid,
 						connected = true,
 						_isMock = member._isMock,
 					}, true)
@@ -891,7 +904,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			end
 
 			-- Empty state
-			if displayedCount == 0 then
+			if matchingRows == 0 then
 				AddTooltipSeparator(tt)
 				local emptyRow = tt:AddRow()
 				local emptyCell = emptyRow:GetCell(1)
@@ -907,6 +920,7 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 			tt:SetMaxHeight(maxContentHeight)
 			tt:UpdateLayout()
 
+			if tt:GetWidth() < footerWidth then tt:SetWidth(footerWidth) end
 			tt:SetHeight(tt:GetHeight() + footerHeight)
 
 			-- Fix Slider Anchor (must stop at footer)

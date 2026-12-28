@@ -790,8 +790,13 @@ local function NormalizeTagName(name)
 	if not name then
 		return nil
 	end
-	if name:len() > 32 then
-		name = name:sub(1, 32)
+	-- EditBox:SetMaxLetters counts characters. Cut before the 33rd UTF-8 lead byte.
+	if #name > 32 then
+		local letters = 0
+		for index in name:gmatch("()[^\128-\191]") do
+			letters = letters + 1
+			if letters > 32 then return name:sub(1, index - 1) end
+		end
 	end
 	return name
 end

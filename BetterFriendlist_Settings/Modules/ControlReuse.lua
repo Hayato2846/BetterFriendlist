@@ -84,6 +84,13 @@ function Components:BuildFrame(role, frameType, name, parent, template, create)
 	if slot and slot.widget then
 		local frame = slot.widget
 		if frame:GetParent() ~= parent then frame:SetParent(parent) end
+		if frame.BFL_SettingDisabled then
+			frame.BFL_SettingDisabled = nil
+			frame:SetAlpha(1)
+		end
+		if (frameType == "EditBox" or frameType == "CheckButton") and frame.Enable then
+			frame:Enable()
+		end
 		return Reuse(slot, frame)
 	end
 	local frame
@@ -155,6 +162,10 @@ function Components:TrackBuiltDropdown(dropdown)
 		slot.selectionTranslator = dropdown.selectionTranslator
 		slot.selectionText = dropdown.selectionFunc
 		slot.release = ReleaseDropdown
-		slot.reset = ResetDropdownSelection
+		slot.reset = function(widget)
+			ResetDropdownSelection(widget)
+			local button = widget.SetEnabled and widget or widget.Button
+			if button and button.SetEnabled then button:SetEnabled(true) end
+		end
 	end
 end

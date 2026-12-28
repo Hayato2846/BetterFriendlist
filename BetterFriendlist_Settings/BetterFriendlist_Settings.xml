@@ -1,9 +1,9 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<!-- BetterFriendlist Settings Side Panel -->
-	<Frame name="BetterFriendlistSettingsFrame" parent="BetterFriendsFrame" inherits="ButtonFrameTemplate" hidden="true" frameStrata="HIGH" enableMouse="true" movable="false" toplevel="false">
+	<Frame name="BetterFriendlistSettingsFrame" parent="UIParent" inherits="ButtonFrameTemplate" hidden="true" frameStrata="HIGH" enableMouse="true" movable="false" toplevel="false">
 		<Size x="800" y="550" />
 		<Anchors>
-			<Anchor point="TOPLEFT" relativePoint="TOPRIGHT" x="5" y="0" />
+			<Anchor point="CENTER" />
 		</Anchors>
 		<Frames>
 			<!-- Navigation List (Left Side) -->

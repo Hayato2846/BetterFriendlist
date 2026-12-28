@@ -1696,7 +1696,12 @@ end]], "friend display identity")
 	streamer = false
 
 	combat, streamer = true, true
-	test:UpdateBrokerRow(brokerRow, wowBrokerFriend, true)
+	local personalLookup = BFL.GetWoWFriendInfo
+	BFL.GetWoWFriendInfo = function() return nil end
+	BFL.GetGuildRosterInfo = function(index)
+		if index == 4 then return "GuildOnly-Realm", nil, nil, nil, nil, nil, nil, nil, true end
+	end
+	test:UpdateBrokerRow(brokerRow, { type = "wow", name = "GuildOnly-Realm", guildIndex = 4, connected = true }, true)
 	check(brokerLeftCatch.shown, "Guild Broker keeps its native whisper in combat with Streamer Mode")
 	equal(brokerLeftCatch.pass, "LeftButton", "Guild Broker only passes its left click to the native link")
 	check(not brokerLeftCatch.passLeft, "Guild Broker keeps right-click available to its guild menu")
@@ -1715,6 +1720,8 @@ end]], "friend display identity")
 	shift = false
 	brokerRow.hooks.OnHide(brokerRow)
 	check(not brokerHit.shown, "releasing a Guild Broker row removes the last native recipient")
+	BFL.GetWoWFriendInfo = personalLookup
+	BFL.GetGuildRosterInfo = nil
 	combat = false
 
 	local menuButton, menu = frame(), { closes = 0 }

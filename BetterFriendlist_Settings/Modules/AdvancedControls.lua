@@ -1001,7 +1001,8 @@ function Components:CreateDoubleCheckbox(parent, leftData, rightData)
 		template = "InterfaceOptionsCheckButtonTemplate"
 	end
 
-	-- Create Left Pair (Label + Checkbox)
+	-- The row owns both labels. Hide the template label without writing to
+	-- other font strings that may not have a font yet.
 	local leftLabel, leftCheck
 	if leftData then
 		leftLabel = BuildRegion("CreateDoubleCheckbox.leftLabel", holder, "FontString", nil, "ARTWORK", "BetterFriendlistFontHighlight")
@@ -1010,19 +1011,7 @@ function Components:CreateDoubleCheckbox(parent, leftData, rightData)
 		leftLabel:SetText(leftData.label)
 
 		leftCheck = BuildFrame("CreateDoubleCheckbox.leftCheck", "CheckButton", nil, holder, template)
-
-		if leftCheck.Text then
-			leftCheck.Text:SetText("")
-		end
-		if leftCheck.SetText then
-			leftCheck:SetText("")
-		end
-		local regions = { leftCheck:GetRegions() }
-		for _, region in ipairs(regions) do
-			if region:GetObjectType() == "FontString" then
-				region:SetText("")
-			end
-		end
+		if leftCheck.Text then leftCheck.Text:Hide() end
 
 		leftCheck:SetChecked(leftData.initialValue)
 		if leftData.disabled then leftCheck:Disable() end
@@ -1055,19 +1044,7 @@ function Components:CreateDoubleCheckbox(parent, leftData, rightData)
 		rightLabel:SetText(rightData.label)
 
 		rightCheck = BuildFrame("CreateDoubleCheckbox.rightCheck", "CheckButton", nil, holder, template)
-
-		if rightCheck.Text then
-			rightCheck.Text:SetText("")
-		end
-		if rightCheck.SetText then
-			rightCheck:SetText("")
-		end
-		local regions = { rightCheck:GetRegions() }
-		for _, region in ipairs(regions) do
-			if region:GetObjectType() == "FontString" then
-				region:SetText("")
-			end
-		end
+		if rightCheck.Text then rightCheck.Text:Hide() end
 
 		rightCheck:SetChecked(rightData.initialValue)
 		BindBuildScript(rightCheck, "OnClick", function(self)

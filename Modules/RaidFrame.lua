@@ -427,9 +427,9 @@ local RAID_SHORTCUT_MODIFIERS = {
 	["SHIFT"] = "shift-",
 	["CTRL"] = "ctrl-",
 	["ALT"] = "alt-",
-	["SHIFT-CTRL"] = "shift-ctrl-",
-	["SHIFT-ALT"] = "shift-alt-",
-	["CTRL-ALT"] = "ctrl-alt-",
+	["SHIFT-CTRL"] = "ctrl-shift-",
+	["SHIFT-ALT"] = "alt-shift-",
+	["CTRL-ALT"] = "alt-ctrl-",
 }
 
 local RAID_SHORTCUT_BUTTON_IDS = {
@@ -464,7 +464,7 @@ function RaidFrame:UpdateSecureAttributes_OLD_DISABLED()
 	local shortcuts = DB and DB:Get("raidShortcuts") or {}
 
 	-- ALWAYS clear attributes first to ensure clean state
-	for _, mod in ipairs({ "", "shift-", "ctrl-", "alt-", "shift-ctrl-", "shift-alt-", "ctrl-alt-" }) do
+	for _, mod in ipairs({ "", "shift-", "ctrl-", "alt-", "ctrl-shift-", "alt-shift-", "alt-ctrl-" }) do
 		for i = 1, 5 do
 			proxy:SetAttribute(mod .. "type" .. i, nil)
 			proxy:SetAttribute(mod .. "action" .. i, nil)
@@ -488,21 +488,7 @@ function RaidFrame:UpdateSecureAttributes_OLD_DISABLED()
 			local button = data.button
 
 			if button then
-				-- Map to prefix
-				local modPrefix = ""
-				if modifier == "SHIFT" then
-					modPrefix = "shift-"
-				elseif modifier == "CTRL" then
-					modPrefix = "ctrl-"
-				elseif modifier == "ALT" then
-					modPrefix = "alt-"
-				elseif modifier == "SHIFT-CTRL" then
-					modPrefix = "shift-ctrl-"
-				elseif modifier == "SHIFT-ALT" then
-					modPrefix = "shift-alt-"
-				elseif modifier == "CTRL-ALT" then
-					modPrefix = "ctrl-alt-"
-				end
+				local modPrefix = RAID_SHORTCUT_MODIFIERS[modifier] or ""
 
 				-- Map to suffix
 				local btnID = 1

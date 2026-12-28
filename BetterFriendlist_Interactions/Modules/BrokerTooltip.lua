@@ -399,7 +399,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	local function CreateAdvancedTooltip(gameTooltip)
 		local registry = GetFilterSortRegistry()
 		local filter = registry and registry:NormalizeQuickFilterId(BetterFriendlistDB and BetterFriendlistDB.quickFilter)
-		local filterWoW = IsWoWRosterFilter(filter)
+		local filterWoW = IsWoWRosterFilter(filter) or IsForeverFilter(filter) or filter == "retail" or filter == "ingame"
 		local inviteFilter = filter == "invitable"
 		local inviteState = inviteFilter or (registry and registry.QuickFilterUsesInviteState
 			and registry:QuickFilterUsesInviteState(filter))
@@ -410,9 +410,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local context = roster:CreateDisplayGroupContext(DB, groupsData, tagGroupIds, groupRank, true)
 		local smartGroups = context.smartGroups
 		local ruleFields = custom or smartGroups
-		local checkStatus = ruleFields or filter == "hideafk"
+		local checkStatus = ruleFields or filter == "hideafk" or filter == "bnet"
 		local needInvite = inviteState or context.smartUsesInviteState
-		local showOffline = smartGroups and filter == "offline"
+		local showOffline = filter == "offline"
 		local tagFilter = (inviteState or ruleFields) and GetBrokerTagFilter()
 		gameTooltip:AddLine(L("BROKER_TITLE"), GetAccentColor(1, 0.82, 0, 1))
 		gameTooltip:AddLine(" ")
@@ -432,7 +432,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
 			local numBNetTotal, numBNetOnline = BNGetNumFriends()
 			local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
-			for i = 1, (inviteState or ruleFields) and numBNetTotal or numBNetOnline do
+			for i = 1, (inviteState or ruleFields or showOffline) and numBNetTotal or numBNetOnline do
 				local accountInfo, identity = GetBrokerBNetFriend(i, needInvite)
 				if accountInfo and (custom or showOffline or (accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline)) then
 					local friendUID = GetBrokerBNetUID(accountInfo)
@@ -516,22 +516,20 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 		local groupedFriends, groupIds, assignedGroups = {}, {}, {}
 		local needAccounts = filterWoW or needInvite or (custom and custom.usesGameAccounts) or context.rulesets
-			or context.smartUsesGameAccounts or (smartGroups and (IsForeverFilter(filter) or filter == "ingame" or filter == "retail"))
+			or context.smartUsesGameAccounts
 			or (tagGroupIds and next(tagGroupIds) and context.tagFilter == "same_flavor_online")
 		for _, friend in ipairs(friends) do
 			if friend.type == "bnet" and friend.connected then
-				local mobileFocus = ruleFields and not inviteFilter and BetterFriendlistDB.treatMobileAsOffline
+				local mobileFocus = not inviteFilter and BetterFriendlistDB and BetterFriendlistDB.treatMobileAsOffline
 					and friend.client == "BSAp" and friend.gameAccountInfo
-				if needAccounts or (smartGroups and mobileFocus) then
+				if needAccounts or mobileFocus then
 					ReadFilterAccounts(friend, needInvite, mobileFocus, smartGroups)
-				elseif mobileFocus then
-					friend.connected = false
 				end
 			end
 			local include, selected = true, nil
 			if filterWoW or checkStatus then include, selected = registry:EvaluateQuickFilter(filter, friend) end
-			if smartGroups and not (custom or showOffline or inviteFilter or (filter == "wow" and friend.type == "wow")) then
-				include = include and friend.connected
+			if not (custom or inviteFilter or (filter == "wow" and friend.type == "wow")) then
+				include = include and (friend.connected ~= showOffline)
 			end
 			if include and (not tagFilter or tagFilter(friend)) then
 				if inviteFilter and selected then
@@ -632,7 +630,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 		if BetterFriendlistDB and BetterFriendlistDB.brokerShowHints ~= false then
 			gameTooltip:AddLine(" ")
-			gameTooltip:AddLine(L("BROKER_TOOLTIP_FOOTER_LEFT"), 0.5, 0.9, 1, 1)
+			gameTooltip:AddLine(L("BROKER_HINT_LEFT_CLICK") .. Broker:GetClickHint(BetterFriendlistDB), 0.5, 0.9, 1, 1)
 			gameTooltip:AddLine(L("BROKER_TOOLTIP_FOOTER_RIGHT"), 0.5, 0.9, 1, 1)
 			gameTooltip:AddLine(L("BROKER_HINT_CYCLE_FILTER_FULL"), 0.5, 0.9, 1, 1)
 		end
@@ -694,8 +692,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			battletag = privacy:MaskAccountName(battletag)
 		end
 		battletag = battletag or ""
-		local note = friend.note or ""
-		if BFL:IsSecret(note) then note = "" end
+		local note = friend.note
+		if BFL:IsSecret(note) or not note then note = "" end
 		local nickname = GetBrokerNickname(friend)
 		local characterName = ""
 		local realmName, locationKind = GetDisplayLocation(friend)
@@ -767,13 +765,14 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		-- 2. Replace Tokens (case-insensitive)
 		local result = format
 
-		-- Smart Fallback Logic
+		local usesNameFallback = HasTokenCaseInsensitive(format, "name")
 		if
 			nickname == ""
 			and HasTokenCaseInsensitive(result, "nickname")
 			and not HasTokenCaseInsensitive(result, "name")
 		then
 			nickname = name
+			usesNameFallback = true
 		end
 		if
 			battletag == ""
@@ -781,12 +780,20 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			and not HasTokenCaseInsensitive(result, "name")
 		then
 			battletag = name
+			usesNameFallback = true
 		end
 		result = ReplaceTokenCaseInsensitive(result, "name", name)
 		result = ReplaceTokenCaseInsensitive(result, "note", isStreamerMode and "" or note)
 		result = ReplaceTokenCaseInsensitive(result, "nickname", nickname)
 		result = ReplaceTokenCaseInsensitive(result, "battletag", battletag)
 
+		if friend.type == "wow" then
+			if usesNameFallback then
+				characterName = ""
+			elseif not HasTokenCaseInsensitive(format, "realm") then
+				characterName = name
+			end
+		end
 		-- Class coloring for %character% token (parity with FriendsList:GetDisplayName)
 		local colorClassNames = BetterFriendlistDB and BetterFriendlistDB.colorClassNames
 		if colorClassNames == nil then
@@ -845,7 +852,9 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		result = ReplaceTokenCaseInsensitive(result, "realm", explicitRuleset and "" or realmName)
 		result = ReplaceTokenCaseInsensitive(result, "ruleset", locationKind == "ruleset" and realmName or "")
 		-- Phase 22b: Unified tokens - info tokens in name format
-		result = ReplaceTokenCaseInsensitive(result, "level", friend.level and tostring(friend.level) or "")
+		local level = not BFL:IsSecret(friend.level) and tonumber(friend.level)
+		if level and BetterFriendlistDB and BetterFriendlistDB.hideMaxLevel and level == BFL.GetMaxLevel() then level = nil end
+		result = ReplaceTokenCaseInsensitive(result, "level", level and level > 0 and tostring(level) or "")
 		result = ReplaceTokenCaseInsensitive(result, "zone", friend.areaName or friend.area or "")
 		result = ReplaceTokenCaseInsensitive(result, "class", friend.className or "")
 		result = ReplaceTokenCaseInsensitive(result, "game", GetFriendGameName(friend))
@@ -887,11 +896,12 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	local function GetFooterHeight(settings)
 		settings = settings or BetterFriendlistDB
 		local showHints = settings and settings.brokerShowHints ~= false
-		return showHints and FOOTER_HEIGHT or FOOTER_HEIGHT_NO_HINTS
+		local height = showHints and FOOTER_HEIGHT or FOOTER_HEIGHT_NO_HINTS
+		return height + BFL.BrokerUtils.GetFooterLineExtra(settings) * (showHints and 9 or 3)
 	end
 
-	local function FormatBrokerClickHint()
-		return C("ltblue", L("BROKER_HINT_LEFT_CLICK")) .. L("BROKER_HINT_TOGGLE")
+	local function FormatBrokerClickHint(settings)
+		return C("ltblue", L("BROKER_HINT_LEFT_CLICK")) .. Broker:GetClickHint(settings)
 	end
 
 	local function ShowBrokerTagSearch()
@@ -975,6 +985,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			return tex
 		end
 
+		local extra = BFL.BrokerUtils.GetFooterLineExtra(settings)
 		local yOffset = -5
 
 		-- Separator
@@ -994,7 +1005,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local totalLine = AddLine(totalText, "GameTooltipText", 1, 1, 1)
 		totalLine:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 		totalLine:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-		yOffset = yOffset - 16
+		yOffset = yOffset - 16 - extra
 
 		-- Filter
 		local currentFilter = settings and settings.quickFilter or "all"
@@ -1049,7 +1060,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		elseif filterButton then
 			filterButton:Hide()
 		end
-		yOffset = yOffset - 18
+		yOffset = yOffset - 18 - extra
 
 		-- Sort
 		local primarySort = settings and settings.primarySort or "status"
@@ -1078,7 +1089,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local sortLine = AddLine(L("BROKER_SORT_LABEL") .. C("ltyellow", sortText), "GameTooltipText")
 		sortLine:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 		sortLine:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-		yOffset = yOffset - 18
+		yOffset = yOffset - 18 - extra
 
 		-- Hints (conditionally shown based on brokerShowHints setting)
 		local showHints = settings and settings.brokerShowHints ~= false
@@ -1092,7 +1103,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			-- Hints 1
 			local hint1 = AddLine(C("ltgray", L("BROKER_HINT_FRIEND_ACTIONS")), "GameTooltipTextSmall")
 			hint1:SetPoint("TOP", footerFrame, "TOP", 0, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint2 = AddLine(
 				C("ltblue", L("BROKER_HINT_CLICK_WHISPER"))
@@ -1103,7 +1114,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			)
 			hint2:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint2:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint3 = AddLine(
 				C("ltblue", L("BROKER_HINT_ALT_CLICK"))
@@ -1114,7 +1125,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			)
 			hint3:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint3:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			-- Separator
 			local sep3 = AddSeparator()
@@ -1125,12 +1136,12 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			-- Hints 2
 			local hint4 = AddLine(C("ltgray", L("BROKER_HINT_ICON_ACTIONS")), "GameTooltipTextSmall")
 			hint4:SetPoint("TOP", footerFrame, "TOP", 0, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
-			local hint5 = AddLine(FormatBrokerClickHint(), "GameTooltipTextSmall")
+			local hint5 = AddLine(FormatBrokerClickHint(settings), "GameTooltipTextSmall")
 			hint5:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint5:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 
 			local hint6 = AddLine(
 				C("ltblue", L("BROKER_HINT_RIGHT_CLICK"))
@@ -1141,7 +1152,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			)
 			hint6:SetPoint("TOPLEFT", footerFrame, "TOPLEFT", 10, yOffset)
 			hint6:SetPoint("RIGHT", footerFrame, "RIGHT", -10, yOffset)
-			yOffset = yOffset - 14
+			yOffset = yOffset - 14 - extra
 		end
 		return math.ceil(contentWidth) + 20
 	end
@@ -1299,7 +1310,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 				if selected and liveBNet then
 					ApplyGameAccountToFriend(friend, selected)
 				end
-			elseif (inviteState or smartGroups) and liveBNet then
+			elseif (inviteState or smartGroups or treatMobileAsOffline) and liveBNet then
 				isOnline = friend.connected
 			else
 				isOnline = IsPreviewFriendOnline(friend, treatMobileAsOffline)
@@ -1376,7 +1387,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 						ApplyGameAccountToFriend(friend, gameInfo)
 
-						if (needAccounts or (smartGroups and not isOnline)) and gameInfo.isOnline then
+						if (needAccounts or not isOnline) and gameInfo.isOnline then
 							ReadFilterAccounts(friend, needInvite, not isOnline and gameInfo, smartGroups)
 						elseif isOnline and C_BattleNet and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo then
 							local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(i) or 0
@@ -1415,7 +1426,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 								end
 							end
 						end
-						if IsForeverFilter(filterMode) and not friend.gameAccounts and not (smartGroups and (needAccounts or not isOnline)) then
+						if IsForeverFilter(filterMode) and not friend.gameAccounts and not needAccounts and isOnline then
 							friend.gameAccounts = GetBNetFilterGameAccounts(i)
 						end
 
@@ -1473,7 +1484,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local currentFilter, Registry = filterMode, filterRegistry
 		local resolvedFilter = Registry and Registry.ResolveQuickFilter and Registry:ResolveQuickFilter(currentFilter, true)
 		local useRegistryFilter = resolvedFilter
-			and (resolvedFilter.isCustom or currentFilter == "hideafk" or IsForeverFilter(currentFilter) or IsWoWRosterFilter(currentFilter))
+			and (resolvedFilter.isCustom or currentFilter == "hideafk" or currentFilter == "retail" or currentFilter == "ingame"
+				or currentFilter == "bnet" or IsForeverFilter(currentFilter) or IsWoWRosterFilter(currentFilter))
 		local tagFilter = not sample and not viewState.previewData and GetBrokerTagFilter()
 		if (currentFilter ~= "all" and not inviteFilter) or tagFilter then
 			for groupId, groupFriends in pairs(groupedFriends) do
@@ -1495,7 +1507,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 					elseif currentFilter == "wow" then
 						include = (friend.type == "wow" or friend.client == "WoW")
 					elseif currentFilter == "bnet" then
-						include = (friend.type == "bnet" and friend.client ~= "WoW")
+						include = friend.type == "bnet"
 					elseif currentFilter == "hideafk" then
 						include = not (friend.isAFK or friend.isDND)
 					elseif currentFilter == "retail" then
@@ -1748,7 +1760,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 
 			if comparison and comparison.hints then
 				if settings.brokerShowHints ~= false then
-					BFL.BrokerUtils.AddSettingsComparisonRow(tt, comparison, { FormatBrokerClickHint() })
+					BFL.BrokerUtils.AddSettingsComparisonRow(tt, comparison, { FormatBrokerClickHint(settings) })
 				end
 				BFL.BrokerUtils.ApplyBrokerFontToTooltip(tt, nil, settings)
 				tt:UpdateLayout()

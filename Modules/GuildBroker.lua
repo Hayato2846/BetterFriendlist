@@ -36,6 +36,7 @@ end
 -- Roster cache
 local rosterCache = nil
 local rosterCacheTime = 0
+local cachedClubInfo
 local ROSTER_CACHE_TTL = 2 -- seconds
 
 -- ========================================
@@ -236,15 +237,16 @@ function GuildBroker:CollectGuildRoster()
 
 	-- Return cached data if still valid
 	local now = GetTime()
-	if rosterCache and (now - rosterCacheTime) < ROSTER_CACHE_TTL then
+	local includeClubInfo = not BFL.HasSecretValues or (BetterFriendlistDB and BetterFriendlistDB.guildBrokerShowColProfessions == true)
+	if rosterCache and cachedClubInfo == includeClubInfo and (now - rosterCacheTime) < ROSTER_CACHE_TTL then
 		return rosterCache
 	end
 
+	cachedClubInfo = includeClubInfo
 	local maxRows = BetterFriendlistDB and BetterFriendlistDB.guildBrokerMaxRows or 100
 	local GuildRosterData = BFL:GetModule("GuildRosterData")
 	if GuildRosterData and GuildRosterData.CollectRoster and GuildRosterData:HasBaseRosterAPI() then
-		local baseMembers = GuildRosterData:CollectRoster({ maxRows = maxRows })
-		local professionLookup = BuildGuildProfessionLookup()
+		local baseMembers = GuildRosterData:CollectRoster({ maxRows = maxRows, includeClubInfo = includeClubInfo })
 		local members = {}
 
 		for _, baseMember in ipairs(baseMembers) do
@@ -252,9 +254,9 @@ function GuildBroker:CollectGuildRoster()
 			for key, value in pairs(baseMember) do
 				member[key] = value
 			end
-			member.professions = professionLookup[NormalizeRosterName(member.fullName)]
-				or professionLookup[NormalizeRosterName(member.name)]
-				or ""
+			local first = FormatProfessionEntry(member.profession1ID, member.profession1Name)
+			local second = FormatProfessionEntry(member.profession2ID, member.profession2Name)
+			member.professions = first == "" and second or (second == "" and first or first .. " " .. second)
 			members[#members + 1] = member
 		end
 
@@ -520,6 +522,7 @@ function GuildBroker:UpdateBrokerText(force)
 
 	if not SafeIsInGuild() then
 		dataObject.text = L("GUILD_BROKER_NO_GUILD")
+		dataObject.icon = BetterFriendlistDB.guildBrokerShowIcon ~= false and "Interface\\GossipFrame\\TabardGossipIcon" or nil
 		return
 	end
 
@@ -615,7 +618,7 @@ local function CreateBasicTooltip(gameTooltip)
 
 	if BetterFriendlistDB and BetterFriendlistDB.guildBrokerShowHints ~= false then
 		gameTooltip:AddLine(" ")
-		gameTooltip:AddLine(L("GUILD_BROKER_HINT_LEFT_CLICK") .. L("GUILD_BROKER_HINT_TOGGLE"), 0.5, 0.9, 1)
+		gameTooltip:AddLine(L("GUILD_BROKER_HINT_LEFT_CLICK") .. GuildBroker:GetClickHint(BetterFriendlistDB), 0.5, 0.9, 1)
 		gameTooltip:AddLine(L("GUILD_BROKER_HINT_RIGHT_CLICK") .. L("GUILD_BROKER_HINT_SETTINGS"), 0.5, 0.9, 1)
 		gameTooltip:AddLine(L("GUILD_BROKER_HINT_MIDDLE_CLICK") .. L("GUILD_BROKER_HINT_CYCLE_FILTER"), 0.5, 0.9, 1)
 	end
@@ -664,6 +667,11 @@ local function OpenBetterFriendlistGuildTab()
 	end
 
 	return false, "missing-guild-tab"
+end
+
+function GuildBroker:GetClickHint(settings)
+	if settings and settings.guildBrokerClickAction == "settings" then return L("GUILD_BROKER_HINT_SETTINGS") end
+	return L("GUILD_BROKER_HINT_TOGGLE")
 end
 
 local function RunConfiguredLeftClickAction()
@@ -844,7 +852,7 @@ local function StartBroker(self)
 	local dataObjectDef = {
 		type = "data source",
 		text = L("GUILD_BROKER_NO_GUILD"),
-		icon = "Interface\\GossipFrame\\TabardGossipIcon",
+		icon = BetterFriendlistDB.guildBrokerShowIcon ~= false and "Interface\\GossipFrame\\TabardGossipIcon" or nil,
 		label = L("GUILD_BROKER_TITLE"),
 
 		OnClick = function(clickedFrame, button)

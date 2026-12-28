@@ -837,7 +837,13 @@ function FriendMenu:UpdateBrokerRow(row, friend, whisperOnly)
 		end
 	end
 	if not state then return end
-	SetLinkIdentity(state, BFL.FriendActions.Capture(friend) or false)
+	local identity = BFL.FriendActions.Capture(friend)
+	if whisperOnly and identity and identity.kind == "wow" and friend.guildIndex then
+		-- Keep the native player hyperlink and held-click protection. The
+		-- authoritative roster for this contact is the guild.
+		identity.kind, identity.guildIndex = "guild", friend.guildIndex
+	end
+	SetLinkIdentity(state, identity or false)
 	if not CanUseLink(state) then HideBrokerLayers(state); return end
 	state.friend = nil
 	HideBrokerLayers(state)

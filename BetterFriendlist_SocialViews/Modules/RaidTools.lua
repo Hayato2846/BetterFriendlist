@@ -22,6 +22,7 @@ end
 
 -- Processing state
 local processing = false
+local StopProcessing, ProcessOneDelta
 local processStart = 0
 local targetUnits = nil
 local processTimer = nil
@@ -53,6 +54,7 @@ local lastRaidSize = 0
 
 -- Combat pause/resume state
 local paused = false
+local recovery -- Keep temporary assignments until all members are back in their target groups.
 local pausedSortMode = nil -- "sort", "split", "splitOdds"
 
 -- Spec detection state (session-only cache)
@@ -304,8 +306,9 @@ local function RegisterRaidProcessingEvents()
 			local DB = BFL:GetModule("DB")
 			local resumeEnabled = DB and DB:Get("raidToolsResumeAfterCombat", true) or false
 			if resumeEnabled and pausedSortMode then
-				-- Pause: save mode and stop, will resume after combat
-				paused = true
+				-- Keep temporary moves distinct from permanent group assignments.
+				paused = recovery or { targets = sortPhase ~= PHASE_GROUPS and targetUnits, size = lastRaidSize,
+					temporary = tempGroup, reordering = reorderGroup }
 				BFL:DebugPrint("RaidTools: Pausing sort due to combat (will resume)")
 				StopProcessing(L.RAID_TOOLS_STATUS_PAUSED_COMBAT or "Paused - in combat")
 			else
@@ -324,14 +327,15 @@ local function RegisterRaidProcessingEvents()
 			local DB = BFL:GetModule("DB")
 			local resumeEnabled = DB and DB:Get("raidToolsResumeAfterCombat", true) or false
 			if resumeEnabled and not InCombatLockdown() then
-				local mode = pausedSortMode
-				paused = false
-				pausedSortMode = nil
+				local mode, request = pausedSortMode, paused
 				BFL:DebugPrint("RaidTools: Resuming " .. mode .. " after combat")
 				RaidTools:UpdateStatusText(L.RAID_TOOLS_STATUS_RESUMING or "Resuming...")
-				-- Re-run from scratch (idempotent: already-correct positions skipped)
 				C_Timer.After(0.5, function()
-					if mode == "sort" then
+					if paused ~= request then return end
+					paused = false
+					if request.targets then
+						RaidTools:ResumeArrangement(request)
+					elseif mode == "sort" then
 						RaidTools:SortByRole()
 					elseif mode == "split" then
 						RaidTools:SplitGroups(false)
@@ -1096,8 +1100,9 @@ local function ScheduleSafetyTimer()
 	end)
 end
 
-local function StopProcessing(statusMessage)
+StopProcessing = function(statusMessage)
 	processing = false
+	recovery = nil
 	targetUnits = nil
 	stepCount = 0
 	totalTargetPlayers = 0
@@ -1257,9 +1262,6 @@ local function FindGroupNeedingReorder()
 	return 0
 end
 
--- Forward declaration
-local ProcessOneDelta
-
 local function CountCorrectPositions()
 	if not targetUnits then
 		return 0
@@ -1309,7 +1311,7 @@ ProcessOneDelta = function()
 	-- Timeout check
 	if GetTime() - processStart > SORT_TIMEOUT then
 		BFL:DebugPrint("RaidTools: Sort timed out after " .. SORT_TIMEOUT .. "s")
-		StopProcessing()
+		StopProcessing(L.RAID_TOOLS_STATUS_INCOMPLETE)
 		return
 	end
 
@@ -1317,7 +1319,7 @@ ProcessOneDelta = function()
 	stepCount = stepCount + 1
 	if stepCount > MAX_STEPS then
 		BFL:DebugPrint("RaidTools: Max steps reached (" .. MAX_STEPS .. ")")
-		StopProcessing()
+		StopProcessing(L.RAID_TOOLS_STATUS_INCOMPLETE)
 		return
 	end
 
@@ -1326,6 +1328,7 @@ ProcessOneDelta = function()
 		local delta, groupSizes = BuildDelta()
 
 		if #delta == 0 then
+			recovery = nil
 			-- All in correct groups, check within-group order
 			local grp = FindGroupNeedingReorder()
 			if grp == 0 then
@@ -1455,7 +1458,7 @@ ProcessOneDelta = function()
 	end
 end
 
-function RaidTools:StartArrangement(sortedUnits)
+function RaidTools:StartArrangement(sortedUnits, interrupted)
 	if processing then
 		BFL:DebugPrint("RaidTools: Sort already in progress")
 		return
@@ -1478,6 +1481,7 @@ function RaidTools:StartArrangement(sortedUnits)
 
 	-- Store target state
 	targetUnits = sortedUnits
+	recovery = interrupted
 	processing = true
 	processStart = GetTime()
 	stepCount = 0
@@ -1563,6 +1567,40 @@ function RaidTools:CanExecute()
 		return false, "in_progress"
 	end
 	return true
+end
+
+-- Rebuilding the plan during evacuation would omit anyone temporarily
+-- outside the active raid groups. Only restore a still-valid arrangement.
+function RaidTools:ResumeArrangement(request)
+	local DB = BFL:GetModule("DB")
+	local preserved = DB and DB:Get("raidToolsPreserveGroups", {}) or {}
+	local maxGroup = GetMaxGroupForDifficulty()
+	local function Incomplete()
+		pausedSortMode = nil
+		self:UpdateStatusText(L.RAID_TOOLS_STATUS_INCOMPLETE)
+	end
+	if not self:CanExecute() or GetNumGroupMembers() ~= request.size then return Incomplete() end
+	local targets, active = {}, {}
+	for slot, unit in pairs(request.targets) do
+		local group = math.ceil(slot / 5)
+		if group > maxGroup or preserved[group] then return Incomplete() end
+		targets[unit.name], active[group] = group, true
+	end
+	for index = 1, request.size do
+		local name, _, group = GetRaidRosterInfo(index)
+		if IsPendingRaidRosterName(name) or not name or not group then return Incomplete() end
+		local expected = targets[name]
+		if expected then
+			if group ~= expected and not (group == request.temporary and expected == request.reordering) then
+				return Incomplete()
+			end
+			targets[name] = nil
+		elseif active[group] then
+			return Incomplete()
+		end
+	end
+	if next(targets) then return Incomplete() end
+	self:StartArrangement(request.targets, request)
 end
 
 function RaidTools:SortByRole()
@@ -1654,9 +1692,16 @@ function RaidTools:SplitGroups(odds)
 	-- Run split algorithm
 	local slotted = self:SplitRoster(units, total, posCount, odds, balanceDps and hasMeterData)
 
-	-- Remap virtual group slots to actual available groups
+	-- Preserved groups can leave enough slots overall but too few on one side.
+	-- Validate the entire target before moving anyone.
 	slotted = RemapSlots(slotted, availableGroups)
-
+	local assigned = 0
+	for _ in pairs(slotted) do assigned = assigned + 1 end
+	if assigned ~= #units then
+		pausedSortMode = nil
+		self:UpdateStatusText(L.RAID_TOOLS_SPLIT_NO_SPACE)
+		return
+	end
 	self:StartArrangement(slotted)
 end
 

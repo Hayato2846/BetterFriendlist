@@ -24,12 +24,13 @@ local LEGACY_V2_PROFILE_KEYS = {
 
 local function IsProfileArray(value, itemType)
 	if type(value) ~= "table" then return false end
-	local count = 0
+	local count, lastIndex = 0, 0
 	for key, item in pairs(value) do
 		if type(key) ~= "number" or key < 1 or key % 1 ~= 0 or (itemType and type(item) ~= itemType) then return false end
 		count = count + 1
+		if key > lastIndex then lastIndex = key end
 	end
-	return count == #value
+	return count == lastIndex
 end
 
 local function IsProfileColor(color, indexed)
@@ -165,6 +166,15 @@ local function ValidateProfileCollections(profile)
 			or (contact.privateNote ~= nil and type(contact.privateNote) ~= "string")
 			or (contact.tags ~= nil and type(contact.tags) ~= "table") then return false end
 	end
+	local archive = profile.contactMemory.archivedNotes
+	if archive ~= nil then
+		if not IsProfileArray(archive, "table") then return false end
+		for _, record in ipairs(archive) do
+			if type(record.key) ~= "string" or not record.key:match("^bnet:%d+$")
+				or type(record.contact) ~= "table" or type(record.contact.privateNote) ~= "string"
+				or (record.contact.tags ~= nil and type(record.contact.tags) ~= "table") then return false end
+		end
+	end
 	if profile.noteBackup ~= nil then
 		if type(profile.noteBackup) ~= "table" then return false end
 		for key, entry in pairs(profile.noteBackup) do
@@ -273,6 +283,7 @@ local function MigrateDetachedProfile(self, staged, restoreFlavorState, codec)
 		staged.nameFormatPreset = presets[old:lower()] or "custom"
 		staged.nameFormatCustom = presets[old:lower()] and old or (old .. " (%character%)")
 	end
+	if type(staged.nameDisplayFormat) == "string" then staged.nameDisplayFormat = nil end
 	local removedPresets = { name_nickname = "%name% (%nickname%)", name_note = "%name% (%note%)", name_battletag = "%name% (%battletag%)" }
 	if removedPresets[staged.nameFormatPreset] then staged.nameFormatCustom = removedPresets[staged.nameFormatPreset]; staged.nameFormatPreset = "custom" end
 	if staged.nameFormatPreset == "name_character" then staged.nameFormatPreset = "default" end
@@ -331,6 +342,19 @@ local function MigrateDetachedProfile(self, staged, restoreFlavorState, codec)
 	return true
 end
 
+local function BuildExportData(database, codec, profile)
+	local exportData = {}
+	for key, value in pairs(profile) do
+		if not codec.LOCAL_KEYS[key] then exportData[key] = value end
+	end
+	database:CopySharedProfileDefaults(exportData, codec.LOCAL_KEYS)
+	database:CopyRecentFriendHistoryForTransfer(exportData)
+	exportData.exportVersion = 3
+	-- Derived from this running client, never from imported SavedVariables.
+	exportData.exportFlavor = codec:GetCurrentFlavor()
+	return exportData
+end
+
 function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROUPS)
 	local codec = BFL.ProfileCodec
 	if not codec or type(importData) ~= "table" or not codec:ValidateData(importData) then return nil, "ERROR_EXPORT_STRUCTURE" end
@@ -353,6 +377,8 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	for key, value in pairs(source) do
 		if not codec.LOCAL_KEYS[key] and (restoreFlavorState or not codec.FLAVOR_KEYS[key]) then publicSource[key] = value end
 	end
+	local replaceNotes = full and importData.contactMemory ~= nil
+	if not replaceNotes then publicSource.contactMemory = BetterFriendlistDB.contactMemory end
 	if not full then
 		self:CopySharedProfileDefaults(publicSource, codec.LOCAL_KEYS, codec.FLAVOR_KEYS)
 		-- Legacy partial imports inherit the current history. Validate a
@@ -373,6 +399,16 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	self:ApplyGroupHeaderBackgroundMigration(staged)
 	if not ValidateProfileGroups(staged, NON_PERSISTED_FRIEND_GROUPS) or not ValidateProfileCollections(staged) or not ValidateProfileGeometry(staged) then
 		return nil, "ERROR_EXPORT_STRUCTURE"
+	end
+	-- Work only on the detached copy, even for an already versioned backup.
+	self:MigratePrivateNotes(staged.contactMemory, replaceNotes)
+	-- A fresh export contains an empty contact store. It cannot supply an
+	-- archive, so keep local recovery data even when settings are replaced.
+	local archive = staged.contactMemory.archivedNotes
+	local replaceArchive = replaceNotes and archive ~= nil and #archive > 0
+	if replaceNotes and not replaceArchive then
+		local live = BetterFriendlistDB.contactMemory
+		staged.contactMemory.archivedNotes = live and live.archivedNotes
 	end
 	self:ApplyFriendTimeMigration(staged)
 	for _, field in ipairs({ "notes", "backups", "originals" }) do
@@ -412,7 +448,15 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	-- Keep the imported addon version until a future version migration can see it.
 	staged.version = full and importData.version or BetterFriendlistDB.version
 	self:MergeRecentFriendHistory(staged)
-	return staged, nil, { full = full, sync = restoreFlavorState, filters = full or (importData.version == 2 and importData.customQuickFilters ~= nil) }
+	-- New nesting and retained local archives can push a valid input over
+	-- the backup limits. Test the final export shape before committing it.
+	if staged.contactMemory.archivedNotes and not codec:Serialize(BuildExportData(self, codec, staged)) then
+		return nil, "ERROR_EXPORT_STRUCTURE"
+	end
+	return staged, nil, {
+		full = full, notes = replaceNotes, archive = replaceArchive, sync = restoreFlavorState,
+		filters = full or (importData.version == 2 and importData.customQuickFilters ~= nil),
+	}
 end
 
 local function GetDB()
@@ -445,15 +489,7 @@ function transfer.ExportSettings(self)
 	local codec, DB = BFL.ProfileCodec, GetDB()
 	if type(BetterFriendlistDB) ~= "table" then return nil, L.ERROR_DB_NOT_AVAILABLE end
 	if not codec or not DB then return nil, L.ERROR_MODULES_NOT_LOADED end
-	local exportData = {}
-	for key, value in pairs(BetterFriendlistDB) do
-		if not codec.LOCAL_KEYS[key] then exportData[key] = value end
-	end
-	DB:CopySharedProfileDefaults(exportData, codec.LOCAL_KEYS)
-	DB:CopyRecentFriendHistoryForTransfer(exportData)
-	exportData.exportVersion = 3
-	-- Derived from this running client, never from imported SavedVariables.
-	exportData.exportFlavor = codec:GetCurrentFlavor()
+	local exportData = BuildExportData(DB, codec, BetterFriendlistDB)
 	-- Serialize validates the graph before traversing it; do not deep-copy an
 	-- untrusted/cyclic graph first or silently truncate supported filter trees.
 	local serialized = self:SerializeTable(exportData)
@@ -464,6 +500,9 @@ function transfer.ExportSettings(self)
 end
 
 local function RefreshImportedProfile(reason)
+	local recent = BFL:GetModule("RecentlyAdded")
+	if recent and recent.ResetTracking then recent:ResetTracking() end
+	BFL.NicknameCacheVersion = (BFL.NicknameCacheVersion or 0) + 1
 	local DB, Groups = GetDB(), GetGroups()
 	if DB.NormalizeThemeSetting then DB:NormalizeThemeSetting() end
 	if DB.NormalizeThemeSettings then DB:NormalizeThemeSettings() end
@@ -539,14 +578,16 @@ local function ProfileCounts(profile)
 	for _, records in pairs(profile.GlobalFriends or {}) do
 		if type(records) == "table" then sync = sync + CountRecords(records) end
 	end
-	return { CountRecords(profile.customGroups), CountRecords(profile.customQuickFilters), notes, CountRecords(profile.noteBackup), sync }
+	return { CountRecords(profile.customGroups), CountRecords(profile.customQuickFilters), notes, CountRecords(profile.noteBackup), sync,
+		CountRecords(profile.contactMemory and profile.contactMemory.archivedNotes) }
 end
 
 -- Only retain the localized impact, never a second live profile or a list of names.
 local function DescribeImport(staged, scope)
 	local before, after = ProfileCounts(BetterFriendlistDB), ProfileCounts(staged)
 	local labels = { L.SETTINGS_TAB_GROUPS, L.FILTER_BUILDER_FILTERS, L.IMPORT_NOTES, L.IMPORT_NOTE_BACKUPS, L.SETTINGS_TAB_GLOBAL_SYNC }
-	local replace = { true, scope.filters, scope.full, scope.full, scope.sync }
+	local replace = { true, scope.filters, scope.notes, scope.full, scope.sync, scope.archive }
+	if before[6] > 0 or after[6] > 0 then labels[6] = L.IMPORT_ARCHIVED_NOTES end
 	local lines = {}
 	for i, label in ipairs(labels) do
 		lines[i] = string.format(replace[i] and L.IMPORT_OVERWRITE or L.IMPORT_KEEP, label, before[i], after[i])
@@ -586,7 +627,11 @@ function transfer.ImportSettings(self, importString, preview)
 	wipe(live)
 	DB:StoreProfileOverrides(live, staged)
 	BFL.SettingsVersion = (previousVersion or 0) + 1
-	local applied = pcall(RefreshImportedProfile, "settings-import")
+	local applied = pcall(function()
+		RefreshImportedProfile("settings-import")
+		local memory = BFL:GetModule("ContactMemory")
+		if memory and memory.OnProfileChanged then memory:OnProfileChanged() end
+	end)
 	if not applied then
 		ReplaceTableContents(live, previous)
 		setmetatable(live, previousDefaults)

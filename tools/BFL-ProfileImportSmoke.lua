@@ -246,7 +246,13 @@ local ast = { type = "condition", field = "online", op = "is", value = true }
 for _ = 1, 4 do ast = { type = "group", op = "AND", children = { ast } } end
 check(Registry:UpdateCustomQuickFilter(id, { name = "Nested online only", ast = ast }), "save supported nested filter")
 check(not Registry:EvaluateQuickFilter(id, { type = "wow", connected = false }), "nested filter excludes offline before export")
+local recentResets = 0
+BFL.modules.RecentlyAdded = { ResetTracking = function() recentResets = recentResets + 1 end }
+local nicknameVersion = BFL.NicknameCacheVersion or 0
 check(Settings:ImportSettings(assert(Settings:ExportSettings())), "normal exported profile imports")
+check(recentResets == 1, "profile import must clear pending friend confirmations")
+BFL.modules.RecentlyAdded = nil
+check((BFL.NicknameCacheVersion or 0) > nicknameVersion, "import must invalidate cached nicknames")
 check(not Registry:EvaluateQuickFilter(id, { type = "wow", connected = false }), "nested filter still excludes offline after import")
 check(Registry:EvaluateQuickFilter(id, { type = "wow", connected = true }), "nested filter retains online matches")
 
@@ -303,6 +309,10 @@ legacy.enableElvUISkin = true
 check(importData(legacy), "V2 backup imports")
 check(env.BetterFriendlistDB.nameFormatPreset == "battletag" and env.BetterFriendlistDB.windowScale == 1.25, "V2 settings and name migration apply")
 check(env.BetterFriendlistDB.theme == "elvui", "V2 legacy ElvUI preference overrides destination theme")
+
+DB:Set("nameFormatPreset", "default")
+DB:Initialize()
+check(DB:Get("nameFormatPreset") == "default", "reload resurrected an imported legacy format")
 
 -- Geometry is consumed later when the main window opens, not necessarily by
 -- the import refresh. Exercise those real deferred consumers after rejection.
@@ -521,4 +531,210 @@ env.IsBetaBuild, env.IsPublicTestClient = nil, nil
 flavor("unknown")
 check(codec:GetCurrentFlavor() == nil, "unknown client family never guesses Retail")
 flavor("retail")
+-- Numeric account IDs are not durable private-note identities. Only the
+-- archive crosses a full backup boundary, never a lookup against the next ID.
+do
+	local function oldNotes(version)
+		return { version = version, enabled = false, contacts = {
+			["bnet:17"] = { privateNote = "old private text", displayName = "Old name", firstSeen = 123, tags = { sale = true } },
+			["bnet:21"] = { privateNote = "second text" },
+			["bnet:Stable#1234"] = { privateNote = "stable note" },
+			["player:Stable-Realm"] = { privateNote = "character note" },
+		} }
+	end
+	local function verify(store)
+		check(store.version == 2 and #store.archivedNotes == 2, "both numeric notes archived")
+		check(not store.contacts["bnet:21"] and store.contacts["bnet:17"].tags.sale
+			and not store.contacts["bnet:17"].privateNote, "leave tags available for their own migration")
+		check(store.contacts["bnet:Stable#1234"].privateNote == "stable note"
+			and store.contacts["player:Stable-Realm"].privateNote == "character note", "stable keys untouched")
+		local found = {}
+		for _, record in ipairs(store.archivedNotes) do found[record.key] = record.contact end
+		check(found["bnet:17"].privateNote == "old private text" and found["bnet:17"].firstSeen == 123
+			and found["bnet:17"].displayName == "Old name" and found["bnet:21"].privateNote == "second text",
+			"archive retains keys, text and metadata")
+	end
+	for _, version in ipairs({ 1, false }) do
+		env.BetterFriendlistDB = { contactMemory = oldNotes(version or nil) }
+		DB:Initialize()
+		local store = env.BetterFriendlistDB.contactMemory
+		verify(store)
+		local archive = store.archivedNotes
+		DB:Initialize()
+		check(store.archivedNotes == archive and #archive == 2, "repeated login must not duplicate records")
+	end
+	db = reset()
+	local freshExport = assert(Settings:ExportSettings())
+	local incoming = exportedData()
+	incoming.contactMemory = oldNotes(2) -- never trust the version of an imported graph
+	local transfer = Settings.ProfileTransfer
+	local encoded = assert(Settings:EncodeString(assert(Settings:SerializeTable(incoming))))
+	local impact = assert(transfer.PreviewImport(Settings, encoded))
+	check(impact.after[3] == 2 and impact.after[6] == 2 and impact.text:find("IMPORT_ARCHIVED_NOTES", 1, true)
+		and not impact.text:find("old private text", 1, true), "preview shows separate counts only")
+	check(not db.contactMemory.archivedNotes and not db.contactMemory.contacts["bnet:17"], "preview mutated live data")
+	check(transfer.ImportSettings(Settings, encoded, impact), "import old notes with a forged version")
+	verify(db.contactMemory)
+	local backup = assert(Settings:ExportSettings())
+	db = reset()
+	check(Settings:ImportSettings(backup), "new archive roundtrip")
+	verify(db.contactMemory)
+	check(importData({version = 1, customGroups = {}, friendGroups = {}}), "partial import with local archive")
+	verify(db.contactMemory)
+	local withoutNotes = exportedData()
+	withoutNotes.contactMemory = nil
+	check(importData(withoutNotes), "older profile without private data")
+	verify(db.contactMemory)
+	local existing = db.contactMemory
+	local deep = exportedData()
+	local metadata = {privateNote="near limit"}
+	deep.contactMemory.contacts["bnet:99"] = metadata
+	for _ = 1, 36 do metadata.extra = {}; metadata = metadata.extra end
+	metadata.leaf = true
+	check(not importData(deep) and db.contactMemory == existing, "migration produced a non-exportable profile")
+	local invalid = exportedData()
+	invalid.contactMemory.archivedNotes[1].contact.privateNote = {}
+	check(not importData(invalid) and db.contactMemory == existing, "invalid archive accepted")
+	local sparse = exportedData()
+	local valid = sparse.contactMemory.archivedNotes[1]
+	sparse.contactMemory.archivedNotes = { [2]=valid, [3]=valid, [4]=valid, [10000]={} }
+	check(not importData(sparse) and db.contactMemory == existing, "sparse archive bypassed field validation")
+	local collision = exportedData()
+	collision.contactMemory.contacts["bnet:17"] = {privateNote = "another record"}
+	check(importData(collision) and #db.contactMemory.archivedNotes == 3, "archive key collision overwrote an older note")
+	local original = db.contactMemory
+	BFL.FriendsUI = { RefreshModernConfigurationLayout = function() error("simulate a late import failure") end }
+	check(not Settings:ImportSettings(backup) and db.contactMemory == original and #original.archivedNotes == 3,
+		"rollback failed to restore archived notes")
+	BFL.FriendsUI = nil
+	local cleanImpact = assert(transfer.PreviewImport(Settings, freshExport))
+	check(not cleanImpact.replace[6] and cleanImpact.before[6] == 3 and cleanImpact.after[6] == 3,
+		"fresh export proposed deleting archived notes")
+	check(transfer.ImportSettings(Settings, freshExport, cleanImpact) and #db.contactMemory.archivedNotes == 3,
+		"empty privacy section removed the local archive")
+	local oversized = exportedData()
+	oversized.contactMemory.archivedNotes = nil
+	oversized.contactMemory.contacts["bnet:Other#1234"] = {privateNote = ("a"):rep(30000)}
+	db.contactMemory.archivedNotes[1].contact.privateNote = ("b"):rep(30000)
+	local limit = codec.MAX_BYTES
+	codec.MAX_BYTES = math.max(#assert(codec:Serialize(oversized)), #assert(codec:Serialize(exportedData()))) + 100
+	check(not DB:PrepareImportedProfile(oversized), "merged archive exceeded the full backup limit")
+	codec.MAX_BYTES = limit
+end
+
+-- Read and write through production identity, marker, menu and tooltip code.
+do
+	db = reset()
+	local secret = {}
+	function BFL:IsSecret(value) return rawequal(value, secret) end
+	env.StaticPopupDialogs = {}
+	env.Enum = { BattleNetFriendLevel = {Title = 3} }
+	BFL.IsForever = true
+	BFL.AreTitleFriendsEnabled = function() return true end
+	BFL.IsTitleFriend = function(account) return account.friendLevel == 3 end
+	env.WOW_PROJECT_ID, env.GetCurrentRegion = 1, function() return 3 end
+	loadProduction("Utils/FriendNotes.lua")
+	loadProduction("Modules/TitleFriendNotes.lua")
+	loadProduction("Modules/KnownCharacters.lua")
+	loadProduction("Modules/ContactIdentity.lua")
+	loadProduction("Modules/ContactMemory.lua")
+	local memory = BFL.modules.ContactMemory
+	memory:Initialize()
+	memory:SetEnabled(true)
+	local contacts = db.contactMemory.contacts
+	contacts["bnet:17"] = { privateNote = "untrusted" }
+	local other = {type = "bnet", bnetAccountID = 17, battleTag = "Other#1234"}
+	check(not memory:GetTooltipSummaryForFriend(other, false), "numeric fallback used for a different BattleTag")
+	check(not memory:GetTooltipSummary("bnet:17") and not memory:SetPrivateNote("bnet:17", "wrong")
+		and not memory:SetPrivateNote("bnet:17", nil) and contacts["bnet:17"].privateNote == "untrusted",
+		"numeric keys exposed, replaced or deleted private data")
+	check(not memory:ResolveContactKeyFromFriend("bnet_17")
+		and not memory:ResolveContactKeyFromContext({bnetIDAccount=17})
+		and not memory:ResolveContactKeyFromFriend({type="bnet",name="Other",bnetAccountID=secret}),
+		"unreadable BNet friend became a character note")
+	check(#memory:GetMenuItems("bnet:17","Other")==0, "menu opened for old ID")
+	check(memory:SetPrivateNote("bnet:Other#1234", "stable") and
+		memory:GetTooltipSummaryForFriend(other, false).note == "stable", "BattleTag note unavailable")
+	local reads, roster = 0, {}
+	env.BNConnected = function() return true end
+	env.BNGetNumFriends = function() return #roster end
+	BFL.GetBNetFriendInfo = function(index) reads = reads + 1; return roster[index] end
+	local function title(id, token)
+		local note = token and BFL.FriendNotes.AppendTitleGroupToken("",token) or ""
+		return {type="bnet",name="Synthetic",friendLevel=3,bnetAccountID=id,isFriend=true,note=note,rawNote=note}
+	end
+	local first, second = title(17, "12345678"), title(18, "12345678")
+	local function loadRoster(...)
+		roster = { ... }
+		DB:RefreshTitleFriendGroupKeys(roster)
+	end
+	loadRoster(first)
+	local key = memory:ResolveContactKeyFromFriend(first)
+	check(key and not key:find("17",1,true), "verified owner key contains the session ID")
+	check(memory:SetPrivateNote(key,"title", "bnet_17"), "verified title save")
+	check(not memory:ResolveContactKeyFromFriend(first, false)
+		and not memory:ResolveContactKeyFromFriend(first, "bnet_title_23456789")
+		and memory:ResolveContactKeyFromFriend(first, "bnet_title_12345678") == key, "menu marker conflicts were ignored")
+	local before = reads
+	for _ = 1, 10 do check(memory:GetTooltipSummaryForFriend(first, false).note == "title", "lost title note") end
+	check(reads == before, "tooltip scanned the native roster")
+	local missing = title(17)
+	check(not memory:ResolveContactKeyFromFriend(missing), "unmarked row used a cached ID")
+	local masked = title(17)
+	masked.rawNote = secret
+	check(not memory:ResolveContactKeyFromFriend(masked), "protected marker fell back to the ID")
+	local restricted = setmetatable({}, { __index = function() error("read protected account data") end })
+	env.canaccesstable = function(value) return not rawequal(value,restricted) end
+	for _, field in ipairs({"accountInfo","gameAccountInfo"}) do
+		for _, bad in ipairs({secret,restricted}) do
+			local guarded = title(17, "12345678")
+			guarded[field] = bad
+			check(not memory:ResolveContactKeyFromFriend(guarded), "protected account fell back to cached marker")
+		end
+	end
+	check(not memory:SetPrivateNote("t:forever:1:4:12345678","wrong scope","bnet_17"), "foreign region accepted")
+	local stale = title(17, "23456789")
+	check(not memory:ResolveContactKeyFromFriend(stale), "changed marker used stale cache")
+	local menu = memory:GetMenuItems(key, "Initial")
+	check(#menu == 2, "verified title menu has edit and clear actions")
+	roster = {stale}
+	check(not memory:SetPrivateNote(key,"wrong","bnet_17") and contacts[key].privateNote == "title",
+		"write did not recheck the native roster")
+	loadRoster(first, second)
+	check(not memory:GetTooltipSummaryForFriend(first,false) and not memory:SetPrivateNote(key,nil,"bnet_17"),
+		"duplicate marker authorized private data")
+	loadRoster(second)
+	check(memory:GetTooltipSummaryForFriend(second,false).note == "title" and not memory:GetTooltipSummaryForFriend(first,false),
+		"new ID did not follow the verified marker")
+	check(not memory:SetPrivateNote(key,nil,"bnet_17") and contacts[key].privateNote == "title",
+		"old ID allowed deletion")
+	memory.EnsureNoteDialog = function() error("stale menu opened editor") end
+	menu[1].func()
+	menu[2].func()
+	BFL.StreamerMode = { IsActive = function() return true end }
+	check(not memory:GetTooltipSummaryForFriend(second,false), "streamer mode exposed a title note")
+	BFL.StreamerMode = nil
+	db.titleFriendNotes.enabled = false
+	check(not memory:GetTooltipSummaryForFriend(second,false), "disabled marker support exposed a title note")
+	db.titleFriendNotes.enabled = true
+	loadRoster(second)
+	check(memory:SetPrivateNote(key,nil,"bnet_18") and contacts[key] == nil, "verified removal failed")
+	local beforeImport = db.contactMemory
+	BFL.modules.NoteSync = {isImporting=false}
+	memory.noteDialog = {Hide=function() error("injected editor failure") end}
+	local ok, err = Settings:ImportSettings(assert(Settings:ExportSettings()))
+	check(not ok and err=="ERROR_IMPORT_APPLY" and not BFL.modules.NoteSync.isImporting
+		and db.contactMemory==beforeImport, "failed editor invalidation leaked the imported profile")
+	memory.noteDialog = nil
+	local old = memory:GetMenuItems("bnet:Other#1234", "Prior profile")
+	local stalePopup = { contactKey = "bnet:Other#1234", note = "stable" }
+	local popup = env.StaticPopupDialogs.BFL_CONTACT_MEMORY_SET_NOTE
+	local box = {SetText=function() end,SetFocus=function() end,HighlightText=function() end,GetText=function() return "ghost" end}
+	popup.OnShow({EditBox=box}, stalePopup)
+	check(Settings:ImportSettings(assert(Settings:ExportSettings())), "profile change while editing")
+	popup.OnAccept({EditBox=box}, stalePopup)
+	check(db.contactMemory.contacts["bnet:Other#1234"].privateNote=="stable", "stale popup overwrote new profile")
+	old[1].func()
+end
+
 io.write("PASS: " .. assertions .. " profile import/export assertions\n")

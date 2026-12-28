@@ -835,7 +835,7 @@ function FriendsUI:GetModernUnavailableReason()
 	if self:IsModernStyleSelectable() then
 		return nil
 	end
-	return L.SETTINGS_FRIENDS_UI_MODERN_UNAVAILABLE
+	return BFL.L.SETTINGS_FRIENDS_UI_MODERN_UNAVAILABLE
 		or "This client does not provide Blizzard's Social UI API. Modern is unavailable."
 end
 

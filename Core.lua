@@ -2818,8 +2818,21 @@ end
 
 -- Main slash command handler
 SLASH_BETTERFRIENDLIST1 = "/bfl"
+local function Reply(text)
+	if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+		DEFAULT_CHAT_FRAME:AddMessage(text)
+	end
+end
+
 SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	msg = msg:lower():trim()
+	if msg == "fixghosts" or msg:match("^trace%s+") then
+		local privacy = BFL.StreamerMode
+		if privacy and (privacy:IsActive() or privacy.maskBattleTag or privacy.maskRealID) then
+			Reply(BFL.L.STREAMER_MODE_TITLE)
+			return
+		end
+	end
 
 	-- Toggle frame (no parameters)
 	if msg == "" then
@@ -2885,11 +2898,6 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 	elseif msg:match("^forcemodern") then
 		local argument = msg:match("^forcemodern%s*(%S*)") or ""
 		local FriendsUI = BFL:GetModule("FriendsUI")
-		local function Reply(text)
-			if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-				DEFAULT_CHAT_FRAME:AddMessage(text)
-			end
-		end
 		if not BFL.IsRetail then
 			Reply("|cffff0000BetterFriendlist:|r " .. BFL.L.CORE_FORCE_MODERN_RETAIL_ONLY)
 		elseif not FriendsUI then
@@ -2998,31 +3006,25 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 		P("")
 		P("|cffffcc00STEP 1: WoW API Data|r")
 		local foundInAPI = false
-		local matchedFriend = nil
+		local function Matches(value)
+			return not BFL:IsSecret(value) and type(value) == "string" and value:lower():find(searchName, 1, true)
+		end
 		local matchedUID = nil
 
 		-- Check BNet friends
-		if BNGetNumFriends then
+		if BNGetNumFriends and BFL.GetBNetFriendInfo then
 			local numBNet = BNGetNumFriends()
 			P("  BNet friends total: " .. tostring(numBNet))
 			for i = 1, numBNet do
-				local info = C_BattleNet.GetFriendAccountInfo(i)
-				if info then
-					local nameMatch = (
-						info.accountName
-						and not BFL:IsSecret(info.accountName)
-						and info.accountName:lower():find(searchName, 1, true)
-					)
-						or (info.battleTag and info.battleTag:lower():find(searchName, 1, true))
-						or (
-							info.gameAccountInfo
-							and info.gameAccountInfo.characterName
-							and info.gameAccountInfo.characterName:lower():find(searchName, 1, true)
-						)
+				local info = BFL.GetBNetFriendInfo(i)
+				if BFL.FriendNotes.IsReadableTable(info) then
+					local game = BFL.FriendNotes.IsReadableTable(info.gameAccountInfo) and info.gameAccountInfo
+					local nameMatch = Matches(info.accountName) or Matches(info.battleTag)
+						or (game and Matches(game.characterName))
 					if nameMatch then
 						foundInAPI = true
-						local uid = info.battleTag and ("bnet_" .. info.battleTag)
-							or ("bnet_" .. tostring(info.bnetAccountID))
+						local uid = not BFL:IsSecret(info.battleTag) and info.battleTag and ("bnet_" .. info.battleTag)
+							or (not BFL:IsSecret(info.bnetAccountID) and info.bnetAccountID and ("bnet_" .. BFL:SafeToString(info.bnetAccountID)))
 						matchedUID = uid
 						P(
 							"  |cff00ff00FOUND|r BNet["
@@ -3030,22 +3032,22 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 								.. "]: "
 								.. BFL:SafeToString(info.accountName)
 								.. " | Tag: "
-								.. tostring(info.battleTag)
+								.. BFL:SafeToString(info.battleTag)
 								.. " | Online: "
-								.. tostring(info.gameAccountInfo and info.gameAccountInfo.isOnline)
+								.. BFL:SafeToString(game and game.isOnline)
 								.. " | Fav: "
-								.. tostring(info.isFavorite)
+								.. BFL:SafeToString(info.isFavorite)
 						)
-						P("    UID: " .. uid)
-						P("    bnetAccountID: " .. tostring(info.bnetAccountID) .. " (session-only!)")
-						if info.gameAccountInfo then
+						P("    UID: " .. tostring(uid))
+						P("    bnetAccountID: " .. BFL:SafeToString(info.bnetAccountID) .. " (session-only!)")
+						if game then
 							P(
 								"    Game: "
-									.. tostring(info.gameAccountInfo.clientProgram)
+									.. BFL:SafeToString(game.clientProgram)
 									.. " | Char: "
-									.. tostring(info.gameAccountInfo.characterName)
+									.. BFL:SafeToString(game.characterName)
 									.. " | Realm: "
-									.. tostring(info.gameAccountInfo.realmName)
+									.. BFL:SafeToString(game.realmName)
 							)
 						end
 					end
@@ -3054,11 +3056,11 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 		end
 
 		-- Check WoW friends
-		local numWoW = C_FriendList.GetNumFriends() or 0
+		local numWoW = BFL.GetNumWoWFriends() or 0
 		P("  WoW friends total: " .. tostring(numWoW))
 		for i = 1, numWoW do
-			local info = C_FriendList.GetFriendInfoByIndex(i)
-			if info and info.name and info.name:lower():find(searchName, 1, true) then
+			local info = BFL.GetWoWFriendInfoByIndex(i)
+			if BFL.FriendNotes.IsReadableTable(info) and Matches(info.name) then
 				foundInAPI = true
 				local normalized = BFL:NormalizeWoWFriendName(info.name)
 				local uid = normalized and ("wow_" .. normalized) or nil
@@ -3067,9 +3069,9 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 					"  |cff00ff00FOUND|r WoW["
 						.. i
 						.. "]: "
-						.. tostring(info.name)
+						.. BFL:SafeToString(info.name)
 						.. " | Online: "
-						.. tostring(info.connected)
+						.. BFL:SafeToString(info.connected)
 						.. " | UID: "
 						.. tostring(uid)
 				)
@@ -3090,26 +3092,26 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 			for idx, friend in ipairs(FriendsList.friendsList) do
 				local nameMatch = false
 				if friend.type == "bnet" then
-					nameMatch = (friend.accountName and not BFL:IsSecret(friend.accountName) and friend.accountName:lower():find(searchName, 1, true))
-						or (friend.battleTag and friend.battleTag:lower():find(searchName, 1, true))
-						or (friend.characterName and friend.characterName:lower():find(searchName, 1, true))
+					nameMatch = Matches(friend.accountName)
+						or Matches(friend.battleTag)
+						or Matches(friend.characterName)
 				else
-					nameMatch = (friend.name and friend.name:lower():find(searchName, 1, true))
+					nameMatch = Matches(friend.name)
 				end
 				if nameMatch then
 					foundInModule = true
-					matchedUID = friend.uid
+					matchedUID = not BFL:IsSecret(friend.uid) and friend.uid
 					P(
 						"  |cff00ff00FOUND|r ["
 							.. idx
 							.. "] type="
-							.. tostring(friend.type)
+							.. BFL:SafeToString(friend.type)
 							.. " | uid="
-							.. tostring(friend.uid)
+							.. BFL:SafeToString(friend.uid)
 							.. " | connected="
-							.. tostring(friend.connected)
+							.. BFL:SafeToString(friend.connected)
 							.. " | displayName="
-							.. tostring(friend.displayName)
+							.. BFL:SafeToString(friend.displayName)
 					)
 				end
 			end
@@ -3160,7 +3162,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 			if BetterFriendlistDB and BetterFriendlistDB.friendGroups then
 				P("  Searching all friendGroups keys for partial match...")
 				for uid, groups in pairs(BetterFriendlistDB.friendGroups) do
-					if uid:lower():find(searchName, 1, true) then
+					if Matches(uid) then
 						P("  |cffff8800FOUND KEY: " .. uid .. " = {" .. table.concat(groups, ", ") .. "}|r")
 					end
 				end
@@ -3180,17 +3182,17 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 				for _, friend in ipairs(FriendsList.friendsList) do
 					local nameMatch = false
 					if friend.type == "bnet" then
-						nameMatch = (friend.accountName and not BFL:IsSecret(friend.accountName) and friend.accountName:lower():find(searchName, 1, true))
-							or (friend.battleTag and friend.battleTag:lower():find(searchName, 1, true))
+						nameMatch = Matches(friend.accountName)
+							or Matches(friend.battleTag)
 					else
-						nameMatch = (friend.name and friend.name:lower():find(searchName, 1, true))
+						nameMatch = Matches(friend.name)
 					end
 					if nameMatch then
 						local passes = FriendsList:PassesFilters(friend)
 						P("  PassesFilters: " .. tostring(passes))
 						if not passes then
 							P("  |cffff0000^^^ FILTERED OUT! This is why the friend is hidden!|r")
-							if FriendsList.filterMode == "online" and not friend.connected then
+							if FriendsList.filterMode == "online" and not BFL:IsSecret(friend.connected) and not friend.connected then
 								P("  |cffff8800Reason: Filter is 'online' but friend is OFFLINE|r")
 							end
 						end
@@ -3209,7 +3211,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 			for _, entry in ipairs(FriendsList.cachedDisplayList) do
 				if entry.buttonType == 1 then -- BUTTON_TYPE_FRIEND
 					totalFriendEntries = totalFriendEntries + 1
-					if entry.friend and entry.friend.uid == matchedUID then
+					if entry.friend and matchedUID and not BFL:IsSecret(entry.friend.uid) and entry.friend.uid == matchedUID then
 						foundInDisplay = true
 						P("  |cff00ff00FOUND in display list!|r Group: " .. tostring(entry.groupId))
 					end
@@ -3234,7 +3236,7 @@ SlashCmdList["BETTERFRIENDLIST"] = function(msg)
 				for _, data in provider:Enumerate() do
 					if data.buttonType == 1 and data.friend then
 						providerCount = providerCount + 1
-						if data.friend.uid == matchedUID then
+						if matchedUID and not BFL:IsSecret(data.friend.uid) and data.friend.uid == matchedUID then
 							foundInProvider = true
 							P("  |cff00ff00FOUND in DataProvider!|r Group: " .. tostring(data.groupId))
 						end

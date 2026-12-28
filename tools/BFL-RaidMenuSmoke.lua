@@ -254,6 +254,12 @@ for prefix, role in pairs({ ["shift-"] = "maintank", ["ctrl-"] = "mainassist" })
 	assert(assignments[role] == nil, "The same shortcut clears that assignment")
 end
 modifier = ""
+for pair, prefix in pairs({ ["SHIFT-CTRL"] = "ctrl-shift-", ["SHIFT-ALT"] = "alt-shift-", ["CTRL-ALT"] = "alt-ctrl-" }) do
+	shortcuts.mainTank = { modifier = pair, button = "Button4" }
+	raid:HideSecureProxy()
+	raid:RefreshHoveredSecureProxy()
+	assert(attributes[prefix .. "type4"] == "maintank", prefix)
+end
 shortcuts.mainTank = { modifier = "SHIFT", button = "LeftButton" }
 shortcuts.mainAssist = { modifier = "NONE", button = "Button3" }
 raid:HideSecureProxy()
@@ -261,6 +267,7 @@ raid:RefreshHoveredSecureProxy()
 assert(proxy.shown and proxy.visualButton == row, "Rebuild the proxy without a fresh mouse-enter event")
 assert(attributes["shift-type1"] == "maintank" and attributes.type3 == "mainassist")
 assert(not attributes["shift-type2"] and not attributes["ctrl-type2"])
+assert(not attributes["ctrl-shift-type4"] and not attributes["alt-shift-type4"] and not attributes["alt-ctrl-type4"])
 assert(#proxy.passThrough == 1 and proxy.passThrough[1] == "LeftButton", "Keep unmodified drag on the visual row")
 modifier = "shift-"
 raid:UpdateSecureProxyMouseButtons(proxy)

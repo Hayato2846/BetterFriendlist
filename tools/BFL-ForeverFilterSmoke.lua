@@ -216,6 +216,23 @@ local function showWoWList(filter)
 	local sample = { settings = { quickFilter = filter } }
 	return tooltipFilter(bucketFriends(filter, examples), sample).nogroup
 end
+do
+	local db = env.BetterFriendlistDB
+	local old = db.quickFilter
+	db.quickFilter = "bnet"
+	local _, _, bnet = getCounts()
+	V:AssertEqual(bnet, 2, "Battle.net counts include a WoW login")
+	V:AssertEqual(#showWoWList("bnet"), 2, "Battle.net tooltip includes WoW and App accounts")
+	local first = allAccounts[1][1]
+	allAccounts[1][1] = nonWoW
+	db.quickFilter = "wowonline"
+	local _, _, online = getCounts()
+	V:AssertEqual(online, 1, "Secondary WoW login qualifies in the counter")
+	local foreverOnly = { type = "bnet", connected = true, client = "WoW", gameAccountInfo = secondary }
+	local retail = tooltipFilter({ nogroup = { foreverOnly } }, { settings = { quickFilter = "retail" } })
+	V:AssertEqual(#retail.nogroup, 0, "Retail tooltip excludes Forever")
+	db.quickFilter, allAccounts[1][1] = old, first
+end
 local beforeFilter = env.BetterFriendlistDB.quickFilter
 env.BetterFriendlistDB.quickFilter = "all"
 for _, isForever in ipairs({ false, true }) do
@@ -366,6 +383,32 @@ do
 		return table.concat(names, ","), header
 	end
 	local settings = env.BetterFriendlistDB
+	do
+		local roster = BFL.modules.FriendsList
+		execute(between(friendsSource, "function FriendsList:IsReadableInviteRecord(", "function FriendsList:GetGameAccountInviteRestriction(")
+			.. between(friendsSource, "function FriendsList:IsFocusedAccountMobileOnly(", "-- Sync groups from Groups module"), "Mobile presence")
+		roster.IsReadableInviteRecord = env.FriendsList.IsReadableInviteRecord
+		roster.IsFocusedAccountMobileOnly = env.FriendsList.IsFocusedAccountMobileOnly
+		local oldAccounts, oldMobile = allAccounts, settings.treatMobileAsOffline
+		local originalSecret = BFL.IsSecret
+		BFL.IsSecret = function() return false end
+		local mobile = { clientProgram = "BSAp", isOnline = true }
+		allAccounts, settings.treatMobileAsOffline = { { mobile, focused }, { mobile } }, true
+		for _, key in ipairs({ "wowonline", "bnet", "retail", "ingame", "all", "online", "hideafk", "offline" }) do
+			settings.quickFilter = key
+			V:AssertEqual(select(3, getCounts()), 1, key .. " counts only the secondary login")
+			local names = FallbackName()
+			local id = key == "offline" and "2" or "1"
+			V:AssertEqual(names:match("B(%d)") or "", id, key .. " fallback chooses the expected contact")
+			V:Assert(not names:match("B%d.*B%d"), key .. " fallback includes just one contact")
+			local rows = tooltipFilter(groupedTooltip()).nogroup
+			local ids = {}
+			for _, row in ipairs(rows) do if row.type == "bnet" then ids[#ids + 1] = row.index end end
+			V:AssertEqual(table.concat(ids), id, key .. " detailed rows include the right login")
+		end
+		allAccounts, settings.treatMobileAsOffline = oldAccounts, oldMobile
+		BFL.IsSecret = originalSecret
+	end
 	settings.quickFilter, settings.quickFilterVisibility[copied] = "all", false
 	settings.customQuickFilters[copied].smartGroup, settings.customQuickFilters[copied].name = true, smart.name
 	settings.groupStates = {}

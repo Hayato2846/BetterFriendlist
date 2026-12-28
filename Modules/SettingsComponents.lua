@@ -1027,20 +1027,23 @@ function Components:CreateInput(parent, labelText, initialValue, callback, input
 
 	BindBuildScript(inputBox, "OnEnterPressed", function(self)
 		self:ClearFocus()
-		if callback then
-			callback(self:GetText(), self)
-		end
 	end)
 
+	local cancelling
 	BindBuildScript(inputBox, "OnEscapePressed", function(self)
-		self:SetText(initialValue or "") -- Reset on escape? Or just clear focus?
+		cancelling = true
+		self:SetText(initialValue or "")
 		self:ClearFocus()
+		cancelling = nil
 	end)
 
 	BindBuildScript(inputBox, "OnEditFocusLost", function(self)
+		if cancelling then return end
 		if callback then
 			callback(self:GetText(), self)
 		end
+		-- Validators may clamp or otherwise normalize the displayed value.
+		initialValue = self:GetText()
 	end)
 
 	holder.Label = label

@@ -37,6 +37,9 @@ for _, migrated in ipairs({ false, true }) do
 	editor.EnsureFrame = function() return frame end
 	editor.RefreshList = function() end
 	editor.RefreshEditor = function(self) self:LoadState(tags:GetTagDefinition(self.selectedTagId)) end
+	local multibyte = ("界"):rep(32)
+	local longTag = assert(tags:CreateCustomTag(multibyte))
+	equal(tags:GetTagDefinition(longTag).name, multibyte, "tag editor accepts 32 full characters")
 	local id = assert(tags:CreateCustomTag("Teacher"))
 	editor:Show(id)
 	local schedule, refreshRequests = BFL.ScheduleFriendsListRefresh, 0

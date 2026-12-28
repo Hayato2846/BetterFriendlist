@@ -1728,8 +1728,8 @@ function Settings:ShowMigrationDialog()
 	StaticPopupDialogs["BETTERFRIENDLIST_MIGRATE_FRIENDGROUPS"] = {
 		text = L.DIALOG_MIGRATE_TEXT,
 		button1 = L.DIALOG_MIGRATE_BTN1,
-		button2 = L.DIALOG_MIGRATE_BTN2,
-		button3 = L.DIALOG_MIGRATE_BTN3,
+		button2 = L.DIALOG_MIGRATE_BTN3, -- Escape and dismissal always cancel.
+		button3 = L.DIALOG_MIGRATE_BTN2,
 		OnAccept = function()
 			Settings:MigrateFriendGroups(false, true)
 			local Wizard = BFL:GetWindow("NoteCleanupWizard")
@@ -1737,7 +1737,7 @@ function Settings:ShowMigrationDialog()
 				Wizard:Show()
 			end
 		end,
-		OnCancel = function()
+		OnAlt = function()
 			Settings:MigrateFriendGroups(false, true)
 		end,
 		timeout = 0,

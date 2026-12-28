@@ -275,6 +275,8 @@ for _, backend in ipairs({ forever, classic, false }) do
 	BFL:RegisterModule("ContactMemory", {
 		IsEnabled = function() return true end,
 		ResolveContactKeyFromFriend = function(_, contact) return contact.uid end,
+		GetNoteActionUID = function() end,
+		CanUseNoteKey = function(_, key) return key ~= nil end,
 		UpsertContact = function(_, _, record) stored = record.displayName end,
 		GetContact = function() end,
 		CanDisplayPrivateData = function() return true end,

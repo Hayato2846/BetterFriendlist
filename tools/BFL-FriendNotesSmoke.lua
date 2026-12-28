@@ -121,6 +121,13 @@ local function Environment(backup)
 	return env
 end
 
+do
+	local data = Environment()
+	data.BFL.TitleFriendNotes = { ManagesAccount = function(_, account) return account == data.accounts[1] end }
+	data.wizard:ScanFriends()
+	local complete, saved, total = data.wizard:BackupNotes()
+	Check(complete and saved == 3 and total == 3, "backup total includes a managed Title Friend")
+end
 local env = Environment()
 local notes = env.notes
 Check(notes.GetBNetUID(env.accounts[1]) == "bnet_101", "Title identity missing")
@@ -621,7 +628,11 @@ do
 			Check(popup.text == "apply 4 keep 0" and #data.writes == 0, "all needs a second confirmation")
 		end
 		popup.OnAccept()
+		if expected == 4 then
+			window.rowFrames[2].cleanedInput:SetText("unconfirmed change", true)
+		end
 		data:Flush()
+		for _, write in ipairs(data.writes) do Check(write.note ~= "unconfirmed change", "queued note changed after confirmation") end
 		Check(#data.writes == expected, "cleanup reached hidden notes")
 		if expected == 1 then
 			Check(data.accounts[1].note == "Alice" and data.accounts[2].note == "Bob#PvP", "wrong cleanup identity")

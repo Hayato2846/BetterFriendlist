@@ -43,6 +43,8 @@ docs/
 !docs/BFL_UI_CONVENTIONS.md
 !docs/WORKFLOW.md
 !docs/BFL_3_3_0_MEMORY_PLAN.md
+!docs/BFL_3_3_0_BETA2_FINDINGS.md
+!docs/BFL_3_3_0_BETA2_LIVE_TESTS.md
 !docs/WHO_REGRESSION_TESTING.md
 !docs/decisions/
 !docs/decisions/*.md

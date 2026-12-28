@@ -746,7 +746,9 @@ function FriendsList:RenderSettingsSample(parent, widgets, index, data, width)
 			-- XML templates carry production handlers even on a fresh frame.
 			for _, target in pairs({ row = frame, invite = frame.travelPassButton, collapse = frame.CollapseButton }) do
 				for _, script in ipairs({ "OnClick", "OnDoubleClick", "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
-					target:SetScript(script, nil)
+					if not (data.selfExample and target == frame and (script == "OnClick" or script == "OnDoubleClick")) then
+						target:SetScript(script, nil)
+					end
 				end
 				target:EnableMouse(false)
 			end
@@ -776,34 +778,20 @@ function FriendsList:RenderClassicButtons()
 	local nameSize = self.fontCache and self.fontCache.nameSize or BASE_FONT_SIZE
 	local infoSize = self.fontCache and self.fontCache.infoSize or BASE_FONT_SIZE
 
-	-- Calculate total content height for accurate scrolling with variable item heights
-	local totalHeight = 0
-	for _, elementData in ipairs(displayList) do
-		totalHeight = totalHeight
-			+ GetItemHeight(
-				elementData,
-				isCompactMode,
-				nameSize,
-				infoSize,
-				self,
-				self.settingsCache and self.settingsCache.infoDisabled,
-				false
-			)
-	end
-
-	-- FIX: Do NOT set ContentFrame height to totalHeight for FauxScrollFrame.
-	-- This causes the frame to expand downwards and overlap other UI elements.
-	-- ContentFrame should remain anchored to the viewport (set in InitializeClassicScrollFrame).
-	-- self.classicScrollFrame.ContentFrame:SetHeight(math.max(totalHeight, self.classicScrollFrame:GetHeight() or 400))
-
-	-- Calculate number of VISIBLE buttons (not pool size!)
+	-- FauxScrollFrame converts pixels to row indices. Count the rows that
+	-- actually fit at the bottom, including wrapped names and tag chips.
 	local scrollHeight = isCompactMode and CLASSIC_COMPACT_BUTTON_HEIGHT or CLASSIC_BUTTON_HEIGHT
-	local frameHeight = self.classicScrollFrame:GetHeight() or 400
-	local numVisibleButtons = math.floor(frameHeight / scrollHeight)
-
+	local remaining = self.classicScrollFrame:GetHeight() or 400
+	local numVisibleButtons = 0
+	for i = numItems, math.max(1, numItems - numButtons + 1), -1 do
+		remaining = remaining - GetItemHeight(displayList[i], isCompactMode, nameSize, infoSize, self,
+			self.settingsCache.infoDisabled, false)
+		if remaining < 0 then break end
+		numVisibleButtons = numVisibleButtons + 1
+	end
+	numVisibleButtons = math.max(1, numVisibleButtons)
 	FauxScrollFrame_Update(self.classicScrollFrame.FauxScrollFrame, numItems, numVisibleButtons, scrollHeight)
-
-	-- Track current Y position for variable height items
+	offset = math.min(offset, math.max(0, numItems - numVisibleButtons))
 	local yOffset = 0
 	local buttonIndex = 1
 	local headerIndex = 1

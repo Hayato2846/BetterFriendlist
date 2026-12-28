@@ -622,14 +622,15 @@ do
 
 	-- The guild roster is shared by repeated consumers until a roster event.
 	do
-		local owner, requests = Start(false, true)
+		local owner, requests, env, objects = Start(false, true)
+		owner.HasSecretValues = true
 		local guild = owner:GetModule("GuildBroker")
 		local scans, online = 0, true
 		owner:RegisterModule("GuildRosterData", {
 			HasBaseRosterAPI = function() return true end,
-			CollectRoster = function()
+			CollectRoster = function(_, opts)
 				scans = scans + 1
-				return { { name = "Member", online = online } }
+				return { { name = "Member", online = online, profession1Name = opts.includeClubInfo and "Mining" or nil } }
 			end,
 		})
 		local cached = guild:CollectGuildRoster()
@@ -644,6 +645,15 @@ do
 			"a guild change refreshes the data once without loading views")
 		collectgarbage("collect")
 		check(not next(previous), "the guild broker releases the replaced roster and member records")
+		check(refreshed[1].professions == "", "no profession lookup when hidden on restricted clients")
+		env.BetterFriendlistDB.guildBrokerShowColProfessions = true
+		check(guild:CollectGuildRoster()[1].professions == "Mining" and scans == 3, "visible professions use readable club data immediately")
+		env.IsInGuild = function() return false end
+		for _, show in ipairs({ false, true }) do
+			env.BetterFriendlistDB.guildBrokerShowIcon = show
+			guild:UpdateBrokerText(true)
+			check((objects["BetterFriendlist - Guild"].icon ~= nil) == show, "guildless icon follows live settings")
+		end
 	end
 
 	-- Another feature can load QTip before either renderer has been installed.
