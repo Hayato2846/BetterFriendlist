@@ -20,7 +20,7 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 
 #### Added
 
-- **Known characters** - Manage a friend's characters and mark their preferred specs in the new Known characters window. On Classic Era and Anniversary, choose roles instead.
+- **Known characters** - Manage a friend's characters and mark their preferred specs in the new Known characters window. On WoW Forever, Classic Era and Anniversary, pick one or more roles per character (Tank, Healer or Damage). The preferred spec star and spec colors aren't available there.
 - **Battle.net notifications** - Choose Blizzard (the default), BetterFriendlist or Off separately for online and offline alerts. BetterFriendlist alerts work even when WoW's pop-ups are off.
 - **Notification style and sounds** - Customize and preview your alerts under Settings > Friendlist > Notifications. Choose your own text, colors and sounds. Sounds are off by default.
 - **Game names and activity** - %game% now shows the game title in your language. Use %activity% to show what a friend is doing. Streamer Mode and name masking hide their activity.
