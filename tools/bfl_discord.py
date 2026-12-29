@@ -17,6 +17,12 @@ RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-beta[0-9]*)?")
 EMBED_DESCRIPTION_LIMIT = 4096
 MESSAGE_EMBED_TEXT_LIMIT = 6000
 MESSAGE_EMBED_LIMIT = 10
+CATEGORY_COLORS = {
+    "added": 0x57F287,
+    "improved": 0x3498DB,
+    "fixed": 0xE67E22,
+    "compatibility": 0x9B59B6,
+}
 
 
 def discord_length(text):
@@ -24,7 +30,7 @@ def discord_length(text):
     return len(text.encode("utf-16-le")) // 2
 
 
-def split_description(text, limit):
+def split_description(text, limit, capacity):
     # Decode only complete characters if the limit falls inside a surrogate pair.
     prefix = text[:limit].encode("utf-16-le")[:limit * 2].decode("utf-16-le", errors="ignore")
     if len(prefix) == len(text):
@@ -34,7 +40,7 @@ def split_description(text, limit):
     end = prefix.rfind("\n") + 1
     if not end:
         next_line = text[:EMBED_DESCRIPTION_LIMIT + 1].partition("\n")[0]
-        if limit < EMBED_DESCRIPTION_LIMIT and discord_length(next_line) <= EMBED_DESCRIPTION_LIMIT:
+        if limit < capacity and discord_length(next_line) <= capacity:
             return "", text
 
         # An oversized line can span embeds. Prefer splitting between words.
@@ -42,52 +48,69 @@ def split_description(text, limit):
     return text[:end], text[end:]
 
 
-def build_messages(description, title, color, footer):
+def build_messages(sections, title, footer):
     message_title = title
-    while description:
-        remaining = MESSAGE_EMBED_TEXT_LIMIT - discord_length(message_title) - discord_length(footer)
-        embeds = []
-        while description and remaining and len(embeds) < MESSAGE_EMBED_LIMIT:
-            chunk, description = split_description(description, min(EMBED_DESCRIPTION_LIMIT, remaining))
+    embeds = []
+    for label, description, color in sections:
+        # Repeat the client and category on every fragment, including across messages.
+        prefix = f"**{label}**\n" if label else ""
+        overhead = discord_length(prefix)
+        capacity = EMBED_DESCRIPTION_LIMIT - overhead
+        if capacity < 2:
+            raise ValueError("Changelog heading leaves no room for release notes.")
+        while description:
+            if not embeds:
+                remaining = MESSAGE_EMBED_TEXT_LIMIT - discord_length(message_title) - discord_length(footer)
+            limit = min(capacity, remaining - overhead)
+            chunk = ""
+            if len(embeds) < MESSAGE_EMBED_LIMIT and limit > 0:
+                chunk, description = split_description(description, limit, capacity)
             if not chunk:
-                break
+                if not embeds:
+                    raise ValueError("Cannot fit the release notes into a Discord message.")
+                yield embeds
+                embeds = []
+                message_title = f"{title} (continued)"
+                continue
             if not chunk.strip():
                 continue
 
-            embed = {"description": chunk, "color": color}
+            embed = {"description": prefix + chunk, "color": color}
             if not embeds:
                 embed.update(title=message_title, footer={"text": footer})
             embeds.append(embed)
-            remaining -= discord_length(chunk)
-
+            remaining -= overhead + discord_length(chunk)
+    if embeds:
         yield embeds
-        message_title = f"{title} (continued)"
 
 
-def format_discord_markdown(markdown):
-    formatted_lines = []
-    in_code_block = False
-
+def markdown_sections(markdown, categorized):
+    """Keep the introduction and each client/category pair in source order."""
+    scope = category = ""
+    lines = []
+    fenced = False
     for line in markdown.splitlines():
         stripped = line.strip()
         if stripped.startswith("```"):
-            in_code_block = not in_code_block
-            formatted_lines.append(line)
-            continue
-
-        if not in_code_block:
+            fenced = not fenced
+        elif not fenced:
             if stripped == "---":
                 continue
-
-            # Discord supports Markdown headings only through level 3.
-            # Preserve those and render deeper changelog headings as bold labels.
-            heading = re.fullmatch(r"#{4,6}\s+(.+?)(?:\s+#+)?", stripped)
+            heading = re.fullmatch(r"(#{3,6})\s+(.+?)(?:\s+#+)?", stripped)
             if heading:
-                line = f"**{heading.group(1)}**"
-
-        formatted_lines.append(line)
-
-    return "\n".join(formatted_lines)
+                level, text = len(heading[1]), heading[2]
+                if categorized and level in (3, 4):
+                    yield scope, category, "\n".join(lines).strip()
+                    lines = []
+                    if level == 3:
+                        scope, category = text, ""
+                    else:
+                        category = text
+                    continue
+                if level >= 4:
+                    line = f"**{text}**"
+        lines.append(line)
+    yield scope, category, "\n".join(lines).strip()
 
 
 def release_section(changelog, version):
@@ -112,9 +135,17 @@ def format_release(tag, changelog, *, fallback=False):
     if not RELEASE_TAG.fullmatch(tag):
         raise ValueError("Provide a stable or beta release tag.")
     clean_version = tag[1:]
-    is_beta = "beta" in clean_version
-    body = format_discord_markdown(release_section(changelog, clean_version)).strip()
-    if not body:
+    version, suffix, number = clean_version.partition("-beta")
+    is_beta = bool(suffix)
+    # Recovery from main must reproduce the single-color messages through v3.3.0-beta1.
+    release = tuple(map(int, version.split(".")))
+    categorized = release > (3, 3, 0) or (
+        release == (3, 3, 0) and (not is_beta or int(number or 0) >= 2)
+    )
+    parts = markdown_sections(release_section(changelog, clean_version), categorized)
+    _, _, body = next(parts)
+    sections = [(scope, category, text) for scope, category, text in parts if text]
+    if not body and not sections:
         if not fallback:
             raise ValueError("The tag has no matching release notes.")
         body = "New beta version available for testing!" if is_beta else "New version released!"
@@ -137,7 +168,7 @@ def format_release(tag, changelog, *, fallback=False):
         if is_beta
         else f"Version {clean_version} released!"
     )
-    embed_color = 5793266 if is_beta else 16766720  # Discord blurple for beta, gold for stable
+    embed_color = 0x5865F2 if is_beta else 0xFFD700  # Discord blurple for beta, gold for stable
     webhook_username = "BetterFriendlist Beta" if is_beta else "BetterFriendlist Release"
     footer_text = (
         "BetterFriendlist Beta - World of Warcraft Addon"
@@ -145,14 +176,17 @@ def format_release(tag, changelog, *, fallback=False):
         else "BetterFriendlist - World of Warcraft Addon"
     )
 
-    description = f"{links}\n\n{beta_notice}{body}"
+    blocks = [("", f"{links}\n\n{beta_notice}{body}".rstrip(), embed_color)]
+    for scope, category, text in sections:
+        label = " \u2014 ".join(filter(None, (scope, category)))
+        blocks.append((label, text, CATEGORY_COLORS.get(category.casefold(), embed_color)))
     return [
         {
             "username": webhook_username,
             "avatar_url": "https://media.forgecdn.net/avatars/thumbnails/1514/711/64/64/638983629917728143.png",
             "embeds": embeds,
         }
-        for embeds in build_messages(description, embed_title, embed_color, footer_text)
+        for embeds in build_messages(blocks, embed_title, footer_text)
     ]
 
 

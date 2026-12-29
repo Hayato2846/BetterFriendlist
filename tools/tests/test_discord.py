@@ -36,6 +36,67 @@ class Formatting(unittest.TestCase):
                 self.assertEqual([len(p["embeds"]) for p in payloads], sizes)
                 self.assertEqual(hashlib.sha256(json.dumps(payloads, sort_keys=True).encode()).hexdigest(), digest)
 
+    def test_category_colors_and_client_headings(self):
+        for version, color in (("3.3.0", 0xFFD700), ("3.3.0-beta2", 0x5865F2)):
+            with self.subTest(version=version):
+                notes = (f"## [{version}]\nIntroduction\n### All WoW Versions\n#### Added\n- New\n"
+                         "#### Improved\n- Better\n### WoW Retail & WoW Forever\n#### Fixed\n- Fixed\n"
+                         "### WoW Classic\n#### Compatibility\n- Supported\n#### Other\n- Extra\n---")
+                payload, = discord.format_release("v" + version, notes)
+                intro, *sections = payload["embeds"]
+                self.assertEqual(intro["color"], color)
+                self.assertIn("[CurseForge]", intro["description"])
+                self.assertEqual("**Beta Version:**" in intro["description"], "beta" in version)
+                self.assertTrue(intro["description"].endswith("Introduction"))
+                self.assertEqual([(e["color"], e["description"]) for e in sections], [
+                    (0x57F287, "**All WoW Versions \u2014 Added**\n- New"),
+                    (0x3498DB, "**All WoW Versions \u2014 Improved**\n- Better"),
+                    (0xE67E22, "**WoW Retail & WoW Forever \u2014 Fixed**\n- Fixed"),
+                    (0x9B59B6, "**WoW Classic \u2014 Compatibility**\n- Supported"),
+                    (color, "**WoW Classic \u2014 Other**\n- Extra"),
+                ])
+
+    def test_categories_ignore_fences_and_empty_sections(self):
+        code = "```text\n### WoW Classic\n#### Fixed\n---\n```"
+        notes = ("## [3.3.0]\n### WoW Forever\n#### Added\n\n#### Improved\n" + code
+                 + "\n##### Details\n- More\n#### Fixed\n---")
+        payload, = discord.format_release("v3.3.0", notes)
+        intro, section = payload["embeds"]
+        self.assertIn("[WoWInterface]", intro["description"])
+        self.assertEqual(section["color"], 0x3498DB)
+        self.assertEqual(section["description"], "**WoW Forever \u2014 Improved**\n" + code + "\n**Details**\n- More")
+
+    def test_category_continuations_keep_color_label_and_all_text(self):
+        body = "- A short fix\n" * 280 + "X" * 4090 + "\n" + "\N{MUSICAL SYMBOL G CLEF}" * 6000
+        notes = "## [3.3.0]\n### WoW Forever\n#### Fixed\n" + body
+        messages = discord.format_release("v3.3.0", notes)
+        self.assertGreater(len(messages), 2)
+        label = "**WoW Forever \u2014 Fixed**\n"
+        parts = []
+        for i, message in enumerate(messages):
+            embeds = message["embeds"]
+            self.assertTrue(1 <= len(embeds) <= 10)
+            self.assertEqual(embeds[0]["title"].endswith("(continued)"), i > 0)
+            size = 0
+            for embed in embeds:
+                text = embed["description"]
+                self.assertLessEqual(discord.discord_length(text), 4096)
+                size += discord.discord_length(text + embed.get("title", "") + embed.get("footer", {}).get("text", ""))
+                if not i and embed is embeds[0]:
+                    continue
+                self.assertEqual(embed["color"], 0xE67E22)
+                self.assertTrue(text.startswith(label))
+                self.assertTrue(text[len(label):].strip())
+                parts.append(text[len(label):])
+            self.assertLessEqual(size, 6000)
+        self.assertEqual("".join(parts), body)
+
+    def test_many_categories_obey_message_embed_limit(self):
+        notes = "## [3.3.0]\n" + "".join(f"### Client {i}\n#### Added\n- Item {i}\n" for i in range(12))
+        messages = discord.format_release("v3.3.0", notes)
+        self.assertEqual([len(p["embeds"]) for p in messages], [10, 3])
+        self.assertEqual(messages[1]["embeds"][0]["description"], "**Client 9 \u2014 Added**\n- Item 9")
+
     def test_message_and_embed_limits_preserve_long_unicode_lines(self):
         body = "#### Title\n---\n\N{MUSICAL SYMBOL G CLEF}" + ("字\N{MUSICAL SYMBOL G CLEF}" * 12000)
         payloads = discord.format_release(TAG, "## [3.3.0-beta1]\n" + body + "\n## [3.2.9]\nold")
@@ -121,6 +182,19 @@ class Delivery(unittest.TestCase):
     def send(self, plan):
         discord.deliver(self.api, plan, self.ledger)
         return [json.loads(line) for line in self.ledger.getvalue().splitlines()]
+
+    def test_category_colors_are_verified_on_resume_and_correction(self):
+        tag = "v3.3.0-beta2"
+        notes = "## [3.3.0-beta2]\n### WoW Classic\n#### Fixed\n- Fixed\n"
+        messages = discord.format_release(tag, notes)
+        self.send(discord.plan(self.api, tag, COMMIT, messages, "publish", ""))
+        self.remote["100"]["embeds"][1]["color"] = 0x5865F2
+        with self.assertRaisesRegex(ValueError, "differ"):
+            discord.plan(self.api, tag, COMMIT, messages, "resume", LINK + "100")
+        self.send(discord.plan(self.api, tag, COMMIT, messages, "correct", LINK + "100"))
+        self.send(discord.plan(self.api, tag, COMMIT, messages, "resume", LINK + "100"))
+        self.assertEqual(self.writes, [("POST", "100"), ("PATCH", "100")])
+        self.assertEqual(self.remote["100"]["embeds"][1]["color"], 0xE67E22)
 
     def test_abort_after_first_confirmation_resume_only_missing_tail(self):
         self.fail_on = 1

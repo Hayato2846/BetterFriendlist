@@ -2,6 +2,12 @@
 
 **Decision, 2026-12-26.** Only a first-time stable or beta tag push can auto-announce after packaging succeeds. The [Discord job](../../.github/workflows/release.yml) runs separately. A tag replacement, manual dispatch or rerun cannot trigger an automatic repost. Keep the read-only Discord integration separate from the release webhook.
 
+## Category colors
+
+Starting with `v3.3.0-beta2`, the first embed holds the links, beta notice if applicable, and introduction. It stays gold for stable releases and blurple for betas. Each nonempty category gets its own embed in changelog order. Added is green, Improved is blue, Fixed is orange and Compatibility is purple. Other sections use the release color. Long sections repeat their client and category labels and keep their color across embeds and messages.
+
+Recovery for earlier tags uses the original layout so previously confirmed parts still match. The [formatter](../../tools/bfl_discord.py) includes colors in the comparison for both resume and correction.
+
 ## Recover or correct an announcement
 
 1. Confirm the published tag, commit, package status and authorization for the Discord change. Compare the channel with the previous run's `receipts.jsonl` and logs. Inspect the channel even after a timeout. Discord may have accepted a part whose response never arrived. The webhook can check individual messages but cannot enumerate channel history.
