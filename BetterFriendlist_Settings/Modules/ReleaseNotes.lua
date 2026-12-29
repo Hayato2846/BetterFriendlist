@@ -14,65 +14,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [DRAFT]
 
-You can now customize your Battle.net alerts and keep track of which friends can tank, heal or deal damage. I've also fixed problems with the Settings preview, friend searches and raid sorting. Give the new options a try and let me know if you spot a bug or have a suggestion!
+Customize your Battle.net alerts and keep track of which friends can tank, heal or deal damage. This beta also includes plenty of bug fixes. Give it a try and let me know what you think!
 
 ### All WoW Versions
 
 #### Added
 
-- **Known characters** - Open Known characters from a friend's menu to link their current character, pick a main and mark each character's preferred spec with a star. On Classic Era and Anniversary, you can pick roles directly.
-- **Battle.net notifications** - Choose Blizzard (the default), BetterFriendlist or Off separately for online and offline alerts under Settings > Friendlist > Notifications. BetterFriendlist alerts work even when WoW's pop-ups are off.
-- **Notification appearance** - Check the style, size, scale and colors of your alerts even with the sections collapsed. Customize the text, font and wrapping for each line, or pick your own colors to override the theme.
-- **Online alerts** - Game icons match the Modern friends list, including separate icons for Diablo III and IV. Character names follow your class color setting unless you pick a custom color.
-- **Game names and activity** - In custom formats and online alerts, %game% shows the game's name in your language and %activity% shows what your friend is doing. Streamer Mode and name masking hide their activity.
-- **Notification sounds** - Pick a sound for each alert and preview it on its own or with the full notification. Sounds are off by default.
+- **Known characters** - Manage a friend's characters and mark their preferred specs in the new Known characters window. On Classic Era and Anniversary, choose roles instead.
+- **Battle.net notifications** - Choose Blizzard (the default), BetterFriendlist or Off separately for online and offline alerts. BetterFriendlist alerts work even when WoW's pop-ups are off.
+- **Notification style and sounds** - Customize and preview your alerts under Settings > Friendlist > Notifications. Choose your own text, colors and sounds. Sounds are off by default.
+- **Game names and activity** - %game% now shows the game title in your language. Use %activity% to show what a friend is doing. Streamer Mode and name masking hide their activity.
 
 #### Improved
 
-- **Known characters** - Unlinking one character no longer turns off automatic tracking for that friend's other characters. You can also set spec colors for all friends under Known characters in Settings.
+- **Known characters** - Unlinking a character no longer stops automatic tracking for that friend's other characters.
 - **Private Notes** - BetterFriendlist now archives older notes it can't safely match to a Battle.net friend. Full backups include these notes, and the import preview tells you how many are archived.
 
 #### Fixed
 
-- **Settings** - Opening Settings before your friends list could trigger an error or warning. If you've detached Settings, the window now opens on its own.
+- **Settings** - Opening Settings before your friends list could cause an error. Detached Settings now open independently.
 - **Show your character** - Enabling this option could break the preview. Turning it off removes your row even if you've pinned the help panel.
-- **Settings** - You can now change Whisper Click as soon as you turn on "Whisper from Friend List". The Favorite Icon menu also unlocks when you enable the icon.
+- **Settings** - Whisper Click and Favorite Icon no longer stay grayed out after you enable them.
 - **Dynamic Tag Groups** - Changing your group settings could leave the contact filter and group priority options disabled.
-- **Settings Search** - Searching for ElvUI no longer points you to a checkbox that was removed.
+- **Settings Search** - Searching for ElvUI no longer shows a removed setting.
 - **Name Formatting** - Pressing Escape no longer undoes a change you saved with Enter.
-- **Name Formatting** - An old custom format could reappear after you switched back to the default and reloaded the game.
+- **Name Formatting** - Restoring the default format no longer brings back your old format after a reload.
 - **Name Formatting** - A friend's level or zone could stop updating in custom names. Hide Max Level now works there too.
 - **Name Formatting** - Fixed a bug that could leave out a WoW friend's character name or show their realm twice.
-- **Nicknames** - Importing a profile or undoing an import now updates the nicknames on your list right away.
-- **Show Mobile as AFK** - This option no longer marks friends on the Battle.net desktop app as away.
+- **Nicknames** - Nicknames now update immediately after importing a profile or undoing an import.
+- **Show Mobile as AFK** - The Battle.net desktop app is no longer mistaken for the mobile app.
 - **Search** - Fixed an issue where searching by note could miss WoW friends.
 - **Migrate from FriendGroups** - Pressing Escape now cancels the migration instead of starting it.
-- **Note Cleanup Wizard** - The wizard could save edits you made after confirming a cleanup. It now applies only the changes you approved.
+- **Note Cleanup Wizard** - The wizard now saves only the changes you confirmed.
 - **Private Notes** - With Private Notes turned off, hovering over a friend no longer saves their contact details.
-- **Private Notes and Friend Tags** - Fixed a bug that could cut a letter or symbol in half in long note previews and tag names.
-- **Friend Tags** - The editor used to say the Basic broker tooltip showed individual tags. It now explains that you only see a count.
+- **Private Notes and Friend Tags** - Long note previews and tag names no longer cut off part of a character.
+- **Friend Tags** - The editor now correctly explains that the Basic broker tooltip only shows a tag count.
 - **Global Sync** - The remove button could stop working after your friends list refreshed.
 - **Groups** - Collapsing one group no longer clears your selection in another.
 - **Accordion Groups** - Opening a tag group now closes the group you had open.
 - **Groups** - A new group could inherit the colors, position or collapsed state of a group you'd deleted.
 - **Recently Added** - Your first WoW friend could be missing from the group even when WoW confirmed the addition by name.
-- **Recently Added** - The 14-day filter now includes friends who dropped out of the group before the two weeks were up.
-- **QuickFilters and Smart Groups** - Filtering by guild or choosing WoW as the client could leave matching WoW friends out of the results.
+- **Recently Added** - The 14-day filter now includes friends who have already dropped out of the group.
+- **QuickFilters and Smart Groups** - Guild and WoW client filters could miss matching WoW friends.
 - **Tag Source** - Friends with both Blizzard and custom tags now match either source.
 - **Sorting** - Reversing the Favorite sort now puts favorites at the bottom of the list.
 - **Secondary Sort** - Your second sort option now breaks ties between friends with the same status.
-- **Custom Sorter** - Both name options used to say "Name (A-Z)". Choose "Display name (A-Z)" to sort by the name you see in your list.
-- **Raid Shortcuts** - Fixed a bug that could cause an error if you changed a shortcut before opening the Raid tab.
+- **Custom Sorter** - The two name options are now labeled "Name (A-Z)" and "Display name (A-Z)".
+- **Raid Shortcuts** - Changing a shortcut before opening the Raid tab could cause an error.
 - **Raid Shortcuts** - Main Tank and Main Assist shortcuts now work with two modifier keys.
-- **Sort Raid** - Players could get stuck in a temporary group if combat interrupted sorting. Sorting can now resume after combat if the raid lineup is still the same.
+- **Sort Raid** - Combat could leave players stuck in a temporary group. Sorting can now resume if the raid lineup hasn't changed.
 - **Sort Raid** - A delayed raid update no longer causes an error during sorting.
 - **Raid Tools** - Fixed a bug that could leave someone out when you split a raid. If there isn't room for both halves, nobody moves.
 - **Friends Broker** - Filters now tell Retail and Forever apart and count friends playing WoW even if they're also on mobile.
 - **Broker Tooltips** - Large text no longer overlaps the hints in the Friends and Guild tooltips.
-- **Broker Tooltips** - The left-click hint now shows the action you chose instead of always showing the default.
+- **Broker Tooltips** - The left-click hint now shows the action you chose.
 - **Guild Broker** - You can now whisper a guildmate even if they're not on your friends list.
 - **Guild Broker** - Collapsing all groups no longer makes the tooltip say nobody is online.
-- **Guild Broker** - If you hide every column, the tooltip shows guildmates' names in place of blank rows.
+- **Guild Broker** - Hiding all columns now shows guildmates' names instead of blank rows.
 - **Guild Broker** - Professions visible in the Guild tab could be missing from the tooltip.
 - **Guild Broker** - "Show Icon" now works even if you're not in a guild.
 - **Who** - On non-English clients, picking a race could hide valid class choices.
@@ -83,13 +81,13 @@ You can now customize your Battle.net alerts and keep track of which friends can
 #### Added
 
 - **Quick Join notifications** - Give Quick Join alerts their own look and sound. Click an alert to view the group without applying. Blizzard handles alerts in combat or when BetterFriendlist can't show them.
-- **Table** - Add Character specs, Account specs or Account roles to your friends list. The Character specs column shows the preferred spec first and marks it with a star.
+- **Table** - The three new columns for your friends list are Character specs, Account specs and Account roles.
 
 #### Fixed
 
 - **Friend Info Formatting** - Switching from Table back to Modern no longer leaves the formatting controls disabled.
 - **Interface Style** - The NEW badge could cover the dropdown arrow after you toggled Simple Mode.
-- **Interface Style** - Fixed an error that could appear when you hovered over Modern on a client that didn't support it.
+- **Interface Style** - Hovering over Modern could cause an error on unsupported clients.
 - **Recent Allies** - Group headings now use your theme's accent color.
 - **Quick Join** - Raid Finder groups no longer appear with a dungeon icon.
 
@@ -107,7 +105,7 @@ You can now customize your Battle.net alerts and keep track of which friends can
 
 #### Fixed
 
-- **Compact Mode** - You can now scroll all the way to the last friend in a long list.
+- **Compact Mode** - You can now scroll to the end of long friends lists.
 - **Who** - In Burning Crusade and Wrath, the race filter no longer lists races from later expansions.
 
 ## [3.3.0-beta1]        - 2026-12-25

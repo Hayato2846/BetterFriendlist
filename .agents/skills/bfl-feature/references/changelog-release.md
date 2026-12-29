@@ -6,10 +6,18 @@
 - Spell the addon name **BetterFriendlist** in changelogs, release notes, and project documentation. Use one word with this capitalization.
 - Start directly below the release heading with a short lead about what players get. For a big update, call out the headline features and invite bug reports, suggestions, and feedback from playing. Then use `###` WoW-version sections and `#### Added`, `Improved`, `Fixed`, or `Compatibility`. Omit empty sections.
 - Shared changes go under `### All WoW Versions`. Use `### WoW Retail`, `### WoW Forever` and `### WoW Classic`, combining names when appropriate, e.g. `### WoW Retail & WoW Forever`. Use Added for capabilities, Improved for existing behavior or defaults, Fixed for published bugs, and Compatibility for client support. Check each item's client scope against the implementation. Preserve dated release history.
-- Give each new feature one entry that describes how it works in the upcoming release. Keep the options that help players find, use, or understand it. Mention defaults, requirements, and privacy details when they matter in play. Drop partial implementations, abandoned behavior, and bugs introduced and fixed during the same release cycle. Before listing a fix, confirm the bug was present in a published version.
+- Drop partial implementations, abandoned behavior and bugs introduced and fixed during the same release cycle. Before listing a fix, confirm the bug was present in a published version.
 - Group related symptoms of the same bug. Give unrelated fixes separate bullets, even when they share a feature name. Keep new safeguards and changes to defaults under `#### Improved` when they do not correct a confirmed bug in a published version.
 - Leave GitHub issue numbers out of player-facing text, including drafts, the game, download sites and Discord. Keep the issue-to-test mapping in the internal handoff.
 - Keep test, debug, diagnostic, and internal recovery commands out of public notes, including drafts. Use slash commands only as useful player entry points. Keep storage, IDs, function/API/file names, interface numbers, rendering details, and line numbers in technical docs.
+
+### Keep new features concise
+
+- Describe the feature as players will use it in the finished release. Combine related additions and refinements into one entry whenever practical.
+- When extending an existing feature, check the last published version and focus on what's new. Avoid repeating how the feature already works.
+- Mention the options that help players find or use the feature. Skip the full list of customization options, individual icons, default colors and fallback behavior unless they affect how players use it.
+- Keep separate entries for independently useful capabilities and meaningful client differences. Preserve important defaults, requirements, restrictions and privacy implications.
+- Before handoff, check whether each entry tells players something useful they haven't already learned elsewhere in the same changelog.
 
 ## Writing style
 
@@ -24,7 +32,7 @@
 
 - **Table** - Pick Table under Interface Style to put Friends and Recent Allies in sortable tables. Choose which columns each tab shows, move or resize them, or add your own.
 - **Name Formatting** - Pressing Escape no longer undoes a change you saved with Enter.
-- **Raid Shortcuts** - Fixed a bug that could cause an error if you changed a shortcut before opening the Raid tab.
+- **Raid Shortcuts** - Changing a shortcut before opening the Raid tab could cause an error.
 - **Guild Broker** - You can now whisper a guildmate even if they're not on your friends list.
 
 "Fixed an issue with sorting" and "Sorting now works as expected" both leave players guessing. A specific fix reads better.
