@@ -16,6 +16,8 @@ You can now keep track of which friends can tank, heal or deal damage. I've also
 #### Added
 
 - **Known characters** - Open Known characters from a friend's menu to link their current character, pick a main and mark each character's preferred spec with a star. On Classic Era and Anniversary, you can pick roles directly.
+- **Online alerts** - Game icons match the Modern friends list, including separate icons for Diablo III and IV. Character names follow your class color setting unless you pick a custom color.
+- **Notification sounds** - Pick a sound for each alert and preview it on its own or with the full notification. Sounds are off by default.
 
 #### Improved
 
@@ -72,6 +74,7 @@ You can now keep track of which friends can tank, heal or deal damage. I've also
 
 #### Added
 
+- **Quick Join notifications** - Give Quick Join alerts their own look and sound. Click an alert to view the group without applying. Blizzard handles alerts in combat or when BetterFriendlist can't show them.
 - **Table** - Add Character specs, Account specs or Account roles to your friends list. The Character specs column shows the preferred spec first and marks it with a star.
 
 #### Fixed
