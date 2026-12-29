@@ -21,4 +21,6 @@ The runner restores template-declared left alignment of Modern card text only in
 
 ## Relevant states
 
-Review affected combinations of long names, `deDE`/CJK strings, empty/large lists, hover/selected/disabled/offline states, Blizzard/Dark/Custom/ElvUI themes, and Retail/Classic templates/scrolling. Document which client/state still needs live verification. A simulator screenshot does not establish in-game, taint, or controller correctness.
+Review affected combinations of long names, `deDE`/CJK strings, empty/large lists, hover/selected/disabled/offline states and Blizzard/Dark/Custom/ElvUI themes.
+
+Check the loaded templates, assets and scrolling behavior for Retail, Forever and each affected Classic flavor. The Retail simulator covers the rendered Retail scenario. Check Forever's Mainline and Camelot paths against its own sources and list any remaining live checks by client and state. A simulator screenshot does not establish in-game, taint, or controller correctness.

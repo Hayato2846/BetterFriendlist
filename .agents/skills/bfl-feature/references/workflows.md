@@ -4,7 +4,7 @@ For design, diagnosis, implementation and review, use the first matching method 
 
 | Situation | Method |
 | --- | --- |
-| Product behavior or UX is undecided | Use `superpowers:brainstorming` to compare concrete choices. Ask about decisions affecting scope or behavior. Use a short chat plan by default. Write a design or implementation plan only on request. |
+| Product behavior or UX is undecided | Use `superpowers:brainstorming` to compare concrete choices. Before recommending one, check how it works on Retail, Forever and each supported Classic flavor. Ask about decisions affecting scope or behavior. Use a short chat plan by default. Write a design or implementation plan only on request. |
 | Root cause is unclear or a test is intermittent | Use `superpowers:systematic-debugging`. Trace the client, build, input and owning code. Check changed native contracts in the relevant local WoW sources. Use `caveman:investigate-first` as a fallback. |
 | A reproducible bug needs regression coverage | Use `superpowers:test-driven-development` for the entire fix with an existing smoke or fixture. Confirm the failure on the old behavior and success after the fix. For live-only behavior give the maintainer precise steps. |
 | Cause is known or the requested feature is small | Use `caveman:surgical-patch` for a narrow fix or `caveman:lean-build` for a small feature. Cover the full affected path and supported clients. |

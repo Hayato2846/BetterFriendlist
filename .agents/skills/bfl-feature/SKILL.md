@@ -1,15 +1,17 @@
 ---
 name: bfl-feature
-description: Use when starting or coordinating BetterFriendlist development, implementing or handing off fixes and features, writing or reviewing changelogs, or preparing deployments and releases.
+description: Use when designing BetterFriendlist features, starting or coordinating development, implementing or handing off fixes and features, writing or reviewing changelogs, or preparing deployments and releases.
 ---
 
 # BFL Feature
 
 Follow the active checkout's `AGENTS.md` for workspace, authorization, localization, cross-flavor, validation, and release gates. Do not duplicate its checklist or reload it if already in context.
 
-Identify the intended behavior, affected clients and checks before editing. Resolve routine choices from the code and session. Apply the [workflow selection](references/workflows.md) from the agent guide once per relevant phase. Ask only for missing information that changes the result.
+For features and fixes, apply [client coverage](../../../AGENTS.md#client-coverage) before choosing an approach. In the proposal or short plan, describe what players can see or do on Retail, Forever and the supported Classic flavors and how to check it. For Battle.net features, consider the friend's game separately from the local client. A Retail player can have a Forever friend.
 
-Load `betterfriendlist` for runtime implementation. Load WoW-source skills for changed native contracts and `bfl-settings` for the unified Settings or editors matching its behavior; do not load every companion for every task.
+Resolve routine choices from the code and session. Apply the [workflow selection](references/workflows.md) from the agent guide once per relevant phase. Ask only for missing information that changes the result.
+
+Load `betterfriendlist` for runtime design and implementation and `bfl-settings` for the unified Settings or editors matching its behavior. Select other companions by the affected surface.
 
 ## Conditional procedures
 
@@ -18,7 +20,7 @@ Read the matching reference before performing its work; skip unrelated reference
 | Task | Required reference |
 | --- | --- |
 | Start a new change, select a development version, coordinate work or resume a handoff | [Development start](references/development.md) |
-| Verify changed native API, event, or template behavior | Affected WoW source skills and [local lookup](references/wow-ui.md) |
+| A design or change depends on a native API, event or template | Affected WoW source skills and [local lookup](references/wow-ui.md) |
 | Create/attach/name a worktree or resolve its setup | [Worktree setup](references/worktree.md) |
 | Investigate a performance regression, change loading or cache lifetimes, or compare builds for memory or responsiveness | [Memory and performance](references/performance.md) |
 | Change visual layout, templates, textures, fonts, colors, scrolling, strata, skins/themes | [Visual UI](references/visual-ui.md) and the relevant `docs/BFL_UI_CONVENTIONS.md` sections, before editing |
@@ -36,4 +38,4 @@ Apply the `AGENTS.md` validation matrix to the final change. For iteration use `
 
 For user-requested runtime implementations/fixes, prepare a fresh `CleanCopy` for testing before handoff using the deployment reference, unless the user opts out or deployment is blocked. No deployment for documentation or read-only review alone.
 
-Finish concisely with changed behavior, validation results, remaining live-test gaps or blockers, and the worktree/branch when needed for the next action. Never present simulator/mocks as proof of live taint safety.
+Check the result against the planned client behavior. For shared paths, say what was verified for Forever. Finish concisely with changed behavior, validation results, remaining live-test gaps or blockers, and the worktree/branch when needed for the next action. Never present simulator/mocks as proof of live taint safety.

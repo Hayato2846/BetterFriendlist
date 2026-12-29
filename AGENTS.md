@@ -15,11 +15,16 @@
 - The addon name is BetterFriendlist, one word with this capitalization. Use that spelling in UI text, translations, changelogs, documentation, and responses.
 - Logic in `Modules/`, helpers in `Utils/`, data in `Data/`; keep UI wiring thin.
 - No emojis in project files. Commits use `{type}: {description} ({context})` with existing BFL types.
-- Assess Retail, Forever (Mainline family) and every supported Classic flavor for user-visible fixes/features. Resolve affected regressions in the same task. Use [local source lookup](tools/BFL-WowUI.ps1) and the affected WoW skills for changed native contracts. Check loaded Blizzard usage and prefer `BFL.Is*`, `BFL.Has*`, `BFL.Compat` over raw version checks.
-- Load `betterfriendlist` for runtime work, `bfl-feature` for implementation/releases/deployment, and `bfl-settings` for the unified Settings or editors matching its behavior. Load relevant conditional references before their work, especially visual edits and changelog/releases.
+- Load `bfl-feature` for design, implementation, releases and deployment, `betterfriendlist` for runtime work, and `bfl-settings` for the unified Settings or editors matching its behavior. Load relevant conditional references before their work, especially visual edits and changelog/releases.
 - New strings and changed `enUS` values need real translations in all 10 non-English locales in the same change. Preserve printf placeholders, WoW markup, links and escaped newlines. Require `tools/BFL-LocalizationCheck.ps1 -Mode Changed -BaseRef <branch-base>`. Allowlist only justified exact locale/key or locale/value exceptions for product names, client keys or established UI terms; no substring/whole-locale exceptions.
 - For changes affecting startup, first use, repeated work or retained data, identify who pays the cost, when it occurs and what releases it. Check the next use and distinguish measurements from estimates. See [Memory and performance](.agents/skills/bfl-feature/references/performance.md) for focused comparisons.
 - Keep Perfy instrumentation out of normal source; inspect cleanup with `tools/BFL-PerfyCleanup.ps1`, never `git restore .`.
+
+## Client coverage
+
+- Assess Retail, WoW Forever and every supported Classic flavor from the first proposal through review. Name Forever explicitly even in design-only replies. State the expected behavior, fallback or reason for exclusion. Group clients with the same outcome. A QA target only selects where to deploy.
+- Forever belongs to the Mainline family. In `Core.lua`, `BFL.IsRetail` aliases `BFL.IsMainline` and includes Forever. Prefer `BFL.Has*`, `BFL.Compat` and applicable `BFL.Is*` helpers over raw version checks.
+- Verify native contracts and loaded Blizzard callers with the relevant WoW skills and [local source lookup](tools/BFL-WowUI.ps1). Compare `live` and `forever` for shared Mainline paths. Check every affected client even for a single-client report. Flag missing evidence and resolve affected regressions in the same task.
 
 ## Validation
 

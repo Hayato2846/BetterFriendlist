@@ -588,7 +588,8 @@ and validate preparation in a fresh directory. The changed manifest produces a n
 
 Use the risk buckets as a review guide, not as a substitute for in-game QA. Anything touching
 TOC/XML, compatibility helpers, secure buttons, context menus, tooltips, SavedVariables, or
-locale files still needs the matching Retail/Classic review path.
+locale files still needs a [client coverage review](../AGENTS.md#client-coverage)
+for Retail, Forever and the supported Classic flavors.
 
 ## VSCode
 
@@ -624,7 +625,7 @@ Recommended daily setup:
   chat or feature starts in the correct checkout.
 - Treat editor diagnostics as the first pass only. WoW Lua LS, Ketho WoW API, LuaLS, and
   Error Lens help catch missing globals, nil/arity issues, and flavor-only APIs, but API
-  decisions still need the local Retail and Classic `wow-ui-source` clones.
+  decisions still need the relevant local Retail, Forever and Classic `wow-ui-source` clones.
 - Check the VSCode task's source and target against the [deployment policy](../AGENTS.md#in-game-qa-deployment).
   Use the CLI if no task matches the confirmed clients. Assess compatibility for every
   affected flavor independently of installation.

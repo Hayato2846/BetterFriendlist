@@ -10,7 +10,9 @@ Run the helper from the active checkout in PowerShell 7 with Git, Python 3.10+ a
 ./tools/BFL-WowUI.ps1 -Action Impact -Branch forever -From 4cd0ab752a77164f654ccbca9d0c1fe8dafceebe -Json
 ```
 
-API and Usage default to live. Compare and Status cover all nine sources including `forever-ptr` by default. Select the affected branches. Verify returned locations against active TOCs, XML and native callers, especially Forever's Camelot-specific loads. A text match is a candidate. Missing generated documentation cannot establish absence. Recheck actual addon restrictions separately.
+API and Usage default to `live`. For shared Mainline behavior pass `-Branch live,forever` explicitly. Include the relevant Classic branches for shared code. Compare and Status cover all nine sources including `forever-ptr` by default.
+
+Follow the active TOCs, XML and native callers on each branch. On Forever, `[Family]` can load shared Mainline code while `[Game]` selects Camelot code. For example, `Blizzard_FriendsFrame` loads Mainline's `FriendsListUtil.lua` alongside Camelot's `FriendsFrame.lua`. Check the load conditions before assuming parity. Missing generated documentation cannot establish absence. Recheck actual addon restrictions separately.
 
 Use the affected WoW skills for authorized refreshes only. Update compares changed sources against each previous HEAD. Impact can repeat a comparison offline for one earlier commit. The static inventory includes BFL and companion code and may miss indirect references or include inactive code. Review removals, permission changes and new social capabilities. Keep CI pins and local moving sources separate.
 

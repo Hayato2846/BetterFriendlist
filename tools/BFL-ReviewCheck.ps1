@@ -352,7 +352,7 @@ function Test-StaticLuaPatterns {
                 $start = [Math]::Max(0, $i - 5)
                 $window = ($lines[$start..$i] -join "`n")
                 if ($window -notmatch $api['Guard']) {
-                    Add-Warning "${file}:$lineNo uses $apiName; verify Retail/Classic guard or project feature flag."
+                    Add-Warning "${file}:$lineNo uses $apiName. Verify the capability guard or feature flag on Retail, Forever and Classic."
                     $warnedApi[$apiName] = $true
                 }
             }
@@ -372,7 +372,7 @@ function Write-RiskSummary {
     }
 
     $rules = @(
-        @{ Name = 'Cross-flavor load'; Regex = '(^BetterFriendlist\.toc$|\.xml$)'; Hint = 'Check AllowLoadGameType, Retail XML, and Classic XML paths.' },
+        @{ Name = 'Cross-flavor load'; Regex = '(^BetterFriendlist\.toc$|\.xml$)'; Hint = 'Check AllowLoadGameType, ExcludeLoadGameType and loaded XML paths for Retail, Forever and Classic.' },
         @{ Name = 'SavedVariables and migration'; Regex = '^Modules/Database\.lua$'; Hint = 'Check defaults, migrations, nil handling, and old profile behavior.' },
         @{ Name = 'Localization'; Regex = '^Locales/'; Hint = 'Check all 11 locale files and UTF-8 text.' },
         @{ Name = 'Secure, taint, combat'; Regex = '(RaidFrame|MenuSystem|GuildFrame|GuildDetails|Tooltip|RAF|QuickJoin)'; Hint = 'Check hooks, protected attributes, combat lockdown, and secret values.' },
