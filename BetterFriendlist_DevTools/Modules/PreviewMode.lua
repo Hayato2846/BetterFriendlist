@@ -392,28 +392,14 @@ local MOCK_GAMES = {
 	{ program = "WoW", name = "World of Warcraft" },
 	{ program = "WoW", name = "World of Warcraft" }, -- More WoW players
 	{ program = "WoW", name = "World of Warcraft" }, -- More WoW players
-	{ program = "ANBS", name = "Diablo IV", richPresence = "Greater Rift" },
+	{ program = "Fen", richPresence = "In Game" },
 	{ program = "WTCG", name = "Hearthstone", richPresence = "Ranked: In Game" },
-	{ program = "Pro", name = "Overwatch 2", richPresence = "Competitive: In Game" },
+	{ program = "Pro", richPresence = "Competitive: In Game" },
 	{ program = "App", name = "Battle.net App" },
 }
 
--- Real 12.1 Battle.net rows receive valid title IDs from Blizzard and continue
--- through the native title API. Preview rows are synthetic and therefore need deterministic
--- local copies of the same modern title art instead of requesting invalid IDs.
-local MOCK_TITLE_ICON_TEXTURES = {
-	App = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-battlenet",
-	BSAp = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-battlenet",
-	WoW = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-wow",
-	ANBS = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-diablo",
-	WTCG = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-hearthstone",
-	Pro = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-overwatch",
-	S2 = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-starcraft",
-}
-
-local function GetMockTitleIconTexture(clientProgram)
-	return MOCK_TITLE_ICON_TEXTURES[clientProgram] or MOCK_TITLE_ICON_TEXTURES.App
-end
+-- Synthetic rows use the same local title art as notification fallbacks.
+local GetMockTitleIconTexture = BFL.GetBundledGameIcon
 
 -- ============================================
 -- MOCK FRIEND DATA GENERATION
@@ -441,6 +427,7 @@ local function GenerateMockBNetFriend(index, isOnline, options)
 	local isAFK = options.isAFK
 	if isAFK == nil then isAFK = isOnline and not isDND and math.random(8) == 1 end
 	local isWoW = isOnline and game.program == "WoW"
+	local gameName = isOnline and (BFL.GetGameName(game.program) or game.name)
 	local richPresence = ""
 	if isOnline then
 		richPresence = game.richPresence or (isWoW and string.format("%s - Blackrock", zone)) or game.name or ""
@@ -470,7 +457,7 @@ local function GenerateMockBNetFriend(index, isOnline, options)
 			gameAccountID = gameAccountID, -- Ensure valid ID
 			clientProgram = isOnline and game.program or "",
 			_previewTitleIcon = previewTitleIcon,
-			gameName = isOnline and game.name or "",
+			gameName = gameName or "",
 			characterName = isWoW and characterName or "",
 			className = isWoW and classInfo.name or "",
 			classID = isWoW and classInfo.classID or 0,
@@ -512,7 +499,7 @@ local function GenerateMockBNetFriend(index, isOnline, options)
 		areaName = isWoW and zone or nil,
 		realmName = isWoW and "Blackrock" or nil,
 		factionName = isWoW and faction or nil,
-		gameName = isOnline and not isWoW and richPresence or nil,
+		gameName = not isWoW and gameName or nil,
 		-- Mock marker
 		_isMock = true,
 		_previewBaseConnected = isOnline,
@@ -2163,14 +2150,13 @@ function PreviewMode:GenerateMockFriends()
 			options.game = { program = "WoW", name = "World of Warcraft" }
 		end
 
-		-- Vary the remaining games for client-icon coverage. ANBS is the
-		-- Battle.net client program used by Diablo IV on Retail 12.1.
+		-- Vary the remaining games for client-icon coverage.
 		if i == 2 then
-			options.game = { program = "ANBS", name = "Diablo IV", richPresence = "In Game" }
+			options.game = { program = "Fen", richPresence = "In Game" }
 		elseif i == 3 then
 			options.game = { program = "WTCG", name = "Hearthstone", richPresence = "Ranked: In Game" }
 		elseif i == 4 then
-			options.game = { program = "Pro", name = "Overwatch 2", richPresence = "Competitive: In Game" }
+			options.game = { program = "Pro", richPresence = "Competitive: In Game" }
 		elseif i == 5 then
 			options.game = { program = "S2", name = "StarCraft II", richPresence = "In Game" }
 		elseif i == 6 then
@@ -2197,8 +2183,8 @@ function PreviewMode:GenerateMockFriends()
 		if i == 1 then
 			friend.gameAccounts[#friend.gameAccounts + 1] = {
 				gameAccountID = 2001,
-				clientProgram = "ANBS",
-				_previewTitleIcon = GetMockTitleIconTexture("ANBS"),
+				clientProgram = "Fen",
+				_previewTitleIcon = GetMockTitleIconTexture("Fen"),
 				isOnline = true,
 				richPresence = "Diablo IV - Torment",
 				characterName = "",
@@ -3610,7 +3596,7 @@ function PreviewMode:PrintTitleIconDiagnostics()
 			.. tostring(select(4, GetBuildInfo()))
 			.. "; synthetic rows use bundled 12.1 title art."
 	)
-	for _, program in ipairs({ "ANBS", "App", "BSAp", "Pro", "S2", "WTCG", "WoW" }) do
+	for _, program in ipairs({ "D3", "Fen", "App", "BSAp", "Pro", "Hero", "S2", "WTCG", "WoW" }) do
 		local path = GetMockTitleIconTexture(program)
 		PreviewMessage(
 			string.format(

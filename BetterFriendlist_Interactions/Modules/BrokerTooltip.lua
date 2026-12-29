@@ -287,52 +287,31 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 	end
 
 	local function GetFriendGameName(friend)
-		if not friend then
-			return ""
+		if not friend or BFL:IsSecret(friend.connected) or not friend.connected then return "" end
+		local gameInfo = friend.gameAccountInfo
+		if BFL:IsSecret(gameInfo) or BFL:IsSecret(friend.client) then return "" end
+		if not gameInfo and BFL.IsReadableGameAccountInfo(friend.accountInfo) then
+			gameInfo = friend.accountInfo.gameAccountInfo
+			if BFL:IsSecret(gameInfo) then return "" end
 		end
-
-		local gameInfo = friend.gameAccountInfo or (friend.accountInfo and friend.accountInfo.gameAccountInfo)
-		local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(gameInfo)
-		if activity then return activity end
-		if friend.gameName and friend.gameName ~= "" then
-			return friend.gameName
-		end
-
-		local client = friend.client or (gameInfo and gameInfo.clientProgram)
-
-		if friend.type == "wow" or client == (BNET_CLIENT_WOW or "WoW") then
-			return WORLD_OF_WARCRAFT or "World of Warcraft"
-		end
-
-		if client == "BSAp" then
-			return L("STATUS_MOBILE")
-		end
-
-		if client == "App" or client == "CLNT" then
-			return L("STATUS_IN_APP")
-		end
-
-		if gameInfo and gameInfo.richPresence and gameInfo.richPresence ~= "" then
-			return gameInfo.richPresence
-		end
-
-		return client or ""
+		if gameInfo and not BFL.CanShowGameAccount(gameInfo) then return "" end
+		local client = friend.type == "wow" and (BNET_CLIENT_WOW or "WoW")
+			or friend.client or (gameInfo and gameInfo.clientProgram)
+		if BFL:IsSecret(client) then return "" end
+		return BFL.GetGameName(client) or "", client, gameInfo
 	end
 
 	local function GetFriendGameDisplay(friend, iconSize)
-		local gameName = GetFriendGameName(friend)
-		local gameInfo = friend and (friend.gameAccountInfo or (friend.accountInfo and friend.accountInfo.gameAccountInfo))
-		local client = friend and (friend.client or (gameInfo and gameInfo.clientProgram))
-		local previewTexture = friend
-			and friend._isMock
+		local gameName, client, gameInfo = GetFriendGameName(friend)
+		if not client then return "" end
+		if gameName == "" then gameName = L("UNKNOWN_GAME") end
+		local mode = client == (BNET_CLIENT_WOW or "WoW") and BFL.GetTaleboundActivity(gameInfo)
+		if mode and mode ~= gameName then gameName = gameName .. " · " .. mode end
+		local previewTexture = friend._isMock
 			and (friend._previewTitleIcon or (gameInfo and gameInfo._previewTitleIcon))
 			or nil
 		local icon = GetClientEmbeddedIcon(client, iconSize or 14, previewTexture, gameInfo and gameInfo.subIcon)
-
-		if icon ~= "" and gameName ~= "" then
-			return icon .. gameName
-		end
-		return icon ~= "" and icon or gameName
+		return icon .. gameName, gameName
 	end
 
 	local function ApplyGameAccountToFriend(friend, gameInfo)
@@ -359,28 +338,6 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			friend.realmName = realm or ""
 			friend.factionName = gameInfo.factionName or ""
 			friend.guildName = gameInfo.guildName or ""
-			friend.gameName = nil
-
-		elseif client == "BSAp" then
-			friend.characterName = ""
-			friend.level = 0
-			friend.className = "UNKNOWN"
-			friend.classID = nil
-			friend.area = ""
-			friend.realmName = ""
-			friend.factionName = ""
-			friend.guildName = ""
-			friend.gameName = L("STATUS_MOBILE")
-		elseif client == "App" or client == "CLNT" then
-			friend.characterName = ""
-			friend.level = 0
-			friend.className = "UNKNOWN"
-			friend.classID = nil
-			friend.area = ""
-			friend.realmName = ""
-			friend.factionName = ""
-			friend.guildName = ""
-			friend.gameName = L("STATUS_IN_APP")
 		else
 			friend.characterName = ""
 			friend.level = 0
@@ -390,9 +347,6 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			friend.realmName = ""
 			friend.factionName = ""
 			friend.guildName = ""
-			local richPresence = gameInfo.richPresence
-			friend.gameName = (richPresence and richPresence ~= "") and richPresence
-				or (gameInfo.clientProgram or L("UNKNOWN_GAME"))
 		end
 	end
 
@@ -857,9 +811,17 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		result = ReplaceTokenCaseInsensitive(result, "level", level and level > 0 and tostring(level) or "")
 		result = ReplaceTokenCaseInsensitive(result, "zone", friend.areaName or friend.area or "")
 		result = ReplaceTokenCaseInsensitive(result, "class", friend.className or "")
-		result = ReplaceTokenCaseInsensitive(result, "game", GetFriendGameName(friend))
+		if format:find("%%[Gg][Aa][Mm][Ee]%%") then
+			result = ReplaceTokenCaseInsensitive(result, "game", GetFriendGameName(friend))
+		end
 		result = ReplaceTokenCaseInsensitive(result, "status", "")
 		result = ReplaceTokenCaseInsensitive(result, "lastonline", "")
+		if format:find("%%[Aa][Cc][Tt][Ii][Vv][Ii][Tt][Yy]%%") then
+			local activity = friend.type == "bnet" and not BFL:IsSecret(friend.connected) and friend.connected
+				and not BFL.ShouldHideGameActivity(friend.friendLevel)
+				and BFL.GetGameActivity(friend.gameAccountInfo)
+			result = activity and ReplaceTokenCaseInsensitive(result, "activity", activity) or BFL.WithoutGameActivity(result)
+		end
 
 		-- 3. Cleanup
 		result = result:gsub("%(%)", "")
@@ -2245,8 +2207,14 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		end
 
 		-- Game/Client info with icon
-		if data.client then
-			tt2:AddDoubleLine(C("ltblue", L("GAME_LABEL")), GetFriendGameDisplay(data, 14))
+		local game, gameName = GetFriendGameDisplay(data, 14)
+		if game ~= "" then
+			tt2:AddDoubleLine(C("ltblue", L("GAME_LABEL")), game)
+			if data.type == "bnet" and data.client ~= (BNET_CLIENT_WOW or "WoW")
+				and not BFL.ShouldHideGameActivity(data.friendLevel) then
+				local activity = BFL.GetGameActivity(data.gameAccountInfo)
+				if activity and activity ~= gameName then tt2:AddLine(activity, 1, 1, 1, true) end
+			end
 		end
 
 		-- WoW-specific details

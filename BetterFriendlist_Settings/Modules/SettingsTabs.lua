@@ -65,7 +65,9 @@ local function GetFontFlagLabel(value)
 	return tostring(value)
 end
 
-local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, controlWidth, defaultValue, allowDefault)
+local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, controlWidth, defaultValue, allowDefault, label)
+	label = label or L.SETTINGS_FONT_FLAGS or "Font Flags:"
+
 	local function GetFlagSet()
 		if BFL.FontManager and BFL.FontManager.GetFontFlagSet then
 			return BFL.FontManager:GetFontFlagSet(db:Get(dbKey, defaultValue or ""))
@@ -109,7 +111,7 @@ local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, contr
 	local holder
 	holder = Components:CreateDropdown(
 		parent,
-		L.SETTINGS_FONT_FLAGS or "Font Flags:",
+		label,
 		flagOptions,
 		function(value)
 			if allowDefault and (value == "DEFAULT" or db:Get(dbKey) == nil) then
@@ -159,7 +161,7 @@ local function CreateFontFlagsDropdown(parent, db, dbKey, refreshCallback, contr
 
 	if holder.SetTooltip then
 		holder:SetTooltip(
-			L.SETTINGS_FONT_FLAGS or "Font Flags:",
+			label,
 			L.SETTINGS_FONT_FLAGS_TOOLTIP
 				or "Choose one or more rendering flags for this font. Slug is applied only on clients that support it."
 		)

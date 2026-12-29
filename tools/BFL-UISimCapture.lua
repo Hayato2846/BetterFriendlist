@@ -6,6 +6,17 @@ local preview = assert(BFL:GetModule("PreviewMode"))
 local settings = assert(BFL:GetModule("FrameSettings"))
 local frame = assert(BetterFriendsFrame or BFL:EnsureFriendsWindow())
 -- The Settings-only profiles reuse the standard friend data at both widths.
+local lineSample = profile == "toast_lines"
+local wrapSample = profile == "toast_wrap" or lineSample
+local quickJoinSample = profile == "toast_quick_join" or wrapSample
+if quickJoinSample then
+	assert(feedbackScene == "notifications", "Use the notifications scene for toast_quick_join")
+	profile = "friends_headers_i18n"
+end
+if feedbackScene == "notifications" then
+	-- Exercise both states without touching Blizzard's Social button.
+	BFL:GetModule("Notifications").quickJoin.Available = function() return quickJoinSample end
+end
 local smartScene = (profile == "smart_groups" or profile == "smart_group_manage" or profile == "smart_group_confirm") and profile
 if smartScene then profile = "friends_headers_i18n" end
 local quickFilterScene
@@ -607,7 +618,7 @@ if feedbackScene then
 	local themes = BFL:GetModule("ThemeManager")
 	if feedbackScene == "window-fonts" or feedbackScene == "input" or feedbackScene == "scroll"
 		or ((feedbackScene == "filters" or feedbackScene == "diagnostics" or feedbackScene == "diagnostics-warning"
-			or feedbackScene == "behavior" or feedbackScene == "groups" or feedbackScene == "group-headers"
+			or feedbackScene == "behavior" or feedbackScene == "notifications" or feedbackScene == "groups" or feedbackScene == "group-headers"
 			or feedbackScene == "format-presets") and narrow) then UseGermanLocale() end
 	local function Advance()
 		for _ = 1, 10 do A_Admin.AdvanceTime(0.016) end
@@ -643,7 +654,7 @@ if feedbackScene then
 		db:Set("nameFormatPreset", "nickname")
 		db:Set("infoFormatPreset", "default")
 	elseif feedbackScene == "performance" or feedbackScene == "filters" or feedbackScene == "diagnostics"
-		or feedbackScene == "diagnostics-warning" or feedbackScene == "behavior" then
+		or feedbackScene == "diagnostics-warning" or feedbackScene == "behavior" or feedbackScene == "notifications" then
 		db:Set("enableBetaFeatures", true)
 		db:Set("settingsWindowSize", narrow and { width = 760, height = 620 } or { width = 1170, height = 800 })
 	elseif feedbackScene == "skin-tabs" then
@@ -681,6 +692,7 @@ if feedbackScene then
 		assert(BFL:GetEffectiveTheme() == "ellesmereui", "EUI fixture did not activate its skin")
 	else
 		local theme = feedbackScene == "groups" and "blizzard" or "custom"
+		if quickJoinSample and not narrow then theme = "blizzard" end
 		if feedbackScene == "group-headers" then theme = narrow and "dark" or "blizzard" end
 		themes:SetTheme(theme, "settings-feedback-fixture")
 	end
@@ -774,6 +786,474 @@ if feedbackScene then
 			assert(not anchor.BFL_FixtureEUIBorder and not toggle.BFL_FixtureEUIBorder,
 				"The generic EUI button skin reached a title action")
 		end
+	elseif feedbackScene == "notifications" then
+		if narrow then db:Set("toastStyle", "blizzard") end
+		-- Only the simulator substitutes account data. Exercise the real name
+		-- formatter and timer before capturing the independent preview.
+		local notifications = BFL:GetModule("Notifications")
+		local original = C_BattleNet.GetAccountInfoByID
+		C_BattleNet.GetAccountInfoByID = function(id)
+			if id == 910001 then
+				return {
+					bnetAccountID = id, isFriend = true, battleTag = "Aster#1234",
+					accountName = "Private", note = "Hidden",
+					gameAccountInfo = { isOnline = true, characterName = "Selya", clientProgram = "WoW" },
+				}
+			end
+			if original then return original(id) end
+		end
+		A_Admin.AdvanceTime(6)
+		db:Set("toastOnline", "bfl")
+		notifications:ApplySettings("toastOnline")
+		notifications:Receive("BN_FRIEND_ACCOUNT_ONLINE", 910001, false)
+		Advance()
+		Advance()
+		local card = assert(BetterFriendlistNotificationToast, "Account toast missing")
+		local title = card.title:GetText()
+		assert(card:IsVisible() and title:find("Aster") and not title:find("#1234")
+			and not title:find("Private") and not title:find("Hidden"), "Unsafe or missing account label")
+		db:Set("toastOnline", "blizzard")
+		notifications:ApplySettings("toastOnline")
+		assert(not card:IsShown(), "Account toast remained on screen after returning to Blizzard")
+		-- Navigate without changing the settings version. GeneralTab controls
+		-- are reused when moving between these pages.
+		review:Navigate(narrow and "rows" or "behavior")
+		Advance()
+		review:Navigate("notifications")
+		Advance()
+		local online = FindRow(BFL.L.NOTIF_ONLINE)
+		assert(online:IsVisible() and not online.BFL_SettingDisabled, "Missing or disabled notification control after navigation")
+		review:Navigate("behavior")
+		Advance()
+		review:Navigate("notifications")
+		Advance()
+		assert(FindRow(BFL.L.NOTIF_ONLINE):IsVisible(), "Missing notification control on return")
+		FindRow(BFL.L.NOTIF_OFFLINE)
+		local scene = assert(review.preview.socialSamples.notifications, "No notification sample in Settings")
+		local sample = assert(scene.rows[1], "Missing passive notification sample")
+		assert(sample ~= card and sample:IsVisible() and not card:IsShown()
+			and sample.title:GetText():find("Mira"), "Preview requires a button or used a live account")
+		local function Expand(key, open)
+			local header = assert(review.sectionRows[key], "Missing notification group: " .. key)
+			if (review.toastExpanded[key] == true) ~= open then
+				header:Click()
+				Advance()
+			end
+			assert((review.toastExpanded[key] == true) == open, "Group toggle failed: " .. key)
+		end
+		local function CollapseGroups()
+			for _, key in ipairs({ "NOTIF_FRAME", "NOTIF_COLORS", "NOTIF_LINE1", "NOTIF_LINE2", "NOTIF_LINE3" }) do
+				Expand(key, false)
+			end
+			review:ResetScroll()
+			Advance()
+		end
+		assert(not FindRow(BFL.L.NOTIF_WIDTH):IsShown() and not FindRow(BFL.L.NOTIF_LINE1):IsShown()
+			and FindRow(BFL.L.NOTIF_SOUND_ONLINE):IsShown(), "Expected compact notification settings on first open")
+		local function Summary(key)
+			local header = review.sectionRows[key]
+			assert(header.summary:IsVisible() and header.summary:GetLeft() >= header.label:GetRight(),
+				"Overlapping or missing toast summary: " .. key)
+			return header.summary:GetText()
+		end
+		local function HoverSummary(key)
+			local header = review.sectionRows[key]
+			header:GetScript("OnEnter")(header)
+			assert(BFL_Tooltip:GetOwner() == header and BFL_Tooltip:IsShown(), "Missing summary tooltip: " .. key)
+			header:GetScript("OnLeave")(header)
+			assert(not BFL_Tooltip:IsShown(), "Stale summary tooltip: " .. key)
+		end
+		assert(Summary("NOTIF_FRAME"):find("340 × 80", 1, true))
+		assert(Summary("NOTIF_COLORS") == BFL.L.SETTINGS_THEME_HEADER)
+		for _, chip in ipairs(review.sectionRows.NOTIF_COLORS.chips) do
+			assert(chip:IsVisible() and chip:GetHeight() == 13, "Missing theme color in closed group")
+		end
+		Expand("NOTIF_COLORS", true)
+		local picker = FindRow(BFL.L.NOTIF_BORDER_COLOR)
+		assert(picker.RefreshAutomaticColor and not picker.currentColor and not picker.resetButton:IsEnabled(),
+			"Theme swatch became a manual override")
+		if wrapSample then
+			-- Exercise the actual Settings button, substituting only the native dialog.
+			local originalPicker = BFL.ShowColorPicker
+			local change, cancel, expected = nil, nil, { notifications:GetToastSwatch("border", false) }
+			BFL.ShowColorPicker = function(r, g, b, _, apply, restore)
+				assert(r == expected[1] and g == expected[2] and b == expected[3], "Wrong initial picker color")
+				change, cancel = apply, restore
+				apply(1, 1, 1)
+			end
+			picker.colorButton:Click()
+			assert(change and not db:Get("toastColors").border, "Opening the picker saved a color")
+			change(0.1, 0.3, 0.7)
+			assert(picker.currentColor.b == 0.7 and picker.resetButton:IsEnabled(), "Manual color not shown")
+			Expand("NOTIF_COLORS", false)
+			cancel()
+			assert(not db:Get("toastColors").border and not picker.currentColor, "Cancel lost the theme color")
+			Expand("NOTIF_COLORS", true)
+			picker.colorButton:Click()
+			change(0.2, 0.3, 0.6)
+			picker.resetButton:Click()
+			assert(not db:Get("toastColors").border and not picker.resetButton:IsEnabled(), "Reset saved a theme override")
+			BFL.ShowColorPicker = originalPicker
+		end
+		Expand("NOTIF_COLORS", false)
+		review:ResetScroll()
+		Advance()
+		assert(Summary("NOTIF_LINE1"):find(narrow and "%name%" or "%summary%", 1, true))
+		HoverSummary("NOTIF_FRAME")
+		HoverSummary("NOTIF_COLORS")
+		Expand("NOTIF_FRAME", true)
+		Expand("NOTIF_LINE1", true)
+		assert(FindRow(BFL.L.NOTIF_WIDTH):IsShown() and FindRow(BFL.L.NOTIF_LINE1):IsShown(),
+			"Opening a text line hid the frame controls")
+		local originalWidth = db:Get("toastWidth")
+		assert(FindRow(BFL.L.NOTIF_WIDTH).Input:GetText() == tostring(originalWidth)
+			and FindRow(BFL.L.NOTIF_HEIGHT).Input:GetText() == tostring(db:Get("toastHeight")),
+			"Missing saved notification dimensions after navigation")
+		-- The dock scales the entire sample to fit. Compare its proportions
+		-- independently of the simulator's pixel rounding and effective scale.
+		local function HasSampleWidth(width)
+			return math.abs(sample:GetWidth() / sample:GetHeight() - width / db:Get("toastHeight")) < 0.1
+		end
+		local originalScale = sample:GetScale()
+		local function Enter(label, text, cancel)
+			local box = assert(FindRow(label).Input, "Notification setting is not an input")
+			box:SetFocus()
+			box:SetText(text)
+			box:GetScript(cancel and "OnEscapePressed" or "OnEnterPressed")(box)
+			return box:GetText()
+		end
+		assert(Enter(BFL.L.NOTIF_WIDTH, "500") == "500")
+		assert(Enter(BFL.L.NOTIF_HEIGHT, "24", true) == "80" and db:Get("toastHeight") == 80, "Size cancel failed")
+		assert(Enter(BFL.L.NOTIF_LINE1, "%character%") == "%character%")
+		Advance()
+		Advance()
+		assert(HasSampleWidth(500) and sample:GetScale() < originalScale, "Preview did not resize to fit its dock")
+		local mage = "|c" .. BFL.ClassUtils:GetClassColorHex({ classFile = "MAGE" }) .. "Selya|r"
+		assert(sample.title:GetText() == mage and not card:IsShown(), "Preview class color missing or an edit showed a live toast")
+		Expand("NOTIF_LINE1", false)
+		Expand("NOTIF_FRAME", false)
+		assert(Summary("NOTIF_LINE1") == "%character%" and Summary("NOTIF_FRAME"):find("500 × 80", 1, true))
+		Expand("NOTIF_FRAME", true)
+		Expand("NOTIF_LINE1", true)
+		Enter(BFL.L.NOTIF_WIDTH, tostring(originalWidth))
+		Enter(BFL.L.NOTIF_LINE1, "%default%")
+		Advance()
+		Advance()
+		assert(HasSampleWidth(originalWidth) and sample.title:GetText():find("Mira"), "Preview did not reset")
+		local actions = review.toastTests.buttons
+		assert(actions[1]:IsVisible() and actions[2]:IsVisible() and actions[1]:IsMouseEnabled(),
+			"Missing or disabled preview actions")
+		local function CheckTabs(group)
+			local tabs = FindRow(BFL.L.NOTIF_FORMAT_SWITCH, false, "NOTIF_TITLE").tabs
+			assert(tabs[1].isTopTab and tabs[2].isTopTab, "Missing native notification tabs")
+			assert(math.abs(tabs[1]:GetWidth() - tabs[2]:GetWidth()) < 1 and tabs[1]:GetWidth() >= 119,
+				"Native tab width changed on show")
+			assert(tabs[group and 2 or 1].LeftActive:IsShown() and tabs[group and 1 or 2]:IsEnabled(),
+				"Wrong notification tab selected")
+			assert(actions[1]:IsVisible() == not group and actions[2]:IsVisible() == not group
+				and (actions[3] and actions[3]:IsVisible() or false) == group, "Wrong test buttons for active tab")
+			return tabs
+		end
+		local function SelectTab(group)
+			local tabs = CheckTabs(not group)
+			tabs[group and 2 or 1]:Click()
+			Advance()
+			Advance()
+			CheckTabs(group)
+		end
+		-- Drive both real dropdown implementations in the simulator. The renderer
+		-- smoke checks the actual file/SOUNDKIT calls, including the silent Off path.
+		local function PickSound(dropdown, value, onOpen)
+			if BFL:GetEffectiveTheme() == "blizzard" then
+				dropdown:OpenMenu()
+				onOpen()
+				for _, item in dropdown:GetMenuDescription():EnumerateElementDescriptions() do
+					if item:GetData() == value then
+						item:Pick(MenuInputContext.MouseButton, "LeftButton")
+						dropdown:CloseMenu()
+						return
+					end
+				end
+			else
+				assert(BFL:GetModule("SkinEngine"):ToggleCustomDropdown(dropdown), "Sound menu did not open")
+				onOpen()
+				for _, button in ipairs(dropdown.BFL_DarkCustomMenu.Rows) do
+					if button.itemValue == value then
+						button:Click()
+						return
+					end
+				end
+			end
+			error("Missing sound option " .. value)
+		end
+		local function CheckSoundRows(group)
+			local labels = group and { BFL.L.NOTIF_SOUND_QUICK_JOIN } or { BFL.L.NOTIF_SOUND_ONLINE, BFL.L.NOTIF_SOUND_OFFLINE }
+			for _, row in ipairs(review.controlRows) do
+				assert(review.controlSections[row] ~= "NOTIF_SOUNDS" or not row.checkBox, "Redundant sound checkbox")
+			end
+			for _, label in ipairs(labels) do
+				local row = FindRow(label, false, "NOTIF_SOUNDS")
+				assert(row.DropDown and not row.BFL_SettingDisabled, "Disabled sound picker " .. label)
+				assert(row.BFL_NewBadgeShown, "Missing sound picker badge " .. label)
+				local originalSound, selections = notifications.PlayToastSound, {}
+				function notifications:PlayToastSound(value)
+					selections[#selections + 1] = value
+					return originalSound(self, value)
+				end
+				for i, value in ipairs({ "default", "default", "off" }) do
+					PickSound(row.DropDown, value, function()
+						assert(#selections == i - 1, "Opening the sound menu triggered playback")
+					end)
+					assert(#selections == i and selections[i] == value, "Incorrect sound selection count for " .. label)
+				end
+				notifications.PlayToastSound = originalSound
+			end
+		end
+		CheckTabs(false)
+		CheckSoundRows(false)
+		assert(not FindRow(BFL.L.TAB_QUICK_JOIN, true) and not FindRow(BFL.L.NOTIF_SOUND_QUICK_JOIN, true),
+			"Quick Join controls leaked into presence")
+		assert(not FindRow(BFL.L.NOTIF_TEST_ON, true), "Duplicate test row in Settings")
+		actions[2]:Click()
+		Advance()
+		assert(BetterFriendlistNotificationToast:IsShown(), "Missing offline sample toast")
+		local liveWidth, liveHeight = card:GetWidth(), card:GetHeight()
+		FindRow(BFL.L.NOTIF_EDIT):Click()
+		Advance()
+		assert(BetterFriendlistNotificationToast.controls:IsVisible(), "Missing placement controls")
+		assert(math.abs(card:GetWidth() - liveWidth) < 1 and math.abs(card:GetHeight() - liveHeight) < 1,
+			"Placement controls changed toast bounds")
+		local cx, cy = card:GetCenter()
+		FindButton(card.controls, APPLY):Click()
+		Advance()
+		assert(db:Get("toastPosition") == "custom" and not card:IsShown(), "Position was not applied")
+		actions[1]:Click()
+		Advance()
+		assert(BetterFriendlistNotificationToast:IsShown(), "Missing sample toast")
+		local sx, sy = card:GetCenter()
+		assert(math.abs(cx - sx) < 1 and math.abs(cy - sy) < 1, "Saved toast center moved after editing")
+		assert(sample:IsVisible() and scene.rows[1] == sample, "Live sample replaced the Settings preview")
+		if not narrow then
+			local savedX, savedY = db:Get("toastX"), db:Get("toastY")
+			FindRow(BFL.L.NOTIF_EDIT):Click()
+			Advance()
+			FindButton(card.controls, RESET):Click()
+			assert(db:Get("toastPosition") == "custom", "Reset saved before Apply")
+			FindButton(card.controls, APPLY):Click()
+			Advance()
+			assert(db:Get("toastPosition") == "chat" and db:Get("toastX") == savedX and db:Get("toastY") == savedY,
+				"Reset did not reattach to chat while preserving the previous custom position")
+		end
+		CheckTabs(false)
+		SelectTab(true)
+		assert(not FindRow(BFL.L.NOTIF_ONLINE, true) and not FindRow(BFL.L.NOTIF_SOUND_ONLINE, true)
+			and not FindRow(BFL.L.NOTIF_OFF_COLOR, true), "Presence controls leaked into Quick Join")
+		local quickRow = FindRow(BFL.L.TAB_QUICK_JOIN)
+		assert(quickRow:IsVisible() and not quickRow.BFL_SettingDisabled, "Quick Join controls depend on live availability")
+		assert((quickRow.BFL_SettingGuide[1][2]:find(BFL.L.NOTIF_QUICK_JOIN_UNAVAILABLE, 1, true) ~= nil)
+			== not quickJoinSample, "Quick Join availability help does not match the current state")
+		CheckSoundRows(true)
+		assert(FindRow(BFL.L.NOTIF_WIDTH):IsShown() and FindRow(BFL.L.NOTIF_LINE1):IsShown(),
+			"Tab switch lost expanded groups")
+		Expand("NOTIF_COLORS", true)
+		assert(FindRow(BFL.L.NOTIF_QUICK_JOIN_COLOR):IsShown(), "Missing Quick Join accent")
+		Expand("NOTIF_COLORS", false)
+		Enter(BFL.L.NOTIF_WIDTH, "396")
+		Advance()
+		assert(db:Get("toastQuickJoinWidth") == 396 and db:Get("toastWidth") == originalWidth
+			and sample.detail:GetText() == BFL.L.ACTIVITY_DUNGEON, "Quick Join dimensions or sample are shared")
+		FindRow(BFL.L.NOTIF_EDIT):Click()
+		Advance()
+		assert(card.controls:IsVisible() and card.detail:GetText() == BFL.L.ACTIVITY_DUNGEON, "Wrong position editor")
+		FindButton(card.controls, CANCEL):Click()
+		Advance()
+		if narrow then
+			local dock = BFL:GetModule("SettingsPreviewDock")
+			dock:SetCollapsed(true)
+			Advance()
+			assert(review.helpTooltips and not review.preview:IsVisible() and actions[3]:IsVisible()
+				and review.toastTests:GetParent() == review.frame.MainInset, "Collapsed preview lost the test buttons")
+			actions[3]:Click()
+			Advance()
+			assert(card:IsVisible() and card.detail:GetText() == BFL.L.ACTIVITY_DUNGEON and not card.quickJoin,
+				"Collapsed Quick Join test did not show a fictional group")
+			dock:SetCollapsed(false)
+			Advance()
+			assert(review.toastTests:GetParent() == review.preview and actions[3]:IsVisible(),
+				"Test actions did not return to the expanded preview")
+		end
+		actions[3]:Click()
+		Advance()
+		assert(card:IsVisible() and card.detail:GetText() == BFL.L.ACTIVITY_DUNGEON and not card.quickJoin,
+			"Quick Join test should show fictional data without a clickable group")
+		review:ShowSettingHelp(FindRow(BFL.L.NOTIF_SOUND_QUICK_JOIN), 1)
+		Advance()
+		assert(sample.detail:GetText() == BFL.L.ACTIVITY_DUNGEON, "Quick Join sound has the wrong sample")
+		review:Navigate("notifications", { key = "NOTIF_OFF_COLOR", section = "NOTIF_COLORS" })
+		Advance()
+		CheckTabs(false)
+		assert(FindRow(BFL.L.NOTIF_OFF_COLOR):IsShown(), "Search did not reveal the collapsed offline accent")
+		review:ShowSettingHelp(FindRow(BFL.L.NOTIF_OFF_COLOR), 1)
+		Advance()
+		assert(sample.detail:GetText() ~= BFL.L.ACTIVITY_DUNGEON, "Color preview kept a stale group")
+		review:Navigate("notifications", { key = "NOTIF_SOUND_QUICK_JOIN", section = "NOTIF_SOUNDS" })
+		Advance()
+		CheckTabs(true)
+		assert(FindRow(BFL.L.NOTIF_WIDTH).Input:GetText() == "396", "Lost Quick Join width")
+		SelectTab(false)
+		assert(FindRow(BFL.L.NOTIF_WIDTH).Input:GetText() == tostring(originalWidth), "Lost presence width")
+		Expand("NOTIF_LINE2", true)
+		Expand("NOTIF_LINE3", true)
+		for i = 1, 3 do
+			local previous = review.sectionRows["NOTIF_LINE" .. i]
+			for _, prefix in ipairs({ "LINE", "WRAP", "SIZE", "FLAGS", "COLOR" }) do
+				local row = FindRow(BFL.L["NOTIF_" .. prefix .. i])
+				assert(row:IsShown() and previous:GetBottom() + 1 >= row:GetTop(), "Misplaced control: " .. prefix .. i)
+				previous = row
+			end
+		end
+		notifications:Clear()
+		if not quickJoinSample then CollapseGroups() end
+		if wrapSample then
+			local function WrapRow(index)
+				return FindRow(BFL.L["NOTIF_WRAP" .. index], false, "NOTIF_TEXT")
+			end
+			local function CheckWrap(group)
+				local prefix = group and "toastQuickJoin" or "toast"
+				Enter(BFL.L.NOTIF_WIDTH, "260")
+				Enter(BFL.L.NOTIF_HEIGHT, "56")
+				Enter(BFL.L.NOTIF_LINE2, group and "%activity% · %queue% · %roles% · %name%" or "%game% · %activity% · %character% · %name%")
+				Advance()
+				for i = 1, 3 do
+					assert(WrapRow(i).checkBox and not db:Get(prefix .. "Wrap" .. i), "Unexpected wrap setting")
+				end
+				local short = sample:GetHeight()
+				WrapRow(2).checkBox:Click()
+				Advance()
+				Advance()
+				assert(db:Get(prefix .. "Wrap2") and sample:GetHeight() > short,
+					"Long text did not grow: " .. short .. " -> " .. sample:GetHeight() .. " / " .. sample.detail:GetStringHeight())
+				assert(db:Get(prefix .. "Height") == 56 and sample.detail:GetWidth() < sample:GetWidth(),
+					"Wrapping changed saved size or exceeded text bounds")
+				WrapRow(2).checkBox:Click()
+				Advance()
+				assert(sample:GetHeight() == short, "Disabling wrap retained extra height")
+				WrapRow(2).checkBox:Click()
+				Advance()
+			end
+			CheckWrap(false)
+			SelectTab(true)
+			CheckWrap(true)
+			CollapseGroups()
+			assert(Summary("NOTIF_LINE2"):find("%queue%", 1, true))
+			assert(Summary("NOTIF_LINE3"):find("%queue% · %roles%", 1, true))
+			HoverSummary("NOTIF_LINE2")
+			db:Set(narrow and "toastColors" or "toastQuickJoinColors", {
+				border = { r = 0.3, g = 0.55, b = 0.9 }, online = { r = 0.1, g = 0.9, b = 0.3 },
+				offline = { r = 0.9, g = 0.35, b = 0.25 },
+			})
+			review:Navigate("notifications", { key = "NOTIF_WRAP2", section = "NOTIF_TEXT", toastQuickJoin = not narrow })
+			Advance()
+			Advance()
+			CheckTabs(not narrow)
+			local colors = review.sectionRows.NOTIF_COLORS
+			assert(Summary("NOTIF_COLORS") == BFL.L.SETTINGS_THEME_CUSTOM and colors.chips[3]:IsVisible()
+				and colors.chips[4]:IsVisible() == narrow, "Incorrect colors on collapsed tab")
+			HoverSummary("NOTIF_COLORS")
+			assert(not review.sectionRows.NOTIF_LINE2.summary:IsShown(), "Duplicate line format on expanded group")
+			assert(WrapRow(2):IsShown() and WrapRow(2).checkBox:GetChecked() and not WrapRow(1):IsShown()
+				and not WrapRow(3):IsShown(), "Search did not restore just the requested line")
+			review:ShowSettingHelp(WrapRow(2), 1)
+			Advance()
+			if lineSample then
+				local prefix = narrow and "toast" or "toastQuickJoin"
+				CollapseGroups()
+				db:Set(prefix .. "Height", 110)
+				db:Set(prefix .. "Size1", 28)
+				db:Set(prefix .. "Size2", 16)
+				db:Set(prefix .. "Size3", 11)
+				db:Set(prefix .. "FontFlags1", "OUTLINE")
+				db:Set(prefix .. "FontFlags2", "THICKOUTLINE")
+				db:Set(prefix .. "FontFlags3", "NONE")
+				db:Set(prefix .. "FontShadow", true)
+				db:Set(prefix .. "Line1", "fmt:%name%")
+				db:Set(prefix .. "Line2", narrow and "fmt:%character% · %game% · %activity% · %name%"
+					or "fmt:%activity% · %queue% · %roles% · %name%")
+				db:Set(prefix .. "Colors", { line1 = { r = 1, g = 0.72, b = 0.2 }, line2 = { r = 0.25, g = 0.83, b = 1 } })
+				if narrow then db:Set(prefix .. "Border", "thin") end
+				review:Navigate("notifications", { toastQuickJoin = not narrow })
+				Advance()
+				Advance()
+				-- The simulator's native scroll range includes recycled hidden rows.
+				review.scroll:SetVerticalScroll(math.max(0, review.controlsHeight - review.scroll:GetHeight()))
+				Advance()
+				HoverSummary("NOTIF_LINE2")
+				assert(Summary("NOTIF_LINE1") == "%name%" and Summary("NOTIF_LINE2"):find("%activity%", 1, true))
+			end
+		elseif quickJoinSample then
+			for i = 1, 3 do
+				assert(FindRow(BFL.L["NOTIF_FLAGS" .. i], false, "NOTIF_FONTS").DropDown, "Missing line font flags")
+				FindRow(BFL.L["NOTIF_LINE" .. i], false, "NOTIF_TEXT")
+			end
+			local function PinFields(index)
+				review:ToggleSettingHelpPin(FindRow(BFL.L["NOTIF_LINE" .. index]), 1)
+				Advance()
+				local panel = assert(review.formatFieldsPanel, "Missing toast format fields")
+				if not review.formatFieldsExpanded then panel.header:Click() end
+				Advance()
+				return panel
+			end
+			local panel = PinFields(1)
+			assert(panel.rows[1].token:GetText() == "%default%" and panel.rows[4].token:GetText() == "%character%"
+				and panel.rows[5].token:GetText() == "%game%" and panel.rows[6].token:GetText() == "%activity%"
+				and review.guideEntry[2]:find("%summary%", 1, true), "Missing presence format fields")
+			Enter(BFL.L.NOTIF_LINE1, "%name% (%game%)")
+			Enter(BFL.L.NOTIF_LINE2, "%activity%")
+			Advance()
+			assert(sample.detail:GetText() == BFL.L.SETTINGS_LEGACY_SAMPLE_ZONE, "Missing Battle.net activity sample")
+			Enter(BFL.L.NOTIF_LINE2, "")
+			Enter(BFL.L.NOTIF_LINE3, "")
+			Enter(BFL.L.NOTIF_HEIGHT, "24")
+			Advance()
+			Advance()
+			assert(sample.title:GetText():find("Mira (World of Warcraft)", 1, true)
+				and not sample.detail:IsShown() and not sample.status:IsShown()
+				and math.abs(sample:GetWidth() / sample:GetHeight() - originalWidth / 24) < 0.3,
+				"Compact one-line custom format was not reflected in the preview")
+			SelectTab(true)
+			assert(not review.pinnedGuideID and sample.detail:GetText() == BFL.L.ACTIVITY_DUNGEON and sample.status:IsShown()
+				and sample.status:GetText():find(BFL.L.FRIEND_TAGS_BLIZZARD_TANK, 1, true), "Stale pin or preview")
+			panel = PinFields(1)
+			assert(panel.rows[3].token:GetText() == "%activity%" and panel.rows[5].token:GetText() == "%roles%"
+				and review.guideEntry[2]:find(BFL.L.TAB_QUICK_JOIN, 1, true), "Missing Quick Join fields")
+			Enter(BFL.L.NOTIF_LINE3, "%roles%", true)
+			local box = FindRow(BFL.L.NOTIF_LINE1).Input
+			box:SetFocus()
+			box:SetText("%name% · %status%")
+			SelectTab(false)
+			assert(FindRow(BFL.L.NOTIF_LINE1).Input:GetText() == "%name% (%game%)" and not sample.detail:IsShown(),
+				"Lost presence format")
+			SelectTab(true)
+			local group = CheckTabs(true)[2]
+			if narrow then
+				assert(group.BFL_DarkTabButton and BFL:GetModule("SkinEngine"):IsTabSelected(group),
+					"Custom theme did not follow the active tab")
+			else
+				assert(group.LeftActive:IsShown() and group.LeftActive:GetAlpha() > 0, "Missing Blizzard tab artwork")
+			end
+			assert(FindRow(BFL.L.NOTIF_LINE1).Input:GetText() == "%name% · %status%" and sample.title:GetText():find(BFL.L.TAB_QUICK_JOIN, 1, true)
+				and db:Get("toastQuickJoinLine3") == "auto" and db:Get("toastLine3") == "none", "Lost group format or Escape")
+			PinFields(3)
+			assert(review.guideEntry[2]:find("%queue% · %roles%", 1, true), "Missing group default description")
+		elseif not narrow then
+			local picker = FindRow(BFL.L.NOTIF_SOUND_OFFLINE)
+			assert(not picker.BFL_SettingDisabled and db:Get("toastSoundOffline") == "off"
+				and db:Get("toastSoundOnline") == "off" and db:Get("toastSoundQuickJoin") == "off", "Sound defaults changed")
+			review:ShowSettingHelp(picker, 1)
+			Advance()
+			assert(sample.title:GetText():find("offline"), "Offline sound has the wrong sample")
+		end
+		C_BattleNet.GetAccountInfoByID = original
 	elseif feedbackScene == "diagnostics" or feedbackScene == "diagnostics-warning" or feedbackScene == "behavior" then
 		review:Navigate(feedbackScene == "behavior" and "behavior" or "advanced")
 		Advance()

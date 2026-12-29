@@ -156,6 +156,18 @@ local function PositionContentRow(row, parent)
 	row:SetPoint("RIGHT", parent, "RIGHT", -8, 0)
 end
 
+local function DisclosureButton(parent, action)
+	local button = NavigationRow(parent, "", action, 33)
+	button:SetHeight(36)
+	button.BFL_SettingsSectionHeader = true
+	button.label:SetFontObject("BetterFriendlistFontNormal")
+	button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
+	button.chevron = ReviewIcon(button, "chevron-right", 16)
+	button.chevron:SetPoint("LEFT", 11, 0)
+	button.chevron:SetVertexColor(0.92, 0.76, 0.45)
+	return button
+end
+
 local function TopText(parent, font, text, left, top)
 	local label = Label(parent, font, text)
 	label:SetPoint("TOPLEFT", left, -top)
@@ -204,7 +216,7 @@ local function BuildFriends(renderer, mixedGames, filterExamples, allTags)
 	local opposite = faction == "Horde" and "Alliance" or "Horde"
 	local project = BFL.IsForever and (WOW_PROJECT_CAMELOT or 18) or WOW_PROJECT_ID
 	local wow = BNET_CLIENT_WOW or "WoW"
-	local gameName = WORLD_OF_WARCRAFT or "World of Warcraft"
+	local gameName = BFL.GetGameName and BFL.GetGameName(wow) or WORLD_OF_WARCRAFT or "World of Warcraft"
 
 	local function WoWAccount(id, name, classFile, classID, level, characterFaction)
 		return {
@@ -221,6 +233,7 @@ local function BuildFriends(renderer, mixedGames, filterExamples, allTags)
 			realmName = BFL.IsForever and "PVE" or realm,
 			wowProjectID = project,
 			gameName = gameName,
+			richPresence = zone,
 			_previewTitleIcon = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-wow",
 		}
 	end
@@ -244,7 +257,7 @@ local function BuildFriends(renderer, mixedGames, filterExamples, allTags)
 		},
 		{
 			type = "bnet", connected = true, battleTag = Text("SETTINGS_LEGACY_SAMPLE_LONG") .. "#1234", accountName = evergreen,
-			gameName = L.STATUS_MOBILE, sampleNickname = evergreen, _isMock = true,
+			gameName = BFL.GetGameName and BFL.GetGameName("BSAp") or L.STATUS_MOBILE, sampleNickname = evergreen, _isMock = true,
 			gameAccountInfo = {
 				isOnline = true, clientProgram = "BSAp",
 				_previewTitleIcon = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-battlenet",
@@ -258,12 +271,13 @@ local function BuildFriends(renderer, mixedGames, filterExamples, allTags)
 
 	if mixedGames then
 		local account = {
-			isOnline = true, clientProgram = "WTCG",
+			isOnline = true, clientProgram = "WTCG", richPresence = L.ACTIVITY_PVP,
 			_previewTitleIcon = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-hearthstone",
 		}
 		friends[#friends + 1] = {
 			type = "bnet", connected = true, accountName = clover, battleTag = Text("SETTINGS_LEGACY_SAMPLE_ONLINE") .. "#5678",
-			gameName = "Hearthstone", gameAccountInfo = account, gameAccounts = { account },
+			gameName = BFL.GetGameName and BFL.GetGameName(account.clientProgram) or L.BNET_GAME_WTCG,
+			gameAccountInfo = account, gameAccounts = { account },
 			_isMock = true,
 		}
 	end
@@ -315,6 +329,16 @@ local function GetBrokerPreviewModule(guild)
 	return BFL:GetModule(guild and "GuildBroker" or "Broker")
 end
 
+local function SampleWindowTitle(scene, titleContainer)
+	local title = Label(titleContainer or scene, "BetterFriendlistFontHighlightSmall", "")
+	title:SetWordWrap(false)
+	title:SetJustifyH("CENTER")
+	title:SetPoint("TOPLEFT", scene, "TOPLEFT", 8, -1)
+	title:SetPoint("TOPRIGHT", scene, "TOPRIGHT", -8, -1)
+	title:SetHeight(22)
+	return title
+end
+
 function Review:RenderBrokerSample(width)
 	local guild = self.sample == "guildBroker"
 	local broker = GetBrokerPreviewModule(guild)
@@ -324,12 +348,7 @@ function Review:RenderBrokerSample(width)
 	if not scene then
 		scene = CreateFrame("Frame", nil, self.preview)
 		scene:SetAllPoints(self.preview)
-		scene.display = Label(titleContainer or scene, "BetterFriendlistFontHighlightSmall", "")
-		scene.display:SetWordWrap(false)
-		scene.display:SetJustifyH("CENTER")
-		scene.display:SetPoint("TOPLEFT", scene, "TOPLEFT", 8, -1)
-		scene.display:SetPoint("TOPRIGHT", scene, "TOPRIGHT", -8, -1)
-		scene.display:SetHeight(22)
+		scene.display = SampleWindowTitle(scene, titleContainer)
 		scene.summary = Label(scene, "BetterFriendlistFontHighlightSmall", "")
 		scene.summary:SetJustifyH("CENTER")
 		scene.surface = CreateFrame("Frame", nil, scene)
@@ -869,6 +888,8 @@ function Review:ApplyFilterSample(data, db)
 end
 
 function Review:ReleaseSample()
+	if self.toastTests then self.toastTests:Hide() end
+	self.toastVariant = nil
 	if self.sampleTimer then
 		self.sampleTimer:Cancel()
 		self.sampleTimer = nil
@@ -889,6 +910,9 @@ function Review:ReleaseSample()
 		self.brokerSample.tooltip = nil
 		self.brokerSample.display:Hide()
 		self.brokerSample:Hide()
+	end
+	if self.toastTitle then self.toastTitle:Hide() end
+	if self.brokerSample or self.toastTitle then
 		self.previewTitle:Show()
 		self.previewRule:Show()
 		if self.previewShell.TitleContainer then self.previewShell.TitleContainer:Hide() end
@@ -926,6 +950,85 @@ local function GetTableSampleView(data)
 	end
 end
 
+local function SampleVariant(entry)
+	local guide = entry and entry[4]
+	return guide and guide.sampleVariant
+end
+
+-- The sample itself stays inert. These actions are siblings of the sample
+-- so they remain clickable after theme changes and preview refreshes.
+local function ToastTestBar(review, width, maxHeight, inline)
+	local notifications = BFL:GetModule("Notifications")
+	local parent = inline and review.frame.MainInset or review.preview
+	local bar = review.toastTests
+	if not bar then
+		bar = CreateFrame("Frame", nil, parent)
+		bar.buttons, bar.activeButtons = {}, {}
+		review.toastTests = bar
+	elseif bar:GetParent() ~= parent then
+		review.toastVariant = nil
+		bar:SetParent(parent)
+	end
+	local buttons, active = bar.buttons, bar.activeButtons
+	local function Action(index, label, variant)
+		local button = buttons[index]
+		if not button then
+			button = BFL.SettingsComponents:CreateButton(bar, label, function()
+				if variant == "quickJoin" then notifications:PreviewQuickJoin()
+				else notifications:Preview(variant == "online") end
+			end, L.NOTIF_PREVIEW)
+			button:HookScript("OnEnter", function()
+				if review.helpTooltips then return end
+				review.toastVariant = variant
+				review:QueueSample()
+			end)
+			button:HookScript("OnLeave", function()
+				if review.toastVariant == variant then
+					review.toastVariant = nil
+					review:QueueSample()
+				end
+			end)
+			buttons[index] = button
+		end
+		button:SetText(label)
+		button:Show()
+		return math.max(94, math.ceil(button:GetFontString():GetStringWidth()) + 26)
+	end
+	local buttonWidth
+	if BFL.IsMainline and review.settings.editingQuickJoinLines then
+		buttonWidth = Action(3, L.NOTIF_TEST_QUICK_JOIN, "quickJoin")
+		if buttons[1] then
+			buttons[1]:Hide()
+			buttons[2]:Hide()
+		end
+		active[1], active[2] = buttons[3], nil
+	else
+		buttonWidth = math.max(Action(1, L.NOTIF_TEST_ON, "online"), Action(2, L.NOTIF_TEST_OFF, "offline"))
+		if buttons[3] then buttons[3]:Hide() end
+		active[1], active[2] = buttons[1], buttons[2]
+	end
+	local span = #active * (buttonWidth + 8) - 8
+	local height = 24
+	local scale = math.min(1, width / span, maxHeight / (height + 44))
+	bar:SetScale(scale)
+	bar:SetSize(span, height)
+	bar:ClearAllPoints()
+	if inline then
+		bar:SetPoint("BOTTOM", review.scroll, "TOP", 0, 7 / scale)
+	else
+		bar:SetPoint("BOTTOM", review.preview, "BOTTOM", 0, 7)
+	end
+	for i, button in ipairs(active) do
+		button:ClearAllPoints()
+		button:SetSize(buttonWidth, height)
+		button:SetPoint("TOPLEFT", (i - 1) * (buttonWidth + 8), 0)
+	end
+	local style = BFL:GetModule("LegacySettingsStyle")
+	if style then style:SkinActions(active) end
+	bar:Show()
+	return math.ceil(height * scale) + 7
+end
+
 function Review:RenderSample()
 	local FriendsList = BFL:GetModule("FriendsList")
 	local db = BFL:GetModule("DB")
@@ -945,19 +1048,36 @@ function Review:RenderSample()
 		self:RenderBrokerSample(width)
 		return
 	end
-	local maxSocialHeight = math.max(50, self.sampleHeightLimit - 42)
-	local socialHeight = BFL.LegacySettingsSocialSamples:Show(self.sample, self.preview, width, db, maxSocialHeight, self.singleSample)
+	local maxSocialHeight = math.max(self.sample == "notifications" and 1 or 50, self.sampleHeightLimit - 42)
+	local actionsHeight = self.sample == "notifications" and ToastTestBar(self, width, maxSocialHeight) or 0
+	local variant = self.toastVariant or SampleVariant(self.guideEntry)
+	if self.sample == "notifications" then
+		if BFL.IsMainline and self.settings.editingQuickJoinLines then variant = "quickJoin" end
+		-- The native title bar can cover text drawn on the preview itself.
+		local title, container = self.previewTitle, self.previewShell.TitleContainer
+		if container then
+			self.toastTitle = self.toastTitle or SampleWindowTitle(self.preview, container)
+			title = self.toastTitle
+			self.previewTitle:Hide()
+			self.previewRule:Hide()
+			container:Show()
+			title:Show()
+		end
+		local event = variant == "quickJoin" and "TAB_QUICK_JOIN" or variant == "offline" and "OFFLINE_STATUS" or "ONLINE_STATUS"
+		title:SetText(Text("FRIEND_TAGS_EDITOR_PREVIEW") .. " · " .. Text(event))
+	elseif self.previewTitle then
+		self.previewTitle:SetText(Text(self.route == "stream" and "STREAMER_MODE_SAMPLE" or "SETTINGS_LEGACY_SAMPLE"))
+	end
+	local socialHeight = BFL.LegacySettingsSocialSamples:Show(self.sample, self.preview, width, db,
+		math.max(1, maxSocialHeight - actionsHeight), self.singleSample, nil, variant)
 	if socialHeight then
 		self.sampleNext:Hide()
 		self.previewNote:Hide()
-		self.preview:SetHeight(socialHeight)
+		self.preview:SetHeight(socialHeight + actionsHeight)
 		return
 	end
 	self.sampleContext = self.sampleContext or FriendsList:CreateSettingsSampleContext(self.preview)
 	if not self.sampleContext then return end
-	if self.previewTitle then
-		self.previewTitle:SetText(Text(self.route == "stream" and "STREAMER_MODE_SAMPLE" or "SETTINGS_LEGACY_SAMPLE"))
-	end
 	self.sampleContext.settingsSampleStreamerMode = self.route == "stream" and true or nil
 	self.sampleContext:UpdateSettingsCache()
 	local previewFilters = self.sample == "filters"
@@ -1214,6 +1334,12 @@ function Review:Layout()
 		end
 	end
 	self.previewDetached, self.helpTooltips = detached, tooltips
+	-- A closed or space-limited dock has no visible preview to host these actions.
+	if self.sample == "notifications" and tooltips then
+		top = top - ToastTestBar(self, width - 33, math.max(1, inset:GetHeight() + top - 41), true)
+	elseif self.toastTests and self.toastTests:GetParent() == inset then
+		self.toastTests:Hide()
+	end
 	self.scroll:ClearAllPoints()
 	self.scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", beside and -(dockWidth + 38) or -25, 41)
 	self.scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, top)
@@ -1493,6 +1619,231 @@ function Review:ArrangeFriendControls(tab, rows)
 	end
 	self.sectionRows.SETTINGS_DISPLAY_OPTIONS = self.friendSectionRows.identity
 	return ordered
+end
+
+-- Keep the existing search and help IDs while presenting all five controls
+-- for a given line together. The same mapping opens a collapsed search hit.
+local function ToastGroup(section, key)
+	local line = key and key:match("^NOTIF_%u+([123])$")
+	if line then return "NOTIF_LINE" .. line end
+	if section == "NOTIF_FRAME" or section == "NOTIF_COLORS" then return section end
+end
+
+-- Summaries use the same per-tab settings as the controls. Keep the whole
+-- format available on hover even when the column truncates a long string.
+local function ToastLiteral(value)
+	return (value:gsub("|", "||"):gsub("%c", " "))
+end
+
+function Review:RefreshToastLines()
+	local quickJoin = self.settings.editingQuickJoinLines
+	local notifications = BFL:GetModule("Notifications")
+	for index = 1, 3 do
+		local header = self.toastHeaders["NOTIF_LINE" .. index]
+		local height = 30
+		if header.summary:IsShown() then
+			local format = notifications:GetToastLineFormat(index, quickJoin)
+			if format == "" then
+				format = L.NOTIF_OFF
+			elseif format:lower() == "%default%" and header.defaultFormat then
+				format = format .. "  (" .. header.defaultFormat() .. ")"
+			end
+			local size = notifications:StyleToastLineSummary(header.summary, index, quickJoin)
+			header.summary:SetText(ToastLiteral(format))
+			height = math.max(height, math.ceil(size * 1.15) + 8)
+		end
+		header:SetHeight(height)
+	end
+end
+
+local toastColorFields = { "border", "background", "online", "offline" }
+local toastColorLabels = { "NOTIF_BORDER_COLOR", "NOTIF_BG_COLOR", "NOTIF_ON_COLOR", "NOTIF_OFF_COLOR" }
+
+function Review:RefreshToastColors()
+	local header = self.toastHeaders.NOTIF_COLORS
+	local quickJoin = self.settings.editingQuickJoinLines
+	local colors = BFL:GetModule("DB"):Get(header.prefix .. "Colors") or {}
+	local count = quickJoin and 3 or 4
+	local custom = false
+	for index = 1, count do
+		if colors[toastColorFields[index]] then custom = true break end
+	end
+	header.summary:SetText(custom and L.SETTINGS_THEME_CUSTOM or L.SETTINGS_THEME_HEADER)
+	header.summary:SetPoint("RIGHT", -10 - count * 21, 0)
+	local notifications = BFL:GetModule("Notifications")
+	-- Use the same slot order and resolved colors as the open pickers.
+	for index, key in ipairs(toastColorFields) do
+		local chip = header.chips[index]
+		local visible = index <= count and header.summary:IsShown()
+		chip:SetShown(visible)
+		chip.edge:SetShown(visible)
+		if visible then
+			local r, g, b, image = notifications:GetToastSwatch(key, quickJoin)
+			chip:SetPoint("CENTER", header, "RIGHT", -18 - (count - index) * 21, 0)
+			if image then chip:SetTexture(image)
+			else chip:SetColorTexture(r, g, b, 1) end
+		end
+	end
+	for _, row in ipairs(self.controlRows) do
+		if row.RefreshAutomaticColor and row:IsShown() then row:RefreshAutomaticColor() end
+	end
+end
+
+local function HideToastSummary(header)
+	if BFL_Tooltip and BFL_Tooltip:GetOwner() == header then BFL_Tooltip:Hide() end
+end
+
+local function ShowToastSummary(header)
+	if not header.summary:IsShown() then return end
+	local tip = BFL_Tooltip
+	tip:SetOwner(header, "ANCHOR_RIGHT")
+	tip:SetText(header.label:GetText())
+	if header.chips then
+		local colors = BFL:GetModule("DB"):Get(header.prefix .. "Colors") or {}
+		local quickJoin = header.prefix == "toastQuickJoin"
+		local notifications = BFL:GetModule("Notifications")
+		for i = 1, quickJoin and 3 or 4 do
+			local key = quickJoin and i == 3 and "NOTIF_QUICK_JOIN_COLOR" or toastColorLabels[i]
+			local field = toastColorFields[i]
+			local r, g, b, image = notifications:GetToastSwatch(field, quickJoin)
+			local value = string.format("#%02X%02X%02X", math.floor(r * 255 + 0.5),
+				math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+			if image then
+				local media = BFL:GetModule("DB"):Get(header.prefix .. "Background")
+				value = media and media:match("^lsm:(.+)") and ToastLiteral(media:sub(5)) or L.SETTINGS_THEME_HEADER
+			elseif not colors[field] then
+				value = L.SETTINGS_THEME_HEADER .. "  " .. value
+			end
+			tip:AddDoubleLine(Text(key), value, 1, 0.82, 0, 1, 1, 1)
+		end
+	else
+		tip:AddLine(header.summary:GetText(), 1, 1, 1, true)
+		if header.prefix then
+			local db = BFL:GetModule("DB")
+			for _, row in ipairs(header.frameRows) do
+				if row.BFL_ToastMediaLabel then
+					tip:AddDoubleLine(row.BFL_SettingGuide[1][1], ToastLiteral(row.BFL_ToastMediaLabel()), 1, 0.82, 0, 1, 1, 1)
+				end
+			end
+			tip:AddDoubleLine(L.NOTIF_OPACITY, db:Get(header.prefix .. "Opacity") .. "%", 1, 0.82, 0, 1, 1, 1)
+			tip:AddDoubleLine(L.BROKER_SETTINGS_SHOW_ICON, db:Get(header.prefix .. "ShowIcon") and YES or NO, 1, 0.82, 0, 1, 1, 1)
+		end
+	end
+	tip:Show()
+end
+
+local function ToastHeader(tab, key, action)
+	local header = DisclosureButton(tab, action)
+	header:SetHeight(30)
+	PositionContentRow(header, tab)
+	header.label:ClearAllPoints()
+	header.label:SetPoint("LEFT", header.labelInset, 0)
+	header.label:SetWordWrap(false)
+	header.summary = Label(header, "BetterFriendlistFontHighlight", "")
+	header.summary:SetWordWrap(false)
+	header.summary:SetJustifyH("RIGHT")
+	header.summary:SetPoint("LEFT", header.label, "RIGHT", 12, 0)
+	header.summary:SetPoint("RIGHT", -10, 0)
+	if key == "NOTIF_COLORS" then
+		header.chips = {}
+		for i = 1, 4 do
+			local chip = header:CreateTexture(nil, "OVERLAY")
+			chip:SetSize(13, 13)
+			chip.edge = header:CreateTexture(nil, "ARTWORK")
+			chip.edge:SetPoint("CENTER", chip)
+			chip.edge:SetSize(15, 15)
+			chip.edge:SetColorTexture(0.5, 0.5, 0.5, 0.7)
+			header.chips[i] = chip
+		end
+	end
+	header:SetScript("OnEnter", ShowToastSummary)
+	header:SetScript("OnLeave", HideToastSummary)
+	header:SetScript("OnHide", HideToastSummary)
+	return header
+end
+
+function Review:ToggleToastGroup(tab, key)
+	HideToastSummary(self.toastHeaders[key])
+	local expanded = not self.toastExpanded[key]
+	self.toastExpanded[key] = expanded
+	self:ClearFocus()
+	-- Reuse the current controls and help bindings, including pending edits.
+	local ordered, groups = self:ArrangeToastControls(tab, self.controlRows)
+	self:LayoutControls(tab, ordered)
+	if expanded then
+		-- Reveal as much of the newly opened group as fits, keeping its heading in view.
+		local rows = groups[key]
+		local first, last = self.sectionRows[key]:GetTop(), rows[#rows]:GetBottom()
+		local top, bottom = self.scroll:GetTop(), self.scroll:GetBottom()
+		if first and last and top and bottom then
+			local delta = math.min(top - first - 8, bottom - last + 8)
+			if delta > 0 then
+				self.scroll:SetVerticalScroll(math.min(self.scroll:GetVerticalScrollRange(), self.scroll:GetVerticalScroll() + delta))
+			end
+		end
+	end
+end
+
+function Review:ArrangeToastControls(tab, rows)
+	local ordered, text = {}, {}
+	local groups = { NOTIF_FRAME = {}, NOTIF_COLORS = {}, NOTIF_LINE1 = {}, NOTIF_LINE2 = {}, NOTIF_LINE3 = {} }
+	for _, row in ipairs(rows) do
+		local section = self.controlSections[row]
+		if section == "NOTIF_TITLE" or section == "NOTIF_SOUNDS" then
+			ordered[#ordered + 1] = row
+		elseif row.BFL_SettingsSectionHeader then
+			if section == "NOTIF_TEXT" then text[#text + 1] = row else row:Hide() end
+		elseif row.BFL_SettingGuide then
+			local key = ToastGroup(section, row.BFL_SettingGuide[1][3])
+			local target = groups[key] or text
+			target[#target + 1] = row
+			if key then
+				local show = self.toastExpanded[key] and row.BFL_LegacyAvailable
+				if not show and row.Input and row.Input:HasFocus() then row.Input:ClearFocus() end
+				row:SetShown(show == true)
+			end
+		else
+			row:Hide()
+		end
+	end
+
+	self.toastHeaders = self.toastHeaders or {}
+	local function AddGroup(key)
+		local header = self.toastHeaders[key]
+		if not header then
+			header = ToastHeader(tab, key, function() self:ToggleToastGroup(tab, key) end)
+			self.toastHeaders[key] = header
+		end
+		header.label:SetText(Text(key))
+		header.summary:SetShown(not self.toastExpanded[key])
+		header.chevron:SetRotation(self.toastExpanded[key] and -math.pi / 2 or 0)
+		header:Show()
+		self.sectionRows[key] = header
+		ordered[#ordered + 1] = header
+		for _, row in ipairs(groups[key]) do ordered[#ordered + 1] = row end
+	end
+	AddGroup("NOTIF_FRAME")
+	AddGroup("NOTIF_COLORS")
+	-- Font shadow applies to all three lines.
+	self.sectionRows.NOTIF_FONTS = self.sectionRows.NOTIF_TEXT
+	for _, row in ipairs(text) do ordered[#ordered + 1] = row end
+	for index = 1, 3 do AddGroup("NOTIF_LINE" .. index) end
+	local quickJoin = self.settings.editingQuickJoinLines
+	local prefix = quickJoin and "toastQuickJoin" or "toast"
+	local db = BFL:GetModule("DB")
+	local frame, colors = self.toastHeaders.NOTIF_FRAME, self.toastHeaders.NOTIF_COLORS
+	frame.prefix, colors.prefix, frame.frameRows = prefix, prefix, groups.NOTIF_FRAME
+	local style = db:Get(prefix .. "Style") == "blizzard" and L.SETTINGS_THEME_BLIZZARD or "BetterFriendlist"
+	frame.summary:SetText(string.format("%s  ·  %d × %d  ·  %d%%", style, db:Get(prefix .. "Width") or 340,
+		db:Get(prefix .. "Height") or 80, db:Get(prefix .. "Scale") or 100))
+	self:RefreshToastColors()
+	for index = 1, 3 do
+		local key = "NOTIF_LINE" .. index
+		local first = groups[key][1]
+		self.toastHeaders[key].defaultFormat = first and first.BFL_ToastDefault
+	end
+	self:RefreshToastLines()
+	return ordered, groups
 end
 
 local function IsFavoriteGuide(entries)
@@ -2578,7 +2929,7 @@ function Review:RenderFormatFields(width, top)
 		panel.hint:SetWidth(width)
 		y = y + panel.hint:GetStringHeight() + 8
 	end
-	local fields = self.settings:GetFormatFields(guide.formatFields == "info")
+	local fields = self.settings:GetFormatFields(guide.formatFields == "toast" and "toast" or guide.formatFields == "info")
 	for index, field in ipairs(fields) do
 		local row = panel.rows[index]
 		if not row then
@@ -2688,9 +3039,11 @@ function Review:ShowSettingHelp(row, slot, highlightPreview)
 	if not entry then return end
 	self.markComparison = highlightPreview ~= false
 	if self.guideRow ~= row or self.guideEntry ~= entry then
+		local variantChanged = SampleVariant(self.guideEntry) ~= SampleVariant(entry)
 		self.guideRow, self.guideEntry = row, entry
 		self.guideEntries = { entry }
 		self.comparisonValue = nil
+		if variantChanged then self:QueueSample() end
 		self:SetFavoriteHovered(self.route == "rows" and IsFavoriteGuide(self.guideEntries))
 		self:LayoutSettingHelp()
 		local fields = self.formatFieldsPanel
@@ -3089,6 +3442,8 @@ function Review:OnBuilt(tab)
 	end
 	if route == "rows" then
 		main = self:ArrangeFriendControls(tab, main)
+	elseif route == "notifications" then
+		main = self:ArrangeToastControls(tab, main)
 	end
 
 	if route == "help" then
@@ -3122,6 +3477,10 @@ function Review:OnBuilt(tab)
 	else
 		self.detailsButton:Hide()
 	end
+	self:LayoutControls(tab, main)
+end
+
+function Review:LayoutControls(tab, main)
 	local shown = {}
 	self.guideRows = {}
 	self.guideRowsByFrame = {}
@@ -3166,7 +3525,7 @@ function Review:OnBuilt(tab)
 	if style then style:OnSectionsLaidOut(shown) end
 	self:Layout()
 	local flags = BFL:GetModule("SettingsNewFlags")
-	if flags and route == "table" then
+	if flags and self.route == "table" then
 		-- Selecting another column also changes the navigation badge.
 		flags:RefreshNavigation(self)
 	elseif flags then
@@ -3352,6 +3711,10 @@ function Review:ClearPage()
 	self.detailsButton:Hide()
 	for _, header in pairs(self.friendSectionRows or {}) do
 		header:Hide()
+	end
+	for _, header in pairs(self.toastHeaders or {}) do
+		header:Hide()
+		header.defaultFormat, header.frameRows = nil, nil
 	end
 	for _, button in ipairs(self.helpButtons) do
 		button:Hide()
@@ -3616,6 +3979,23 @@ function Review:Navigate(route, hit)
 	end
 
 	self.sample, self.sampleIndex = page.sample, 1
+	if route == "notifications" then
+		self.toastExpanded = self.toastExpanded or {}
+		local group = hit and ToastGroup(hit.section, hit.key)
+		if group then self.toastExpanded[group] = true end
+		local current = self.settings.editingQuickJoinLines == true
+		local quickJoin = hit and hit.toastQuickJoin
+		if hit and quickJoin == nil then quickJoin = Catalog.toastTabs[hit.key] end
+		if quickJoin == nil then quickJoin = current end
+		if not BFL.IsMainline then quickJoin = false end
+		if quickJoin ~= current then
+			local notifications = BFL:GetModule("Notifications")
+			if notifications.editing then notifications:Clear() end
+			-- The tab choice changes the controls without changing the saved settings version.
+			self.content.GeneralTab.BFL_BuiltSettingsPage = nil
+		end
+		self.settings.editingQuickJoinLines = quickJoin
+	end
 	local filterMode = route == "filters" and hit and Catalog.filterSearchModes[hit.key]
 	if filterMode then
 		local filterTab = self.content.FilterSortTab
@@ -3793,6 +4173,8 @@ function Review:ShowResults(query)
 						local foreverOnly = ruleset or key == "SETTINGS_SHOW_TITLE_FRIEND_ACCOUNT_NAME"
 						local wrongClient = (foreverOnly and not BFL.IsForever) or (realm and BFL.IsForever)
 							or (key == "KC_SPEC_COLORS" and not hasSpecColors)
+							or (route == "notifications" and not BFL.IsMainline
+								and (Catalog.toastTabs[key] or key == "NOTIF_FORMAT_SWITCH"))
 						local hiddenFormatColor = (key == "SETTINGS_FORMAT_COLOR_FIELD" or key == "SETTINGS_FORMAT_FIELD_COLOR")
 							and not customFormatSections[section]
 						local hiddenClassIconStyle = key == "TABLE_CLASS_ICON_STYLE" and not hasClassIconChoices
@@ -3947,18 +4329,11 @@ function Review:Create(frame, settings)
 	self.message:SetPoint("TOPLEFT", 8, -8)
 	self.message:SetPoint("TOPRIGHT", -8, -8)
 	self.listButtons = {}
-	self.detailsButton = NavigationRow(self.content, "", function()
+	self.detailsButton = DisclosureButton(self.content, function()
 		self.detailsOpen = not self.detailsOpen
 		local page = Catalog.pages[self.route]
 		self:OnBuilt(self.content[Catalog.tabs[page[1]]])
-	end, 33)
-	self.detailsButton:SetHeight(36)
-	self.detailsButton.BFL_SettingsSectionHeader = true
-	self.detailsButton.label:SetFontObject("BetterFriendlistFontNormal")
-	self.detailsButton:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-	self.detailsButton.chevron = ReviewIcon(self.detailsButton, "chevron-right", 16)
-	self.detailsButton.chevron:SetPoint("LEFT", 11, 0)
-	self.detailsButton.chevron:SetVertexColor(0.92, 0.76, 0.45)
+	end)
 
 	self.helpButtons = {
 		TextLink(self.content, Text("SETTINGS_CENTER_HELP_SUPPORT"), function()
@@ -3982,7 +4357,7 @@ function Review:Create(frame, settings)
 	self.helpButtons[3].BFL_SearchLabels = { Text("SETTINGS_GROUP_MANAGEMENT") }
 	self.helpButtons[3].BFL_SettingDescriptions = { Text("SETTINGS_GUIDE_EMPTY_GROUPS") }
 	self.helpButtons[4].BFL_SearchLabels = { Text("SETTINGS_NAME_FORMAT_HEADER") }
-	self.helpButtons[4].BFL_SettingDescriptions = { Text("SETTINGS_NAME_FORMAT_DESC") }
+	self.helpButtons[4].BFL_SettingDescriptions = { settings:GetFormatFieldDescription(false) }
 	self.helpButtons[5].BFL_SearchLabels = { Text("SETTINGS_TAB_FRIEND_TAGS") }
 	self.helpButtons[5].BFL_SettingDescriptions = { Text("FRIEND_TAGS_ENABLE_DESC") }
 	-- Help rows are prepended in OnBuilt, so the first question is added last.

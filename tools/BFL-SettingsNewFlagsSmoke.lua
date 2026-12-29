@@ -485,4 +485,40 @@ do
 	tableActive = false
 	check(not flags:RouteUnread("table", review), "font badges require the active table")
 end
+do
+	profile.settingsNewReadState.toastQuickJoin = nil
+	BFL.IsMainline = false
+	openRoute("notifications")
+	check(not review.subButtons[1].BFL_NewBadgeShown, "Classic notifications advertise Quick Join")
+	BFL.IsMainline = true
+	openRoute("notifications")
+	local quick = checkNewRow("TAB_QUICK_JOIN", "toastQuickJoin")
+	check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[2].BFL_NewBadgeShown,
+		"Quick Join needs a navigation badge before native notifications are available")
+	function review:GetHoveredGuideRow() return quick end
+	flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+	flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+	check(not quick.BFL_NewBadgeShown and not review.subButtons[1].BFL_NewBadgeShown
+		and profile.settingsNewReadState.toastQuickJoin == "3.3.0", "reading Quick Join clears its badge")
+	for _, entry in ipairs({
+		{ "toastSoundOnline", "NOTIF_SOUND_ONLINE" }, { "toastSoundOffline", "NOTIF_SOUND_OFFLINE" },
+		{ "toastWrap1", "NOTIF_WRAP1" }, { "toastWrap2", "NOTIF_WRAP2" }, { "toastWrap3", "NOTIF_WRAP3" },
+		{ "toastSoundQuickJoin", "NOTIF_SOUND_QUICK_JOIN", true }, { "toastQuickJoinAccent", "NOTIF_QUICK_JOIN_COLOR", true },
+	}) do
+		local id, key, group = entry[1], entry[2], entry[3]
+		profile.settingsNewReadState[id] = nil
+		BFL.IsMainline = false
+		openRoute("notifications")
+		check(review.subButtons[1].BFL_NewBadgeShown == not group, "Classic notification availability " .. id)
+		BFL.IsMainline = true
+		openRoute("notifications")
+		local control = checkNewRow(key, id)
+		check(review.subButtons[1].BFL_NewBadgeShown and review.navButtons[2].BFL_NewBadgeShown, "notification badges " .. id)
+		function review:GetHoveredGuideRow() return control end
+		flags:HandleClick(review, "GLOBAL_MOUSE_DOWN", "LeftButton")
+		flags:HandleClick(review, "GLOBAL_MOUSE_UP", "LeftButton")
+		check(not control.BFL_NewBadgeShown and not review.subButtons[1].BFL_NewBadgeShown
+			and profile.settingsNewReadState[id] == "3.3.0", "read notification setting " .. id)
+	end
+end
 io.write(string.format("PASS: per-setting New flags, click reading and category aggregation (%d checks)\n",checks))

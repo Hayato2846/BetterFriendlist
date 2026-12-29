@@ -402,7 +402,8 @@ local function GetGameAccountField(gameAccountInfo, field, fallback)
 end
 
 local function GetPrimaryGameAccount(friendData)
-	return friendData and friendData.gameAccountInfo
+	local account = friendData and friendData.gameAccountInfo
+	if BFL.IsReadableGameAccountInfo(account) then return account end
 end
 
 local function GetSafeDisplayName(friendData)
@@ -425,6 +426,10 @@ local function GetSafeFormattedCharacterName(characterName, battleTag, clientPro
 	characterName = SafeString(characterName, "")
 	battleTag = SafeString(battleTag, nil)
 	clientProgram = SafeString(clientProgram, nil)
+	if clientProgram and clientProgram ~= (BNET_CLIENT_WOW or "WoW")
+		and (characterName == clientProgram or characterName == BFL.GetGameName(clientProgram)) then
+		characterName = ""
+	end
 	timerunningSeasonID = SafeNumber(timerunningSeasonID, nil)
 	if FriendsFrame_GetFormattedCharacterName then
 		local ok, result = pcall(FriendsFrame_GetFormattedCharacterName, characterName, battleTag, clientProgram, timerunningSeasonID)
@@ -497,11 +502,24 @@ local function FormatGameAccountAreaAndRuleset(area, ruleset)
 	return area ~= "" and (area .. "\n" .. detail) or detail
 end
 
-local function GetSafeGameAccountPresence(gameAccountInfo)
+local function GetGameTooltipText(client, account, hideActivity)
+	local label = BFL.GetGameName(client) or BFL.L.UNKNOWN_GAME
+	local activity = not hideActivity and BFL.GetGameActivity(account)
+	return label, activity ~= label and activity or nil
+end
+
+local function GetSafeGameAccountPresence(gameAccountInfo, hideActivity)
+	local client = GetGameAccountField(gameAccountInfo, "clientProgram")
+	if client ~= (BNET_CLIENT_WOW or "WoW") then
+		local label, activity = GetGameTooltipText(client, gameAccountInfo, hideActivity)
+		return activity and (label .. "\n" .. activity) or label
+	end
 	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(gameAccountInfo)
 	if activity then return activity end
-	local presence = BFL.GetGameAccountRichPresence(gameAccountInfo) or ""
-	if not BFL.IsWoWAccountRulesetLocation(gameAccountInfo) then return presence end
+	local presence = not hideActivity and BFL.GetGameActivity(gameAccountInfo) or ""
+	if not BFL.IsWoWAccountRulesetLocation(gameAccountInfo) then
+		return presence ~= "" and presence or GetGameAccountField(gameAccountInfo, "areaName", "")
+	end
 	local location, _, realmEvidence, presenceArea = BFL.GetWoWAccountLocation(gameAccountInfo)
 	if presenceArea then
 		local area = SafeString(GetGameAccountField(gameAccountInfo, "areaName", nil), presenceArea)
@@ -661,15 +679,15 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 	local primarySnapshot = GetPrimaryGameAccount(friendData)
 	local list = BFL:GetModule("FriendsList")
 	local connected = SafeBool(friendData.connected, false)
+	local hideActivity = not connected or BFL.ShouldHideGameActivity(friendData.friendLevel)
 	local gameAccountInfo = connected and list and list.GetGameAccountDetails
 		and list:GetGameAccountDetails(friendData, primarySnapshot) or primarySnapshot
 	local isTitleFriend = BFL.IsTitleFriend and BFL.IsTitleFriend(friendData)
 	local titleAccountName = not private and BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
 		and BFL.GetTitleFriendAccountName(friendData)
-	local showGameAccount = gameAccountInfo and GetGameAccountField(gameAccountInfo, "gameAccountID", nil)
-		and (not isTitleFriend or (connected
-			and SafeBool(GetGameAccountField(gameAccountInfo, "isOnline", connected), false)
-			and SafeString(GetGameAccountField(gameAccountInfo, "characterName", nil), nil)))
+	local activeAccount = connected and BFL.CanShowGameAccount(gameAccountInfo)
+	local showGameAccount = activeAccount and GetGameAccountField(gameAccountInfo, "gameAccountID", nil)
+		and (not isTitleFriend or SafeString(GetGameAccountField(gameAccountInfo, "characterName", nil), nil))
 	local showTitleCharacter = not private and not titleAccountName and isTitleFriend and showGameAccount
 
 	-- The compact Title Friend layout promotes the character into the header slot.
@@ -697,7 +715,7 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 			anchor = SetTooltipLine(
 				FriendsTooltipGameAccount1Info,
 				nil,
-				GetSafeGameAccountPresence(gameAccountInfo),
+				GetSafeGameAccountPresence(gameAccountInfo, hideActivity),
 				-4
 			)
 		else
@@ -749,7 +767,7 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 		HideTooltipLine(broadcastText)
 	end
 
-	if SafeBool(GetGameAccountField(gameAccountInfo, "isOnline", nil), SafeBool(friendData.connected, false)) then
+	if activeAccount then
 		HideTooltipLine(FriendsTooltipLastOnline)
 		numGameAccounts = SafeNumber(friendData.totalGameAccounts, SafeNumber(friendData.numGameAccounts, 0)) or 0
 	else
@@ -759,26 +777,29 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 
 	local gameAccountIndex = 1
 	local gameAccounts = friendData.gameAccounts
-	if type(gameAccounts) == "table" and numGameAccounts > 1 then
+	if numGameAccounts > 1 and BFL.IsReadableGameAccountInfo(gameAccounts) then
 		local headerSet = false
 		local playerFaction = SafeString(UnitFactionGroup and UnitFactionGroup("player"), nil)
 		local playerRealm = GetRealmName and GetRealmName()
-		local focusedSnapshot = friendData.originalGameAccountInfo or primarySnapshot
+		local focusedSnapshot = BFL.IsReadableGameAccountInfo(friendData.originalGameAccountInfo)
+			and friendData.originalGameAccountInfo or primarySnapshot
 		local focusedID = SafeNumber(GetGameAccountField(focusedSnapshot, "gameAccountID"), nil)
 		local primaryID = SafeNumber(GetGameAccountField(primarySnapshot, "gameAccountID"), nil)
 		for _, snapshot in ipairs(gameAccounts) do
-			local id = SafeNumber(GetGameAccountField(snapshot, "gameAccountID"), nil)
-			local client = SafeString(GetGameAccountField(snapshot, "clientProgram"), nil)
-			local skip = snapshot == primarySnapshot or (id ~= nil and (id == primaryID or id == focusedID))
+			local readable = BFL.IsReadableGameAccountInfo(snapshot)
+			local id = readable and SafeNumber(GetGameAccountField(snapshot, "gameAccountID"), nil)
+			local client = readable and SafeString(GetGameAccountField(snapshot, "clientProgram"), nil)
+			local skip = not client or snapshot == primarySnapshot or (id ~= nil and (id == primaryID or id == focusedID))
+				or not BFL.CanShowGameAccount(snapshot)
 			local otherGameAccountInfo
 			if not skip and client ~= BNET_CLIENT_APP and client ~= BNET_CLIENT_CLNT then
 				otherGameAccountInfo = list and list.GetGameAccountDetails and list:GetGameAccountDetails(friendData, snapshot) or snapshot
 			end
 			local hasFocus = SafeBool(GetGameAccountField(otherGameAccountInfo, "hasFocus"), false)
-			if otherGameAccountInfo and not hasFocus then
+			if BFL.CanShowGameAccount(otherGameAccountInfo) and not hasFocus then
 				local clientProgram = client
 				local areaName = SafeString(GetGameAccountField(otherGameAccountInfo, "areaName", nil), UNKNOWN or "")
-				local gameText = GetSafeGameAccountPresence(otherGameAccountInfo)
+				local gameText
 
 				if not headerSet then
 					SetTooltipLine(FriendsTooltipOtherGameAccounts, anchor, nil, -8)
@@ -810,6 +831,7 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 					gameText = BFL.IsWoWAccountRulesetLocation(otherGameAccountInfo)
 						and GetSafeGameAccountAreaAndRuleset(otherGameAccountInfo) or areaName
 				else
+					gameText = GetSafeGameAccountPresence(otherGameAccountInfo, hideActivity)
 					local characterName = ""
 					if SafeBool(GetGameAccountField(otherGameAccountInfo, "isOnline", nil), false) then
 						characterName = GetSafeFormattedCharacterName(
@@ -1228,13 +1250,14 @@ local function AddModernCharacterDetails(tooltip, level, className, race, factio
 	AddModernText(tooltip, area or location)
 end
 
-local function AddModernAccount(tooltip, account, fallback, display, skipTitle)
+local function AddModernAccount(tooltip, account, fallback, display, skipTitle, hideActivity)
 	local char = ReadModernField(account, "characterName", "string")
 		or ReadModernField(fallback, "characterName", "string")
 	if not char and ReadModernField(fallback, "type", "string") == "wow" then
 		char = ReadModernField(fallback, "name", "string")
 	end
-	local client = ReadModernField(account, "clientProgram", "string") or (BNET_CLIENT_WOW or "WoW")
+	local client = ReadModernField(account, "clientProgram", "string")
+		or (ReadModernField(fallback, "type", "string") == "wow" and (BNET_CLIENT_WOW or "WoW"))
 	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account)
 	if client == (BNET_CLIENT_WOW or "WoW") and char then
 		if not skipTitle then
@@ -1258,32 +1281,25 @@ local function AddModernAccount(tooltip, account, fallback, display, skipTitle)
 		race = GetSkyborneRaceLabel(account, race, kind == "ruleset") or race
 		AddModernCharacterDetails(tooltip, level, class, race,
 			ReadModernField(account, "factionName", "string"), area, location)
-		if not area and (not location or location == "") then
-			AddModernText(tooltip, ReadModernField(account, "richPresence", "string"))
+		if not area and (not location or location == "") and not hideActivity then
+			AddModernText(tooltip, BFL.GetGameActivity(account))
 		end
 		if display and display.BuildAccountDisplay and account then
 			local data = display:BuildAccountDisplay(account)
 			AddModernText(tooltip, data and data.restrictionText, TOOLTIP_DANGER)
 		end
 	else
-		local presence = ReadModernField(account, "richPresence", "string")
-		local appStatus
-		if client == "BSAp" then
-			appStatus = BFL.L.STATUS_MOBILE
-		elseif client == (BNET_CLIENT_APP or "App") or client == (BNET_CLIENT_CLNT or "CLNT") then
-			appStatus = BFL.L.STATUS_IN_APP
-		end
-		local label = activity or appStatus or ReadModernField(fallback, "gameName", "string")
-			or ReadModernField(account, "gameName", "string")
-		local icon = BFL.GetClientEmbeddedIcon and BFL:GetClientEmbeddedIcon(client, 15,
+		local label, presence = GetGameTooltipText(client, account, hideActivity)
+		local appStatus = client == "BSAp" or client == (BNET_CLIENT_APP or "App") or client == (BNET_CLIENT_CLNT or "CLNT")
+		local icon = client and BFL.GetClientEmbeddedIcon and BFL:GetClientEmbeddedIcon(client, 15,
 			ReadModernField(account, "subIcon", "string") or ReadModernField(account, "subIcon", "number"))
-		AddModernText(tooltip, WithTooltipIcon(label or presence or client, icon),
+		AddModernText(tooltip, WithTooltipIcon(label, icon),
 			appStatus and HIGHLIGHT_FONT_COLOR or NORMAL_FONT_COLOR)
-		if label and presence and label ~= presence then AddModernText(tooltip, presence, TOOLTIP_MUTED) end
+		AddModernText(tooltip, activity or presence, TOOLTIP_MUTED)
 	end
 end
 
-local function AddModernOtherAccounts(tooltip, friend, primary, display)
+local function AddModernOtherAccounts(tooltip, friend, primary, display, hideActivity)
 	local accounts = ReadModernField(friend, "gameAccounts", "table")
 	if not accounts then return end
 	local primaryID = ReadModernField(primary, "gameAccountID", "number")
@@ -1293,7 +1309,7 @@ local function AddModernOtherAccounts(tooltip, friend, primary, display)
 		local id = ReadModernField(account, "gameAccountID", "number")
 		if client and client ~= (BNET_CLIENT_APP or "App") and client ~= "CLNT" and client ~= "BSAp"
 			and id and id > 0 and id ~= primaryID and not seen[id] and account ~= primary
-			and ReadModernField(account, "isOnline", "boolean") ~= false then
+			and BFL.CanShowGameAccount(account) then
 			seen[id] = true
 			total = total + 1
 			if shown < 4 then
@@ -1302,7 +1318,7 @@ local function AddModernOtherAccounts(tooltip, friend, primary, display)
 					AddModernText(tooltip, BFL.L.FRIEND_TOOLTIP_OTHER_ACCOUNTS, NORMAL_FONT_COLOR)
 				end
 				local details = display and display.GetGameAccountDetails and display:GetGameAccountDetails(friend, account) or account
-				AddModernAccount(tooltip, details, nil, display)
+				AddModernAccount(tooltip, details, nil, display, false, hideActivity)
 				shown = shown + 1
 			end
 		end
@@ -1355,10 +1371,12 @@ function BFL:BuildModernFriendTooltip(tooltip, friend)
 	local isBNet = ReadModernField(friend, "type", "string") == "bnet"
 	local online = ReadModernField(friend, "connected", "boolean") == true
 	local private = self.StreamerMode and self.StreamerMode:IsActive()
+	local hideActivity = isBNet and self.ShouldHideGameActivity(friend.friendLevel)
 	local primary = ReadModernField(friend, "gameAccountInfo", "table")
 	if isBNet and online and display and display.GetGameAccountDetails then
 		primary = display:GetGameAccountDetails(friend, primary)
 	end
+	if isBNet and not BFL.CanShowGameAccount(primary) then primary = nil end
 	local titleAccountName = not private and isBNet and BetterFriendlistDB and BetterFriendlistDB.showTitleFriendAccountName == true
 		and self.GetTitleFriendAccountName(friend)
 	local titleCharacter = not titleAccountName and online and isBNet and self.IsTitleFriend and self.IsTitleFriend(friend)
@@ -1388,7 +1406,7 @@ function BFL:BuildModernFriendTooltip(tooltip, friend)
 			local character = ReadModernField(primary, "characterName", "string") or ReadModernField(friend, "characterName", "string")
 			local characterInTitle = character and (titleAccountName and title == character
 				or not titleAccountName and title:find(character, 1, true))
-			AddModernAccount(tooltip, primary, friend, display, not isBNet or characterInTitle)
+			AddModernAccount(tooltip, primary, friend, display, not isBNet or characterInTitle, hideActivity)
 		else
 			AddModernText(tooltip, FRIENDS_LIST_ONLINE, TOOLTIP_MUTED)
 		end
@@ -1437,7 +1455,7 @@ function BFL:BuildModernFriendTooltip(tooltip, friend)
 			AddModernText(tooltip, BNET_BROADCAST_SENT_TIME:format(FriendsFrame_GetLastOnline(timestamp)), TOOLTIP_MUTED)
 		end
 	end
-	if online then AddModernOtherAccounts(tooltip, friend, primary, display) end
+	if online then AddModernOtherAccounts(tooltip, friend, primary, display, hideActivity) end
 	if not private then AddModernKnownCharacters(tooltip, friend) end
 	local level = ReadModernField(friend, "friendLevel", "number")
 	if isBNet and self.GetBNetFriendLevelLabel and level then

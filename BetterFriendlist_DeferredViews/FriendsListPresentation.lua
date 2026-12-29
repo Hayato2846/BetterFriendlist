@@ -984,11 +984,13 @@ local function BuildMultiAccountInfoLine(self, friend)
 	local names = {}
 	local maxNames = 2
 	for _, ga in ipairs(additionalAccounts) do
-		local display = self.BuildAccountDisplay and self:BuildAccountDisplay(ga)
+		local isWoW = ga.clientProgram == (BNET_CLIENT_WOW or "WoW")
+		local display = isWoW and self.BuildAccountDisplay and self:BuildAccountDisplay(ga)
 		local nameText = display and (display.coloredName or display.text)
+		if not isWoW then nameText = BFL.GetGameName(ga.clientProgram) or L.UNKNOWN_GAME end
 		if display and display.ruleset and display.ruleset ~= "" then nameText = display.text end
 		if not nameText or nameText == "" then
-			nameText = ga.characterName or ga.richPresence or ga.gameAccountName or ga.name
+			nameText = ga.characterName or ga.gameAccountName or ga.name
 		end
 		if nameText and nameText ~= "" then
 			names[#names + 1] = nameText
@@ -1146,6 +1148,7 @@ function FriendsList:FormatInfoLine(friend)
 			result = ReplaceTokenCaseInsensitive(result, "zone", "")
 			result = ReplaceTokenCaseInsensitive(result, "class", "")
 			result = ReplaceTokenCaseInsensitive(result, "game", "")
+			result = ReplaceTokenCaseInsensitive(result, "activity", "")
 			result = ReplaceTokenCaseInsensitive(result, "realm", "")
 			result = ReplaceTokenCaseInsensitive(result, "ruleset", "")
 			result = ReplaceTokenCaseInsensitive(result, "note", note, colors)
@@ -1201,22 +1204,21 @@ function FriendsList:FormatInfoLine(friend)
 	local accountCount = friend.numGameAccounts or (isBNet and 1 or 1)
 	result = ReplaceTokenCaseInsensitive(result, "accounts", tostring(accountCount), colors)
 
-	local gamesText = ""
-	if friend.gameAccounts and #friend.gameAccounts > 0 then
-		local seen = {}
-		local gameList = {}
-		for _, ga in ipairs(friend.gameAccounts) do
-			local gn = ga.richPresence or ga.clientProgram or ""
-			if gn ~= "" and not seen[gn] then
-				seen[gn] = true
-				gameList[#gameList + 1] = gn
+	if HasTokenCaseInsensitive(formatString, "games") then
+		local seen, titles = {}, {}
+		for _, ga in ipairs(friend.gameAccounts or {}) do
+			local title = BFL.CanShowGameAccount(ga) and BFL.GetGameName(ga.clientProgram)
+			if title and not seen[title] then
+				seen[title] = true
+				titles[#titles + 1] = title
 			end
 		end
-		gamesText = table.concat(gameList, ", ")
-	elseif gameName ~= "" then
-		gamesText = gameName
+		local gamesText = #titles > 0 and table.concat(titles, ", ") or self:GetFormatGameName(friend)
+		result = ReplaceTokenCaseInsensitive(result, "games", gamesText, colors)
 	end
-	result = ReplaceTokenCaseInsensitive(result, "games", gamesText, colors)
+	if HasTokenCaseInsensitive(formatString, "activity") then
+		result = ReplaceTokenCaseInsensitive(result, "activity", self:GetFormatGameActivity(friend), colors)
+	end
 
 	-- Append multi-account summary only when no dedicated row is shown
 	if not ShouldShowMultiAccountRow(self, friend) then

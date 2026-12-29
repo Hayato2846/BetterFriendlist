@@ -92,6 +92,8 @@ local function RefreshOwnTag()
 end
 
 local function RefreshAccountSurfaces()
+	local notifications = BFL:GetModule("Notifications")
+	if notifications then notifications:Clear() end
 	local contacts = BFL:GetModule("ContactMemory")
 	if contacts and contacts.noteDialog then contacts.noteDialog:Hide() end
 	local dialogs = BFL:GetModule("Dialogs")

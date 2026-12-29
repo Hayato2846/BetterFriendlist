@@ -5,7 +5,7 @@ param(
     [string]$Profile = 'friends_headers_i18n',
     [ValidateSet('friends', 'nickname_hint', 'tag_editor', 'settings_feedback', 'classic_settings')]
     [string]$Scenario = 'friends',
-[ValidateSet('normal', 'narrow', 'modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded', 'settings', 'settings-dark-de', 'narrow-dark-de', 'stacked', 'tag-picker', 'custom', 'custom-picker', 'groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')]
+[ValidateSet('normal', 'narrow', 'modern-collapsed', 'modern-expanded', 'legacy-collapsed', 'legacy-expanded', 'settings', 'settings-dark-de', 'narrow-dark-de', 'stacked', 'tag-picker', 'custom', 'custom-picker', 'groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'notifications', 'notifications-narrow', 'eui-title', 'eui-title-narrow')]
     [string]$Variant,
     [ValidateSet(0,500,550,599,600)]
     [int]$StressCount = 0,
@@ -78,7 +78,7 @@ if ($Scenario -eq 'tag_editor') {
     $crop = '1600x900+0+0'
 }
 if ($Scenario -eq 'settings_feedback') {
-    $variants = @('groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'narrow', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'eui-title', 'eui-title-narrow')
+    $variants = @('groups', 'groups-narrow', 'group-headers', 'group-headers-narrow', 'theme', 'format', 'format-presets', 'format-presets-narrow', 'help', 'performance', 'narrow', 'popup', 'input', 'window-fonts', 'resize', 'docking', 'scale', 'scale-narrow', 'scroll', 'scroll-narrow', 'skin-tabs', 'skin-hover', 'skin-footer', 'input-layer', 'format-narrow', 'scrollbars', 'scrollbars-narrow', 'filters', 'filters-narrow', 'diagnostics', 'diagnostics-narrow', 'diagnostics-warning', 'diagnostics-warning-narrow', 'behavior', 'behavior-narrow', 'notifications', 'notifications-narrow', 'eui-title', 'eui-title-narrow')
     $crop = '1600x900+0+0'
 }
 if ($Variant) {
@@ -221,9 +221,9 @@ foreach ($captureVariant in $variants) {
         if ($captureVariant -eq 'skin-footer') { $targetFrame = 'BetterFriendsFrame' }
         if ($captureVariant -eq 'format-narrow') { $feedbackScene = "'format'" }
         if ($captureVariant -eq 'format-presets-narrow') { $feedbackScene = "'format-presets'" }
-        if ($captureVariant -match '^(diagnostics(?:-warning)?|behavior|eui-title)(?:-narrow)?$') {
+        if ($captureVariant -match '^(diagnostics(?:-warning)?|behavior|notifications|eui-title)(?:-narrow)?$') {
             $feedbackScene = "'$($Matches[1])'"
-            if ($Matches[1] -eq 'diagnostics-warning') { $targetFrame = 'UIParent' }
+            if ($Matches[1] -in @('diagnostics-warning', 'notifications')) { $targetFrame = 'UIParent' }
         }
     }
     if ($Scenario -eq 'tag_editor') {

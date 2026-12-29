@@ -1826,6 +1826,65 @@ IsReadableGameAccountInfo = function(info)
 	return true
 end
 
+-- Resolve a product independently of what the player is doing in it. The
+-- locale files are the product catalog, including after a locale switch.
+function Compat.GetGameName(clientProgram)
+	if not IsSafeNameValue(clientProgram) then return nil end
+	if clientProgram == (BNET_CLIENT_WOW or "WoW") then return WORLD_OF_WARCRAFT or "World of Warcraft" end
+	if clientProgram == "App" or clientProgram == "CLNT" then return BFL.L.STATUS_IN_APP end
+	if clientProgram == "BSAp" then return BFL.L.STATUS_MOBILE end
+	-- A newer game may not have a translation yet. The normal L fallback
+	-- would display the key itself and record a spurious missing translation.
+	local key = "BNET_GAME_" .. clientProgram:upper()
+	return (BFL_LOCALE and BFL_LOCALE[key]) or (BFL_LOCALE_ENUS and BFL_LOCALE_ENUS[key]) or rawget(BFL.L, key)
+end
+
+-- Modern title art for synthetic rows and the reserve shown while an online
+-- notification waits for its native title. Unmapped products use Battle.net.
+local titlePath = "Interface\\AddOns\\BetterFriendlist\\Icons\\title-icon-"
+local bundledTitles = {
+	WOW = titlePath .. "wow",
+	WTCG = titlePath .. "hearthstone",
+	-- https://forge.akamaized.net/icons/heroes-of-the-storm.svg
+	HERO = titlePath .. "heroes",
+	PRO = titlePath .. "overwatch",
+	FEN = titlePath .. "diablo4",
+	D3 = titlePath .. "diablo3",
+	S2 = titlePath .. "starcraft",
+}
+local battleNetTitle = titlePath .. "battlenet"
+function Compat.GetBundledGameIcon(clientProgram)
+	return IsSafeNameValue(clientProgram) and bundledTitles[clientProgram:upper()] or battleNetTitle
+end
+
+-- Some preview and legacy snapshots omit isOnline. Only a genuinely absent
+-- flag can inherit the parent's online state, never a restricted value.
+function Compat.CanShowGameAccount(account)
+	if not IsReadableGameAccountInfo(account) then return false end
+	local online = account.isOnline
+	if BFL.IsSecret and BFL:IsSecret(online) then return false end
+	return online == nil or online == true
+end
+
+function Compat.ShouldHideGameActivity(friendLevel)
+	-- A missing level can mean BattleTag, but a restricted level cannot.
+	if BFL.IsSecret and BFL:IsSecret(friendLevel) then return true end
+	local privacy = BFL.StreamerMode
+	if not privacy then return false end
+	if privacy.ShouldMaskFriend then return privacy:ShouldMaskFriend(friendLevel) end
+	return privacy.IsActive and privacy:IsActive() or false
+end
+
+local activityToken = "%%[Aa][Cc][Tt][Ii][Vv][Ii][Tt][Yy]%%"
+function Compat.WithoutGameActivity(format)
+	-- Drop only delimiters attached to this optional field.
+	if not format:find(activityToken) then return format end
+	return (format:gsub("%(%s*" .. activityToken .. "%s*%)", "%%activity%%")
+		:gsub("%[%s*" .. activityToken .. "%s*%]", "%%activity%%")
+		:gsub("%s*·%s*" .. activityToken, ""):gsub(activityToken .. "%s*·%s*", "")
+		:gsub(activityToken, ""))
+end
+
 function Compat.GetTaleboundActivity(gameAccountInfo)
 	if not IsReadableGameAccountInfo(gameAccountInfo) then return nil end
 	local client, project = gameAccountInfo.clientProgram, gameAccountInfo.wowProjectID
@@ -2098,6 +2157,18 @@ function Compat.GetGameAccountRichPresence(gameAccountInfo)
 		if area then return nil end
 	end
 	return presence
+end
+
+-- Callers check friend-level privacy before requesting this optional field.
+-- Reuse the cross-client presence checks and keep external text on one line.
+function Compat.GetGameActivity(gameAccountInfo)
+	local text = Compat.GetGameAccountRichPresence(gameAccountInfo)
+	if not text then return nil end
+	local online = gameAccountInfo.isOnline
+	if (BFL.IsSecret and BFL:IsSecret(online)) or online == false then return nil end
+	text = text:gsub("[%c]+", " "):match("^%s*(.-)%s*$")
+	if text == "" or text == gameAccountInfo.clientProgram then return nil end
+	return (text:gsub("|", "||"))
 end
 
 function Compat.GetBNetWoWAreaAndRealm(gameAccountInfo)
@@ -3284,6 +3355,47 @@ function Compat.GetClientSubIcon(subIcon)
 		return nil
 	end
 	return subIcon
+end
+
+function Compat.HasAssignedTexture(texture)
+	if not (texture and texture.GetTexture) then
+		return false
+	end
+	local ok, value = pcall(texture.GetTexture, texture)
+	if not ok then
+		return false
+	end
+	if issecretvalue and issecretvalue(value) then
+		return true
+	end
+	return value ~= nil and value ~= 0 and value ~= ""
+end
+
+-- Modern friend cards, table rows and notifications bind the native title
+-- directly to the region. A successful call can still be waiting for artwork.
+function Compat.ApplyModernTitleIcon(texture, clientProgram, version, subIcon)
+	if not (texture and IsSafeNameValue(clientProgram)) then return false end
+	if Enum and Enum.TitleIconVersion then version = version or Enum.TitleIconVersion.Medium end
+	if not version then return false end
+	subIcon = Compat.GetClientSubIcon(subIcon)
+	local key = clientProgram .. ":" .. tostring(version) .. ":" .. (subIcon or "")
+	if texture.BFLTitleIconAppliedKey == key and Compat.HasAssignedTexture(texture) then return true end
+	local setTitle
+	if C_Texture and C_Texture.SetTitleIconTexture then setTitle = C_Texture.SetTitleIconTexture end
+	if setTitle then
+		texture.BFLTitleIconRequestKey = nil
+		texture.BFLTitleIconAppliedKey = nil
+		texture:SetTexture(nil)
+		local ok
+		if BFL.IsClassic then
+			ok = pcall(setTitle, texture, clientProgram, version)
+		else
+			ok = pcall(setTitle, texture, clientProgram, version, subIcon)
+		end
+		if ok then texture.BFLTitleIconAppliedKey = key end
+		return ok
+	end
+	return false
 end
 
 function Compat.GetClientProgramIconPrefix(clientProgram, iconSize, subIcon)
@@ -4753,6 +4865,7 @@ BFL.InitializeDropdown = Compat.InitializeDropdown
 BFL.InitializeMultiSelectDropdown = Compat.InitializeMultiSelectDropdown
 BFL.RefreshDropdown = Compat.RefreshDropdown
 BFL.HasAtlas = Compat.HasAtlas
+BFL.HasAssignedTexture = Compat.HasAssignedTexture
 BFL.GetAtlasInfo = Compat.GetAtlasInfo
 BFL.TrySetColorTexture = Compat.TrySetColorTexture
 BFL.SetTextureOrAtlas = Compat.SetTextureOrAtlas
@@ -4783,6 +4896,12 @@ BFL.GetBNetFriendGameAccountInfo = Compat.GetBNetFriendGameAccountInfo
 BFL.IsWoWAccountRulesetLocation = Compat.IsWoWAccountRulesetLocation
 BFL.GetWoWAccountLocation = Compat.GetWoWAccountLocation
 BFL.GetGameAccountRichPresence = Compat.GetGameAccountRichPresence
+BFL.GetGameName = Compat.GetGameName
+BFL.GetBundledGameIcon = Compat.GetBundledGameIcon
+BFL.CanShowGameAccount = Compat.CanShowGameAccount
+BFL.WithoutGameActivity = Compat.WithoutGameActivity
+BFL.GetGameActivity = Compat.GetGameActivity
+BFL.ShouldHideGameActivity = Compat.ShouldHideGameActivity
 BFL.GetForeverRulesetInviteRestriction = Compat.GetForeverRulesetInviteRestriction
 BFL.GetGameAccountRulesetInviteRestriction = Compat.GetGameAccountRulesetInviteRestriction
 BFL.ValidateForeverInviteTarget = Compat.ValidateForeverInviteTarget

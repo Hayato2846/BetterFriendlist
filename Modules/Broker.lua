@@ -631,7 +631,6 @@ local function GetFilteredFriendCounts()
 							areaName = gameInfo.areaName,
 							realmName = gameInfo.realmName,
 							factionName = gameInfo.factionName,
-							gameName = gameInfo.richPresence,
 							numGameAccounts = accountInfo.numGameAccounts,
 							friendTags = nativeTags and CopyFriendTags(accountInfo.friendTags) or nil,
 						}

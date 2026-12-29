@@ -54,6 +54,7 @@ local lastRaidSize = 0
 
 -- Combat pause/resume state
 local paused = false
+local sortRoster -- First roster index, including members outside the target groups.
 local recovery -- Keep temporary assignments until all members are back in their target groups.
 local pausedSortMode = nil -- "sort", "split", "splitOdds"
 
@@ -300,15 +301,17 @@ function RaidTools:Initialize()
 end
 
 local function RegisterRaidProcessingEvents()
+	local combatSequence = 0
 	-- Pause or abort sort when entering combat
 	BFL:RegisterEventCallback("PLAYER_REGEN_DISABLED", function()
+		combatSequence = combatSequence + 1
 		if processing then
 			local DB = BFL:GetModule("DB")
 			local resumeEnabled = DB and DB:Get("raidToolsResumeAfterCombat", true) or false
 			if resumeEnabled and pausedSortMode then
-				-- Keep temporary moves distinct from permanent group assignments.
-				paused = recovery or { targets = sortPhase ~= PHASE_GROUPS and targetUnits, size = lastRaidSize,
-					temporary = tempGroup, reordering = reorderGroup }
+				-- Resume the original plan, including unfinished group moves.
+				paused = recovery or { targets = targetUnits, roster = sortRoster, size = lastRaidSize,
+					temporary = sortPhase ~= PHASE_GROUPS and tempGroup, reordering = reorderGroup }
 				BFL:DebugPrint("RaidTools: Pausing sort due to combat (will resume)")
 				StopProcessing(L.RAID_TOOLS_STATUS_PAUSED_COMBAT or "Paused - in combat")
 			else
@@ -323,25 +326,18 @@ local function RegisterRaidProcessingEvents()
 
 	-- Resume sort after combat ends
 	BFL:RegisterEventCallback("PLAYER_REGEN_ENABLED", function()
-		if paused and pausedSortMode then
+		if paused and pausedSortMode and not InCombatLockdown() then
 			local DB = BFL:GetModule("DB")
 			local resumeEnabled = DB and DB:Get("raidToolsResumeAfterCombat", true) or false
-			if resumeEnabled and not InCombatLockdown() then
-				local mode, request = pausedSortMode, paused
+			if resumeEnabled then
+				local mode, request, sequence = pausedSortMode, paused, combatSequence
 				BFL:DebugPrint("RaidTools: Resuming " .. mode .. " after combat")
 				RaidTools:UpdateStatusText(L.RAID_TOOLS_STATUS_RESUMING or "Resuming...")
 				C_Timer.After(0.5, function()
-					if paused ~= request then return end
+					-- Even a short pull must get its own full delay for roster updates.
+					if sequence ~= combatSequence or paused ~= request or InCombatLockdown() then return end
 					paused = false
-					if request.targets then
-						RaidTools:ResumeArrangement(request)
-					elseif mode == "sort" then
-						RaidTools:SortByRole()
-					elseif mode == "split" then
-						RaidTools:SplitGroups(false)
-					elseif mode == "splitOdds" then
-						RaidTools:SplitGroups(true)
-					end
+					RaidTools:ResumeArrangement(request)
 				end)
 			else
 				paused = false
@@ -1102,6 +1098,7 @@ end
 
 StopProcessing = function(statusMessage)
 	processing = false
+	sortRoster = nil
 	recovery = nil
 	targetUnits = nil
 	stepCount = 0
@@ -1156,6 +1153,8 @@ local function BuildDelta()
 		end
 	end
 
+	-- Reuse the first scan instead of reading the roster on combat entry.
+	if stepCount == 1 then sortRoster = nameToIndex end
 	local delta = {}
 	for slot = 1, MAX_RAID_MEMBERS do
 		local unit = targetUnits[slot]
@@ -1569,8 +1568,7 @@ function RaidTools:CanExecute()
 	return true
 end
 
--- Rebuilding the plan during evacuation would omit anyone temporarily
--- outside the active raid groups. Only restore a still-valid arrangement.
+-- Rebuilding after combat could pull in newcomers or lose temporary moves.
 function RaidTools:ResumeArrangement(request)
 	local DB = BFL:GetModule("DB")
 	local preserved = DB and DB:Get("raidToolsPreserveGroups", {}) or {}
@@ -1579,25 +1577,33 @@ function RaidTools:ResumeArrangement(request)
 		pausedSortMode = nil
 		self:UpdateStatusText(L.RAID_TOOLS_STATUS_INCOMPLETE)
 	end
-	if not self:CanExecute() or GetNumGroupMembers() ~= request.size then return Incomplete() end
+	if not request.roster or not request.targets or not self:CanExecute()
+		or GetNumGroupMembers() ~= request.size then return Incomplete() end
 	local targets, active = {}, {}
+	-- false marks an original raid member who was not part of this sort.
+	for name in pairs(request.roster) do targets[name] = false end
 	for slot, unit in pairs(request.targets) do
 		local group = math.ceil(slot / 5)
-		if group > maxGroup or preserved[group] then return Incomplete() end
+		if targets[unit.name] ~= false or group > maxGroup or preserved[group] then return Incomplete() end
 		targets[unit.name], active[group] = group, true
 	end
 	for index = 1, request.size do
 		local name, _, group = GetRaidRosterInfo(index)
-		if IsPendingRaidRosterName(name) or not name or not group then return Incomplete() end
+		if IsPendingRaidRosterName(name) or not name or BFL:IsSecret(group) or not group then return Incomplete() end
 		local expected = targets[name]
+		if expected == nil then return Incomplete() end
 		if expected then
-			if group ~= expected and not (group == request.temporary and expected == request.reordering) then
+			if request.temporary then
+				if group ~= expected and not (group == request.temporary and expected == request.reordering) then
+					return Incomplete()
+				end
+			elseif group > maxGroup or preserved[group] then
 				return Incomplete()
 			end
-			targets[name] = nil
 		elseif active[group] then
 			return Incomplete()
 		end
+		targets[name] = nil
 	end
 	if next(targets) then return Incomplete() end
 	self:StartArrangement(request.targets, request)

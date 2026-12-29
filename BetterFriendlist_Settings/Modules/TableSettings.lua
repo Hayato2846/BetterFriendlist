@@ -28,7 +28,12 @@ local function RegisterControls(app, controls)
 			return options, order
 		end,
 		getValue = function() return model.editorView end,
-		setValue = function(value) model.editorView = value; model.editorID = nil; Refresh() end })
+		setValue = function(value)
+			if model.editorView ~= value then model.lastToken = nil end
+			model.editorView = value
+			model.editorID = nil
+			Refresh()
+		end })
 	controls.button(page, { id = "table.savedViews", group = "columns", guideKey = "TABLE_SAVED_VIEWS",
 		label = L.TABLE_SAVED_VIEWS, desc = L.TABLE_SAVED_VIEWS_HELP, order = 101,
 		onClick = function(button)
@@ -137,11 +142,15 @@ local function RegisterControls(app, controls)
 		visibleWhen = IsCustom, getValue = function() return model:Draft().format or "" end,
 		setValue = function(value) model:Draft().format = value; Refresh() end })
 	controls.dropdown(page, { id = "table.token", group = "editor", label = L.TABLE_INSERT_FIELD, order = 240, visibleWhen = IsCustom,
+		getDescription = function()
+			if model.editorView == "friends" then return L.TABLE_FORMAT_HELP .. "\n" .. L.SETTINGS_FORMAT_GAME_TOKENS end
+			return L.TABLE_FORMAT_HELP
+		end,
 		listFunc = function()
 			local options, order = {}, {}
 			for _, id in ipairs(model:FieldOrder(model.editorView)) do options[id] = model:Label(id) .. " (%" .. id .. "%)"; order[#order + 1] = id end
 			if model.editorView == "friends" then
-				for _, id in ipairs({ "battletag", "accounts", "games" }) do
+				for _, id in ipairs({ "battletag", "activity", "accounts", "games" }) do
 					options[id] = "%" .. id .. "%"; order[#order + 1] = id
 				end
 			end
@@ -257,10 +266,11 @@ end
 function TableSettings:CreateControls(parent, model, components, ui)
 	local collectors = {}
 	local function Mark(row, data)
+		local description = data.getDescription and data.getDescription() or data.desc or BFL.L.TABLE_STYLE_DESC
 		row.BFL_LegacyRoute = "table"
 		row.BFL_SettingHelpKey = data.guideKey
-		row.BFL_SettingDescriptions = { data.desc or BFL.L.TABLE_STYLE_DESC }
-		if row.SetTooltip then row:SetTooltip(data.label, data.desc or BFL.L.TABLE_STYLE_DESC) end
+		row.BFL_SettingDescriptions = { description }
+		if row.SetTooltip then row:SetTooltip(data.label, description) end
 		return row
 	end
 	local function Append(frames, row, id)
@@ -317,6 +327,7 @@ function TableSettings:CreateControls(parent, model, components, ui)
 						entries.values[index], entries.labels[index] = id, current.labels[index]
 					end
 					selected = nil
+					if data.getDescription then Mark(row, data) end
 				end
 			end
 			local value = data.getValue()

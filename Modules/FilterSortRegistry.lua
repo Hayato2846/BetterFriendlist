@@ -462,6 +462,7 @@ local GAME_PRIORITY = {
 	S1 = 2,
 	D3 = 3,
 	D4 = 3,
+	Fen = 3,
 	ANBS = 3,
 	OSI = 4,
 	Pro = 5,
@@ -568,7 +569,7 @@ local function GetFieldValue(friend, field)
 	elseif field == "client" then
 		return GetClient(friend)
 	elseif field == "game" then
-		return friend.gameName or (GetGameInfo(friend) and GetGameInfo(friend).richPresence) or GetClient(friend)
+		return BFL.GetGameName(GetClient(friend))
 	elseif field == "wowProject" then
 		if friend.type == "wow" then return WOW_PROJECT_ID end
 		return GetGameInfo(friend) and GetGameInfo(friend).wowProjectID
@@ -627,7 +628,7 @@ local function GetMultiAccountFilterValues(friend, field)
 	elseif field == "client" then
 		AddUniqueFilterValue(values, seen, GetClient(friend))
 	elseif field == "game" then
-		AddUniqueFilterValue(values, seen, friend.gameName)
+		AddUniqueFilterValue(values, seen, BFL.GetGameName(GetClient(friend)))
 	elseif field == "wowProject" and friend.type == "wow" then
 		AddUniqueFilterValue(values, seen, WOW_PROJECT_ID)
 	end
@@ -645,7 +646,7 @@ local function GetMultiAccountFilterValues(friend, field)
 		elseif field == "client" then
 			AddUniqueFilterValue(values, seen, gameAccountInfo.clientProgram)
 		elseif field == "game" then
-			AddUniqueFilterValue(values, seen, gameAccountInfo.richPresence or gameAccountInfo.clientProgram)
+			AddUniqueFilterValue(values, seen, BFL.GetGameName(gameAccountInfo.clientProgram))
 		elseif field == "wowProject" and gameAccountInfo.clientProgram == wowClient then
 			AddUniqueFilterValue(values, seen, gameAccountInfo.wowProjectID)
 		end

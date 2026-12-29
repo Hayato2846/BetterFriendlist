@@ -1,6 +1,6 @@
-# BetterFriendlist 3.3.0-beta2 · Kurzer Nachtest auf Retail
+# BetterFriendlist 3.3.0-beta2 · Kurzer Nachtest
 
-## Spezialisierungen und Rollen
+## Spezialisierungen und Rollen auf Retail
 
 Ein kurzer Durchlauf mit einem Battle.net-Freund reicht. Es muss niemand eingeladen oder angeschrieben werden.
 
@@ -10,7 +10,10 @@ Ein kurzer Durchlauf mit einem Battle.net-Freund reicht. Es muss niemand eingela
 - [ ] Im Tooltip und in den drei optionalen Tabellenspalten Charakter, Account und Rollen prüfen. Der Stern steht beim Charakter, die Account-Rollen sind eindeutig. Nach `/reload` bleiben Häkchen, Stern und Farben erhalten. Im Streamer-Modus verschwindet das Fenster. Beim Kampfstart darf es keine geschützte Aktion auslösen.
 - [ ] Nur mit Testdaten einen Twink trennen. Andere Charaktere werden weiter beobachtet. „Charaktere dieses Kontakts vergessen“ erst nach Bestätigung ausführen und die Beobachtung gezielt wieder aufnehmen.
 
-Bei Gelegenheit auf Classic Era oder Anniversary die direkte Rollenauswahl im Tooltip prüfen. Die Tabelle gibt es auf Retail und Forever.
+## Direkte Rollen auf Forever, Classic Era und Anniversary
+
+- [ ] Bei einem verknüpften Charakter „Tank“ und „Heiler“ anhaken. Alle drei Rollen stehen direkt zur Auswahl. Es gibt keinen Stern für eine bevorzugte Spezialisierung und in den Einstellungen keine Spezialisierungsfarben. Nach `/reload` bleiben beide Rollen im Fenster und im Tooltip sichtbar.
+- [ ] Auf Forever die Spalten „Charakterrollen“ und „Account-Rollen“ einblenden. Bei einem zweiten Charakter desselben Kontakts nur „Schaden“ setzen. Beim Charakterwechsel wechseln die Charakterrollen mit. Die Account-Spalte zeigt alle drei Rollen jeweils einmal.
 
 ## Vorheriger Nachtest auf Retail
 

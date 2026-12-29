@@ -201,6 +201,62 @@ local function ValidateProfileCollections(profile)
 	return true
 end
 
+local function IsToastNamedValue(value, prefix)
+	return type(value) == "string" and value:sub(1, 4) == prefix and #value > 4 and not value:find("%c")
+end
+
+local function IsToastSound(value)
+	return value == "default" or value == "off" or IsToastNamedValue(value, "lsm:")
+end
+
+local function IsToastFontFlags(flags, key)
+	local fonts = BFL.FontManager
+	return flags == DB:GetScalarDefault(key) or (type(flags) == "string" and #flags <= 32
+		and fonts and fonts.NormalizeFontFlags and fonts:NormalizeFontFlags(flags) == flags)
+end
+
+local function ValidateNotifications(profile)
+	local modes = { blizzard = true, bfl = true, off = true }
+	local lines = { auto = true, summary = true, name = true, status = true, detail = true,
+		character = true, game = true, none = true }
+	local groupLines = { auto = true, none = true }
+	local borders = { theme = true, thin = true, thick = true, none = true }
+	local backgrounds = { theme = true, solid = true, none = true }
+	local colors = { line1 = true, line2 = true, line3 = true, border = true, background = true,
+		online = true, offline = true }
+	if not modes[profile.toastOnline] or not modes[profile.toastOffline] or not modes[profile.toastQuickJoin]
+		or not IsToastSound(profile.toastSoundOnline) or not IsToastSound(profile.toastSoundOffline)
+		or not IsToastSound(profile.toastSoundQuickJoin) then return false end
+	local function inRange(value, low, high)
+		return value >= low and value <= high
+	end
+	for _, prefix in ipairs({ "toast", "toastQuickJoin" }) do
+		local style, position = profile[prefix .. "Style"], profile[prefix .. "Position"]
+		local border, background = profile[prefix .. "Border"], profile[prefix .. "Background"]
+		if (style ~= "blizzard" and style ~= "bfl") or (position ~= "chat" and position ~= "custom")
+			or not (borders[border] or IsToastNamedValue(border, "lsm:"))
+			or not (backgrounds[background] or IsToastNamedValue(background, "lsm:")) then return false end
+		if not inRange(profile[prefix .. "Width"], 220, 600) or not inRange(profile[prefix .. "Height"], 24, 180)
+			or not inRange(profile[prefix .. "Opacity"], 0, 100) or not inRange(profile[prefix .. "Scale"], 50, 150)
+			or not inRange(profile[prefix .. "Duration"], 2, 15) or not inRange(profile[prefix .. "X"], 0, 1)
+			or not inRange(profile[prefix .. "Y"], 0, 1) then return false end
+		local choices = prefix == "toast" and lines or groupLines
+		for i = 1, 3 do
+			local line, key = profile[prefix .. "Line" .. i], prefix .. "FontFlags" .. i
+			if not (choices[line] or IsToastNamedValue(line, "fmt:")) or not inRange(profile[prefix .. "Size" .. i], 8, 28)
+				or not IsToastFontFlags(profile[key], key) then return false end
+		end
+		for key, color in pairs(profile[prefix .. "Colors"]) do
+			if not colors[key] or not IsProfileColor(color) then return false end
+			-- Never let numeric entries shadow validated named channels.
+			for channel in pairs(color) do
+				if channel ~= "r" and channel ~= "g" and channel ~= "b" and channel ~= "a" then return false end
+			end
+		end
+	end
+	return true
+end
+
 local function ValidateProfileGeometry(profile)
 	local anchors = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true, BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
 	local function size(value)
@@ -265,6 +321,16 @@ end
 
 local function MigrateDetachedProfile(self, staged, restoreFlavorState, codec)
 	-- Run supported pre-default migrations on the detached profile only.
+	if staged.toastFontFlags ~= nil and not IsToastFontFlags(staged.toastFontFlags, "toastFontFlags1") then return false end
+	-- Reject malformed inputs before the migration can discard muted selections.
+	if staged.toastSound ~= nil and type(staged.toastSound) ~= "boolean" then return false end
+	if staged.toastQuickJoinSound ~= nil and type(staged.toastQuickJoinSound) ~= "boolean" then return false end
+	for _, key in ipairs({ "toastSoundFile", "toastSoundOnline", "toastSoundOffline", "toastSoundQuickJoin" }) do
+		if staged[key] ~= nil and not IsToastSound(staged[key]) then return false end
+	end
+	local version = staged.toastQuickJoinMigrationVersion
+	if version ~= nil and (version < 0 or version % 1 ~= 0) then return false end
+	self:MigrateToastSettings(staged)
 	self:ApplyExternalMenuBridgeDefaultMigration(staged)
 	self:ApplyBlizzardDiagnosticsMigration(staged)
 	if staged.theme == nil and staged.enableElvUISkin ~= nil then staged.theme = staged.enableElvUISkin == true and "elvui" or "blizzard" end
@@ -397,7 +463,8 @@ function DB:PrepareProfileImport(importData, defaults, NON_PERSISTED_FRIEND_GROU
 	if not MigrateDetachedProfile(self, staged, restoreFlavorState, codec) then return nil, "ERROR_EXPORT_STRUCTURE" end
 	if not FillProfileDefaults(staged, defaults, codec) then return nil, "ERROR_EXPORT_STRUCTURE" end
 	self:ApplyGroupHeaderBackgroundMigration(staged)
-	if not ValidateProfileGroups(staged, NON_PERSISTED_FRIEND_GROUPS) or not ValidateProfileCollections(staged) or not ValidateProfileGeometry(staged) then
+	if not ValidateProfileGroups(staged, NON_PERSISTED_FRIEND_GROUPS) or not ValidateProfileCollections(staged)
+		or not ValidateProfileGeometry(staged) or not ValidateNotifications(staged) then
 		return nil, "ERROR_EXPORT_STRUCTURE"
 	end
 	-- Work only on the detached copy, even for an already versioned backup.
@@ -642,6 +709,8 @@ function transfer.ImportSettings(self, importString, preview)
 		if NoteSync then NoteSync.isImporting = wasImporting end
 		return false, L.ERROR_IMPORT_APPLY
 	end
+	local notifications = BFL:GetModule("Notifications")
+	if notifications then notifications:ApplySettings() end
 	if self.InvalidatePendingNoteSyncConfirmation then
 		pcall(self.InvalidatePendingNoteSyncConfirmation, self)
 	end

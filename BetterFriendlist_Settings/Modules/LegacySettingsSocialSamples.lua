@@ -559,7 +559,25 @@ local function RenderTabs(scene, width, db, maxHeight, _, variant)
 	return height
 end
 
+local function RenderNotification(scene, width, _, maxHeight, _, variant)
+	local notifications = BFL:GetModule("Notifications")
+	local toast = scene.rows[1]
+	if not toast then
+		toast = notifications:CreateToastSample(scene)
+		toast:SetPoint("CENTER", scene, "CENTER")
+		scene.rows[1] = toast
+	end
+	-- Keep the real line layout and shrink only the sample to fit its dock.
+	local online = variant == "quickJoin" and "quickJoin" or variant ~= "offline"
+	local w, h, scale = notifications:UpdateToastSample(toast, online)
+	scale = math.min(scale, width / w, maxHeight / h)
+	toast:SetScale(scale)
+	toast:Show()
+	return math.min(maxHeight, math.ceil(h * scale))
+end
+
 local renderers = {
+	notifications = RenderNotification,
 	who = RenderWho,
 	guild = RenderGuild,
 	raidFonts = RenderRaid,

@@ -357,7 +357,7 @@ local function raidFixture(realArrangement)
 	]], "raid", "t", env))("BetterFriendlist", owner)
 	local raid = owner.raid
 	raid:Initialize()
-	function raid:CanExecute() return true end
+	if not realArrangement then function raid:CanExecute() return true end end
 	function raid:UpdateButtonStates() end
 	function raid:UpdateStatusText(status) self.status = status end
 	function raid:CollectRosterData()
@@ -397,12 +397,14 @@ for _, odds in ipairs({ true, false }) do
 	end)
 end
 
-local function interruptedRaid()
-	local raid, events, start, _, env, owner = raidFixture(true)
-	local roster = { { "B", 1 }, { "A", 1 } }
+local function interruptedRaid(initial)
+	local raid, events, start, preserve, env, owner = raidFixture(true)
+	local roster = initial or { { "B", 1 }, { "A", 1 } }
 	local now = 1
-	owner.IsActionRestricted = function() return false end
-	env.InCombatLockdown = function() return false end
+	env.InCombatLockdown = function() return events.inCombat == true end
+	owner.IsActionRestricted = env.InCombatLockdown
+	owner.IsPendingRaidRosterName = function(_, name) return not name or name == "Unknown" end
+	owner.IsSecret = function() return false end
 	env.IsInRaid = function() return true end
 	env.UnitIsGroupLeader = function(unit) return unit == "player" end
 	env.GetNumGroupMembers = function() return #roster end
@@ -423,10 +425,62 @@ local function interruptedRaid()
 	end
 	start(true)
 	raid:StartArrangement({ { name = "A" }, { name = "B" } })
-	assert(roster[1][2] == 8, "member did not enter temporary group")
-	return raid, events, roster, function() now = 20 end
+	if initial then
+		assert(roster[1][2] == 1 and roster[2][2] == 2, "expected an unfinished group move")
+	else
+		assert(roster[1][2] == 8, "member did not enter temporary group")
+	end
+	return raid, events, roster, function() now = 20 end, preserve
 end
 
+for _, change in ipairs({ "same", "replace", "new", "bench", "unknown", "preserve" }) do
+	test("first-phase resume with roster change: " .. change, function()
+		local raid, events, roster, _, preserve = interruptedRaid({ { "A", 2 }, { "B", 2 }, { "Bench", 7 } })
+		events.PLAYER_REGEN_DISABLED()
+		events.PLAYER_REGEN_ENABLED()
+		if change == "replace" then roster[2][1] = "Replacement"
+		elseif change == "new" then roster[4] = { "New", 2 }
+		elseif change == "bench" then roster[3][1] = "NewBench"
+		elseif change == "unknown" then roster[3][1] = "Unknown"
+		elseif change == "preserve" then preserve[2] = true end
+		events.after()
+		if change == "same" then
+			assert(roster[2][2] == 1 and roster[3][2] == 7, "unchanged plan did not resume")
+		else
+			assert(raid.status == "Incomplete" and roster[2][2] == 2 and roster[3][2] == 7,
+				"automatically moved a changed roster")
+		end
+	end)
+end
+test("second combat before the resume timer keeps the temporary move", function()
+	local raid, events, roster = interruptedRaid()
+	events.PLAYER_REGEN_DISABLED()
+	events.PLAYER_REGEN_ENABLED()
+	local first = events.after
+	events.after, events.inCombat = nil, true
+	events.PLAYER_REGEN_DISABLED()
+	first()
+	assert(roster[1][2] == 8, "moved a member in combat")
+	events.inCombat = false
+	events.PLAYER_REGEN_ENABLED()
+	assert(events.after, "lost the pending arrangement during the second combat")
+	events.after()
+	assert(roster[1][2] == 1 and raid.status ~= "Incomplete", "temporary group not recovered")
+end)
+test("short second combat restarts the entire roster settling delay", function()
+	local raid, events, roster = interruptedRaid()
+	events.PLAYER_REGEN_DISABLED()
+	events.PLAYER_REGEN_ENABLED()
+	local first = events.after
+	events.PLAYER_REGEN_DISABLED()
+	events.PLAYER_REGEN_ENABLED()
+	roster[2][1] = "Unknown"
+	first()
+	assert(roster[1][2] == 8 and raid.status ~= "Incomplete", "old timer consumed the latest resume")
+	roster[2][1] = "A"
+	events.after()
+	assert(roster[1][2] == 1, "fresh timer did not recover the member")
+end)
 test("resume includes the member temporarily in group eight", function()
 	local raid, events, roster = interruptedRaid()
 	events.PLAYER_REGEN_DISABLED()

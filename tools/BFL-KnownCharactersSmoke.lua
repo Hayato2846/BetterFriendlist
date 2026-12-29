@@ -831,6 +831,48 @@ do
 	check(known:GetSpecSummary(contact).accountroles == "Tank", "Classic roles work in the production editor")
 	editor:Hide()
 	known:ClearAll()
+	-- Forever exposes the Mainline spec APIs but uses talent trees. Even a
+	-- populated class catalog must not replace the three manual roles.
+	BFL.IsClassicEra, BFL.IsForever, env.WOW_PROJECT_ID = false, true, 18
+	BFL.AreRegionalUniqueNamesEnabled = function() return true end
+	env.LOCALIZED_CLASS_NAMES_MALE.MAGE = "Mage"
+	env.C_SpecializationInfo.GetAllClassIDs = function() return { 8, 11 } end
+	execute(read("Modules/KnownCharacterSpecs.lua"), "KnownCharacterSpecs")
+	local forever = { type = "bnet", battleTag = "Roles#123", connected = true, gameAccountInfo = game("Leaf Moon", "Ignored") }
+	local beforeRoles = calls
+	check(not known:HasSpecCatalog(), "Forever uses direct roles even with the Mainline spec APIs")
+	known:PopulateMenu(root, forever); root.callback()
+	frame.current:Click()
+	equal(editor.selected, "leaf moon", "Forever links the current regional character")
+	frame.picker.choose(8)
+	equal(editor.entry.specClass, 8, "Set a class before the first observation")
+	equal(frame.subtitle.text, BFL.L.KC_CHARACTER_ROLES, "Forever shows character roles")
+	for i, role in ipairs({ "TANK", "HEALER", "DAMAGER" }) do
+		local row = frame.options[i]
+		check(row:IsShown() and row.choice.id == role and not row.star:IsShown(), "Direct role without a star: " .. role)
+	end
+	check(not frame.notice:IsShown() and frame.preference.text == "", "No unavailable or preferred spec message")
+	frame.options[1]:Click(); frame.options[2]:Click()
+	editor:Hide()
+	editor:ShowColors()
+	check(not frame:IsShown(), "Forever has no spec palette")
+	forever.gameAccountInfo.className = "Druid"
+	known:SetSetting("observeBattleNet", true)
+	known:ObserveAccount(forever)
+	known:Sanitize(known:GetStore(false))
+	known:PopulateMenu(root, forever); root.callback()
+	equal(editor.class.id, 11, "The observed class replaces the manually selected class")
+	check(frame.options[1].check.checked and frame.options[2].check.checked, "A corrected class keeps both direct roles checked")
+	editor:Hide()
+	local roles = known:GetSpecSummary(forever)
+	check(roles and roles.rolesOnly and roles.accountroles == "Tank, Healer" and roles.charspecs:find("Healer"),
+		"Forever keeps multiple roles for the table after reloading")
+	local lines = table.concat(known:GetTooltipLines(forever), "\n")
+	check(lines:find(BFL.L.KC_CHARACTER_ROLES, 1, true) and lines:find("Tank, Healer", 1, true), "Forever tooltip uses role labels")
+	equal(calls, beforeRoles, "Forever never queries class specialization counts")
+	known:ClearAll()
+	BFL.IsClassicEra, BFL.IsForever, env.WOW_PROJECT_ID = true, false, 1
+	BFL.AreRegionalUniqueNamesEnabled = function() return false end
 	local offline = { type = "wow", name = "Anchor-Home", connected = false }
 	known:AddManual(offline, "Second-Home")
 	known:Remove(offline, "Anchor-Home")

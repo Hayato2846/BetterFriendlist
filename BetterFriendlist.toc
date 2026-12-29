@@ -90,6 +90,9 @@ Modules\NativeFriendsSearch.lua [AllowLoadGameType mainline]
 Modules\Groups.lua
 Modules\RecentlyAdded.lua
 Modules\FriendsList.lua
+Modules\Notifications.lua
+Modules\QuickJoinNotifications.lua
+Modules\NotificationToast.lua
 Modules\FriendSelection.lua
 Modules\FriendSelectionActions.lua
 Modules\FriendSelectionMenu.lua

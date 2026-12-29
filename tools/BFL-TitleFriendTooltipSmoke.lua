@@ -411,6 +411,7 @@ BFL.L.CONTACT_MEMORY_TOOLTIP_TITLE = "Notes & Tags"
 BFL.L.FRIEND_TOOLTIP_OTHER_ACCOUNTS = "Other active accounts"
 BFL.L.FRIEND_TOOLTIP_BROADCAST = "Status message"
 BFL.L.LEVEL_FORMAT = "Lvl %d"
+BFL.L.BNET_GAME_FEN, BFL.L.UNKNOWN_GAME = "Diablo IV", "Unknown Game"
 function modern:SetOwner(owner) self.owner, self.lines = owner, {} end
 function modern:GetOwner() return self.owner end
 function modern:NumLines() return #self.lines end
@@ -429,7 +430,7 @@ local style, optIn = "modern", false
 BFL.modules.FriendsUI = { IsModernActive = function() return style ~= "legacy" end }
 BFL.modules.DB = { Get = function(_, key, default) if key == "useLegacyFriendTooltip" then return optIn end return default end }
 BFL.modules.ClassIconPacks = { GetMarkup = function(_, file) return file == "ROGUE" and "|Ttestpack:15|t" or nil end }
-friend.gameAccounts = { game, { gameAccountID = 202, clientProgram = "ANBS", richPresence = "Diablo IV" }, secret }
+friend.gameAccounts = { game, { gameAccountID = 202, isOnline = true, clientProgram = "Fen", richPresence = "In town" }, secret }
 friend.customMessage = "Running keys"
 friend.accountName = "Shared tag"
 friend.note = "Raid note"
@@ -452,7 +453,7 @@ check(modern:IsShown() and modern:GetOwner() == button and not env.FriendsToolti
 check(content:find("|Ttestpack:15|t", 1, true) and content:find("Lvl 7", 1, true),
 	"class icon packs and character details are used in Modern")
 check(content:find("Raid note", 1, true) and content:find("DPS, Healer, Tank", 1, true)
-	and content:find("Running keys", 1, true) and content:find("Diablo IV", 1, true)
+	and content:find("Running keys", 1, true) and content:find("Diablo IV\nIn town", 1, true)
 	and content:find("Known-Home", 1, true), "Modern includes contact details, other active accounts and known characters")
 local forever, friendLevel, friendLevels = BFL.IsForever, friend.friendLevel, env.Enum.BattleNetFriendLevel
 env.Enum.BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 }
@@ -475,7 +476,8 @@ check(content:find(game.characterName, 1, true) and content:find("Lvl 7", 1, tru
 	and content:find("Elwynn Forest", 1, true) and content:find("Diablo IV", 1, true),
 	"Streamer Mode keeps the current character, game details, and other active accounts")
 check(not content:find("Raid note", 1, true) and not content:find("Known-Home", 1, true)
-	and not content:find("Running keys", 1, true) and not content:find("Private Real ID", 1, true),
+	and not content:find("Running keys", 1, true) and not content:find("Private Real ID", 1, true)
+	and not content:find("In town", 1, true),
 	"Streamer Mode hides the account name and private contact data")
 local activeCharacterName = game.characterName
 game.characterName, friend.characterName = nil, nil
@@ -599,7 +601,60 @@ end
 CheckModernStatusColor("App", BFL.L.STATUS_IN_APP, env.HIGHLIGHT_FONT_COLOR)
 CheckModernStatusColor("CLNT", BFL.L.STATUS_IN_APP, env.HIGHLIGHT_FONT_COLOR)
 CheckModernStatusColor("BSAp", BFL.L.STATUS_MOBILE, env.HIGHLIGHT_FONT_COLOR)
-CheckModernStatusColor("ANBS", "Diablo IV", env.NORMAL_FONT_COLOR)
+CheckModernStatusColor("Fen", "Diablo IV", env.NORMAL_FONT_COLOR)
+do
+	local previousAccounts, previousLevel = friend.gameAccounts, friend.friendLevel
+	local account = { gameAccountID = 203, clientProgram = "Fen", isOnline = true, richPresence = "In town" }
+	friend.gameAccounts, friend.friendLevel, friend.gameAccountInfo = nil, 1, account
+	local function checkPresence(expected, message)
+		optIn = false
+		show()
+		local text = modernText()
+		check(text:find(expected, 1, true) and not text:find("Diablo IV\nDiablo IV", 1, true)
+			and not text:find("NEWPRODUCT", 1, true), "Modern: " .. message)
+		if expected == "Diablo IV" then check(not text:find("In town", 1, true), "Modern suppresses private activity") end
+		optIn = true
+		show()
+		equal(info.text, expected, "Native: " .. message)
+	end
+	checkPresence("Diablo IV\nIn town", "localized product and distinct activity")
+	account.richPresence = "Diablo IV"
+	checkPresence("Diablo IV", "identical activity appears only once")
+	account.richPresence = secret
+	checkPresence("Diablo IV", "restricted activity leaves the title readable")
+	account.richPresence = "In town"
+	BFL.StreamerMode = { IsActive = function() return false end, ShouldMaskFriend = function(_, level) return level == 1 end }
+	checkPresence("Diablo IV", "masked account leaves the title readable")
+	BFL.StreamerMode = nil
+	checkPresence("Diablo IV\nIn town", "visible activity recovers after masking")
+	account.isOnline = false
+	show()
+	check(not info:IsShown(), "A stale game account leaves no current game details on the native tooltip")
+	optIn = false
+	show()
+	check(not modernText():find("In town", 1, true) and not modernText():find("Diablo IV", 1, true),
+		"An offline login has no current game or activity")
+	account.isOnline = secret
+	show()
+	check(not modernText():find("Diablo IV", 1, true), "The modern tooltip skips restricted online status")
+	optIn = true
+	show()
+	check(not info:IsShown(), "The native tooltip skips restricted online status")
+	account.isOnline = true
+	account.clientProgram, account.richPresence, account.characterName = "NEWPRODUCT", "NEWPRODUCT", "NEWPRODUCT"
+	checkPresence(BFL.L.UNKNOWN_GAME, "unknown products never expose their identifier")
+	check(not name:IsShown() or not (name.text or ""):find("NEWPRODUCT", 1, true), "A client ID is not a character name")
+	local previousCount = friend.totalGameAccounts
+	friend.gameAccountInfo, friend.totalGameAccounts, friend.gameAccounts = game, 3, previousAccounts
+	show()
+	equal(env.FriendsTooltipGameAccount2Info.text, "Diablo IV\nIn town",
+		"The native tooltip skips restricted records and keeps a secondary login's activity")
+	BFL.StreamerMode = { IsActive = function() return true end }
+	show()
+	equal(env.FriendsTooltipGameAccount2Info.text, "Diablo IV", "Streamer Mode also covers secondary native logins")
+	BFL.StreamerMode, friend.totalGameAccounts = nil, previousCount
+	friend.gameAccounts, friend.friendLevel, optIn = previousAccounts, previousLevel, false
+end
 friend.gameAccountInfo = game
 style, optIn = "table", true
 check(not BFL:UsesModernFriendTooltip(), "Table can opt in to the previous tooltip")

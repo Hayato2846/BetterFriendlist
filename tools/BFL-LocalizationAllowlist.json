@@ -180,6 +180,26 @@
   "values": [],
   "valueSets": [
     {
+      "locales": ["deDE", "esES", "esMX", "frFR", "itIT", "ptBR", "ruRU"],
+      "values": [
+        "Warcraft Rumble",
+        "Hearthstone",
+        "Overwatch",
+        "Heroes of the Storm",
+        "Diablo IV",
+        "Diablo III",
+        "Diablo Immortal",
+        "Diablo II: Resurrected",
+        "StarCraft: Remastered",
+        "StarCraft II",
+        "Warcraft III: Reforged",
+        "Warcraft I: Remastered",
+        "Warcraft II: Remastered"
+      ],
+      "checks": ["source-identical", "english-language"],
+      "reason": "These Battle.net product titles retain their original brand spelling in these locales."
+    },
+    {
       "locales": ["deDE"],
       "values": [
         "  ✓ <33.3ms = 30 FPS",

@@ -114,8 +114,9 @@ local function IsLegacyElvUISkinSelected(DB)
 	return DB:Get("theme", "blizzard") == "elvui" or DB:Get("enableElvUISkin", false) == true
 end
 
-local function GetFormatFieldDescription(isInfo)
-	local description = isInfo and L.SETTINGS_INFO_FORMAT_DESC or L.SETTINGS_NAME_FORMAT_DESC
+function Settings:GetFormatFieldDescription(isInfo)
+	local description = (isInfo and L.SETTINGS_INFO_FORMAT_DESC or L.SETTINGS_NAME_FORMAT_DESC)
+		.. "\n" .. L.SETTINGS_FORMAT_GAME_TOKENS
 	if isInfo then
 		description = description .. "\n" .. L.SETTINGS_FORMAT_STATUSONLINE_TOKEN .. "\n" .. L.SETTINGS_FORMAT_MULTI_ACCOUNT_TOKENS
 	end
@@ -123,9 +124,9 @@ local function GetFormatFieldDescription(isInfo)
 	return description
 end
 
-function Settings:GetFormatFields(isInfo)
-	local fields, seen = {}, {}
-	for line in GetFormatFieldDescription(isInfo):gmatch("[^\n]+") do
+local function AppendFormatFields(fields, description)
+	local seen = {}
+	for line in description:gmatch("[^\n]+") do
 		local plain = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
 		local _, last, token = plain:find("(%%[a-z]+%%)")
 		if token and not seen[token] then
@@ -134,6 +135,32 @@ function Settings:GetFormatFields(isInfo)
 		end
 	end
 	return fields
+end
+
+function Settings:GetFormatFields(isInfo)
+	if isInfo == "toast" then
+		if BFL.IsMainline and self.editingQuickJoinLines then
+			return {
+				{ token = "%default%", description = L.TABLE_COLUMN_FONT_DEFAULT },
+				{ token = "%name%", description = L.BROKER_COLUMN_NAME },
+				{ token = "%activity%", description = L.LFG_ACTIVITY },
+				{ token = "%queue%", description = L.NOTIF_QUEUE },
+				{ token = "%roles%", description = L.NOTIF_ROLES },
+				{ token = "%status%", description = L.TAB_QUICK_JOIN },
+			}
+		end
+		local fields = {
+			{ token = "%default%", description = L.TABLE_COLUMN_FONT_DEFAULT },
+			{ token = "%name%", description = L.BROKER_COLUMN_NAME },
+			{ token = "%status%", description = L.BROKER_COLUMN_STATUS },
+			{ token = "%character%", description = L.FILTER_BUILDER_FIELD_CHARACTER },
+		}
+		AppendFormatFields(fields, L.SETTINGS_FORMAT_GAME_TOKENS)
+		fields[#fields + 1] = { token = "%summary%", description = L.NOTIF_SUMMARY }
+		fields[#fields + 1] = { token = "%detail%", description = L.NOTIF_DETAIL }
+		return fields
+	end
+	return AppendFormatFields({}, self:GetFormatFieldDescription(isInfo))
 end
 
 local function SetCustomFormatVisibility(rows, visible, refresh)
@@ -694,7 +721,7 @@ local function AppendFriendFormatting(self, tab, allFrames, DB, tableMode)
 	if nameCustomInput.SetTooltip then
 		nameCustomInput:SetTooltip(
 			L.SETTINGS_NAME_FORMAT_TOOLTIP or "Custom Name Format",
-			GetFormatFieldDescription(false)
+			self:GetFormatFieldDescription(false)
 		)
 	end
 	if friendListColorsActive then
@@ -768,7 +795,7 @@ local function AppendFriendFormatting(self, tab, allFrames, DB, tableMode)
 	if infoCustomInput.SetTooltip then
 		infoCustomInput:SetTooltip(
 			L.SETTINGS_INFO_FORMAT_TOOLTIP or "Custom Info Format",
-			GetFormatFieldDescription(true)
+			self:GetFormatFieldDescription(true)
 		)
 	end
 	if tableMode then infoCustomInput.Input:Disable() end
@@ -898,6 +925,320 @@ local function AppendBehaviorOptions(self, tab, allFrames, DB, tableMode)
 
 	-- Spacer before next section
 	table.insert(allFrames, Components:CreateSpacer(tab))
+end
+
+-- A missing override follows the current theme. Keep that distinction on
+-- cancel, including when a swatch was opened in its automatic state.
+local function ToastColorPicker(tab, DB, colorsKey, key, label, fullLabel, quickJoin)
+	local picker
+	local function GetColor()
+		return DB:Get(colorsKey, {})[key]
+	end
+	local function SetColor(color)
+		local colors = {}
+		for field, value in pairs(DB:Get(colorsKey, {})) do colors[field] = value end
+		colors[key] = color
+		DB:Set(colorsKey, colors)
+		picker:SetColor(color and color.r, color and color.g, color and color.b)
+		-- The picker can outlive its expanded section, including on Cancel.
+		local review = BFL:GetModule("LegacySettingsReview")
+		if review and review.route == "notifications" then
+			local index = key:match("^line([123])$")
+			if index then
+				if not review.toastExpanded["NOTIF_LINE" .. index] then review:RefreshToastLines() end
+			elseif not review.toastExpanded.NOTIF_COLORS then
+				review:RefreshToastColors()
+			end
+		end
+	end
+	picker = Components:CreateColorPicker(tab, label, GetColor(), nil, {
+		opaque = true,
+		tooltipTitle = fullLabel or label,
+		tooltipDesc = L.NOTIF_COLORS_HELP,
+		automaticColor = function()
+			return BFL:GetModule("Notifications"):GetToastSwatch(key, quickJoin)
+		end,
+		automaticText = L.SETTINGS_FORMAT_FIELD_COLOR_AUTOMATIC,
+		resetText = L.FRIEND_TAGS_EDITOR_RESET,
+		resetTooltip = L.SETTINGS_FORMAT_FIELD_COLOR_RESET,
+		resetCallback = function() SetColor(nil) end,
+		captureCallbacks = function(r, g, b)
+			local original, changed = GetColor(), false
+			return function(nr, ng, nb)
+				if nr == r and ng == g and nb == b then return end
+				r, g, b, changed = nr, ng, nb, true
+				SetColor({ r = r, g = g, b = b })
+			end, function()
+				if changed then SetColor(original) end
+			end
+		end,
+	})
+	return picker
+end
+
+-- Use the same native top tabs as the QuickFilters and Sorters editor.
+local function ToastTabs(parent, selectTab)
+	local row = internals.BuildFrame("toast-formats.row", "Frame", nil, parent)
+	row.BFL_SearchLabels = { L.NOTIF_FORMAT_SWITCH }
+	row.tabPadding = 12
+	row:SetHeight(38)
+	row:SetPoint("LEFT", 20, 0)
+	row:SetPoint("RIGHT", -20, 0)
+	local tabs = {}
+	row.tabs = tabs
+	for index, label in ipairs({ L.NOTIF_PRESENCE, L.TAB_QUICK_JOIN }) do
+		local button = internals.BuildFrame("toast-formats.tab", "Button", nil, row, "PanelTopTabButtonTemplate")
+		button:SetText(label)
+		PanelTemplates_TabResize(button, row.tabPadding, nil, 120)
+		button:SetHeight(28)
+		internals.BindBuildScript(button, "OnClick", function() selectTab(index == 2) end)
+		tabs[index] = button
+	end
+	-- PanelTabButtonMixin sizes the tabs again on show, using their parent.
+	row.minTabWidth = math.max(tabs[1]:GetWidth(), tabs[2]:GetWidth())
+	for _, button in ipairs(tabs) do PanelTemplates_TabResize(button, row.tabPadding, row.minTabWidth) end
+	tabs[1]:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 2, 4)
+	tabs[2]:SetPoint("BOTTOMLEFT", tabs[1], "BOTTOMRIGHT", 3, 0)
+	local rule = internals.BuildRegion("toast-formats.rule", row, "Texture", nil, "ARTWORK")
+	rule:SetHeight(1)
+	rule:SetPoint("BOTTOMLEFT", 0, 3)
+	rule:SetPoint("BOTTOMRIGHT", 0, 3)
+	rule:SetColorTexture(1, 1, 1, 0.22)
+	local selected = internals.BuildRegion("toast-formats.selected", row, "Texture", nil, "OVERLAY")
+	selected:SetHeight(2)
+	selected:SetColorTexture(GetAccentColor(1, 0.82, 0, 1))
+	function row:SelectFormat(quickJoin)
+		local active = quickJoin and 2 or 1
+		for i, button in ipairs(tabs) do
+			if i == active then PanelTemplates_SelectTab(button) else PanelTemplates_DeselectTab(button) end
+			button.Text:SetPoint("CENTER", button, "CENTER", 0, -5)
+		end
+		-- External skins may replace the native active artwork.
+		selected:ClearAllPoints()
+		selected:SetPoint("TOPLEFT", tabs[active], "BOTTOMLEFT")
+		selected:SetPoint("TOPRIGHT", tabs[active], "BOTTOMRIGHT")
+		BFL:GetModule("LegacySettingsStyle"):SkinActions(tabs)
+	end
+	row:SelectFormat(Settings.editingQuickJoinLines)
+	return row
+end
+
+local function AppendNotifications(tab, frames, DB)
+	local notifications = BFL:GetModule("Notifications")
+	-- Bind callbacks to this build, including delayed color picker and focus callbacks.
+	local quickJoin = BFL.IsMainline and Settings.editingQuickJoinLines == true or false
+	local prefix = quickJoin and "toastQuickJoin" or "toast"
+	local inputs = {}
+	local function Add(row, description, fullLabel)
+		-- Line headings supply context visually. Keep the line number in
+		-- search, help, previews and NEW badge identities.
+		if fullLabel then row.BFL_SearchLabels = { fullLabel } end
+		if description then row.BFL_SettingDescriptions = { description } end
+		table.insert(frames, row)
+	end
+	local function Choice(key, label, labels, values, description, mediaKind)
+		local presence = key == "toastOnline" or key == "toastOffline"
+		local mode = presence or key == "toastQuickJoin"
+		local entries = { labels = labels, values = values }
+		-- All sound rows reuse one list of registered media for this page build.
+		if mediaKind and mediaKind ~= "sound" then notifications:AppendToastMedia(mediaKind, labels, values) end
+		if mode or mediaKind then
+			entries.getSelectionText = function()
+				local selected = DB:Get(key)
+				for index, value in ipairs(values) do
+					if selected == value then return labels[index] end
+				end
+				return labels[1]
+			end
+		end
+		if presence then
+			entries.isOptionEnabled = function(value)
+				return value == "blizzard" or notifications:CanSelect(key)
+			end
+		end
+		local row = Components:CreateDropdown(tab, label, entries, function(value)
+			return DB:Get(key) == value
+		end, function(value)
+			if mediaKind == "sound" then
+				-- Selecting the current entry replays it without invalidating the settings cache.
+				if DB:Get(key) ~= value then DB:Set(key, value) end
+				notifications:PlayToastSound(value)
+				return
+			end
+			DB:Set(key, value)
+			if key == prefix .. "Style" or mediaKind == "border" or mediaKind == "background" then
+				local review = BFL:GetModule("LegacySettingsReview")
+				if review and review.route == "notifications" then
+					if key == prefix .. "Style" then review:RefreshToastLines() end
+					review:RefreshToastColors()
+				end
+			end
+			if mode then notifications:ApplySettings(key) else notifications:Clear() end
+		end)
+		if mediaKind == "border" or mediaKind == "background" then
+			row.BFL_ToastMediaLabel = entries.getSelectionText
+		end
+		if presence and not notifications:CanSelect(key) then
+			description = L.NOTIF_PAUSED
+			if DB:Get(key) == "blizzard" then DisableLegacyDropdown(row) end
+		end
+		Add(row, description)
+		return row
+	end
+	local function Slider(key, label, low, high, unit, description, fullLabel)
+		Add(Components:CreateSlider(tab, label, low, high, DB:Get(key),
+			function(value) return math.floor(value + 0.5) .. unit end, function(value)
+				DB:Set(key, math.floor(value + 0.5))
+				if notifications.editing then notifications:Clear() end
+			end), description or L.NOTIF_DISPLAY, fullLabel)
+	end
+	local function Toggle(key, label, description, fullLabel)
+		Add(Components:CreateCheckbox(tab, {
+			label = label, initialValue = DB:Get(key),
+			callback = function(enabled)
+				DB:Set(key, enabled)
+				if key == prefix .. "FontShadow" then
+					local review = BFL:GetModule("LegacySettingsReview")
+					if review and review.route == "notifications" then review:RefreshToastLines() end
+				end
+			end,
+			tooltipTitle = fullLabel or label, tooltipDesc = description,
+		}), nil, fullLabel)
+	end
+	local function Dimension(key, label, low, high)
+		local row = Components:CreateInput(tab, ("%s (%d–%d)"):format(label, low, high), tostring(DB:Get(key)),
+			function(text, box)
+				local previous = DB:Get(key)
+				local value = tonumber(text)
+				value = value and math.max(low, math.min(high, math.floor(value + 0.5))) or previous
+				box:SetText(tostring(value))
+				if value ~= previous then
+					DB:Set(key, value)
+					if notifications.editing then notifications:Clear() end
+				end
+			end, 72)
+		inputs[#inputs + 1] = row.Input
+		CenterNumericInput(row.Input)
+		row.Input:SetNumeric(true)
+		table.insert(row.BFL_SearchLabels, label)
+		Add(row, key == prefix .. "Height" and L.NOTIF_HEIGHT_HELP or L.NOTIF_FRAME_HELP)
+	end
+	Add(Components:CreateHeader(tab, L.NOTIF_TITLE, "NOTIF_TITLE"))
+	if BFL.IsMainline then
+		Add(ToastTabs(tab, function(showQuickJoin)
+			if showQuickJoin == quickJoin then return end
+			for _, input in ipairs(inputs) do input:ClearFocus() end
+			BFL:GetModule("LegacySettingsReview"):Navigate("notifications", { toastQuickJoin = showQuickJoin })
+		end), L.NOTIF_FORMAT_HELP)
+	end
+	local labels = { L.SETTINGS_THEME_BLIZZARD, "BetterFriendlist", L.NOTIF_OFF }
+	local values = { "blizzard", "bfl", "off" }
+	if quickJoin then
+		local help = L.NOTIF_QUICK_JOIN_HELP
+		if not notifications:CanSelect("toastQuickJoin") then
+			help = help .. "\n\n" .. L.NOTIF_QUICK_JOIN_UNAVAILABLE
+		end
+		Choice("toastQuickJoin", L.TAB_QUICK_JOIN, labels, values, help)
+	else
+		Choice("toastOnline", L.NOTIF_ONLINE, labels, values, L.NOTIF_HELP)
+		Choice("toastOffline", L.NOTIF_OFFLINE, labels, values, L.NOTIF_HELP)
+	end
+	Slider(prefix .. "Duration", L.NOTIF_DURATION, 2, 15, " s")
+	Choice(prefix .. "Position", L.NOTIF_POSITION, { L.NOTIF_CHAT, L.SETTINGS_THEME_CUSTOM },
+		{ "chat", "custom" }, L.NOTIF_MOVE)
+	local edit = Components:CreateButton(tab, L.NOTIF_EDIT, function()
+		local event = true
+		if quickJoin then event = "quickJoin" end
+		notifications:Preview(event, function()
+			local review = BFL:GetModule("LegacySettingsReview")
+			if review.active and review.route == "notifications" then review:Navigate("notifications") end
+		end)
+	end, L.NOTIF_MOVE)
+	edit.BFL_SearchLabels = { L.NOTIF_EDIT }
+	Add(edit)
+
+	Add(Components:CreateHeader(tab, L.NOTIF_SOUNDS, "NOTIF_SOUNDS"))
+	local soundLabels, soundValues = { L.SETTINGS_THEME_BLIZZARD, L.NOTIF_OFF }, { "default", "off" }
+	notifications:AppendToastMedia("sound", soundLabels, soundValues)
+	local function SoundChoice(key, label)
+		Choice(key, label, soundLabels, soundValues, L.NOTIF_SOUND_FILE_HELP, "sound")
+	end
+	if quickJoin then
+		SoundChoice("toastSoundQuickJoin", L.NOTIF_SOUND_QUICK_JOIN)
+	else
+		SoundChoice("toastSoundOnline", L.NOTIF_SOUND_ONLINE)
+		SoundChoice("toastSoundOffline", L.NOTIF_SOUND_OFFLINE)
+	end
+
+	Add(Components:CreateHeader(tab, L.NOTIF_FRAME, "NOTIF_FRAME"))
+	Choice(prefix .. "Style", L.NOTIF_STYLE, { "BetterFriendlist", L.SETTINGS_THEME_BLIZZARD },
+		{ "bfl", "blizzard" }, L.NOTIF_DISPLAY)
+	Slider(prefix .. "Scale", L.NOTIF_SCALE, 50, 150, "%")
+	Dimension(prefix .. "Width", L.NOTIF_WIDTH, 220, 600)
+	Dimension(prefix .. "Height", L.NOTIF_HEIGHT, 24, 180)
+	Toggle(prefix .. "ShowIcon", L.BROKER_SETTINGS_SHOW_ICON, L.NOTIF_FRAME_HELP)
+	Choice(prefix .. "Border", L.SETTINGS_THEME_CUSTOM_BORDER,
+		{ L.SETTINGS_THEME_HEADER, L.NOTIF_THIN, L.NOTIF_THICK, L.SORT_NONE },
+		{ "theme", "thin", "thick", "none" }, L.NOTIF_FRAME_HELP, "border")
+	Choice(prefix .. "Background", L.SETTINGS_THEME_CUSTOM_BACKGROUND,
+		{ L.SETTINGS_THEME_HEADER, L.NOTIF_SOLID, L.SORT_NONE },
+		{ "theme", "solid", "none" }, L.NOTIF_FRAME_HELP, "background")
+	Slider(prefix .. "Opacity", L.NOTIF_OPACITY, 0, 100, "%", L.NOTIF_FRAME_HELP)
+
+	Add(Components:CreateHeader(tab, L.NOTIF_TEXT, "NOTIF_TEXT"))
+	local standard = { "%summary%", "%detail%", L.SORT_NONE }
+	local native = { "%name%", "%detail%", "%status%" }
+	local group = { "%name%", "%activity%", "%queue% · %roles%" }
+	local function LineHelp(index)
+		if quickJoin then
+			return L.NOTIF_GROUP_TEXT_HELP .. "\n\n%default%\n" .. L.TAB_QUICK_JOIN .. "   " .. group[index]
+		end
+		return L.NOTIF_TEXT_HELP .. "\n\n%default%\nBetterFriendlist   " .. standard[index]
+			.. "\n" .. L.SETTINGS_THEME_BLIZZARD .. "   " .. native[index]
+	end
+	for index, label in ipairs({ L.NOTIF_LINE1, L.NOTIF_LINE2, L.NOTIF_LINE3 }) do
+		local initial = notifications:GetToastLineFormat(index, quickJoin)
+		local row = Components:CreateInput(tab, L.SETTINGS_CUSTOM_COLOR_textColor, initial, function(text, box)
+			text = text:gsub("%c", " "):gsub("^%s+", ""):gsub("%s+$", "")
+			if text ~= notifications:GetToastLineFormat(index, quickJoin) then
+				local value = text == "" and "none" or text:lower() == "%default%" and "auto" or "fmt:" .. text
+				DB:Set(prefix .. "Line" .. index, value)
+			end
+			box:SetText(notifications:GetToastLineFormat(index, quickJoin))
+		end, 246)
+		row.BFL_ToastDefault = function()
+			if quickJoin then return group[index] end
+			return DB:Get(prefix .. "Style") == "blizzard" and native[index] or standard[index]
+		end
+		inputs[#inputs + 1] = row.Input
+		row.Input:SetNumeric(false)
+		Add(row, LineHelp(index), label)
+		Toggle(prefix .. "Wrap" .. index, L.TABLE_TEXT_WRAP, L.NOTIF_WRAP_HELP, L["NOTIF_WRAP" .. index])
+	end
+
+	Add(Components:CreateHeader(tab, L.NOTIF_FONTS, "NOTIF_FONTS"))
+	Toggle(prefix .. "FontShadow", L.SETTINGS_FONT_SHADOW, L.SETTINGS_FONT_SHADOW_TOOLTIP)
+	local flagsLabel = L.SETTINGS_FONT_FLAGS:gsub("%s*:$", ""):gsub("：$", "")
+	for index = 1, 3 do
+		Slider(prefix .. "Size" .. index, L.SETTINGS_FONT_SIZE, 8, 28, "", L.SETTINGS_FONT_SIZE_TOOLTIP, L["NOTIF_SIZE" .. index])
+		Add(internals.CreateFontFlagsDropdown(tab, DB, prefix .. "FontFlags" .. index, nil, nil, "SLUG", nil, flagsLabel),
+			L.SETTINGS_FONT_FLAGS_TOOLTIP, L["NOTIF_FLAGS" .. index])
+	end
+
+	Add(Components:CreateHeader(tab, L.NOTIF_COLORS, "NOTIF_COLORS"))
+	local function Color(key, label, fullLabel)
+		Add(ToastColorPicker(tab, DB, prefix .. "Colors", key, label, fullLabel, quickJoin), nil, fullLabel)
+	end
+	for index = 1, 3 do Color("line" .. index, L.SETTINGS_FONT_COLOR, L["NOTIF_COLOR" .. index]) end
+	Color("border", L.NOTIF_BORDER_COLOR)
+	Color("background", L.NOTIF_BG_COLOR)
+	if quickJoin then
+		Color("online", L.NOTIF_QUICK_JOIN_COLOR)
+	else
+		Color("online", L.NOTIF_ON_COLOR)
+		Color("offline", L.NOTIF_OFF_COLOR)
+	end
+	Add(Components:CreateSpacer(tab))
 end
 
 local function AppendGroupOptions(self, tab, allFrames, DB)
@@ -1299,6 +1640,8 @@ function Settings:RefreshGeneralTab()
 	AppendDisplayOptions(self, tab, allFrames, DB, tableMode)
 	AppendFriendFormatting(self, tab, allFrames, DB, tableMode)
 	AppendBehaviorOptions(self, tab, allFrames, DB, tableMode)
+	-- GeneralTab is cached across routes. The review selects visible sections afterwards.
+	AppendNotifications(tab, allFrames, DB)
 	AppendGroupOptions(self, tab, allFrames, DB)
 	AppendWindowOptions(self, tab, allFrames, DB)
 

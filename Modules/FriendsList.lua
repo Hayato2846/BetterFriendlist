@@ -2613,11 +2613,14 @@ end
 function FriendsList:ColorFormatField(colors, token, value)
 	local color = colors and colors[token]
 	if not color or value == "" then return value end
-	local plainValue = value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	-- Activity already has escaped literal pipes. Removing a color-like
+	-- substring from it could turn one of those pipes into a markup opener.
+	local plainValue = token == "activity" and value or value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
 	return FormatColorCode(color.r, color.g, color.b) .. plainValue .. "|r"
 end
 
 local function ReplaceTokenCaseInsensitive(str, token, value, colors)
+	if token == "activity" and value == "" then return BFL.WithoutGameActivity(str) end
 	-- Create pattern that matches token case-insensitively
 	local pattern = "%%"
 	for i = 1, #token do
@@ -2684,7 +2687,7 @@ local function CollectAdditionalGameAccounts(friend)
 			or (gaGuid and primaryPlayerGuid and gaGuid == primaryPlayerGuid)
 			or ga == friend.gameAccountInfo
 
-		if not isPrimary then
+		if not isPrimary and BFL.CanShowGameAccount(ga) then
 			additional[#additional + 1] = ga
 		end
 	end
@@ -2761,8 +2764,7 @@ local function BuildMultiAccountRowData(self, friend)
 				nameText = ga.characterName or "Unknown"
 			end
 		else
-			-- Non-WoW: no character name, just richPresence
-			nameText = ga.richPresence or ""
+			nameText = BFL.GetGameName(ga.clientProgram) or L.UNKNOWN_GAME
 		end
 		if nameText and nameText ~= "" then
 			local zone = ga.areaName
@@ -2779,7 +2781,6 @@ local function BuildMultiAccountRowData(self, friend)
 				ruleset = display and display.ruleset,
 				className = ga.className or "",
 				raceName = ga.raceName or "",
-				richPresence = ga.richPresence or "",
 				wowProjectID = ga.wowProjectID,
 				realmName = ga.realmName or "",
 				gameAccountID = ga.gameAccountID,
@@ -2802,25 +2803,21 @@ local function BuildMultiAccountRowData(self, friend)
 	}
 end
 
--- Format the info line (line 2) using the info format system
--- Returns formatted string, or nil if info is disabled
 function FriendsList:GetFormatGameName(friend)
 	if self:GetReadableInviteField(friend, "connected") ~= true then return "" end
-	if self:GetReadableInviteField(friend, "type") == "wow" then return WORLD_OF_WARCRAFT or "World of Warcraft" end
-
+	if friend.type == "wow" then return BFL.GetGameName(BNET_CLIENT_WOW or "WoW") end
 	local account = friend.gameAccountInfo
-	local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account)
-	if activity then return activity end
+	if BFL:IsSecret(account) or (account and not BFL.CanShowGameAccount(account)) then return "" end
 	local client = self:GetReadableInviteField(account, "clientProgram")
 		or self:GetReadableInviteField(friend, "clientProgram")
-	if client == (BNET_CLIENT_WOW or "WoW") then return WORLD_OF_WARCRAFT or "World of Warcraft" end
-	if client == "BSAp" then return L.STATUS_MOBILE end
-	if client == "App" or client == "CLNT" then return L.STATUS_IN_APP end
-	local presence = self:GetReadableInviteField(friend, "gameName")
-	if type(presence) == "string" and presence ~= "" then return presence end
-	presence = self:GetReadableInviteField(account, "richPresence")
-	if type(presence) == "string" and presence ~= "" then return presence end
-	return type(client) == "string" and client or ""
+	return BFL.GetGameName(client) or ""
+end
+
+function FriendsList:GetFormatGameActivity(friend)
+	if self:GetReadableInviteField(friend, "connected") ~= true or self:IsStreamerModeActive()
+		or BFL.ShouldHideGameActivity(friend.friendLevel) then return "" end
+	-- A notification view carries only the already filtered field.
+	return self.notificationActivity or BFL.GetGameActivity(friend.gameAccountInfo) or ""
 end
 
 -- Get display name based on format setting
@@ -2871,6 +2868,8 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 	local format = formatOverride or self.settingsCache.nameFormatString or "%name%"
 	local formatGameName = not forSorting and HasTokenCaseInsensitive(format, "game")
 		and self:GetFormatGameName(friend) or ""
+	local usesActivity = format:find("%%[Aa][Cc][Tt][Ii][Vv][Ii][Tt][Yy]%%")
+	local formatActivity = not forSorting and usesActivity and self:GetFormatGameActivity(friend) or nil
 	local colors = not forSorting and not formatOverride and not isStreamerMode
 		and self.settingsCache.nameFormatPreset == "custom" and self.settingsCache.friendFormatColors
 	local uid = friend.uid or GetFriendUID(friend)
@@ -2932,6 +2931,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 		and hasPublicClassData
 		and cacheEntry.format == format
 		and cacheEntry.formatGameName == formatGameName
+		and cacheEntry.formatActivity == formatActivity
 		and cacheEntry.formatColors == colors
 		and cacheEntry.showRealmName == showRealmName
 		and cacheEntry.colorClassNames == colorClassNames
@@ -3214,6 +3214,8 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 		result = ReplaceTokenCaseInsensitive(result, "lastonline", "")
 	end
 
+	if usesActivity then result = ReplaceTokenCaseInsensitive(result, "activity", formatActivity or "", colors) end
+
 	-- 3. Cleanup
 	result = result:gsub("%(%)", "")
 	result = result:gsub("%[%]", "")
@@ -3233,6 +3235,7 @@ function FriendsList:GetDisplayName(friend, forSorting, formatOverride, formatte
 			result = result,
 			format = format,
 			formatGameName = formatGameName,
+			formatActivity = formatActivity,
 			formatColors = colors,
 			showRealmName = showRealmName,
 			colorClassNames = colorClassNames,
@@ -4280,9 +4283,9 @@ local function CalculateGamePriority(friend)
 		end
 
 		-- Non-WoW Blizzard games: Lower priority
-		if clientProgram == "ANBS" then
+		if clientProgram == "Fen" or clientProgram == "ANBS" then
 			return 100
-		end -- Diablo IV
+		end -- Diablo IV or Diablo Immortal
 		if clientProgram == "WTCG" then
 			return 101
 		end -- Hearthstone
@@ -4291,7 +4294,7 @@ local function CalculateGamePriority(friend)
 		end -- Diablo Immortal
 		if clientProgram == "Pro" then
 			return 103
-		end -- Overwatch 2
+		end -- Overwatch
 		if clientProgram == "S2" then
 			return 104
 		end -- StarCraft II
@@ -5322,19 +5325,8 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 						if gameInfo.timerunningSeasonID then
 							friend.timerunningSeasonID = gameInfo.timerunningSeasonID
 						end
-					elseif gameInfo.clientProgram == "BSAp" then
-						friend.gameName = BFL.L.STATUS_MOBILE
-					elseif gameInfo.clientProgram == "App" then
-						friend.gameName = BFL.L.STATUS_IN_APP
 					else
-						-- Non-WoW games (Overwatch, Diablo, Hearthstone, etc.): Use richPresence
-						-- for info text, matching Blizzard's behavior (e.g., "Competitive: In Game")
-						local richPresence = gameInfo.richPresence
-						if richPresence and richPresence ~= "" then
-							friend.gameName = richPresence
-						else
-							friend.gameName = gameInfo.clientProgram or BFL.L.UNKNOWN_GAME
-						end
+						friend.gameName = BFL.GetGameName(gameInfo.clientProgram) or L.UNKNOWN_GAME
 					end
 				end
 
@@ -5449,15 +5441,6 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 								friend.factionName = prefAccount.factionName
 								friend.timerunningSeasonID = prefAccount.timerunningSeasonID
 								friend.gameName = nil
-							elseif prefAccount.clientProgram == "BSAp" then
-								friend.characterName = nil
-								friend.className = nil
-								friend.classID = nil
-								friend.classFilename = nil
-								friend.areaName = nil
-								friend.level = nil
-								friend.realmName = nil
-								friend.gameName = BFL.L.STATUS_MOBILE
 							else
 								friend.characterName = nil
 								friend.className = nil
@@ -5466,9 +5449,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 								friend.areaName = nil
 								friend.level = nil
 								friend.realmName = nil
-								local rp = prefAccount.richPresence
-								friend.gameName = (rp and rp ~= "") and rp
-									or (prefAccount.clientProgram or BFL.L.UNKNOWN_GAME)
+								friend.gameName = BFL.GetGameName(prefAccount.clientProgram) or L.UNKNOWN_GAME
 							end
 
 							-- Recalculate cross-faction atlas for preferred account
@@ -6401,8 +6382,7 @@ function FriendsList:ShowGameAccountPicker(anchorFrame, friend, accounts)
 				if area and area ~= "" then label = label .. " - " .. area end
 				if display and display.restrictionText then label = label .. " (" .. display.restrictionText .. ")" end
 			else
-				-- Non-WoW: just richPresence, no character name
-				label = self:GetReadableInviteField(ga, "richPresence") or client
+				label = BFL.GetGameName(client) or L.UNKNOWN_GAME
 			end
 
 			label = BFL:GetClientEmbeddedIcon(client, 16, self:GetReadableInviteField(ga, "subIcon")) .. label
@@ -7909,19 +7889,7 @@ local function ApplyLegacyClientIcon(texture, clientProgram)
 	return false
 end
 
-local function HasAssignedTexture(texture)
-	if not (texture and texture.GetTexture) then
-		return false
-	end
-	local ok, value = pcall(texture.GetTexture, texture)
-	if not ok then
-		return false
-	end
-	if issecretvalue and issecretvalue(value) then
-		return true
-	end
-	return value ~= nil
-end
+local HasAssignedTexture = BFL.HasAssignedTexture
 
 local function ApplyClientIcon(texture, clientProgram, iconSize, titleIconVersion, useModernTitleIcon, previewTexture, subIcon, taleboundIcon)
 	if not texture then
@@ -7967,30 +7935,12 @@ local function ApplyClientIcon(texture, clientProgram, iconSize, titleIconVersio
 	end
 
 	local version = titleIconVersion or (Enum and Enum.TitleIconVersion and Enum.TitleIconVersion.Small)
+	if useModernTitleIcon then
+		return BFL.Compat.ApplyModernTitleIcon(texture, clientProgram, version, subIcon)
+	end
+
 	subIcon = BFL.Compat.GetClientSubIcon(subIcon)
 	local requestKey = clientProgram and version and (tostring(clientProgram) .. ":" .. tostring(version) .. ":" .. (subIcon or "")) or nil
-
-	if useModernTitleIcon then
-		if requestKey and texture.BFLTitleIconAppliedKey == requestKey and HasAssignedTexture(texture) then
-			return true
-		end
-		if not (requestKey and C_Texture and C_Texture.SetTitleIconTexture and version) then
-			return false
-		end
-
-		-- Match Blizzard's 12.1 friend-card implementation exactly for real
-		-- Battle.net rows. Synthetic Preview rows have already returned through
-		-- the deterministic local-texture branch above.
-		texture.BFLTitleIconRequestKey = nil
-		texture:SetTexture(nil)
-		local ok = pcall(C_Texture.SetTitleIconTexture, texture, clientProgram, version, subIcon)
-		if ok then
-			texture.BFLTitleIconAppliedKey = requestKey
-		else
-			texture.BFLTitleIconAppliedKey = nil
-		end
-		return ok
-	end
 
 	-- A row may be recycled while the 12.1 title texture is loading. The key
 	-- lets the callback reject stale results without consulting Preview Mode or

@@ -44,8 +44,55 @@ function Catalog.ShowIndividualPreview(route, section, key, comparison)
 	)
 end
 
+-- These controls update the shared toast immediately. Highlight the affected
+-- region there instead of showing a second before/after comparison in help.
+local function ToastGuide(key, field, variant)
+	return { key, field, social = "notifications", helpOnly = true, sampleVariant = variant,
+		formatFields = key:match("^toastLine%d$") and "toast" or nil }
+end
+
 -- The values are SavedVariables keys. A region points at a native sample widget field.
 Catalog.comparisons = {
+	notifications = {
+		NOTIF_ONLINE = ToastGuide("toastOnline", nil, "online"),
+		NOTIF_OFFLINE = ToastGuide("toastOffline", nil, "offline"),
+		TAB_QUICK_JOIN = ToastGuide("toastQuickJoin", nil, "quickJoin"),
+		NOTIF_TEST_ON = ToastGuide("toastOnline"),
+		NOTIF_TEST_OFF = ToastGuide("toastOffline", nil, "offline"),
+		NOTIF_TEST_QUICK_JOIN = ToastGuide("toastQuickJoin", nil, "quickJoin"),
+		NOTIF_STYLE = ToastGuide("toastStyle"),
+		NOTIF_SCALE = ToastGuide("toastScale"),
+		NOTIF_SOUND_ONLINE = ToastGuide("toastSoundOnline", nil, "online"),
+		NOTIF_SOUND_OFFLINE = ToastGuide("toastSoundOffline", nil, "offline"),
+		NOTIF_SOUND_QUICK_JOIN = ToastGuide("toastSoundQuickJoin", nil, "quickJoin"),
+		NOTIF_WIDTH = ToastGuide("toastWidth"),
+		NOTIF_HEIGHT = ToastGuide("toastHeight"),
+		BROKER_SETTINGS_SHOW_ICON = ToastGuide("toastShowIcon", "icon"),
+		SETTINGS_THEME_CUSTOM_BORDER = ToastGuide("toastBorder"),
+		SETTINGS_THEME_CUSTOM_BACKGROUND = ToastGuide("toastBackground"),
+		NOTIF_OPACITY = ToastGuide("toastOpacity"),
+		NOTIF_FLAGS1 = ToastGuide("toastFontFlags1", "title"),
+		NOTIF_FLAGS2 = ToastGuide("toastFontFlags2", "detail"),
+		NOTIF_FLAGS3 = ToastGuide("toastFontFlags3", "status"),
+		SETTINGS_FONT_SHADOW = ToastGuide("toastFontShadow"),
+		NOTIF_LINE1 = ToastGuide("toastLine1", "title"),
+		NOTIF_WRAP1 = ToastGuide("toastWrap1", "title"),
+		NOTIF_SIZE1 = ToastGuide("toastSize1", "title"),
+		NOTIF_COLOR1 = ToastGuide("toastColors", "title"),
+		NOTIF_LINE2 = ToastGuide("toastLine2", "detail"),
+		NOTIF_WRAP2 = ToastGuide("toastWrap2", "detail"),
+		NOTIF_SIZE2 = ToastGuide("toastSize2", "detail"),
+		NOTIF_COLOR2 = ToastGuide("toastColors", "detail"),
+		NOTIF_LINE3 = ToastGuide("toastLine3", "status"),
+		NOTIF_WRAP3 = ToastGuide("toastWrap3", "status"),
+		NOTIF_SIZE3 = ToastGuide("toastSize3", "status"),
+		NOTIF_COLOR3 = ToastGuide("toastColors", "status"),
+		NOTIF_BORDER_COLOR = ToastGuide("toastColors"),
+		NOTIF_BG_COLOR = ToastGuide("toastColors"),
+		NOTIF_ON_COLOR = ToastGuide("toastColors", "stripe", "online"),
+		NOTIF_OFF_COLOR = ToastGuide("toastColors", "stripe", "offline"),
+		NOTIF_QUICK_JOIN_COLOR = ToastGuide("toastQuickJoinColors", "stripe", "quickJoin"),
+	},
 	rows = {
 		SETTINGS_COLOR_CLASS_NAMES = { "colorClassNames", "Name", sampleOverrides = {
 			nameFormatPreset = "character", fontColorFriendName = { r = 0.95, g = 0.95, b = 0.95, a = 1 },
@@ -72,7 +119,7 @@ Catalog.comparisons = {
 		SETTINGS_NAME_FORMAT_HEADER = { "nameFormatPreset", "Name", formatFields = "name" },
 		SETTINGS_NAME_FORMAT_TOOLTIP = { "nameFormatCustom", "Name", formatFields = "name", prerequisite = { "nameFormatPreset", "custom" }, examples = { "%nickname% (%character%)", "%character% · %realm%" } },
 		SETTINGS_INFO_FORMAT_HEADER = { "infoFormatPreset", "Info", formatFields = "info" },
-		SETTINGS_INFO_FORMAT_TOOLTIP = { "infoFormatCustom", "Info", formatFields = "info", prerequisite = { "infoFormatPreset", "custom" }, examples = { "%level%, %zone%", "%class%, %realm%" } },
+		SETTINGS_INFO_FORMAT_TOOLTIP = { "infoFormatCustom", "Info", formatFields = "info", prerequisite = { "infoFormatPreset", "custom" }, examples = { "%level%, %zone%", "%game% · %activity%" } },
 		SETTINGS_COMPACT_MODE = { "compactMode", sampleOverrides = {
 			nameFormatPreset = "character", infoFormatPreset = "zone", showRealmName = false,
 			showFactionIcons = false, enableFavoriteIcon = false, showMultiAccountBadge = false, showMultiAccountInfo = false,
@@ -378,6 +425,7 @@ Catalog.guidePageContext = {
 	rows = "SETTINGS_CENTER_PAGE_FRIENDS_DISPLAY_DESC",
 	rowFonts = "SETTINGS_CENTER_PAGE_APPEARANCE_FONTS_DESC",
 	behavior = "SETTINGS_CENTER_PAGE_FRIENDS_BEHAVIOR_DESC",
+	notifications = "NOTIF_HELP",
 	friendTabs = "SETTINGS_FRIEND_TABS_ORDER_DESC",
 	automatic = "SETTINGS_CENTER_PAGE_GROUPS_BUILTINS_DESC",
 	headers = "SETTINGS_CENTER_PAGE_GROUPS_HEADERS_DESC",
@@ -426,7 +474,7 @@ Catalog.guideFontSections = {
 
 Catalog.categories = {
 	{ "home", "SETTINGS_LEGACY_HOME" },
-	{ "friends", "SETTINGS_CENTER_CATEGORY_FRIENDS", "rows", "rowFonts", "behavior", "friendTabs" },
+	{ "friends", "SETTINGS_CENTER_CATEGORY_FRIENDS", "rows", "rowFonts", "behavior", "notifications", "friendTabs" },
 	{ "groups", "SETTINGS_LEGACY_GROUPS", "automatic", "headers", "tags", "filters" },
 	{ "appearance", "SETTINGS_TAB_APPEARANCE", "layout", "windowFonts", "theme" },
 	{ "social", "SETTINGS_LEGACY_SOCIAL", "who", "guild", "raid", "raidFonts" },
@@ -448,6 +496,7 @@ Catalog.pages = {
 	rowFonts = { 2, "SETTINGS_TAB_FONTS", sample = "friends" },
 	windowFonts = { 2, "SETTINGS_WINDOW_FONTS" },
 	behavior = { 1, "SETTINGS_BEHAVIOR_HEADER" },
+	notifications = { 1, "NOTIF_TITLE", sample = "notifications" },
 	friendTabs = { 15, "SETTINGS_CENTER_PAGE_FRIEND_TABS", sample = "friendTabs" },
 	automatic = { 1, "SETTINGS_GROUP_MANAGEMENT", sample = "groups" },
 	headers = { 3, "SETTINGS_GROUP_STYLE", sample = "groups" },
@@ -483,6 +532,12 @@ Catalog.sections = {
 	SETTINGS_ACTION_BUTTON_FONT = "windowFonts",
 	SETTINGS_GROUP_MANAGEMENT = "automatic",
 	SETTINGS_BEHAVIOR_HEADER = "behavior",
+	NOTIF_TITLE = "notifications",
+	NOTIF_SOUNDS = "notifications",
+	NOTIF_FRAME = "notifications",
+	NOTIF_TEXT = "notifications",
+	NOTIF_FONTS = "notifications",
+	NOTIF_COLORS = "notifications",
 	SETTINGS_FONT_RAID_TITLE = "raidFonts",
 	SETTINGS_BETA_FEATURES_TITLE = "advanced",
 	SETTINGS_LEGACY_DIAGNOSTICS = "advanced",
@@ -540,6 +595,14 @@ Catalog.aliases = {
 	KC_ENABLE = "KC_DESC",
 }
 
+-- Tab-specific search hits select the matching page. Common rows keep the current tab.
+Catalog.toastTabs = {
+	NOTIF_ONLINE = false, NOTIF_OFFLINE = false, TAB_QUICK_JOIN = true,
+	NOTIF_SOUND_ONLINE = false, NOTIF_SOUND_OFFLINE = false, NOTIF_SOUND_QUICK_JOIN = true,
+	NOTIF_TEST_ON = false, NOTIF_TEST_OFF = false, NOTIF_TEST_QUICK_JOIN = true,
+	NOTIF_ON_COLOR = false, NOTIF_OFF_COLOR = false, NOTIF_QUICK_JOIN_COLOR = true,
+}
+
 Catalog.filterSearchModes = {
 	FILTER_BUILDER_FILTERS = "filter",
 	FILTER_BUILDER_ADD_FILTER = "filter",
@@ -554,6 +617,9 @@ Catalog.homeTargets = {
 }
 
 Catalog.searchFallbacks = {
+	NOTIF_TEST_ON = { "NOTIF_ONLINE", "NOTIF_TITLE" },
+	NOTIF_TEST_OFF = { "NOTIF_OFFLINE", "NOTIF_TITLE" },
+	NOTIF_TEST_QUICK_JOIN = { "TAB_QUICK_JOIN", "NOTIF_TITLE" },
 	FILTER_BUILDER_ADD_SORT_STEP = { "FILTER_BUILDER_ADD_SORTER", "SETTINGS_TAB_FILTER_SORT" },
 	SETTINGS_NAME_FORMAT_TOOLTIP = { "SETTINGS_NAME_FORMAT_HEADER", "SETTINGS_NAME_FORMAT_HEADER" },
 	SETTINGS_INFO_FORMAT_TOOLTIP = { "SETTINGS_INFO_FORMAT_HEADER", "SETTINGS_INFO_FORMAT_HEADER" },
@@ -691,6 +757,31 @@ Catalog.search = {
 		},
 		SETTINGS_BEHAVIOR_HEADER = {
 			"SETTINGS_COMPACT_MODE",
+		},
+	},
+	notifications = {
+		NOTIF_TITLE = {
+			"NOTIF_TITLE", "NOTIF_FORMAT_SWITCH", "NOTIF_ONLINE", "NOTIF_OFFLINE", "TAB_QUICK_JOIN",
+			"NOTIF_DURATION", "NOTIF_POSITION", "NOTIF_EDIT", "NOTIF_TEST_ON", "NOTIF_TEST_OFF",
+			"NOTIF_TEST_QUICK_JOIN",
+		},
+		NOTIF_SOUNDS = {
+			"NOTIF_SOUNDS", "NOTIF_SOUND_ONLINE", "NOTIF_SOUND_OFFLINE", "NOTIF_SOUND_QUICK_JOIN",
+		},
+		NOTIF_FRAME = {
+			"NOTIF_FRAME", "NOTIF_STYLE", "NOTIF_SCALE", "NOTIF_WIDTH", "NOTIF_HEIGHT", "BROKER_SETTINGS_SHOW_ICON",
+			"SETTINGS_THEME_CUSTOM_BORDER", "SETTINGS_THEME_CUSTOM_BACKGROUND", "NOTIF_OPACITY",
+		},
+		NOTIF_TEXT = {
+			"NOTIF_TEXT", "NOTIF_LINE1", "NOTIF_WRAP1", "NOTIF_LINE2", "NOTIF_WRAP2", "NOTIF_LINE3", "NOTIF_WRAP3",
+		},
+		NOTIF_FONTS = {
+			"NOTIF_FONTS", "SETTINGS_FONT_SHADOW", "NOTIF_SIZE1", "NOTIF_FLAGS1",
+			"NOTIF_SIZE2", "NOTIF_FLAGS2", "NOTIF_SIZE3", "NOTIF_FLAGS3",
+		},
+		NOTIF_COLORS = {
+			"NOTIF_COLORS", "NOTIF_COLOR1", "NOTIF_COLOR2", "NOTIF_COLOR3", "NOTIF_BORDER_COLOR",
+			"NOTIF_BG_COLOR", "NOTIF_ON_COLOR", "NOTIF_OFF_COLOR", "NOTIF_QUICK_JOIN_COLOR",
 		},
 	},
 	behavior = {

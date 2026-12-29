@@ -1011,7 +1011,7 @@ local function AddGroupsToFriendMenu(owner, rootDescription, contextData, verifi
 						local area = FriendsList:GetReadableInviteField(display and display.raw or ga, "areaName")
 						if type(area) == "string" and area ~= "" then label = label .. " - " .. area end
 					else
-						label = ga.richPresence or ga.clientProgram or "Unknown"
+						label = BFL.GetGameName(ga.clientProgram) or BFL.L.UNKNOWN_GAME
 					end
 
 					label = BFL:GetClientEmbeddedIcon(ga.clientProgram, 16, ga.subIcon) .. label

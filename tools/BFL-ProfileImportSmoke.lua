@@ -30,6 +30,8 @@ end
 local function loadProduction(path)
 	return assert(loadfile(root .. "/" .. path, "t", env))("BetterFriendlist", BFL)
 end
+function env.GetLocale() return "enUS" end
+loadProduction("Utils/FontManager.lua")
 loadProduction("Modules/Database.lua")
 loadProduction("Modules/Groups.lua")
 loadProduction("Modules/FilterSortRegistry.lua")
@@ -94,11 +96,159 @@ end
 local function exportedData()
 	return assert(Settings:DeserializeTable(assert(Settings:DecodeString(assert(Settings:ExportSettings())))))
 end
+do
+	env.BetterFriendlistDB = {
+		toastFontFlags = "OUTLINE,SLUG", toastFontFlags2 = "", toastWidth = 480,
+		toastSound = true, toastSoundFile = "lsm:Bell", toastSoundOffline = "off",
+		toastShowIcon = false, toastQuickJoinShowIcon = true,
+		toastColors = { online = { r = .1, g = .2, b = .3 } },
+	}
+	DB:Initialize()
+	local source = env.BetterFriendlistDB
+	check(source.toastFontFlags == nil and source.toastFontFlags1 == "OUTLINE,SLUG" and source.toastFontFlags2 == ""
+		and source.toastFontFlags3 == "OUTLINE,SLUG" and source.toastQuickJoinFontFlags2 == ""
+		and source.toastQuickJoinFontFlags3 == "OUTLINE,SLUG", "saved global flag migration before tab split")
+	check(source.toastSoundFile == nil and source.toastSoundOnline == "lsm:Bell" and source.toastSoundOffline == "off"
+		and source.toastSoundQuickJoin == "lsm:Bell" and source.toastQuickJoinSound == nil and source.toastSound == nil,
+		"keep individual sound overrides and remove checkboxes")
+	check(source.toastQuickJoinWidth == 480 and source.toastQuickJoinShowIcon and not source.toastShowIcon
+		and source.toastQuickJoinColors.online.g == .2, "clone only missing Quick Join frame settings")
+	source.toastQuickJoinColors.online.g = .9
+	check(source.toastColors.online.g == .2, "migration separates nested color channels")
+	source.toastFontFlags1 = "THICKOUTLINE"
+	DB:Set("toastQuickJoinWidth", 340)
+	DB:Set("toastQuickJoinFontFlags2", "SLUG")
+	DB:Set("toastSoundQuickJoin", "default")
+	DB:Set("toastQuickJoinColors", {})
+	DB:Initialize()
+	check(source.toastFontFlags1 == "THICKOUTLINE" and source.toastQuickJoinFontFlags2 == "SLUG"
+		and source.toastQuickJoinWidth == 340 and source.toastSoundQuickJoin == "default"
+		and not next(source.toastQuickJoinColors) and rawget(source, "toastQuickJoinWidth") == nil
+		and rawget(source, "toastQuickJoinSound") == nil, "sparse defaults must not re-inherit on reload")
+	local sparse = exportedData()
+	check(sparse.toastQuickJoinMigrationVersion == 2 and sparse.toastQuickJoinWidth == 340
+		and sparse.toastQuickJoinSound == nil and sparse.toastSound == nil, "full backup skips obsolete checkboxes")
+	sparse.toastQuickJoinWidth, sparse.toastQuickJoinColors = nil, nil
+	check(importData(sparse) and source.toastQuickJoinWidth == 340 and source.toastQuickJoinSound == nil
+		and not next(source.toastQuickJoinColors) and source.toastSoundQuickJoin == "default",
+		"reimport must not re-inherit missing defaults")
+end
+do
+	-- Sparse profiles omitted false switches and the old built-in sound.
+	for _, case in ipairs({
+		{ { toastSoundFile = "lsm:Bell" }, "off", "off", "off" },
+		{ { toastSound = true }, "default", "default", "default" },
+		{ { toastQuickJoinMigrationVersion = 1, toastSound = true, toastSoundOffline = "off",
+			toastSoundQuickJoin = "lsm:Bell" }, "default", "off", "off" },
+		{ { toastQuickJoinMigrationVersion = 1, toastQuickJoinSound = true, toastSoundOnline = "lsm:Bell" },
+			"off", "off", "default" },
+		{ { toastQuickJoinMigrationVersion = 1, toastSound = false, toastQuickJoinSound = true,
+			toastSoundOffline = "lsm:Bell", toastSoundQuickJoin = "lsm:Chime" }, "off", "off", "lsm:Chime" },
+		{ { toastQuickJoinMigrationVersion = 1, toastSound = true, toastQuickJoinSound = false,
+			toastSoundOnline = "lsm:Bell", toastSoundQuickJoin = "default" }, "lsm:Bell", "default", "off" },
+	}) do
+		local function migrated(profile)
+			return profile.toastSoundOnline == case[2] and profile.toastSoundOffline == case[3]
+				and profile.toastSoundQuickJoin == case[4] and profile.toastQuickJoinMigrationVersion == 2
+				and profile.toastSound == nil and profile.toastQuickJoinSound == nil and profile.toastSoundFile == nil
+		end
+		env.BetterFriendlistDB = codec:Copy(case[1])
+		DB:Initialize()
+		check(migrated(env.BetterFriendlistDB), "sound state at login")
+		DB:Initialize()
+		check(migrated(env.BetterFriendlistDB), "sound migration reapplied on reload")
+		local target = reset()
+		local backup = exportedData()
+		for key in pairs(backup) do if key:match("^toast") then backup[key] = nil end end
+		for key, value in pairs(case[1]) do backup[key] = value end
+		check(importData(backup) and migrated(target), "import legacy sound state")
+		check(importData(exportedData()) and migrated(target), "round trip migrated sound state")
+	end
+end
+do
+	local source = reset()
+	local old = exportedData()
+	check(old.toastQuickJoin == "blizzard" and old.toastWidth == 340 and old.toastLine1 == "auto"
+		and old.toastQuickJoinStyle == "bfl" and old.toastSoundQuickJoin == "off"
+		and old.toastSoundOnline == "off" and old.toastSoundOffline == "off",
+		"notifications export defaults with Blizzard in control")
+	source.toastWidth, source.toastQuickJoin = 520, "bfl"
+	source.toastHeight, source.toastLine1 = 24, "fmt:%name% (%game%)"
+	source.toastBorder, source.toastBackground = "lsm:Thin", "lsm:Old Wood"
+	source.toastLine2, source.toastFontFlags2 = "character", "OUTLINE,SLUG"
+	source.toastWrap1, source.toastQuickJoinWrap2 = true, true
+	source.toastQuickJoinLine1, source.toastQuickJoinLine3 = "fmt:%name% (%activity%)", "none"
+	source.toastSoundOnline, source.toastSoundOffline, source.toastSoundQuickJoin = "lsm:Bell", "off", "lsm:Chime"
+	source.toastQuickJoinWidth, source.toastQuickJoinStyle, source.toastQuickJoinSize1 = 250, "blizzard", 24
+	source.toastQuickJoinFontFlags2, source.toastQuickJoinShowIcon = "", false
+	source.toastQuickJoinColors.online = { r = .2, g = .5, b = .7 }
+	source.toastColors.line2 = { r = .1, g = .6, b = 1 }
+	local saved = exportedData()
+	reset()
+	check(importData(saved) and DB:Get("toastQuickJoin") == "bfl" and DB:Get("toastWidth") == 520
+		and DB:Get("toastHeight") == 24 and DB:Get("toastLine1") == "fmt:%name% (%game%)"
+		and DB:Get("toastBorder") == "lsm:Thin" and DB:Get("toastBackground") == "lsm:Old Wood"
+		and DB:Get("toastFontFlags2") == "OUTLINE,SLUG" and DB:Get("toastColors").line2.g == .6
+		and DB:Get("toastFontFlags1") == "SLUG" and DB:Get("toastFontFlags3") == "SLUG"
+		and DB:Get("toastQuickJoinLine1") == "fmt:%name% (%activity%)" and DB:Get("toastQuickJoinLine3") == "none"
+		and DB:Get("toastWrap1") and DB:Get("toastQuickJoinWrap2") and not DB:Get("toastWrap2")
+		and not DB:Get("toastQuickJoinWrap1") and not DB:Get("toastQuickJoinWrap3") and not DB:Get("toastWrap3")
+		and DB:Get("toastSoundOnline") == "lsm:Bell" and DB:Get("toastSoundOffline") == "off"
+		and DB:Get("toastSoundQuickJoin") == "lsm:Chime"
+		and DB:Get("toastQuickJoinWidth") == 250 and DB:Get("toastQuickJoinStyle") == "blizzard"
+		and DB:Get("toastQuickJoinFontFlags2") == "" and DB:Get("toastQuickJoinSize1") == 24
+		and DB:Get("toastQuickJoinShowIcon") == false and DB:Get("toastQuickJoinColors").online.g == .5
+		and DB:Get("toastLine2") == "character", "custom notification profile round trip")
+	for key, bad in pairs({ toastHeight = -5, toastQuickJoin = "wrong", toastSize1 = 0, toastLine2 = "privateNote",
+		toastWrap2 = "on", toastQuickJoinWrap3 = 1,
+		toastColors = { online = { r = 2, g = .2, b = .3 } }, toastBorder = "broken", toastFontFlags2 = "invalid",
+		toastQuickJoinLine1 = "fmt:", toastQuickJoinLine2 = "private", toastSoundFile = "outside.ogg", toastFontFlags = "bad",
+		toastQuickJoinWidth = 700, toastQuickJoinDuration = 1, toastQuickJoinSize3 = 29, toastQuickJoinY = 2,
+		toastSound = 1, toastQuickJoinSound = "false", toastQuickJoinShowIcon = 1, toastQuickJoinFontFlags2 = "invalid",
+		toastQuickJoinStyle = "bad", toastQuickJoinBorder = "lsm:", toastQuickJoinBackground = "bad",
+		toastQuickJoinColors = { line1 = { r = .5, g = .6, b = .7, [1] = 2 } }, toastQuickJoinMigrationVersion = "1",
+		toastSoundOnline = "lsm:", toastSoundOffline = "song.ogg", toastSoundQuickJoin = "lsm:bad\nname",
+		toastBackground = "lsm:", toastLine3 = "fmt:bad\nline" }) do
+		local original = saved[key]
+		saved[key] = bad
+		check(not importData(saved) and DB:Get("toastWidth") == 520 and DB:Get("toastQuickJoinWidth") == 250,
+			"reject malformed notification option " .. key)
+		saved[key] = original
+	end
+	saved.toastColors.background = { r = .1, g = .2, b = .3, [4] = "oops" }
+	check(not importData(saved) and not DB:Get("toastColors").background, "reject mixed indexed and named toast colors")
+	for key in pairs(old) do if key:match("^toast") then old[key] = nil end end
+	local legacy = codec:Copy(old)
+	legacy.toastFontFlags, legacy.toastFontFlags3, legacy.toastLine1 = "OUTLINE,SLUG", "", "fmt:%game%"
+	legacy.toastSoundFile, legacy.toastSoundOnline = "lsm:Bell", "off"
+	legacy.toastColors = { line1 = { r = .3, g = .4, b = .5 } }
+	local shared = { Style = "blizzard", Width = 400, Height = 120, Border = "thin", Background = "solid", Opacity = 0,
+		ShowIcon = false, FontShadow = true, Size1 = 16, Size2 = 17, Size3 = 18, Position = "custom",
+		X = .2, Y = .4, Scale = 150, Duration = 15 }
+	for suffix, value in pairs(shared) do legacy["toast" .. suffix] = value end
+	check(importData(legacy) and DB:Get("toastFontFlags1") == "OUTLINE,SLUG" and DB:Get("toastFontFlags2") == "OUTLINE,SLUG"
+		and DB:Get("toastFontFlags3") == "" and DB:Get("toastFontFlags") == nil and DB:Get("toastQuickJoinLine1") == "auto"
+		and DB:Get("toastQuickJoinFontFlags1") == "OUTLINE,SLUG" and DB:Get("toastQuickJoinFontFlags3") == "",
+		"migrate shared flags only to missing lines and start group formats independently")
+	for suffix, value in pairs(shared) do
+		check(DB:Get("toastQuickJoin" .. suffix) == value, "import shared toast " .. suffix)
+	end
+	check(DB:Get("toastSoundFile") == nil and DB:Get("toastSoundQuickJoin") == "off"
+		and DB:Get("toastSoundOffline") == "off" and DB:Get("toastSoundOnline") == "off"
+		and DB:Get("toastQuickJoinColors").line1 ~= DB:Get("toastColors").line1
+		and DB:Get("toastQuickJoinColors").line1.r == .3, "import shared colors and disabled sound without aliasing")
+	check(importData(old) and DB:Get("toastQuickJoin") == "blizzard" and DB:Get("toastWidth") == 340
+		and DB:Get("toastSoundQuickJoin") == "off" and DB:Get("toastQuickJoinLine2") == "auto"
+		and next(DB:Get("toastColors")) == nil and next(DB:Get("toastQuickJoinColors")) == nil,
+		"pre-notifications profiles restore defaults")
+end
 
 do
 	local profile = reset()
 	profile.raidShortcuts, profile.quickFilterVisibility = 7, false
 	profile.themeSettingsIndependentDefaultsVersion = "1"
+	profile.toastColors, profile.toastQuickJoinColors = 8, false
+	profile.toastWidth, profile.toastQuickJoinMigrationVersion = 460, "1"
 	profile.customGroups.bad = false
 	profile.friendGroups["bnet_Smoke#1234"] = { "old", "bad" }
 	profile.syncGroupsToNote = true
@@ -111,6 +261,9 @@ do
 		"retain malformed local values")
 	check(type(profile.raidShortcuts) == "table" and type(profile.quickFilterVisibility) == "table"
 		and profile.themeSettingsIndependentDefaultsVersion == 1, "repair before migration and filter startup")
+	check(damaged.toastColors == 8 and damaged.toastQuickJoinColors == false and damaged.toastQuickJoinMigrationVersion == "1"
+		and not next(profile.toastColors) and not next(profile.toastQuickJoinColors) and profile.toastQuickJoinWidth == 340,
+		"repair local toast tables without copying over a reset Quick Join tab")
 	check(Groups.groups.old and not Groups.groups.bad and not profile.syncGroupsToNote,
 		"keep valid groups and suppress note writes during repair")
 	check(damaged.friendGroups["bnet_Smoke#1234"][2] == "bad" and #profile.friendGroups["bnet_Smoke#1234"] == 1,
@@ -735,6 +888,26 @@ do
 	popup.OnAccept({EditBox=box}, stalePopup)
 	check(db.contactMemory.contacts["bnet:Other#1234"].privateNote=="stable", "stale popup overwrote new profile")
 	old[1].func()
+end
+
+do
+	local profile = reset()
+	profile.toastSoundOnline, profile.toastSoundOffline, profile.toastSoundQuickJoin = "lsm:Bell", "default", "lsm:Chime"
+	profile.toastWidth, profile.toastQuickJoinWidth, profile.toastQuickJoinLine1 = 460, 300, "none"
+	profile.toastWrap3, profile.toastQuickJoinWrap1 = true, true
+	profile.toastColors.line1, profile.toastQuickJoinColors.line1 = {}, {}
+	local applied = 0
+	BFL.modules.Notifications = { ApplySettings = function() applied = applied + 1 end }
+	assert(loadfile(root .. "/BetterFriendlist_Settings/Modules/SettingsPanel.lua", "t", env))(
+		"BetterFriendlist_Settings", { BFL = BFL })
+	Settings.DoReset({ InvalidatePendingBlizzardOptionConfirmation = function() end,
+		OnThemeChanged = function() end, LoadSettings = function() end })
+	check(applied == 1 and profile.toastSound == nil and profile.toastQuickJoinSound == nil
+		and profile.toastSoundOnline == "off" and profile.toastSoundOffline == "off"
+		and profile.toastSoundQuickJoin == "off" and profile.toastWidth == 340 and profile.toastQuickJoinWidth == 340
+		and profile.toastQuickJoinLine1 == "auto" and not next(profile.toastColors) and not next(profile.toastQuickJoinColors)
+		and not profile.toastWrap3 and not profile.toastQuickJoinWrap1
+		and profile.toastColors ~= profile.toastQuickJoinColors, "Settings reset both notification tabs and reapply once")
 end
 
 io.write("PASS: " .. assertions .. " profile import/export assertions\n")

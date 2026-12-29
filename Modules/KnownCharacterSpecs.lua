@@ -86,7 +86,9 @@ local function ResolveClass(entry)
 end
 
 local function HasSpecs()
-	return not BFL.IsClassicEra and not BFL.IsTBCClassic and type(GetSpecializationInfoForClassID) == "function"
+	-- Forever exposes Mainline spec APIs, but its classes use talent trees.
+	if BFL.IsForever or BFL.IsClassicEra or BFL.IsTBCClassic then return false end
+	return type(GetSpecializationInfoForClassID) == "function"
 		and type(C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializationsForClassID
 			or GetNumSpecializationsForClassID) == "function"
 end
@@ -143,7 +145,8 @@ function Known:GetSpecSummary(friend, entries)
 		if entry.specClass or entry.specs then
 			local class = ResolveClass(entry)
 			if class then entry.className = class.name end
-			if entry.specs and (not entry.specClass or (class and entry.specClass == class.id)) then
+			-- A later observation may correct the class. Only specs depend on it.
+			if entry.specs and (not entry.specClass or (class and entry.specClass == class.id) or not HasSpecs()) then
 				local labels = {}
 				for slot, choice in ipairs(Choices(class)) do
 					if entry.specs[choice.id] then

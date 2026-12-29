@@ -1004,6 +1004,8 @@ function Settings:DoReset()
 
 	self:InvalidatePendingBlizzardOptionConfirmation()
 	self:OnThemeChanged("blizzard")
+	DB:ResetToastSettings()
+	BFL:GetModule("Notifications"):ApplySettings()
 	DB:Set("showBlizzardOption", false)
 	DB:Set("compactMode", false)
 	-- DB:Set("fontSize", "normal") -- REMOVED

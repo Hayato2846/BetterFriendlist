@@ -16,7 +16,7 @@ GetServerTime = function() return 10000 end
 SecondsToTime = function(value) return tostring(value) end
 FRIENDS_LIST_ONLINE, FRIENDS_LIST_OFFLINE, AFK, DND = "Online", "Offline", "Away", "Busy"
 SlashCmdList = {}
-local BFL = { L = {}, HasRecentAllies = true }
+local BFL = { L = { BNET_GAME_FEN = "Diablo IV", BNET_GAME_GRY = "Warcraft Rumble" }, HasRecentAllies = true }
 function BFL:IsSecret(value) return value == secret end
 function BFL:RegisterModule(name, module) modules[name] = module; return module end
 function BFL:GetModule(name) return modules[name] end
@@ -118,6 +118,39 @@ do
 	model:SaveLayout("friends", friends, "layout")
 	Check(not model:Context("friends", {}).accountroles, "Hiding the last tracker field releases the data")
 	modules.KnownCharacters = nil
+end
+do
+	BFL.IsForever = true
+	BFL.L.KC_CHARACTER_ROLES, BFL.L.KC_ACCOUNT_ROLES = "Character roles", "Account roles"
+	local columns = model:DefaultLayout("friends").columns
+	Check(#columns == 17 and columns[16].id == "charspecs" and columns[17].id == "accountroles"
+		and model:Title(columns[16]) == "Character roles" and model:Title(columns[17]) == "Account roles",
+		"Forever offers only character and account roles")
+	for _, legacyFirst in ipairs({ true, false }) do
+		local legacy = { id = "accountspecs", visible = true, width = 218 }
+		local roles = { id = "accountroles", visible = false, width = 170 }
+		local savedLayout = { columns = legacyFirst and { legacy, roles } or { roles, legacy }, sort = { id = "accountspecs", descending = true } }
+		local layout = model:NormalizeLayout("friends", savedLayout)
+		Check(#layout.columns == 17 and layout.columns[1].id == "accountroles" and layout.columns[1].visible
+			and layout.columns[1].width == 218 and layout.sort.id == "accountroles" and layout.sort.descending,
+			"Forever keeps visible imported account specs as a single sortable role column")
+		roles.visible = true
+		Check(model:NormalizeLayout("friends", savedLayout).columns[1].width == 170,
+			"An already visible account role column takes precedence")
+	end
+	Check(model:ValidateFormat("friends", "%charspecs% / %accountspecs%") and not model:ValidateFormat("recent_allies", "%accountspecs%"),
+		"Existing custom tracker fields stay valid only for friends on Forever")
+	local custom = model:NormalizeLayout("friends", { columns = {
+		{ id = "custom:7", format = "%charspecs% / %accountspecs%", sortField = "accountspecs" },
+	} }).columns[1]
+	modules.KnownCharacters = { GetSpecSummary = function()
+		return { rolesOnly = true, charspecs = "Tank", accountspecs = "Healer, Tank", accountroles = "Tank, Healer" }
+	end }
+	local context = model:Context("friends", {}, nil, nil, { fields = { charspecs = true, accountspecs = true } })
+	Check(custom.sortField == "accountroles" and model:Cell(custom, context) == "Tank / Tank, Healer",
+		"Imported formats show the same stable role order as the account role column")
+	modules.KnownCharacters = nil
+	BFL.IsForever = false
 end
 Check(model:FindColumn("friends", "guild") == nil, "unsupported guild column is unavailable")
 do
@@ -453,9 +486,22 @@ record.areaName = "Area"
 Check(model:Context("friends", record).zone == "Area", "zone column uses area rather than realm")
 record.note = "line one\nline two"
 Check(model:Context("friends", record).note == "line one line two", "data stays on one line")
-local primary = { gameAccountID = 1, clientProgram = "WoW", richPresence = "World of Warcraft", isOnline = true }
+Check(model:ValidateFormat("friends", "%game% - %activity%") and not model:ValidateFormat("recent_allies", "%activity%"),
+	"Battle.net activity is offered for friends only")
+local product = { type = "bnet", connected = true, gameAccountInfo = { clientProgram = "GRY", richPresence = "Campaign" } }
+local productFields = model:Context("friends", product)
+Check(productFields.game == "Warcraft Rumble" and productFields.activity == "Campaign", "separate product and activity")
+private = true
+Check(model:Context("friends", product).activity == "", "masked activity is empty")
+private = false
+product.friendLevel = secret
+Check(model:Context("friends", product).activity == "", "a restricted friend level hides activity")
+product.friendLevel = nil
+product.connected = false
+Check(model:Context("friends", product).activity == "", "no stale activity while offline")
+local primary = { gameAccountID = 1, clientProgram = "WoW", richPresence = "Elwynn Forest", isOnline = true }
 local multi = { uid = "bnet_Twin", type = "bnet", name = "Twin", connected = true, factionName = "Horde", isFavorite = true,
-	gameAccountInfo = primary, gameAccounts = { primary, { gameAccountID = 2, clientProgram = "Fen", richPresence = "Diablo IV" }, secret } }
+	gameAccountInfo = primary, gameAccounts = { primary, { gameAccountID = 2, clientProgram = "Fen", richPresence = "In town" }, secret } }
 saved.grayOtherFaction = true
 UnitFactionGroup = function() return "Alliance" end
 local values, numeric, visual = model:Context("friends", multi)

@@ -73,13 +73,16 @@ end
 
 local function NormalizeFieldID(id)
 	if BFL.IsForever and id == "realm" then return "ruleset" end
+	if BFL.IsForever and id == "accountspecs" then return "accountroles" end
 	if not BFL.IsForever and id == "ruleset" then return "realm" end
 	return id
 end
 
 function TableView:FieldOrder(view)
 	local result = {}
-	for index, id in ipairs(orders[view]) do result[index] = NormalizeFieldID(id) end
+	for _, id in ipairs(orders[view]) do
+		if not (BFL.IsForever and id == "accountspecs") then result[#result + 1] = NormalizeFieldID(id) end
+	end
 	return result
 end
 
@@ -143,6 +146,7 @@ function TableView:SameColumnFont(left, right)
 end
 
 function TableView:Label(id)
+	if BFL.IsForever and id == "charspecs" then return BFL.L.KC_CHARACTER_ROLES end
 	local definition = fields[id]
 	local native = { name = NAME, level = LEVEL, class = CLASS, zone = ZONE, faction = FACTION, character = CHARACTER, game = GAME }
 	return native[id] or (definition and (BFL.L[definition.key] or _G[id:upper()] or id)) or id
@@ -161,13 +165,28 @@ function TableView:DefaultLayout(view)
 	return layout
 end
 
+-- Imported layouts can have both account columns in either order. Keep the
+-- visible role column, or use the visible spec column's position and styling.
+local function RedundantAccountField(columns)
+	local specsVisible = false
+	for _, column in ipairs(columns) do
+		local id = Read(column, "id")
+		if id == "accountroles" and Read(column, "visible", "boolean") ~= false then return "accountspecs" end
+		if id == "accountspecs" and Read(column, "visible", "boolean") ~= false then specsVisible = true end
+	end
+	return specsVisible and "accountroles" or "accountspecs"
+end
+
 function TableView:NormalizeLayout(view, value)
 	if not Safe(value, "table") then return self:DefaultLayout(view) end
 	local layout = { columns = {}, nextID = math.max(1, math.floor(Read(value, "nextID", "number") or 1)) }
 	local seen, allowed = {}, {}
 	for _, id in ipairs(self:FieldOrder(view)) do allowed[id] = true end
-	for _, column in ipairs(Read(value, "columns", "table") or {}) do
-		local id = NormalizeFieldID(Read(column, "id"))
+	local columns = Read(value, "columns", "table") or {}
+	local redundant = BFL.IsForever and view == "friends" and RedundantAccountField(columns)
+	for _, column in ipairs(columns) do
+		local field = Read(column, "id")
+		local id = field ~= redundant and NormalizeFieldID(field)
 		local custom = id and id:match("^custom:(%d+)$")
 		if id and not seen[id] and (allowed[id] or custom) and #layout.columns < 64 then
 			local copy = { id = id, visible = Read(column, "visible", "boolean") ~= false }
@@ -497,9 +516,10 @@ end
 
 function TableView:ValidateFormat(view, format)
 	if not Safe(format, "string") or #format > 500 or format:find("[\r\n]") then return false end
-	local allowed = { battletag = view == "friends", accounts = view == "friends", games = view == "friends", ruleset = true, realm = true }
+	local friends = view == "friends"
+	local allowed = { battletag = friends, accounts = friends, games = friends, activity = friends, ruleset = true, realm = true }
 	for _, id in ipairs(self:FieldOrder(view)) do allowed[id] = true end
-	for token in format:gmatch("%%([%w_]+)%%") do if not allowed[token:lower()] then return false, token end end
+	for token in format:gmatch("%%([%w_]+)%%") do if not allowed[NormalizeFieldID(token:lower())] then return false, token end end
 	local remainder = format:gsub("%%[%w_]+%%", ""):gsub("%%%%", "")
 	return not remainder:find("%%")
 end
@@ -524,10 +544,8 @@ local function AccountSummary(record, primary, showDetails, includeGames, includ
 		local online = client and account.isOnline
 		if client and client ~= "" and client ~= (BNET_CLIENT_APP or "App") and client ~= "CLNT" and client ~= "BSAp"
 			and not BFL:IsSecret(online) and online ~= false then
-			local presence = Read(account, "richPresence")
-			local activity = BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account)
-			local game = activity or (presence and presence ~= "" and presence or client)
-			if seen and not seen[game] then
+			local game = BFL.GetGameName(client)
+			if seen and game and not seen[game] then
 				seen[game] = true
 				games[#games + 1] = game
 			end
@@ -539,7 +557,7 @@ local function AccountSummary(record, primary, showDetails, includeGames, includ
 				-- The picker also builds invitation and character labels from these snapshots.
 				accounts[#accounts + 1] = {
 					clientProgram = client, gameAccountID = id, isOnline = Read(account, "isOnline", "boolean"),
-					richPresence = presence, characterName = Read(account, "characterName"), areaName = Read(account, "areaName"),
+					richPresence = Read(account, "richPresence"), characterName = Read(account, "characterName"), areaName = Read(account, "areaName"),
 					factionName = Read(account, "factionName"), className = Read(account, "className"), classFilename = Read(account, "classFilename"),
 					classID = Read(account, "classID", "number"), wowProjectID = Read(account, "wowProjectID", "number"),
 					subIcon = Read(account, "subIcon"), playerGuid = Read(account, "playerGuid"),
@@ -552,8 +570,8 @@ local function AccountSummary(record, primary, showDetails, includeGames, includ
 				}
 			end
 			if newAccount and details and account ~= primary and (not primaryID or id ~= primaryID) then
-				local label = client == wow and Read(account, "characterName") or game
-				local area = activity or (client == wow and Read(account, "areaName"))
+				local label = client == wow and Read(account, "characterName") or game or BFL.L.UNKNOWN_GAME
+				local area = client == wow and (BFL.GetTaleboundActivity(account) or Read(account, "areaName"))
 				if area and area ~= "" then label = label .. " - " .. area end
 				details[#details + 1] = label
 			end
@@ -637,7 +655,8 @@ end
 
 local function GetGameText(record, account, friends)
 	if friends and friends.GetFormatGameName then return friends:GetFormatGameName(record) end
-	return Read(record, "gameName") or Read(account, "clientProgram") or Read(record, "clientProgram")
+	if account and not BFL.CanShowGameAccount(account) then return "" end
+	return BFL.GetGameName(Read(account, "clientProgram") or Read(record, "clientProgram")) or ""
 end
 
 local function FillGameFields(record, account, friends, db, connected, isBattleNet, projection, result, numeric, visual)
@@ -647,7 +666,7 @@ local function FillGameFields(record, account, friends, db, connected, isBattleN
 	if Needs(requested, "accounts") then
 		result.accounts = connected and (Read(record, "numGameAccounts", "number") or 1) or 0
 	end
-	if Needs(requested, "game") then result.game = GetGameText(record, account, friends) end
+	if Needs(requested, "game") then result.game = connected and GetGameText(record, account, friends) or "" end
 	if not connected or not isBattleNet then
 		if wantsGames then result.games = connected and (result.game or GetGameText(record, account, friends)) or "" end
 		return
@@ -750,7 +769,7 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		local zone = (connected and BFL.GetTaleboundActivity and BFL.GetTaleboundActivity(account))
 			or Read(record, "areaName") or Read(record, "area") or Read(account, "areaName")
 		if presenceArea and (not zone or zone == "") then zone = presenceArea end
-		result.zone = zone or Read(account, "richPresence") or Read(record, "gameName") or ""
+		result.zone = zone or ""
 	end
 	if Needs(requested, "faction") then
 		result.faction = Read(record, "factionName")
@@ -799,6 +818,10 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 			result.nickname = db:GetNickname(Read(record, "uid") or "")
 		end
 	end
+	if Needs(requested, "activity") then
+		result.activity = connected and isBattleNet and not private
+			and not BFL.ShouldHideGameActivity(record.friendLevel) and BFL.GetGameActivity(account) or ""
+	end
 	if Needs(requested, "game") or Needs(requested, "games") or Needs(requested, "accountdetails") or Needs(requested, "accounts") then
 		FillGameFields(record, account, friends, db, connected, isBattleNet, projection, result, numeric, visual)
 	end
@@ -809,7 +832,10 @@ local function FillFriendContext(self, record, groupId, friends, projection, res
 		local summary = known and known:GetSpecSummary(record)
 		if summary then
 			if Needs(requested, "charspecs") then result.charspecs = summary.charspecs end
-			if Needs(requested, "accountspecs") then result.accountspecs = summary.accountspecs end
+			if Needs(requested, "accountspecs") then
+				-- Keep existing %accountspecs% formats equivalent to the role column on Forever.
+				result.accountspecs = BFL.IsForever and summary.accountroles or summary.accountspecs
+			end
 			if Needs(requested, "accountroles") then result.accountroles = summary.accountroles end
 		end
 	end
@@ -846,7 +872,11 @@ end
 
 function TableView:Cell(column, context)
 	if not column.format then return context[column.id] or "" end
-	return (column.format:gsub("%%([%w_]+)%%", function(token) return context[token:lower()] or "" end):gsub("%%%%", "%%"))
+	local format = column.format
+	if context.activity == "" and format:find("%%[Aa][Cc][Tt][Ii][Vv][Ii][Tt][Yy]%%") then
+		format = BFL.WithoutGameActivity(format)
+	end
+	return (format:gsub("%%([%w_]+)%%", function(token) return context[token:lower()] or "" end):gsub("%%%%", "%%"))
 end
 
 local function AddFormatFields(format, requested)
@@ -1404,7 +1434,7 @@ function TableView:PreviewRecords(view)
 	end
 	local mage = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(8)
 	local main = { clientProgram = "WoW", wowProjectID = WOW_PROJECT_ID, isOnline = true, gameAccountID = 1,
-		characterName = longName, realmName = realm, areaName = zone, richPresence = WORLD_OF_WARCRAFT or "WoW" }
+		characterName = longName, realmName = realm, areaName = zone, richPresence = zone }
 	local alt = { clientProgram = "WoW", wowProjectID = WOW_PROJECT_ID, isOnline = true, gameAccountID = 2,
 		characterName = offline, realmName = realm, areaName = zone, richPresence = WORLD_OF_WARCRAFT or "WoW" }
 	local tags = BFL:GetModule("FriendTags")

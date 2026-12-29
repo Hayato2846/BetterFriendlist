@@ -589,7 +589,7 @@ function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 		entry.text:SetTextColor(infoR, infoG, infoB, infoA)
 		entry.text:SetWidth(math.max(0, rowWidth - cursorX - iconSize - 4))
 
-		-- Build display text: name + info (level, zone or richPresence)
+		-- WoW accounts use character details. Other games already have a title.
 		local displayText = entryData.name or ""
 		local isWoW = entryData.clientProgram == (BNET_CLIENT_WOW or "WoW")
 		if isWoW then
@@ -612,9 +612,6 @@ function renderer.UpdateMultiAccountRow(self, button, friend, availableWidth)
 			if #infoParts > 0 then
 				displayText = displayText .. " - " .. table.concat(infoParts, ", ")
 			end
-		else
-			-- Non-WoW game: name IS the richPresence already (set in BuildMultiAccountRowData)
-			-- No additional info to append
 		end
 		if entryData.restrictionText then displayText = displayText .. " (" .. entryData.restrictionText .. ")" end
 

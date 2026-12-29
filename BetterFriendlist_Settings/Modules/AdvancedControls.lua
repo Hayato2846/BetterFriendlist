@@ -96,7 +96,15 @@ function BindColorSwatch(holder, colorButton, initialColor, callback, opts, rese
 		colorBorder:SetColorTexture(0, 0, 0, 0)
 	end
 
-	local colorSwatch = BuildRegion("CreateColorPicker.colorSwatch", colorButton, "Texture", nil, "ARTWORK")
+	-- A skin can add a child backdrop to the button. Put the theme sample
+	-- above that child and let the button keep all mouse input.
+	local swatchParent = colorButton
+	if opts.automaticColor then
+		swatchParent = BuildFrame("CreateColorPicker.themeSample", "Frame", nil, colorButton)
+		swatchParent:SetAllPoints(colorButton)
+		swatchParent:EnableMouse(false)
+	end
+	local colorSwatch = BuildRegion("CreateColorPicker.colorSwatch", swatchParent, "Texture", nil, "ARTWORK")
 	if opts.actionText then
 		colorSwatch:SetSize(14, 14)
 		colorSwatch:SetPoint("RIGHT", colorButton, "RIGHT", -8, 0)
@@ -106,7 +114,7 @@ function BindColorSwatch(holder, colorButton, initialColor, callback, opts, rese
 	end
 
 	local automaticMark
-	if resetButton or opts.automaticText then
+	if (resetButton or opts.automaticText) and not opts.automaticColor then
 		automaticMark = BuildRegion("CreateColorPicker.automaticMark", colorButton, "Texture", nil, "OVERLAY")
 		automaticMark:SetSize(10, 2)
 		automaticMark:SetPoint("CENTER", colorSwatch, "CENTER")
@@ -133,11 +141,27 @@ function BindColorSwatch(holder, colorButton, initialColor, callback, opts, rese
 		BFL_Tooltip:Hide()
 	end)
 
+	-- The displayed fallback is not a user override. Reset and Cancel must
+	-- leave the picker linked to the active theme.
+	holder.RefreshAutomaticColor = nil
+	if opts.automaticColor then
+		function holder:RefreshAutomaticColor()
+			if self.currentColor then return end
+			local r, g, b, texture = opts.automaticColor()
+			if texture then colorSwatch:SetTexture(texture)
+			else colorSwatch:SetColorTexture(r, g, b, 1) end
+		end
+	end
+
 	function holder:SetColor(r, g, b, a)
-		if r == nil and automaticMark then
+		if r == nil and (automaticMark or opts.automaticColor) then
 			holder.currentColor = nil
-			colorSwatch:SetColorTexture(0.12, 0.12, 0.12, 1)
-			automaticMark:Show()
+			if opts.automaticColor then
+				holder:RefreshAutomaticColor()
+			else
+				colorSwatch:SetColorTexture(0.12, 0.12, 0.12, 1)
+				automaticMark:Show()
+			end
 			if resetButton then
 				resetButton:Disable()
 				if opts.actionText then resetButton:Hide() end
@@ -154,7 +178,7 @@ function BindColorSwatch(holder, colorButton, initialColor, callback, opts, rese
 		if anchorLabel then anchorLabel() end
 	end
 
-	if not initialColor and automaticMark then
+	if not initialColor and (automaticMark or opts.automaticColor) then
 		holder:SetColor()
 	else
 		holder:SetColor(
@@ -173,7 +197,8 @@ function BindColorSwatch(holder, colorButton, initialColor, callback, opts, rese
 
 		local color = holder.currentColor
 		local r, g, b, a = 1, 1, 1, 1
-		if color then r, g, b, a = color.r, color.g, color.b, color.a end
+		if color then r, g, b, a = color.r, color.g, color.b, color.a
+		elseif opts.automaticColor then r, g, b = opts.automaticColor() end
 
 		if BFL.ShowColorPicker then
 			local pickerAlpha = a

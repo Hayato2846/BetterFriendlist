@@ -125,6 +125,45 @@ local defaults = {
 	showGroupArrow = true, -- Show the collapse/expand arrow on group headers (default: ON)
 	groupArrowAlign = "LEFT", -- Alignment of group header arrow: "LEFT", "CENTER", "RIGHT" (default: LEFT)
 	showSelfInFriendsList = false,
+	toastOnline = "blizzard",
+	toastOffline = "blizzard",
+	toastQuickJoin = "blizzard",
+	toastQuickJoinMigrationVersion = 2,
+	toastStyle = "bfl",
+	toastWidth = 340,
+	toastHeight = 80,
+	toastBorder = "theme",
+	toastBackground = "theme",
+	toastOpacity = 100,
+	toastShowIcon = true,
+	toastFontFlags1 = "SLUG",
+	toastFontFlags2 = "SLUG",
+	toastFontFlags3 = "SLUG",
+	toastFontShadow = false,
+	toastLine1 = "auto",
+	toastLine2 = "auto",
+	toastLine3 = "auto",
+	toastQuickJoinLine1 = "auto",
+	toastQuickJoinLine2 = "auto",
+	toastQuickJoinLine3 = "auto",
+	toastWrap1 = false,
+	toastWrap2 = false,
+	toastWrap3 = false,
+	toastQuickJoinWrap1 = false,
+	toastQuickJoinWrap2 = false,
+	toastQuickJoinWrap3 = false,
+	toastSize1 = 14,
+	toastSize2 = 12,
+	toastSize3 = 11,
+	toastColors = {},
+	toastPosition = "chat",
+	toastX = 0.5,
+	toastY = 0.75,
+	toastScale = 100,
+	toastDuration = 5,
+	toastSoundOnline = "off",
+	toastSoundOffline = "off",
+	toastSoundQuickJoin = "off",
 	showFactionIcons = false, -- Show faction icons next to character names (default: OFF)
 	showRealmName = false, -- Show realm name for cross-realm friends (default: OFF)
 	showTitleFriendAccountName = false,
@@ -372,6 +411,17 @@ local defaults = {
 	changelogWindowSize = { width = 600, height = 500 },
 	version = BFL.Version,
 }
+
+-- Both tabs start with the same frame defaults. Their line formats were
+-- already independent before the split and must never be copied over.
+local TOAST_FRAME_FIELDS = {
+	"Style", "Width", "Height", "Border", "Background", "Opacity", "ShowIcon",
+	"FontFlags1", "FontFlags2", "FontFlags3", "FontShadow", "Size1", "Size2", "Size3",
+	"Colors", "Position", "X", "Y", "Scale", "Duration",
+}
+for _, field in ipairs(TOAST_FRAME_FIELDS) do
+	defaults["toastQuickJoin" .. field] = field == "Colors" and {} or defaults["toast" .. field]
+end
 
 -- Keep migration markers materialized. They describe completed work even
 -- when their numbers happen to match today's defaults.
@@ -660,8 +710,59 @@ function DB:ShouldPushNicknameToCustomNames(lib, libKey)
 	return true
 end
 
+-- Expand the original shared settings before sparse defaults can hide missing keys.
+function DB:MigrateToastSettings(profile)
+	local flags = profile.toastFontFlags
+	if type(flags) == "string" then
+		for i = 1, 3 do
+			local key = "toastFontFlags" .. i
+			if rawget(profile, key) == nil then profile[key] = flags end
+		end
+	end
+	profile.toastFontFlags = nil
+
+	-- Once split, an absent override means the tab's own default, even if
+	-- Online & Offline still uses a non-default value.
+	local version = tonumber(profile.toastQuickJoinMigrationVersion) or 0
+	if version < 1 then
+		for _, field in ipairs(TOAST_FRAME_FIELDS) do
+			local key = "toastQuickJoin" .. field
+			local value = rawget(profile, "toast" .. field)
+			if rawget(profile, key) == nil and type(value) == type(defaults[key]) then
+				profile[key] = self:InternalDeepCopy(value)
+			end
+		end
+	end
+
+	-- Version 1 split the checkboxes. An absent checkbox then meant muted,
+	-- while an absent choice on an enabled tab meant the Blizzard sound.
+	if version < 2 then
+		local presence = profile.toastSound == true
+		local group = profile.toastQuickJoinSound == true
+		if version < 1 and profile.toastQuickJoinSound == nil then group = presence end
+		local function selected(key, enabled)
+			if not enabled then return "off" end
+			return rawget(profile, key) or profile.toastSoundFile or "default"
+		end
+		profile.toastSoundOnline = selected("toastSoundOnline", presence)
+		profile.toastSoundOffline = selected("toastSoundOffline", presence)
+		profile.toastSoundQuickJoin = selected("toastSoundQuickJoin", group)
+		profile.toastQuickJoinMigrationVersion = defaults.toastQuickJoinMigrationVersion
+	end
+	profile.toastSound, profile.toastQuickJoinSound, profile.toastSoundFile = nil, nil, nil
+end
+
+function DB:ResetToastSettings()
+	for key, value in pairs(defaults) do
+		if key:match("^toast") and key ~= "toastQuickJoinMigrationVersion" and BetterFriendlistDB[key] ~= value then
+			self:Set(key, self:InternalDeepCopy(value))
+		end
+	end
+end
+
 local function MigrateStoredProfile(self, profile)
 	profile.taintFreeWhisper = nil
+	self:MigrateToastSettings(profile)
 	self:ApplyExternalMenuBridgeDefaultMigration(profile)
 	self:ApplyBlizzardDiagnosticsMigration(profile)
 	self:ApplyGroupHeaderBackgroundMigration(profile)
@@ -962,16 +1063,18 @@ local function RepairLoginFields(profile)
 		RetainDamagedField(profile, "nameDisplayFormat")
 		profile.nameDisplayFormat = nil
 	end
-	for _, key in ipairs({ "raidShortcuts", "quickFilterVisibility" }) do
+	for _, key in ipairs({ "raidShortcuts", "quickFilterVisibility", "toastColors", "toastQuickJoinColors" }) do
 		if profile[key] ~= nil and type(profile[key]) ~= "table" then
 			RetainDamagedField(profile, key)
 			profile[key] = nil
 		end
 	end
-	local version = profile.themeSettingsIndependentDefaultsVersion
-	if version ~= nil and type(version) ~= "number" then
-		RetainDamagedField(profile, "themeSettingsIndependentDefaultsVersion")
-		profile.themeSettingsIndependentDefaultsVersion = tonumber(version)
+	for _, key in ipairs({ "themeSettingsIndependentDefaultsVersion", "toastQuickJoinMigrationVersion" }) do
+		local version = profile[key]
+		if version ~= nil and type(version) ~= "number" then
+			RetainDamagedField(profile, key)
+			profile[key] = tonumber(version)
+		end
 	end
 
 	local groups = profile.customGroups

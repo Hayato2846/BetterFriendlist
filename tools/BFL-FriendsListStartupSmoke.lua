@@ -327,6 +327,33 @@ local function LoadBrokerTooltipFunctions(context, exports)
 	return context.BFL.InstallBrokerTooltip(broker, state, sources)
 end
 do
+	local options = { nameFormat = "%GaMe% [%AcTiViTy%]" }
+	local context = setup({}, options)
+	local BFL = context.BFL
+	local format, display, apply = LoadBrokerTooltipFunctions(context,
+		"GetFriendDisplayName, GetFriendGameDisplay, ApplyGameAccountToFriend")
+	local account = { clientProgram = "WTCG", isOnline = true, richPresence = "Ranked 50%" }
+	local row = { type = "bnet", connected = true, accountName = "Friend", friendLevel = 1 }
+	apply(row, account)
+	equal(format(row), "Hearthstone [Ranked 50%]", "Broker formats game and activity independently")
+	equal(display(row), "Hearthstone", "Broker Game column uses the localized product")
+	BFL.StreamerMode = { IsActive = function() return false end, ShouldMaskFriend = function(_, level) return level == 1 end }
+	equal(format(row), "Hearthstone", "Broker hides masked activity")
+	BFL.StreamerMode = { IsActive = function() return true end }
+	equal(format(row), "Hearthstone", "Broker hides activity during streaming")
+	BFL.StreamerMode = nil
+	account.richPresence = protectedAccount
+	equal(format(row), "Hearthstone", "A restricted activity never replaces the title")
+	account.richPresence = "Match found"
+	equal(format(row), "Hearthstone [Match found]", "Broker refreshes activity without replacing the account")
+	apply(row, { clientProgram = "WoW", wowProjectID = 1, classID = 15, isOnline = true })
+	equal(format(row), "World of Warcraft", "A preferred WoW login replaces the previous activity")
+	check(display(row):find(BFL.L.ACTIVITY_TALEBOUND, 1, true), "Broker still identifies Talebound")
+	row.connected, options.nameFormat = false, "%name% (%game%) [%activity%]"
+	equal(format(row), "Friend", "Offline broker names omit the game and activity")
+	equal(display(row), "", "Offline broker rows omit the game column value")
+end
+do
 	local context = setup({})
 	local BFL = context.BFL
 	BFL.QTip = {}
@@ -2277,13 +2304,46 @@ for _, client in ipairs({ "forever", "retail", "classic" }) do
 	bnet.gameAccountInfo = { clientProgram = "App", richPresence = "" }
 	check(list:GetDisplayName(bnet):find(context.BFL.L.STATUS_IN_APP, 1, true), "Cached names follow selected game accounts")
 	bnet.gameAccountInfo = { clientProgram = "WTCG", richPresence = "Playing Hearthstone" }
-	equal(list:FormatInfoLine(bnet), "Playing Hearthstone", "Other games keep their presence text")
+	equal(list:FormatInfoLine(bnet), "Hearthstone", "Game field names the product, not the current activity")
+	list.settingsCache.infoFormatString = "%game% (%AcTivity%)"
+	list.settingsCache.nameFormatString = "%name% (%game%) [%activity%]"
+	equal(list:FormatInfoLine(bnet), "Hearthstone (Playing Hearthstone)", "Custom activity in info")
+	check(list:GetDisplayName(bnet):find("[Playing Hearthstone]", 1, true), "Custom activity in name")
+	bnet.gameAccountInfo.richPresence = "Ranked 50% %level%"
+	check(list:GetDisplayName(bnet):find("[Ranked 50% %level%]", 1, true), "Activity refreshes without expanding fields in its value")
+	bnet.gameAccountInfo.richPresence = "Ranked"
 	context.BFL.StreamerMode = { IsActive = function() return true end }
-	equal(list:GetFormatGameName(bnet), "Playing Hearthstone", "Streamer Mode keeps the current game activity")
+	equal(list:GetFormatGameName(bnet), "Hearthstone", "Streamer Mode keeps the game title")
+	check(not list:FormatInfoLine(bnet):find("Ranked") and not list:GetDisplayName(bnet):find("Ranked"), "Streamer Mode hides activity")
+	context.BFL.StreamerMode = nil
 	bnet.gameAccountInfo.richPresence = protectedAccount
-	equal(list:GetFormatGameName(bnet), "WTCG", "Unreadable presence falls back to the client")
+	equal(list:GetFormatGameName(bnet), "Hearthstone", "Unreadable presence does not affect the title")
+	equal(list:GetFormatGameActivity(bnet), "", "Unreadable activity is omitted")
+	bnet.gameAccountInfo = { clientProgram = "GRY", richPresence = "Campaign" }
+	equal(list:GetFormatGameName(bnet), "Warcraft Rumble", "Product name is shared with toasts")
+	list.settingsCache.infoFormatString = "%game% · %activity%"
+	equal(list:FormatInfoLine(character), "Localized WoW", "An empty activity has no dangling separator")
+	bnet.gameAccountInfo.richPresence = "Test |c12345678T1337:9|t"
+	list.settingsCache.friendFormatColors = { activity = { r = 1, g = 0, b = 0 } }
+	check(list:FormatInfoLine(bnet):find("Test ||c12345678T1337:9||t", 1, true), "Keep escaped pipes in colored activity")
+	list.settingsCache.friendFormatColors = nil
+	bnet.gameAccountInfo.richPresence = "Campaign"
+	for _, unavailable in ipairs({ false, protectedAccount }) do
+		bnet.gameAccountInfo.isOnline = unavailable
+		equal(list:GetFormatGameName(bnet), "", "No title when the selected account went offline or is restricted")
+		equal(list:GetFormatGameActivity(bnet), "", "No activity for the stale selected account")
+	end
+	bnet.gameAccountInfo.isOnline = true
+	bnet.gameAccounts = { bnet.gameAccountInfo, { clientProgram = "WTCG", isOnline = protectedAccount } }
+	list.settingsCache.infoFormatString = "%games%"
+	equal(list:FormatInfoLine(bnet), "Warcraft Rumble", "Restricted accounts are omitted from %games%")
+	bnet.gameAccounts = nil
+	bnet.gameAccountInfo.clientProgram = "UNKNOWN_PRODUCT"
+	equal(list:GetFormatGameName(bnet), "", "Never show an unknown client code")
+	equal(list:GetFormatGameActivity(bnet), "Campaign", "Activity remains independent of the title")
 	bnet.connected = false
 	equal(list:GetFormatGameName(bnet), "", "Offline contacts have no current game")
+	equal(list:GetFormatGameActivity(bnet), "", "Offline contacts have no current activity")
 end
 -- Status events still update the broker counter while both roster views are closed.
 do

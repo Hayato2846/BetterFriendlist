@@ -467,7 +467,8 @@ function Editor:RefreshChoices()
 	for index, choice in ipairs(choices) do
 		local row = f.options[index] or ChoiceRow(f.right, index)
 		f.options[index], row.choice = row, choice
-		local selected = entry and entry.specs and entry.specs[choice.id] and (not entry.specClass or class and entry.specClass == class.id)
+		local selected = entry and entry.specs and entry.specs[choice.id]
+			and (not specs or not entry.specClass or class and entry.specClass == class.id)
 		row.bg:SetColorTexture(0.95, 0.68, 0.3, selected and 0.14 or 0.035)
 		row.title:SetText(choice.label)
 		row.hint = choice.label
