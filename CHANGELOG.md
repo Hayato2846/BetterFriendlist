@@ -9,14 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [DRAFT]
 
-You can now keep track of which friends can tank, heal or deal damage. I've also fixed problems with the Settings preview, friend searches and raid sorting. Give the new options a try and let me know if you spot a bug or have a suggestion!
+You can now customize your Battle.net alerts and keep track of which friends can tank, heal or deal damage. I've also fixed problems with the Settings preview, friend searches and raid sorting. Give the new options a try and let me know if you spot a bug or have a suggestion!
 
 ### All WoW Versions
 
 #### Added
 
 - **Known characters** - Open Known characters from a friend's menu to link their current character, pick a main and mark each character's preferred spec with a star. On Classic Era and Anniversary, you can pick roles directly.
+- **Battle.net notifications** - Choose Blizzard (the default), BetterFriendlist or Off separately for online and offline alerts under Settings > Friendlist > Notifications. BetterFriendlist alerts work even when WoW's pop-ups are off.
+- **Notification appearance** - Check the style, size, scale and colors of your alerts even with the sections collapsed. Customize the text, font and wrapping for each line, or pick your own colors to override the theme.
 - **Online alerts** - Game icons match the Modern friends list, including separate icons for Diablo III and IV. Character names follow your class color setting unless you pick a custom color.
+- **Game names and activity** - In custom formats and online alerts, %game% shows the game's name in your language and %activity% shows what your friend is doing. Streamer Mode and name masking hide their activity.
 - **Notification sounds** - Pick a sound for each alert and preview it on its own or with the full notification. Sounds are off by default.
 
 #### Improved
