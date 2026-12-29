@@ -2114,9 +2114,12 @@ if BFL.IsForever then
 		local dialogs = BFL:GetModule("Dialogs")
 		if dialogs and ((isBNet and context.bnetIDAccount) or (not isBNet and context.name)) then
 			menu:CreateButton(SET_NOTE, function()
-				if not BFL.FriendActions.Resolve(context.bflFriendAction) then return end
+				local current = BFL.FriendActions.Resolve(context.bflFriendAction)
+				if not current then return end
+				local uid = isBNet and BFL.FriendNotes.GetBNetUID(current)
+				if isBNet and not uid then return end
 				local name = context.bfl_streamerDisplayName or BFL_GetContextDisplayName(context, isBNet)
-				dialogs:ShowGamepadFriendNote(context.name, context.bnetIDAccount, name or L.UNKNOWN, context.bflGroupActionKey)
+				dialogs:ShowGamepadFriendNote(context.name, context.bnetIDAccount, name or L.UNKNOWN, context.bflGroupActionKey, uid)
 			end)
 		end
 		if context.uid then

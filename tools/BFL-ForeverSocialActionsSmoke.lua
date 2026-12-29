@@ -2316,7 +2316,7 @@ end
 
 do
 	local original = "Old text [BFLG:0123456789abcdef]"
-	local account = { note = original }
+	local account = { note = original, bnetAccountID = 8 }
 	local saved, target, errorMessage, box, titleEditor
 	local notes = {
 		FindBNetFriend = function(uid) if uid == "bnet_8" then return account end end,
@@ -2351,6 +2351,7 @@ do
 			IsSecret = function() return false end, IsTitleFriend = function(record) return record.isTitle end,
 			TitleFriendNotes = {
 				IsEnabled = function() return true end,
+				ManagesAccount = function(_, record) return record.isTitle end,
 				ShowEditor = function(_, id, _, key, private)
 					equal(key, "bnet_title_EXISTING", "The private editor retains the row's note identity")
 					titleEditor = private and id
@@ -2371,11 +2372,16 @@ do
 	end
 	local editor = between(read(repo, "BetterFriendlist_Interactions/Modules/Dialogs.lua"), "function Dialogs:ShowGamepadFriendNote(", "-- Links and explicit copy actions")
 	assert(load(editor, "@gamepad-note-editor", "t", env))()
-	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend")
+	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend", nil, "bnet_8")
 	equal(target, "Friend", "The editor uses the selected friend's display name")
 	equal(box.text, "Old text", "Group identity metadata stays out of the editor")
 	equal(box.limit, 103, "The note editor reserves space for the existing group token")
 	box.text = "New text"
+	env.BFL.IsActionRestricted = function() return true end
+	check(dialogs.spec.OnAccept({ EditBox = box }) and not saved and errorMessage and box.text == "New text",
+		"Entering combat while editing a friend note keeps the draft open")
+	env.BFL.IsActionRestricted = function() return false end
+	errorMessage = nil
 	check(not dialogs.spec.OnAccept({ EditBox = box }), "An accepted asynchronous write closes the dialog")
 	equal(saved, "New text [BFLG:0123456789abcdef]", "Saving preserves the group token")
 	dialogs:ShowGamepadFriendNote("Example-Realm", nil, "Character")
@@ -2384,8 +2390,30 @@ do
 	check(dialogs.spec.OnAccept({ EditBox = box }) and errorMessage and box.text == "Draft",
 		"A concurrent note change keeps the draft open without overwriting the newer note")
 	account.isTitle = true
-	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend", "bnet_title_EXISTING")
+	dialogs:ShowGamepadFriendNote("Friend", 8, "Friend", "bnet_title_EXISTING", "bnet_8")
 	equal(titleEditor, 8, "Managed Title Friend notes use the existing title note store")
+
+	-- Exercise the actual BattleTag key and save path. A numeric Title Friend
+	-- stub alone cannot detect confusion between account IDs and note UIDs.
+	local live = { bnetAccountID = 9, battleTag = "Example#9123", note = "Before", isFriend = true }
+	env.BNGetNumFriends = function() return 1 end
+	env.C_BattleNet = { GetFriendAccountInfo = function() return live end }
+	env.BNSetFriendNote = function(id, value)
+		equal(id, 9, "BattleTag note writes use the selected native ID")
+		live.note = value
+	end
+	assert(load(read(repo, "Utils/FriendNotes.lua"), "@gamepad-friend-notes", "t", env))("BetterFriendlist", env.BFL)
+	box, errorMessage = nil, nil
+	local uid = env.BFL.FriendNotes.GetBNetUID(live)
+	dialogs:ShowGamepadFriendNote("Example", 9, "Example", nil, uid)
+	check(box and box.text == "Before" and not errorMessage, "A BattleTag friend opens by the verified note UID")
+	box.text = "After"
+	dialogs.spec.OnAccept({ EditBox = box })
+	equal(live.note, "After", "The BattleTag note is saved")
+	box = nil
+	live.bnetAccountID = 10
+	dialogs:ShowGamepadFriendNote("Example", 9, "Example", nil, uid)
+	check(not box and errorMessage, "The verified UID cannot open a different account ID")
 end
 
 do

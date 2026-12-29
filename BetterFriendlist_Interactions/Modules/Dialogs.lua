@@ -226,11 +226,14 @@ function BFL.ShowInputDialog(...)
 	return Dialogs:ShowInput(...)
 end
 
-function Dialogs:ShowGamepadFriendNote(name, accountID, displayName, expectedKey)
+function Dialogs:ShowGamepadFriendNote(name, accountID, displayName, expectedKey, uid)
 	local notes = BFL.FriendNotes
 	local isBNet = type(accountID) == "number"
-	local uid = isBNet and ("bnet_" .. accountID)
 	local account = isBNet and notes.FindBNetFriend(uid)
+	if isBNet and (not account or BFL:IsSecret(account.bnetAccountID) or account.bnetAccountID ~= accountID) then
+		UIErrorsFrame:AddExternalErrorMessage(ERR_FRIEND_NOT_FOUND)
+		return
+	end
 	local titleNotes = BFL.TitleFriendNotes
 	if account and titleNotes and titleNotes:IsEnabled() and BFL.IsTitleFriend(account) then
 		return titleNotes:ShowEditor(accountID, displayName, expectedKey, true)
@@ -238,10 +241,8 @@ function Dialogs:ShowGamepadFriendNote(name, accountID, displayName, expectedKey
 
 	local original, text, marker, problem, info, identity
 	if isBNet then
-		if account then
-			original = account.note
-			identity = notes.CreateBNetIdentity(account)
-		end
+		original = account.note
+		identity = notes.CreateBNetIdentity(account)
 		text, marker, problem = notes.SplitTitleGroupNote(original)
 	else
 		info = notes.FindWoWFriend(name)
@@ -269,7 +270,10 @@ function Dialogs:ShowGamepadFriendNote(name, accountID, displayName, expectedKey
 		end,
 		OnAccept = function(frame)
 			local draft = frame.EditBox:GetText()
-			if BFL:IsActionRestricted() or not notes.IsReadableString(draft) then return end
+			if BFL:IsActionRestricted() or not notes.IsReadableString(draft) then
+				UIErrorsFrame:AddExternalErrorMessage(ERR_CANT_DO_THAT_RIGHT_NOW or ERR_FRIEND_NOT_FOUND)
+				return true
+			end
 			local saved, reason
 			if isBNet then
 				saved, reason = notes.WriteBNetNote(uid, notes.AppendTitleGroupToken(draft, marker), original, nil, identity)
