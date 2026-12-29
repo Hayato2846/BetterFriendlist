@@ -1,6 +1,6 @@
 ---
 name: bfl-feature
-description: Use when starting or coordinating BetterFriendlist development, implementing or handing off fixes and features, reviewing changelogs, or preparing deployments and releases.
+description: Use when starting or coordinating BetterFriendlist development, implementing or handing off fixes and features, writing or reviewing changelogs, or preparing deployments and releases.
 ---
 
 # BFL Feature
@@ -23,7 +23,7 @@ Read the matching reference before performing its work; skip unrelated reference
 | Investigate a performance regression, change loading or cache lifetimes, or compare builds for memory or responsiveness | [Memory and performance](references/performance.md) |
 | Change visual layout, templates, textures, fonts, colors, scrolling, strata, skins/themes | [Visual UI](references/visual-ui.md) and the relevant `docs/BFL_UI_CONVENTIONS.md` sections, before editing |
 | Change BFL settings windows/editors, including the unified Settings and Friend Tag Editor | [Settings window principles](references/settings-windows.md), in addition to the visual procedure |
-| Edit public changelog/release notes, promote a version, tag/publish/correct a release | [Changelog and release](references/changelog-release.md) |
+| Write or review public changelogs and release notes, promote a version, tag/publish/correct a release | [Changelog and release](references/changelog-release.md) |
 | Deploy runtime implementation/fixes for QA, install a release ZIP, or test SavedVariables migrations | [Deployment](references/deployment.md) |
 
 For approved user-visible implementations, update `CHANGELOG.md` under `[DRAFT]` using the changelog reference. Keep runtime code and user-visible behavior changes within the authorized scope. After editing the draft, run `python Utils/pre-commit-check.py --sync-changelog` and review the generated changes before validation.

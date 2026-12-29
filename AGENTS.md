@@ -46,7 +46,8 @@ For substantial or risky changes and release candidates, request an [independent
 
 ## Releases
 
-- A development version authorizes no release. Keep notes under `[DRAFT]` until authorized promotion. Follow the changelog/release reference. No test/debug/recovery commands in public notes. Generate changed release text explicitly with `python Utils/pre-commit-check.py --sync-changelog`. Checks must leave tracked files and the index unchanged.
+- For writing or reviewing player-facing notes, including wording-only reviews, load `bfl-feature` and follow its [changelog and release guide](.agents/skills/bfl-feature/references/changelog-release.md). No test/debug/recovery commands in public notes.
+- A development version authorizes no release. Keep notes under `[DRAFT]` until authorized promotion. Generate changed release text explicitly with `python Utils/pre-commit-check.py --sync-changelog`. Checks must leave tracked files and the index unchanged.
 - Never create/push release tags with raw Git. Use `tools/BFL-CreateReleaseTag.ps1 -Version X.Y.Z`; `-CandidateCommit <reviewed-full-SHA> -Push` only for explicitly requested publication. Full localization, translation-freshness and Lua locale-switching smoke must pass before a tag exists; never bypass/weaken these gates or move them to CI.
 - Corrections retain the authorized version; tag replacement or a different version needs explicit authorization. Follow the release reference and `docs/DEPLOYMENT_TESTING.md#release-candidate-flow`, including integration and per-destination verification.
 
