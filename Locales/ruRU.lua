@@ -1556,6 +1556,7 @@ BFL:RegisterLocale("ruRU", function()
 	L.ERROR_EXPORT_SERIALIZE = "Ошибка Сериализации"
 	L.ERROR_IMPORT_VERSION = "Эта версия резервной копии не поддерживается."
 	L.ERROR_IMPORT_APPLY = "Не удалось применить резервную копию. Прежние настройки и данные восстановлены."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Завершите или остановите очистку или восстановление заметок, прежде чем импортировать настройки."
 	L.ERROR_IMPORT_EMPTY = "Очистить строку"
 	L.ERROR_IMPORT_DECODE = "Расшифровка ошибки"
 	L.ERROR_IMPORT_DESERIALIZE = "Ошибка десериализации"

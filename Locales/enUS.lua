@@ -1633,6 +1633,7 @@ local function LoadEnUS()
 	L.ERROR_EXPORT_SERIALIZE = "Failed to serialize data"
 	L.ERROR_IMPORT_VERSION = "Unsupported backup version."
 	L.ERROR_IMPORT_APPLY = "The backup could not be applied. Your previous settings and data have been restored."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Finish or stop note cleanup or restoration before importing settings."
 	L.ERROR_IMPORT_EMPTY = "Import string is empty"
 	L.ERROR_IMPORT_DECODE = "Failed to decode import string (invalid format)"
 	L.ERROR_IMPORT_DESERIALIZE = "Failed to deserialize data (corrupted string)"

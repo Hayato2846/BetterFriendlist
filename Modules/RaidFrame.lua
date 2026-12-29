@@ -1318,7 +1318,16 @@ function RaidFrame:OnGroupJoined(...)
 	self:OnRaidRosterUpdate(...)
 end
 
+local function CancelReadyCheckClear(raid)
+	if raid.readyCheckClearTimer then
+		raid.readyCheckClearTimer:Cancel()
+		raid.readyCheckClearTimer = nil
+		return true
+	end
+end
+
 function RaidFrame:OnGroupLeft(...)
+	CancelReadyCheckClear(self)
 	-- Clear member list
 	self:HideSecureProxy()
 	if self.HideNativeRaidMenuView then self:HideNativeRaidMenuView() end
@@ -1361,6 +1370,8 @@ end
 
 --- Handle Ready Check start
 function RaidFrame:OnReadyCheck(initiator, timeLeft)
+	local previousResults = CancelReadyCheckClear(self)
+	if self.mockEnabled then return end
 	if not IsRaidFrameVisible() then
 		needsRenderOnShow = true
 		return
@@ -1369,15 +1380,8 @@ function RaidFrame:OnReadyCheck(initiator, timeLeft)
 	for _, member in ipairs(self.raidMembers) do
 		if member.unit then
 			local status = GetReadyCheckStatus(member.unit)
-			-- Only set status if we don't already have one (CONFIRM event might have fired first)
-			if not member.readyStatus then
-				-- For offline players, status might be nil initially
-				if not member.online and not status then
-					member.readyStatus = "waiting"
-				else
-					member.readyStatus = status or "waiting"
-				end
-			end
+			-- Keep an early confirmation only if it cannot be the last check's result.
+			member.readyStatus = status or (not previousResults and member.readyStatus) or "waiting"
 		end
 	end
 
@@ -1387,6 +1391,7 @@ end
 
 --- Handle Ready Check confirmation
 function RaidFrame:OnReadyCheckConfirm(unitTarget, isReady)
+	if self.mockEnabled then return end
 	if not IsRaidFrameVisible() then
 		needsRenderOnShow = true
 		return
@@ -1407,12 +1412,16 @@ end
 
 --- Handle Ready Check finished
 function RaidFrame:OnReadyCheckFinished(preempted)
+	CancelReadyCheckClear(self)
+	if self.mockEnabled then return end
 	if not IsRaidFrameVisible() then
 		needsRenderOnShow = true
 		return
 	end
 	-- Clear ready check status after a delay (like Blizzard does)
-	C_Timer.After(5, function()
+	self.readyCheckClearTimer = C_Timer.NewTimer(5, function()
+		self.readyCheckClearTimer = nil
+		if self.mockEnabled then return end
 		for _, member in ipairs(self.raidMembers) do
 			member.readyStatus = nil
 		end
@@ -1457,10 +1466,10 @@ function RaidFrame:RefreshMemberButtons()
 			for slotIndex = 1, 5 do
 				local button = groupFrame["Slot" .. slotIndex]
 				if button and button.memberData then
-					-- Find updated member data from raidMembers
-					local memberName = button.memberData.name
+					-- Short names and pending placeholders need not be unique.
+					local current = button.memberData
 					for _, member in ipairs(self.raidMembers) do
-						if member.name == memberName then
+						if member.unit == current.unit and member.name == current.name then
 							-- Update button with fresh member data (including readyStatus)
 							button.memberData = member
 							self:UpdateMemberButton(button, member)

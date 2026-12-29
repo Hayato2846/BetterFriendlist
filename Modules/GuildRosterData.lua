@@ -14,6 +14,7 @@ end
 local function IsReadableTable(value)
 	return not IsSecretValue(value) and type(value) == "table"
 		and not (issecrettable and issecrettable(value))
+		and (not canaccesstable or canaccesstable(value))
 end
 
 local function SafeText(value, fallback)
@@ -336,6 +337,7 @@ function GuildRosterData:GetClubMemberSnapshot()
 	if cache and now - (cache.time or 0) <= 10 then
 		return cache
 	end
+	self.clubMemberSnapshotCache = nil
 
 	local okClub, clubId = pcall(C_Club.GetGuildClubId)
 	if not okClub or IsSecretValue(clubId) or not clubId then
@@ -353,23 +355,29 @@ function GuildRosterData:GetClubMemberSnapshot()
 		byName = {},
 		memberIDByInfo = {},
 	}
+	local complete = true
 	for _, memberId in ipairs(memberIDs) do
 		if not IsSecretValue(memberId) then
 			local okInfo, info = pcall(C_Club.GetMemberInfo, clubId, memberId)
 			if okInfo and IsReadableTable(info) then
 				cache.memberIDByInfo[info] = memberId
 				local guid = info.guid
-				if not IsSecretValue(guid) and guid ~= nil then
+				if not IsSecretValue(guid) and type(guid) == "string" and guid ~= "" then
 					cache.byGUID[guid] = info
 				end
 				local normalizedName = NormalizeMemberName(info.name)
 				if normalizedName then
 					cache.byName[normalizedName] = info
 				end
+			elseif not okInfo or IsSecretValue(info) or type(info) == "table" then
+				complete = false
 			end
+		else
+			complete = false
 		end
 	end
-	self.clubMemberSnapshotCache = cache
+	-- A partial directory can enrich readable rows, but must be retried after lockdown.
+	if complete then self.clubMemberSnapshotCache = cache end
 	return cache
 end
 
@@ -383,10 +391,16 @@ function GuildRosterData:EnrichRosterWithClubInfo(members)
 	end
 
 	for _, member in ipairs(members) do
-		local info = member.guid and snapshot.byGUID[member.guid]
+		local guid = member.guid
+		local info = guid and snapshot.byGUID[guid]
 		if not info then
 			info = snapshot.byName[NormalizeMemberName(member.fullName)]
 				or snapshot.byName[NormalizeMemberName(member.name)]
+			-- A readable, conflicting GUID takes precedence over a name match.
+			if info and guid and guid ~= "" and not IsSecretValue(info.guid)
+				and info.guid and info.guid ~= "" and info.guid ~= guid then
+				info = nil
+			end
 		end
 		if info then
 			member.clubId = snapshot.clubId
@@ -574,7 +588,7 @@ function GuildRosterData:CollectRoster(options)
 			if safeFullName == "Unknown" then
 				name, realm = "Unknown", ""
 			else
-				name, realm = strsplit("-", safeFullName, 2)
+				name, realm = BFL.SplitPlayerName(safeFullName)
 			end
 
 			local onlineState = SafeBoolean(isOnline)

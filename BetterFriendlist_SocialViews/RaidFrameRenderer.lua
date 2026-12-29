@@ -117,13 +117,14 @@ function RaidFrame:UpdateMemberButton(button, memberData, settingsSample)
 	button.memberData = memberData
 
 	-- CRITICAL: Set button properties for callbacks (tooltip, context menu, drag&drop)
-	button.unit = memberData.unit
+	-- A preview's synthetic raidN token can refer to an unrelated live player.
+	button.unit = not memberData._isMock and memberData.unit or nil
 	button.name = memberData.name
 	button.raidSlot = memberData.raidIndex
 	button.pendingName = memberData.pendingName
 
 	UpdateRaidClassIcon(button, memberData)
-	self:UpdatePvPIndicator(button, memberData._isMock and nil or memberData.unit)
+	self:UpdatePvPIndicator(button, button.unit)
 
 	-- Update level
 	if button.Level and memberData.level and memberData.level > 0 then

@@ -398,14 +398,30 @@ do
 	local last = assert(source:find(closing, first, true))
 	local installClick = context.execute("local viewState = {}; return function(groupRow, groupInfo, roster, Broker, groupId)\n"
 		.. source:sub(first, last + #closing) .. "\nend", "Broker group click")
-	local click, renderedStates = nil, {}
-	local row = { SetScript = function(_, _, callback) click = callback end }
+	local handlers, renderedStates = {}, {}
+	local qtip = { TooltipManager = { RowPrototype = {} }, ScriptManager = {},
+		FrameMetatable = { __index = { SetScript = function(_, script, fn) handlers[script] = fn end } } }
+	context.BFL.QTip, context.env.unpack = qtip, table.unpack
+	context.execute(read("BetterFriendlist_Interactions/Libs/BFL_QTip/Internals/ScriptManager.lua"), "ScriptManager")
+	context.execute(read("BetterFriendlist_Interactions/Libs/BFL_QTip/Components/Row.lua"), "Row")
+	local row = setmetatable({ EnableMouse = function() end }, { __index = qtip.TooltipManager.RowPrototype })
 	local broker = { RefreshTooltip = function() renderedStates[#renderedStates + 1] = states[groupId] end }
 	installClick(row, { virtualTagGroup = true }, context.list, broker, groupId)
-	click(row, "LeftButton")
+	handlers.OnMouseUp(row, "LeftButton")
 	equal(renderedStates[1], false, "Clicking a collapsed tag group redraws the expanded tooltip")
-	click(row, "LeftButton")
+	handlers.OnMouseUp(row, "LeftButton")
 	equal(renderedStates[2], true, "Clicking an expanded tag group redraws the collapsed tooltip")
+	local pressed
+	row:SetScript("OnMouseDown", function(_, button) pressed = button end)
+	handlers.OnMouseDown(row, "RightButton")
+	equal(pressed, "RightButton", "An unbound QTip callback sees the native mouse button")
+	row:SetScript("OnMouseUp", function(_, bound, button)
+		equal(bound, false, "An explicit callback parameter is preserved")
+		equal(button, "RightButton", "The button follows an explicit parameter")
+	end, false)
+	handlers.OnMouseUp(row, "RightButton")
+	qtip.ScriptManager:ClearScripts(row)
+	check(not handlers.OnMouseUp and not handlers.OnMouseDown, "Released rows keep no stale click handlers")
 end
 -- CustomNames v1.2.3a fires no Add/Update callback for an unlinked BattleTag.
 do
@@ -1600,6 +1616,79 @@ do
 			equal(friend.invitableAccounts, nil, "An ineligible account leaves the invitation list absent")
 		end
 	end
+end
+for _, modern in ipairs({ false, true }) do
+	local contact = normal("Nickname#1234")
+	contact.friendLevel = 2
+	local context = setup({ contact }, { nameFormat = "%name%", modern = modern })
+	local list, BFL, env = context.list, context.BFL, context.env
+	BFL.Modules = BFL.modules
+	context.execute(read("Modules/StreamerMode.lua"), "Streamer Mode")
+	context.execute(forceSource, "Core force refresh")
+	local mask, change
+	env.NameMaskingUtil = {
+		IsMaskingEnabled = function(key) return key == "realIDNameMasking" and mask end,
+		MaskName = function() return "1234" end,
+	}
+	env.CVarCallbackRegistry = { RegisterCallback = function(_, key, callback, owner)
+		if key == "realIDNameMasking" then change = function() callback(owner) end end
+	end }
+	BFL.StreamerMode:Initialize()
+	list:UpdateFriendsList()
+	local row, paints = list.friendsList[1], context.paints()
+	equal(list:GetFormattedButtonText(row), "Other friend", "The initial row shows the Real ID name")
+	local getFriend = BFL.GetBNetFriendInfo
+	BFL.GetBNetFriendInfo = function() return nil end
+	BFL.StreamerMode:Toggle()
+	check(context.paints() > paints, "Privacy repaints visible rows even while the next account scan is incomplete")
+	equal(list:GetFormattedButtonText(row), "Nickname", "An incomplete scan cannot keep a cached Real ID name visible")
+	BFL.GetBNetFriendInfo = getFriend
+	paints = context.paints()
+	BFL.StreamerMode:Toggle()
+	equal(context.paints(), paints + 1, "A complete scan repaints only once on a privacy change")
+	equal(list:GetFormattedButtonText(list.friendsList[1]), "Other friend", "Returning account data restores the configured name")
+	BFL.GetBNetFriendInfo, mask, paints = function() return nil end, true, context.paints()
+	change()
+	check(context.paints() > paints, "Native masking also repaints immediately during a gap")
+	equal(list:GetFormattedButtonText(list.friendsList[1]), "1234", "Native masking replaces cached Real ID text")
+end
+do
+	local contact, other = normal("Original#1234"), normal("Replacement#1234")
+	other.bnetAccountID = 44
+	local context = setup({ other, contact })
+	local list = context.list
+	equal(list:ResolveBNetFriendIndex(43, "Original#1234"), 2, "A Battle.net tooltip follows a moved contact")
+	other.bnetAccountID, context.accounts[2] = 43, nil
+	equal(list:ResolveBNetFriendIndex(43, "Original#1234"), nil, "A reused Battle.net ID cannot select another contact")
+	context.accounts[1] = protectedAccount
+	equal(list:ResolveBNetFriendIndex(43, "Original#1234"), nil, "Restricted accounts are not valid tooltip targets")
+	context.accounts[1] = title()
+	equal(list:ResolveBNetFriendIndex(42, ""), 1, "A Title friend can still be resolved without a BattleTag")
+	equal(list:ResolveBNetFriendIndex(nil, ""), nil, "An empty tag alone is never a contact identity")
+end
+do
+	local owner = normal("Preferred#1234")
+	local focused = owner.gameAccountInfo
+	focused.timerunningSeasonID = 1
+	local alt = { gameAccountID = 456, clientProgram = "WTCG", isOnline = true }
+	local context = setup({ owner }, { showFactionIcons = true })
+	local list, env = context.list, context.env
+	context.BFL.modules.DB.GetPreferredGameAccount = function() return 456 end
+	env.C_BattleNet.GetFriendNumGameAccounts = function() return 2 end
+	env.C_BattleNet.GetFriendGameAccountInfo = function(_, index) return index == 1 and focused or alt end
+	list:UpdateFriendsList()
+	local row = list.friendsList[1]
+	equal(row.gameAccountInfo.gameAccountID, 456, "An active non-WoW preference replaces the WoW focus")
+	check(not list:GetFormattedButtonText(row):find("PlusManz-", 1, true), "A different game never inherits the WoW faction icon")
+	equal(row.timerunningSeasonID, nil, "A different game never inherits the WoW season")
+	alt.isOnline = false
+	list:UpdateFriendsList()
+	row = list.friendsList[1]
+	equal(row.gameAccountInfo.gameAccountID, 123, "An indexed offline preference cannot replace a live focus")
+	equal(row.factionName, "Alliance", "The restored WoW focus retains its own faction")
+	alt.isOnline = true
+	list:UpdateFriendsList()
+	equal(list.friendsList[1].gameAccountInfo.gameAccountID, 456, "A returning preferred login is selected again")
 end
 do
 	local owner = normal("Snapshot#1234")

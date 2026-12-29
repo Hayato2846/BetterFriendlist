@@ -278,6 +278,37 @@ do
 	Groups:Initialize()
 	check(env.BetterFriendlistDB.startupRecovery.customGroups == 11 and not next(env.BetterFriendlistDB.customGroups),
 		"invalid group container cannot stop startup")
+	loadProduction("Modules/FriendTags.lua")
+	for _, field in ipairs({ "friendGroups", "groupStates", "groupOrder", "builtinGroupOverrides", "defaultFrameWidth",
+		"raidToolsGroupOffset", "customQuickFilters", "customSorters", "sorterVisibility", "customFriendTags",
+		"friendTagSettings", "friendTagProfiles", "friendCustomTags", "friendBlizzardTags" }) do
+		local localProfile = reset()
+		localProfile[field] = field == "defaultFrameWidth" and "wide" or 17
+		localProfile.syncGroupsToNote = true
+		local invalid = localProfile[field]
+		local ok = pcall(function()
+			DB:Initialize()
+			Groups:Initialize()
+			Registry:Initialize()
+			Groups:GetDisplayOrder(Groups.groups)
+			BFL.modules.FriendTags:GetAllTagDefinitions()
+			BFL.modules.FriendTags:GetTagIdsForFriend({ type = "bnet", battleTag = "Smoke#1234" }, "row")
+		end)
+		check(ok and Groups.groups.old and localProfile.startupRecovery and localProfile.startupRecovery[field] == invalid,
+			"damaged " .. field .. " broke startup or lost the recovery value")
+		if field == "friendGroups" then
+			check(not localProfile.syncGroupsToNote and localProfile.startupRecovery.syncGroupsToNote
+				and not next(localProfile.friendGroups), "an invalid assignment map allowed note writes after repair")
+		else
+			check(localProfile.syncGroupsToNote and localProfile.friendGroups["bnet_Smoke#1234"][1] == "old",
+				"an unrelated repair changed the valid group assignments")
+		end
+		check(not exportedData().startupRecovery, "startup repair leaked local data to backups")
+	end
+	BFL.modules.FriendTags = nil
+	env.BetterFriendlistDB = 17
+	check(pcall(DB.Initialize, DB) and env.BetterFriendlistDB.startupRecovery.root == 17,
+		"an invalid SavedVariables root broke startup or was discarded")
 	env.LibStub = function() return { Get = function(n) return n end } end
 	DB:Initialize()
 	DB:SetNickname("bnet_Sample#1234", "Local")
@@ -532,6 +563,21 @@ check(not success and err == "ERROR_IMPORT_APPLY", "late consumer failure return
 check(db.customGroups == oldCustom and db.friendGroups == oldAssignments and Groups.groups.old == oldGroup and Groups.groups.new == nil, "rollback restores original DB and group references")
 check(db.noteSyncPendingWrites == localJournal and hookCalls == 0 and not BFL.modules.NoteSync.isImporting, "rollback preserves pending local work and import guard")
 check(canceledConfirmations == 0, "failed imports preserve the prior valid enable confirmation")
+do
+	local applied = 0
+	BFL.modules.Notifications = { ApplySettings = function()
+		applied = applied + 1
+		if applied == 1 then error("notification observer failed") end
+		check(db.customGroups == oldCustom, "notification rollback saw the wrong profile")
+	end }
+	local handled, result, failure = pcall(importData, incoming)
+	check(handled and not result and failure == "ERROR_IMPORT_APPLY", "notification failure escaped profile rollback")
+	check(applied == 2 and db.customGroups == oldCustom and db.friendGroups == oldAssignments and Groups.groups.old == oldGroup,
+		"notification failure did not restore the old settings and observers")
+	check(db.noteSyncPendingWrites == localJournal and not BFL.modules.NoteSync.isImporting and hookCalls == 0
+		and canceledConfirmations == 0, "notification failure stranded note sync or committed pending work")
+	BFL.modules.Notifications = nil
+end
 check(importData(incoming) and hookCalls == 1, "only a successful transaction calls note-sync import hook")
 check(canceledConfirmations == 1, "successful imports invalidate stale enable intent once")
 Settings.InvalidatePendingNoteSyncConfirmation = originalCancel
@@ -599,6 +645,59 @@ do
 	check(not ok and changed.before[3] == 2 and db.customGroups == original, "Stale counts require review again")
 	check(transfer.ImportSettings(Settings, full, changed) and not db.contactMemory.contacts.other, "Confirm the current scope")
 end
+do
+	flavor("retail"); db = reset()
+	local backup = assert(Settings:ExportSettings())
+	local preview = assert(Settings.ProfileTransfer.PreviewImport(Settings, backup))
+	local busy, pending = true, 0
+	BFL.NoteCleanupWizard = { IsBusy = function() return busy, pending end }
+	local ok, err = Settings.ProfileTransfer.ImportSettings(Settings, backup, preview)
+	check(not ok and err == "ERROR_IMPORT_NOTE_OPERATION", "cleanup started after preview but the import still committed")
+	local notes = { ["Friend-Realm"] = { isBNet = false, originalNote = "original" } }
+	db.noteBackup, pending = notes, 1
+	ok, err = Settings:ImportSettings(backup)
+	check(not ok and err == "ERROR_IMPORT_NOTE_OPERATION" and db.noteBackup == notes,
+		"profile import removed a recovery copy while a native note write was unconfirmed")
+	busy, pending = false, 0
+	check(Settings:ImportSettings(backup) and not db.noteBackup, "import stayed blocked after the note operation finished")
+	BFL.NoteCleanupWizard = nil
+end
+do
+	flavor("retail"); db = reset()
+	local unmasked = assert(Settings:ExportSettings())
+	db.streamerModeActive = true
+	local masked = assert(Settings:ExportSettings())
+	db.streamerModeActive = false
+	local refresh, hasQuickJoin = BFL.ForceRefreshFriendsList, BFL.HasQuickJoin
+	BFL.Modules, env.SlashCmdList = BFL.modules, {}
+	loadProduction("Modules/StreamerMode.lua")
+	loadProduction("Modules/QuickJoin.lua")
+	local quick = BFL.modules.QuickJoin
+	local hovers, allies, renders = {}, 0, 0
+	BFL.HideMaskedFriendTooltip = function() hovers[#hovers + 1] = tostring(db.streamerModeActive) end
+	BFL.modules.RecentAllies = { OnStreamerModeChanged = function() allies = allies + 1 end }
+	BFL.ForceRefreshFriendsList = function() renders = renders + 1 end
+	quick.entriesCache, quick.relationshipCache.member = { "Private name" }, "Private name"
+	check(Settings:ImportSettings(masked) and db.streamerModeActive, "profile enables Streamer Mode")
+	check(hovers[1] == "true" and allies == 1 and not quick.entriesCache and not next(quick.relationshipCache),
+		"profile activation left an old tooltip, Recent Allies or Quick Join names visible")
+	check(Settings:ImportSettings(masked) and #hovers == 1 and renders == 2,
+		"an unchanged mode should refresh the roster once without dismissing another hover")
+	BFL.modules.ContactMemory = { OnProfileChanged = function()
+		quick.entriesCache = { "Private during import" }
+		error("late observer failure")
+	end }
+	check(not Settings:ImportSettings(unmasked) and db.streamerModeActive, "rollback restores Streamer Mode")
+	check(table.concat(hovers, ",") == "true,false,true" and allies == 3 and not quick.entriesCache and renders == 4,
+		"rollback left unmasked names or skipped the restored roster")
+	BFL.modules.ContactMemory = nil
+	check(Settings:ImportSettings(unmasked) and not db.streamerModeActive and hovers[4] == "false" and renders == 5,
+		"restoring the default also refreshes privacy once")
+	BFL.modules.StreamerMode, BFL.modules.QuickJoin, BFL.modules.RecentAllies = nil, nil, nil
+	BFL.Modules, BFL.StreamerMode, BFL.HideMaskedFriendTooltip = nil, nil, nil
+	env.SlashCmdList = nil
+	BFL.ForceRefreshFriendsList, BFL.HasQuickJoin = refresh, hasQuickJoin
+end
 for _, name in ipairs(flavorNames) do
 	flavor(name); db = reset()
 	db.GlobalFriends = { Alliance = { [name] = { notes = "source note", deleted = true, deletedTime = 42 } }, Horde = {} }
@@ -628,6 +727,52 @@ for _, destination in ipairs(flavorNames) do
 		end
 		check(db.exportFlavor == nil, "transport flavor metadata is never installed as a setting")
 	end
+end
+
+do
+	flavor("retail"); db = reset()
+	local function timer(_, callback)
+		return { callback = callback, Cancel = function(self) self.cancelled = true end }
+	end
+	BFL.Modules = BFL.modules
+	BFL.CanUseWoWFriendList = function() return true end
+	local adds = 0
+	BFL.AddFriend = function() adds = adds + 1; return true end
+	env.C_Timer = { NewTicker = timer, NewTimer = timer }
+	env.time = function() return 100 end
+	loadProduction("Modules/GlobalSync.lua")
+	local sync = BFL.modules.GlobalSync
+	local key = "Same-Realm"
+	db.GlobalFriends = { Alliance = { [key] = { notes = "new" } } }
+	db.globalFriendsMigrated, db.enableGlobalSync = true, true
+	local backup = assert(Settings:ExportSettings())
+	local old = { notes = "old" }
+	db.GlobalFriends = { Alliance = { [key] = old } }
+	sync.pendingRestores, sync.attemptedAdds = { [old] = true }, { ["Old-Realm"] = {} }
+	sync:OnFriendListUpdate()
+	sync:ProcessAddQueue({ { key = key, name = "Same", faction = "Alliance" } })
+	local update, ticker = assert(sync.updateTimer), assert(sync.addQueueTicker)
+	check(Settings:ImportSettings(backups.forever) and sync.updateTimer == update and sync.addQueueTicker == ticker,
+		"cross-flavor restore cancelled work for an unchanged Global Sync database")
+	BFL.FriendsUI = { RefreshModernConfigurationLayout = function() error("refresh failed") end }
+	check(not Settings:ImportSettings(backup) and not update.cancelled and not ticker.cancelled,
+		"failed restore cancelled the original Global Sync queue")
+	BFL.FriendsUI = nil
+	local cancel = sync.CancelSync
+	sync.CancelSync = function() error("timer cancellation failed") end
+	BFL.modules.NoteSync = { isImporting = false }
+	local handled, result = pcall(Settings.ImportSettings, Settings, backup)
+	check(handled and not result and db.GlobalFriends.Alliance[key] == old and not BFL.modules.NoteSync.isImporting,
+		"Global Sync cancellation failure stranded note sync or committed the replacement profile")
+	sync.CancelSync, BFL.modules.NoteSync = cancel, nil
+	check(Settings:ImportSettings(backup) and db.GlobalFriends.Alliance[key].notes == "new", "replace the same-flavor database")
+	ticker.callback(ticker)
+	check(adds == 0 and update.cancelled and ticker.cancelled and not sync.processingQueue,
+		"a pre-import Global Sync queue acted on the replacement database")
+	check(not next(sync.pendingRestores) and not next(sync.attemptedAdds), "old sync retries survived a same-flavor restore")
+	sync:CancelSync()
+	BFL.modules.GlobalSync, BFL.GlobalSync, BFL.Modules, BFL.CanUseWoWFriendList, BFL.AddFriend = nil, nil, nil, nil, nil
+	env.C_Timer, env.time = nil, nil
 end
 
 flavor("retail"); db = reset()

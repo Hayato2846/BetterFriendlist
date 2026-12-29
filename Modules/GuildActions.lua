@@ -141,6 +141,9 @@ local function NormalizeName(name)
 end
 
 local function GetFullPlayerName()
+	if BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled() then
+		return BFL.GetUnmodifiedUnitFullName("player")
+	end
 	if UnitFullName then
 		local name, realm = UnitFullName("player")
 		if IsUsableString(name) then

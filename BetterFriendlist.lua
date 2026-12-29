@@ -2910,32 +2910,6 @@ end
 -- TRAVEL PASS BUTTON HANDLERS
 --------------------------------------------------------------------------
 
-local CLASS_ID_TO_GAME_MODE = {}
-if Enum and Enum.GameMode then
-	CLASS_ID_TO_GAME_MODE[14] = Enum.GameMode.Plunderstorm
-	CLASS_ID_TO_GAME_MODE[15] = Enum.GameMode.WoWHack
-end
-
-local function CanInviteByGameMode(gameAccountInfo)
-	if not C_GameRules or not C_GameRules.GetActiveGameMode or not Enum or not Enum.GameMode then
-		return true
-	end
-
-	local standardGameMode = Enum.GameMode.Standard
-	if not standardGameMode then
-		return true
-	end
-
-	local otherGameMode = CLASS_ID_TO_GAME_MODE[gameAccountInfo.classID]
-	local activeGameMode = C_GameRules.GetActiveGameMode()
-
-	if otherGameMode then
-		return otherGameMode == activeGameMode
-	else
-		-- If we're both in standard we can invite them.
-		return activeGameMode == standardGameMode
-	end
-end
 
 -- Multi-Game-Account Invite Picker
 -- Shows a menu to select which game account to invite when a friend has multiple WoW accounts online
@@ -2944,6 +2918,37 @@ local function GetInviteRestrictionText(restriction)
 end
 
 BFL.GetInviteRestrictionText = GetInviteRestrictionText
+
+-- A picker can outlive the party state that opened it. Resolve the action
+-- at click time, including on clients without the FriendsFrame wrapper.
+local function GetTravelPassDispatcher()
+	return FriendsFrame_InviteOrRequestToJoin
+		or (BFL.IsRetail and not BFL.IsForever and FriendsListUtil and FriendsListUtil.InviteOrRequestToJoin)
+end
+
+local function DispatchTravelPass(guid, gameAccountID)
+	local dispatch = GetTravelPassDispatcher()
+	if dispatch then
+		dispatch(guid, gameAccountID)
+		return true
+	end
+	if not GetDisplayedInviteType then return false end
+	local ok, action = pcall(GetDisplayedInviteType, guid)
+	if not ok or BFL:IsSecret(action) then return false end
+	if action == "REQUEST_INVITE" or action == "REQUEST_INVITE_CROSS_FACTION" then
+		if not BNRequestInviteFriend then return false end
+		BNRequestInviteFriend(gameAccountID)
+		return true
+	end
+	if action == "SUGGEST_INVITE" or action == "SUGGEST_INVITE_CROSS_FACTION" then
+		if not (C_PartyInfo and C_PartyInfo.IsPartyFull) then return false end
+		local full = C_PartyInfo.IsPartyFull()
+		if BFL:IsSecret(full) or full then return false end
+	elseif action ~= "INVITE" and action ~= "INVITE_CROSS_FACTION" then
+		return false
+	end
+	return BFL.BNInviteFriend(gameAccountID)
+end
 
 local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 	if not invitableAccounts or #invitableAccounts == 0 then
@@ -3032,14 +3037,8 @@ local function ShowMultiAccountInvitePicker(invitableAccounts, anchorButton)
 				if directOnly then
 					if not FriendsList:CanInviteFilteredAccount(current) then return end
 				elseif FriendsList:GetGameAccountInviteRestriction(current) ~= BFL_INVITE_RESTRICTION_NONE then return end
-				if gameAccountID then
-					-- Use Blizzard's wrapper for proper Invite vs Request-To-Join handling.
-					if FriendsFrame_InviteOrRequestToJoin and capturedEntry.playerGuid then
-						FriendsFrame_InviteOrRequestToJoin(capturedEntry.playerGuid, gameAccountID)
-					else
-						BFL.BNInviteFriend(gameAccountID)
-					end
-				end
+				if not capturedEntry.playerGuid or capturedEntry.playerGuid == ""
+					or not DispatchTravelPass(capturedEntry.playerGuid, gameAccountID) then return end
 
 				if FriendsList and friendUID and gameAccountID then
 					FriendsList:SetLastInvitedAccountID(friendUID, gameAccountID)
@@ -3084,178 +3083,76 @@ function BetterFriendsList_TravelPassButton_OnClick(self)
 		return
 	end
 
-	-- USE BLIZZARD LOGIC (Retail)
-	-- Fixes "Join" button not working (Request vs Invite) and Cross-Faction logic
-	local allowAccountIDFallback = BFL.IsRetail and not BFL.IsForever
-	local inviteOrRequest = FriendsFrame_InviteOrRequestToJoin
-		or (allowAccountIDFallback and FriendsListUtil and FriendsListUtil.InviteOrRequestToJoin)
-	if directOnly and not inviteOrRequest then return end
-	if inviteOrRequest then
-		-- Check Valid Game Accounts (Ported from FriendsFrame.lua)
-		local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(actualIndex)
-		if BFL:IsSecret(numGameAccounts) or type(numGameAccounts) ~= "number"
-			or numGameAccounts < 0 or numGameAccounts >= math.huge or numGameAccounts % 1 ~= 0
-		then return end
-		local accountFields = {
-			"isOnline", "clientProgram", "wowProjectID", "isInCurrentRegion",
-			"factionName", "classID", "playerGuid", "gameAccountID",
-		}
-		local validGameAccounts = {}
-		local lastGameAccountID, lastGameAccountGUID
-		local fallbackGameAccountID
-		local fallbackIsUnambiguous = allowAccountIDFallback
-		local playerFactionGroup = UnitFactionGroup("player")
-		local playerRealmID = (GetNativeRealmID and GetNativeRealmID()) or (GetRealmID and GetRealmID())
-		if BFL:IsSecret(playerFactionGroup) or BFL:IsSecret(playerRealmID) then return end
-		local WOW_PROJECT_ID = WOW_PROJECT_ID
+	-- The same eligibility checks apply with or without the native dispatcher.
+	-- Never treat a stale cache or the first available account as permission.
+	if not friends or not C_BattleNet or not C_BattleNet.GetFriendNumGameAccounts
+		or not C_BattleNet.GetFriendGameAccountInfo then return end
+	local dispatcher = GetTravelPassDispatcher()
+	if directOnly and not dispatcher then return end
+	local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(actualIndex)
+	if BFL:IsSecret(numGameAccounts) or type(numGameAccounts) ~= "number"
+		or numGameAccounts < 0 or numGameAccounts >= math.huge or numGameAccounts % 1 ~= 0
+	then return end
 
-		for i = 1, numGameAccounts do
-			local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(actualIndex, i)
-			-- An unavailable account prevents guessing a target for a direct invite.
-			if BFL.IsReadableGameAccountInfo(gameAccountInfo) then
-				for _, field in ipairs(accountFields) do
-					if BFL:IsSecret(gameAccountInfo[field]) then
-						gameAccountInfo = nil
-						break
-					end
-				end
-			else
-				gameAccountInfo = nil
-			end
-			if not gameAccountInfo then fallbackIsUnambiguous = false end
+	local validGameAccounts = {}
+	local fallbackGameAccountID
+	local fallbackIsUnambiguous = not BFL.IsForever and (BFL.IsRetail or not dispatcher)
+	local playerFactionGroup = UnitFactionGroup("player")
+	local playerRealmID = (GetNativeRealmID and GetNativeRealmID()) or (GetRealmID and GetRealmID())
+	if BFL:IsSecret(playerFactionGroup) or BFL:IsSecret(playerRealmID) then return end
 
+	for i = 1, numGameAccounts do
+		local game = C_BattleNet.GetFriendGameAccountInfo(actualIndex, i)
+		if not friends:IsReadableInviteRecord(game) then
+			fallbackIsUnambiguous = false
+		else
 			if BFL.IsForever then
-				local allowed, reason, current = BFL.ValidateForeverInviteTarget(gameAccountInfo)
-				local list = GetFriendsList()
-				if allowed and current and list and list.GetGameAccountInviteRestriction
-					and list:GetGameAccountInviteRestriction(current, playerFactionGroup, playerRealmID) == BFL_INVITE_RESTRICTION_NONE then
-					gameAccountInfo = current
-				else
-					gameAccountInfo = nil
-				end
+				local allowed, _, current = BFL.ValidateForeverInviteTarget(game)
+				game = allowed and current or nil
 			end
-			-- Account indices can disappear between the row update and this click.
-			local isValid = gameAccountInfo
-				and gameAccountInfo.isOnline ~= false
-				and gameAccountInfo.clientProgram == BNET_CLIENT_WOW
-				and gameAccountInfo.wowProjectID == WOW_PROJECT_ID
-				and BFL.HasBNetInviteRealmInfo(gameAccountInfo)
-				and not BFL.IsBNetInviteRealmRestricted(gameAccountInfo, playerRealmID)
-				and gameAccountInfo.isInCurrentRegion
-				and gameAccountInfo.gameAccountID
-				and (BFL.IsForever or not BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo))
-
-			-- Cross-faction checks
-			if isValid and gameAccountInfo.factionName and playerFactionGroup
-				and gameAccountInfo.factionName ~= playerFactionGroup
-			then
-				if C_QuestSession and C_QuestSession.Exists() then
-					isValid = false
-				elseif BFL.IsForever or (
-					C_PartyInfo
-					and C_PartyInfo.CanFormCrossFactionParties
-					and not C_PartyInfo.CanFormCrossFactionParties())
-				then
-					isValid = false
-				end
-			end
-
-			-- Game Mode Check
-			if isValid and not CanInviteByGameMode(gameAccountInfo) then
-				isValid = false
-			end
-			if isValid and directOnly then isValid = friends:CanInviteFilteredAccount(gameAccountInfo, friendData) end
-
-			if isValid then
-				local guid, id = gameAccountInfo.playerGuid, gameAccountInfo.gameAccountID
+			local restriction = friends:GetGameAccountInviteRestriction(game, playerFactionGroup, playerRealmID)
+			if restriction == BFL_INVITE_RESTRICTION_INFO and fallbackIsUnambiguous and friends:IsUnresolvedInviteTarget(game) then
+				fallbackIsUnambiguous = false
+			elseif restriction == BFL_INVITE_RESTRICTION_NONE
+				and (not directOnly or friends:CanInviteFilteredAccount(game, friendData)) then
+				local guid = game.playerGuid
 				if type(guid) == "string" and guid ~= "" then
 					local candidate = {}
-					for key, value in pairs(gameAccountInfo) do candidate[key] = value end
+					for key, value in pairs(game) do candidate[key] = value end
 					candidate.bflIsInvitable = true
 					validGameAccounts[#validGameAccounts + 1] = candidate
-					lastGameAccountID, lastGameAccountGUID = id, guid
-				elseif fallbackIsUnambiguous and (guid == nil or guid == "") then
-					if not fallbackGameAccountID
-						and gameAccountInfo.isOnline == true
-						and type(id) == "number" and id > 0 and id < math.huge and id % 1 == 0
-					then
-						fallbackGameAccountID = id
-					else
-						fallbackIsUnambiguous = false
-					end
-				end
-			end
-		end
-
-		if #validGameAccounts == 1 then
-			-- Single valid account: Auto-Invite or Request Join
-			local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, lastGameAccountID, lastGameAccountGUID)
-			if current and (not directOnly or friends:CanInviteFilteredAccount(current)) then
-				inviteOrRequest(lastGameAccountGUID, lastGameAccountID)
-			end
-		elseif #validGameAccounts > 1 then
-			-- The native dropdown relies on hidden FriendsFrame faction/realm locals.
-			-- Our existing picker uses the accounts validated against live data above.
-			ShowMultiAccountInvitePicker(validGameAccounts, self)
-		elseif fallbackIsUnambiguous and fallbackGameAccountID then
-			local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, fallbackGameAccountID)
-			if current and (not directOnly or (friends:CanInviteFilteredAccount(current)
-				and (current.playerGuid == nil or current.playerGuid == ""))) then
-				BFL.BNInviteFriend(fallbackGameAccountID)
-			end
-		end
-		return
-	end
-
-	-- CLASSIC FALLBACK (Enhanced with Multi-Game-Account Invite Picker)
-	-- Use pre-calculated invitable accounts from the data layer
-	if friendData.invitableAccounts and #friendData.invitableAccounts > 0 then
-		if #friendData.invitableAccounts == 1 then
-			-- Single invitable account: use Request-To-Join when appropriate
-			local singleAccount = friendData.invitableAccounts[1]
-			if not BFL.FriendActions.ResolveInvitableGameAccount(identity, singleAccount.gameAccountID, singleAccount.playerGuid) then return end
-			if BFL.IsForever and not BFL.ValidateForeverInviteTarget(singleAccount) then return end
-			local singleGuid = singleAccount.playerGuid
-			if singleGuid and GetDisplayedInviteType then
-				local inviteType = GetDisplayedInviteType(singleGuid)
-				if inviteType == "REQUEST_INVITE" or inviteType == "REQUEST_INVITE_CROSS_FACTION" then
-					BNRequestInviteFriend(singleAccount.gameAccountID)
+				elseif not fallbackGameAccountID and (guid == nil or guid == "") then
+					fallbackGameAccountID = game.gameAccountID
 				else
-					BFL.BNInviteFriend(singleAccount.gameAccountID)
+					fallbackIsUnambiguous = false
 				end
-			else
-				BFL.BNInviteFriend(singleAccount.gameAccountID)
 			end
-		else
-			-- Multiple invitable accounts: show picker
-			ShowMultiAccountInvitePicker(friendData.invitableAccounts, self)
 		end
+	end
+
+	if #validGameAccounts > 1 then
+		ShowMultiAccountInvitePicker(validGameAccounts, self)
 		return
 	end
-
-	-- Final fallback: iterate game accounts (handles stale pre-calc data)
-	local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(actualIndex)
-	for i = 1, numGameAccounts do
-		local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(actualIndex, i)
-		if
-			BFL.HasBNetInviteRealmInfo(gameAccountInfo)
-			and gameAccountInfo.clientProgram == BNET_CLIENT_WOW
-			and gameAccountInfo.isOnline
-			and BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountInfo.gameAccountID, gameAccountInfo.playerGuid)
-			and (not BFL.IsForever or BFL.ValidateForeverInviteTarget(gameAccountInfo))
-		then
-			BFL.BNInviteFriend(gameAccountInfo.gameAccountID)
-			return
-		end
+	local single = validGameAccounts[1]
+	local id = single and single.gameAccountID or (fallbackIsUnambiguous and fallbackGameAccountID)
+	if not id then return end
+	local guid = single and single.playerGuid
+	-- The legacy single-account button was bound to this character. A
+	-- character switch on the same game account must wait for a row refresh.
+	local displayed = not dispatcher and friendData.invitableAccounts
+	if displayed and #displayed == 1 then
+		local bound = displayed[1]
+		if friends:GetReadableInviteField(bound, "gameAccountID") ~= id
+			or BFL:IsSecret(bound.playerGuid) or (bound.playerGuid or "") ~= (guid or "") then return end
 	end
-
-	-- Single game account fallback
-	local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(actualIndex, 1)
-	if BFL.HasBNetInviteRealmInfo(gameAccountInfo)
-		and (not BFL.IsForever or BFL.ValidateForeverInviteTarget(gameAccountInfo)) and gameAccountInfo.gameAccountID
-		and BFL.FriendActions.ResolveInvitableGameAccount(identity, gameAccountInfo.gameAccountID, gameAccountInfo.playerGuid)
-	then
-		BFL.BNInviteFriend(gameAccountInfo.gameAccountID)
+	local current = BFL.FriendActions.ResolveInvitableGameAccount(identity, id, guid)
+	if not current or friends:GetGameAccountInviteRestriction(current) ~= BFL_INVITE_RESTRICTION_NONE then return end
+	if directOnly and not friends:CanInviteFilteredAccount(current) then return end
+	if guid then
+		DispatchTravelPass(guid, id)
+	elseif current.playerGuid == nil or current.playerGuid == "" then
+		BFL.BNInviteFriend(id)
 	end
 end
 
@@ -3458,146 +3355,40 @@ function BetterFriendsList_TravelPassButton_OnEnter(self)
 		end
 	end
 
-	-- CLASSIC FALLBACK (Legacy Logic)
-	-- Check for invite restrictions (matching Blizzard's Check code)
-	local restriction = nil -- Will be set to NO_GAME_ACCOUNTS if no valid accounts found
-	restrictionText = nil
-	local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(actualIndex)
-	if BFL.IsForever and (BFL:IsSecret(numGameAccounts) or type(numGameAccounts) ~= "number"
-		or numGameAccounts < 0 or numGameAccounts >= math.huge or numGameAccounts % 1 ~= 0) then
-		numGameAccounts, restriction = 0, BFL_INVITE_RESTRICTION_INFO
-	end
+	-- Older clients and unavailable native helpers use the same eligibility
+	-- as the row. Never mix a rejected login's GUID with the selected account.
+	local restriction, factionName, displayedGuid
 	local playerFactionGroup = UnitFactionGroup("player")
 	local playerRealmID = (GetNativeRealmID and GetNativeRealmID()) or (GetRealmID and GetRealmID())
-	local isCrossFaction = false
-	local factionName = nil
-	local displayedGuid = nil
-	local function GetFactionRestriction(gameAccountInfo)
-		if not gameAccountInfo.factionName or not playerFactionGroup
-			or gameAccountInfo.factionName == playerFactionGroup
-		then
-			return nil
-		end
-		if not BFL.IsClassic and C_QuestSession and C_QuestSession.Exists() then
-			return BFL_INVITE_RESTRICTION_QUEST_SESSION
-		end
-		if BFL.IsForever or BFL.IsClassic or not C_PartyInfo or not C_PartyInfo.CanFormCrossFactionParties
-			or not C_PartyInfo.CanFormCrossFactionParties()
-		then
-			return BFL_INVITE_RESTRICTION_FACTION
-		end
+	local numGameAccounts = C_BattleNet.GetFriendNumGameAccounts(actualIndex)
+	if not friends or not friends.GetGameAccountInviteRestriction
+		or BFL:IsSecret(numGameAccounts) or type(numGameAccounts) ~= "number"
+		or numGameAccounts < 0 or numGameAccounts >= math.huge or numGameAccounts % 1 ~= 0
+		or BFL:IsSecret(playerFactionGroup) or BFL:IsSecret(playerRealmID)
+	then
+		numGameAccounts, restriction = 0, BFL_INVITE_RESTRICTION_INFO
 	end
-
 	for i = 1, numGameAccounts do
-		local gameAccountInfo = C_BattleNet.GetFriendGameAccountInfo(actualIndex, i)
-		if BFL.IsForever then
-			local list = GetFriendsList()
-			local accountRestriction, accountReason = BFL_INVITE_RESTRICTION_INFO, nil
-			if list and list.GetGameAccountInviteRestriction and list:IsReadableInviteRecord(gameAccountInfo) then
-				accountRestriction, accountReason = list:GetGameAccountInviteRestriction(gameAccountInfo, playerFactionGroup, playerRealmID)
-				if accountRestriction == BFL_INVITE_RESTRICTION_NONE then
-					displayedGuid = list:GetReadableInviteField(gameAccountInfo, "playerGuid")
-					factionName = list:GetReadableInviteField(gameAccountInfo, "factionName")
-					restriction, restrictionText = BFL_INVITE_RESTRICTION_NONE, nil
-					break
-				end
-			end
-			if not restriction or accountRestriction > restriction then
-				restriction, restrictionText = accountRestriction, accountReason
-			end
-		elseif gameAccountInfo then
-			if gameAccountInfo.clientProgram == BNET_CLIENT_WOW then
-				local factionRestriction = GetFactionRestriction(gameAccountInfo)
-				if gameAccountInfo.playerGuid and not displayedGuid then
-					displayedGuid = gameAccountInfo.playerGuid
-				end
-				if gameAccountInfo.factionName then
-					factionName = gameAccountInfo.factionName
-					isCrossFaction = (factionName ~= playerFactionGroup)
-				end
-
-				-- Check WoW version compatibility (same logic as enable/disable)
-				if gameAccountInfo.wowProjectID and WOW_PROJECT_ID then
-					if
-						gameAccountInfo.wowProjectID == WOW_PROJECT_CLASSIC
-						and WOW_PROJECT_ID ~= WOW_PROJECT_CLASSIC
-					then
-						-- Friend is on Classic, we're not
-						if not restriction then
-							restriction = BFL_INVITE_RESTRICTION_WOW_PROJECT_CLASSIC
-						end
-					elseif
-						gameAccountInfo.wowProjectID == WOW_PROJECT_MAINLINE
-						and WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE
-					then
-						-- Friend is on Mainline, we're not
-						if not restriction then
-							restriction = BFL_INVITE_RESTRICTION_WOW_PROJECT_MAINLINE
-						end
-					elseif gameAccountInfo.wowProjectID ~= WOW_PROJECT_ID then
-						-- Different WoW version (other)
-						if not restriction then
-							restriction = BFL_INVITE_RESTRICTION_WOW_PROJECT_ID
-						end
-					elseif factionRestriction then
-						restriction = factionRestriction
-					elseif not BFL.HasBNetInviteRealmInfo(gameAccountInfo) then
-						-- No realm info
-						if not restriction then
-							restriction = BFL_INVITE_RESTRICTION_INFO
-						end
-					elseif BFL.IsBNetInviteRealmRestricted(gameAccountInfo, playerRealmID) then
-						restriction = BFL_INVITE_RESTRICTION_REALM
-					elseif not gameAccountInfo.isInCurrentRegion then
-						-- Different region
-						restriction = BFL_INVITE_RESTRICTION_REGION
-					elseif not BFL.IsClassic and not CanInviteByGameMode(gameAccountInfo) then
-						restriction = BFL_INVITE_RESTRICTION_GAME_MODE
-					elseif BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo) then
-						restriction = BFL.INVITE_RESTRICTION_RULESET
-					else
-						-- At least one valid WoW account that can be invited
-						restriction = BFL_INVITE_RESTRICTION_NONE
-						displayedGuid = gameAccountInfo.playerGuid or displayedGuid
-						break
-					end
-				elseif factionRestriction then
-					restriction = factionRestriction
-				elseif not BFL.HasBNetInviteRealmInfo(gameAccountInfo) then
-					-- No realm info
-					if not restriction then
-						restriction = BFL_INVITE_RESTRICTION_INFO
-					end
-				elseif BFL.IsBNetInviteRealmRestricted(gameAccountInfo, playerRealmID) then
-					restriction = BFL_INVITE_RESTRICTION_REALM
-				elseif not gameAccountInfo.isInCurrentRegion then
-					-- Different region
-					restriction = BFL_INVITE_RESTRICTION_REGION
-				elseif not BFL.IsClassic and not CanInviteByGameMode(gameAccountInfo) then
-					restriction = BFL_INVITE_RESTRICTION_GAME_MODE
-				elseif BFL.GetGameAccountRulesetInviteRestriction(gameAccountInfo) then
-					restriction = BFL.INVITE_RESTRICTION_RULESET
-				else
-					-- Valid WoW account (no project ID check needed)
-					restriction = BFL_INVITE_RESTRICTION_NONE
-					displayedGuid = gameAccountInfo.playerGuid or displayedGuid
-					break
-				end
-			else
-				-- Non-WoW client (App, BSAp, etc.)
-				if not restriction then
-					restriction = BFL_INVITE_RESTRICTION_CLIENT
-				end
-			end
+		local game = C_BattleNet.GetFriendGameAccountInfo(actualIndex, i)
+		local reason, text = friends:GetGameAccountInviteRestriction(game, playerFactionGroup, playerRealmID)
+		if reason == BFL_INVITE_RESTRICTION_NONE then
+			displayedGuid = friends:GetReadableInviteField(game, "playerGuid")
+			factionName = friends:GetReadableInviteField(game, "factionName")
+			restriction, restrictionText = reason, nil
+			break
+		elseif not restriction or reason > restriction then
+			restriction, restrictionText = reason, text
 		end
 	end
+	local isCrossFaction = factionName and factionName ~= "" and playerFactionGroup and factionName ~= playerFactionGroup
 
 	-- If no restriction was set, means no game accounts at all
 	if not restriction then
 		restriction = BFL_INVITE_RESTRICTION_NO_GAME_ACCOUNTS
 	end
 
-	local displayedInviteType = displayedGuid and GetDisplayedInviteType and GetDisplayedInviteType(displayedGuid) or nil
+	local displayedInviteType = displayedGuid and displayedGuid ~= "" and GetDisplayedInviteType and GetDisplayedInviteType(displayedGuid) or nil
+	if BFL:IsSecret(displayedInviteType) then displayedInviteType = nil end
 	if displayedInviteType and isCrossFaction then
 		displayedInviteType = displayedInviteType .. "_CROSS_FACTION"
 	end

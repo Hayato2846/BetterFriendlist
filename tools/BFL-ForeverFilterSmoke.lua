@@ -407,6 +407,25 @@ do
 			V:AssertEqual(table.concat(ids), id, key .. " detailed rows include the right login")
 		end
 		allAccounts, settings.treatMobileAsOffline = oldAccounts, oldMobile
+		settings.quickFilter = "all"
+		local offline = { clientProgram = "WoW", isOnline = false, gameAccountID = 57 }
+		allAccounts = { { offline }, { focused, offline }, { secondary } }
+		env.BNGetNumFriends = function() return 3, 2, 1, 0 end
+		roster.GetPreferredGameAccountID = function() return 57 end
+		local displayed
+		for _, row in ipairs(groupedTooltip().nogroup) do
+			if row.type == "bnet" and row.index == 2 then displayed = row.gameAccountInfo end
+		end
+		V:Assert(displayed == focused, "The broker cannot replace an active game with an offline preference")
+		V:AssertEqual(FallbackName(), "B2,B3,OnlineWoW", "An offline favorite cannot displace an online friend in GameTooltip")
+		local definitions, passes = quickFilters.GetActiveTagFilterDefinitions, quickFilters.PassesTagFilters
+		function quickFilters:GetActiveTagFilterDefinitions() return { "team" } end
+		function quickFilters:PassesTagFilters(friend) return friend.bnetAccountID == 3 end
+		V:AssertEqual(FallbackName(), "B3", "The GameTooltip fallback respects active tag filters under All")
+		quickFilters.GetActiveTagFilterDefinitions, quickFilters.PassesTagFilters = definitions, passes
+		roster.GetPreferredGameAccountID = nil
+		allAccounts = oldAccounts
+		env.BNGetNumFriends = function() return #allAccounts, 2 end
 		BFL.IsSecret = originalSecret
 	end
 	settings.quickFilter, settings.quickFilterVisibility[copied] = "all", false

@@ -324,7 +324,7 @@ function TitleNotes:ShowEditor(id, name, expectedKey, usePrivateDialog)
 	end
 	local store = GetStore()
 	local function Save(dialog)
-		if not self:IsEnabled() then return end
+		if not self:IsEnabled() or GetStore() ~= store then return end
 		if db:GetVerifiedTitleFriendToken(uid, true) ~= token then
 			TellPlayer("TITLE_FRIEND_GROUP_ID_UNAVAILABLE")
 			self:Schedule()
@@ -333,7 +333,7 @@ function TitleNotes:ShowEditor(id, name, expectedKey, usePrivateDialog)
 		local box = dialog.GetEditBox and dialog:GetEditBox() or dialog.editBox
 		local text = box:GetText()
 		if Notes.IsReadableString(text) and Notes.CountNoteLetters(text) <= 127 then
-			GetStore().notes[token] = text
+			store.notes[token] = text
 			RefreshFriends()
 		end
 	end

@@ -1590,6 +1590,7 @@ BFL:RegisterLocale("ptBR", function()
 	L.ERROR_EXPORT_SERIALIZE = "Err. serialização"
 	L.ERROR_IMPORT_VERSION = "Esta versão de backup não é compatível."
 	L.ERROR_IMPORT_APPLY = "Não foi possível aplicar o backup. Suas configurações e seus dados anteriores foram restaurados."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Conclua ou interrompa a limpeza ou a restauração das notas antes de importar as configurações."
 	L.ERROR_IMPORT_EMPTY = "String vazia"
 	L.ERROR_IMPORT_DECODE = "Err. decodificação"
 	L.ERROR_IMPORT_DESERIALIZE = "Err. desserialização"

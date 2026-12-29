@@ -1063,7 +1063,11 @@ local function RepairLoginFields(profile)
 		RetainDamagedField(profile, "nameDisplayFormat")
 		profile.nameDisplayFormat = nil
 	end
-	for _, key in ipairs({ "raidShortcuts", "quickFilterVisibility", "toastColors", "toastQuickJoinColors" }) do
+	for _, key in ipairs({
+		"raidShortcuts", "toastColors", "toastQuickJoinColors", "groupStates", "groupOrder", "builtinGroupOverrides",
+		"quickFilterVisibility", "customQuickFilters", "customSorters", "sorterVisibility",
+		"friendTagSettings", "friendTagProfiles", "customFriendTags", "friendCustomTags", "friendBlizzardTags",
+	}) do
 		if profile[key] ~= nil and type(profile[key]) ~= "table" then
 			RetainDamagedField(profile, key)
 			profile[key] = nil
@@ -1075,6 +1079,22 @@ local function RepairLoginFields(profile)
 			RetainDamagedField(profile, key)
 			profile[key] = tonumber(version)
 		end
+	end
+
+	if profile.defaultFrameWidth ~= nil and type(profile.defaultFrameWidth) ~= "number" then
+		RetainDamagedField(profile, "defaultFrameWidth")
+		profile.defaultFrameWidth = nil
+	end
+	-- The legacy offset becomes a loop bound during migration.
+	local offset = profile.raidToolsGroupOffset
+	if offset ~= nil and (type(offset) ~= "number" or offset < 0 or offset > 8 or offset % 1 ~= 0) then
+		RetainDamagedField(profile, "raidToolsGroupOffset")
+		profile.raidToolsGroupOffset = nil
+	end
+	if profile.friendGroups ~= nil and type(profile.friendGroups) ~= "table" then
+		RetainDamagedField(profile, "friendGroups")
+		RetainDamagedField(profile, "syncGroupsToNote")
+		profile.friendGroups, profile.syncGroupsToNote = {}, false
 	end
 
 	local groups = profile.customGroups
@@ -1133,8 +1153,10 @@ function DB:Initialize()
 	BFL.SettingsVersion = BFL.SettingsVersion or 1
 	BFL.NicknameCacheVersion = BFL.NicknameCacheVersion or 1
 
-	if not BetterFriendlistDB then
+	if BetterFriendlistDB == nil then
 		BetterFriendlistDB = {}
+	elseif type(BetterFriendlistDB) ~= "table" then
+		BetterFriendlistDB = { startupRecovery = { root = BetterFriendlistDB } }
 	end
 
 	-- Migrations that depend on a missing saved value run before defaults are applied.

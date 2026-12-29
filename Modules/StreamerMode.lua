@@ -92,6 +92,12 @@ local function RefreshOwnTag()
 end
 
 local function RefreshAccountSurfaces()
+	local friends = BFL:GetModule("FriendsList")
+	if friends then
+		friends.displayNameCache, friends.formattedButtonText = nil, nil
+		-- An unchanged Table roster can still have different search results.
+		friends.lastBuildSignature = nil
+	end
 	local notifications = BFL:GetModule("Notifications")
 	if notifications then notifications:Clear() end
 	local contacts = BFL:GetModule("ContactMemory")
@@ -118,6 +124,17 @@ local function RefreshAccountSurfaces()
 	RefreshQuickJoin()
 end
 
+local function RefreshFriendNames()
+	BFL:ForceRefreshFriendsList()
+	-- An incomplete or chunked scan keeps the previous rows on screen.
+	-- Mask them now if the refresh has not already rebuilt the display.
+	local friends = BFL:GetModule("FriendsList")
+	if friends and friends.cachedDisplayList and not friends.lastBuildSignature
+		and BetterFriendsFrame and BetterFriendsFrame:IsShown() then
+		friends:RenderDisplay()
+	end
+end
+
 local function RefreshNativeNames(self)
 	local tag, real = MaskingEnabled("battleTagNameMasking"), MaskingEnabled("realIDNameMasking")
 	if tag == self.maskBattleTag and real == self.maskRealID then return end
@@ -125,15 +142,10 @@ local function RefreshNativeNames(self)
 	local known = BFL:GetModule("KnownCharacters")
 	if known and known.HideSurfaces then known:HideSurfaces() end
 	local friends = BFL:GetModule("FriendsList")
-	if friends then
-		friends.displayNameCache, friends.formattedButtonText = nil, nil
-		-- An unchanged Table roster can still have different search results.
-		friends.lastBuildSignature = nil
-		friends:InvalidateReopenRoster()
-	end
+	if friends then friends:InvalidateReopenRoster() end
 	RefreshAccountSurfaces()
 	if BetterFriendsFrame and BetterFriendsFrame:IsShown() then
-		BFL:ForceRefreshFriendsList()
+		RefreshFriendNames()
 	elseif friends then
 		friends:MarkNeedsRenderOnShow()
 	end
@@ -165,14 +177,11 @@ function StreamerMode:Initialize()
 	end, 100)
 end
 
-function StreamerMode:Toggle()
-	local wasActive = self:IsActive()
-	BetterFriendlistDB.streamerModeActive = not BetterFriendlistDB.streamerModeActive
+-- Both the toggle and a profile replacement can change the active policy.
+function StreamerMode:RefreshPrivacy()
 	self:UpdateState()
-	if self:IsActive() ~= wasActive then
-		RefreshRecentAlliesPrivacy()
-		RefreshAccountSurfaces()
-	end
+	RefreshRecentAlliesPrivacy()
+	RefreshAccountSurfaces()
 	local settings = BFL:GetModule("Settings")
 	if settings and settings.RefreshStreamerStatus then settings:RefreshStreamerStatus() end
 	local editor = BFL:GetModule("FriendTagEditor")
@@ -182,10 +191,12 @@ function StreamerMode:Toggle()
 		review:QueueSample()
 	end
 
-	-- Refresh Friends List to update names
-	if BFL.ForceRefreshFriendsList then
-		BFL:ForceRefreshFriendsList()
-	end
+	if BFL.ForceRefreshFriendsList then RefreshFriendNames() end
+end
+
+function StreamerMode:Toggle()
+	BetterFriendlistDB.streamerModeActive = not BetterFriendlistDB.streamerModeActive
+	self:RefreshPrivacy()
 
 	-- Refresh tooltip if mouse is currently hovering over the button
 	if self.toggleButton and BFL_Tooltip:GetOwner() == self.toggleButton then

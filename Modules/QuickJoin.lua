@@ -65,7 +65,6 @@ QuickJoin.availableGroups = {} -- List of available group GUIDs
 QuickJoin.groupCache = {} -- Cached group information
 QuickJoin.activityInfoCache = {} -- Persistent cache: lfgListID -> {activityName, activityIcon, isEJIcon}
 QuickJoin.lastUpdate = 0 -- Timestamp of last update
-QuickJoin.updateQueued = false -- Pending update flag
 QuickJoin.config = nil -- Social Queue Config (from C_SocialQueue.GetConfig)
 QuickJoin.mockGroups = {} -- Mock groups for testing (added to real groups)
 QuickJoin.mockGroupsVersion = 0
@@ -81,7 +80,6 @@ QuickJoin.groupSortOrderCache = {} -- Per-update stable sort order cache
 -- Dirty flag: Set when data changes while frame is hidden
 local needsRenderOnShow = false
 local needsRefreshOnShow = false
-local updateTimer = nil
 local RELATIONSHIP_CACHE_TTL = 0.5
 
 local function IsReadableTable(value)
@@ -835,7 +833,11 @@ function QuickJoinEntry:New(guid, groupInfo)
 			queueData.lfgListID = lfgListID
 			queueData.activityID = activityID
 			queueData.activityDisplayType = groupInfo.activityDisplayType
-			queueData.comment = groupInfo.lfgListCensored and nil or (queue.queueData and queue.queueData.comment)
+			queueData.comment = nil
+			if not groupInfo.lfgListCensored and not groupInfo._hasSecretValues and queue.queueData then
+				local comment = queue.queueData.comment
+				if not BFL:IsSecret(comment) and type(comment) == "string" then queueData.comment = comment end
+			end
 
 			-- CRITICAL: Blizzard caches the queue name (QuickJoin.lua:386-393)
 			-- This is what gets displayed in the button!
@@ -956,9 +958,16 @@ function QuickJoin:Initialize()
 	self.initialized = true
 end
 
+local function CancelPendingUpdate(quickJoin)
+	if quickJoin.updateTimer then
+		quickJoin.updateTimer:Cancel()
+		quickJoin.updateTimer = nil
+	end
+end
+
 function QuickJoin:ClearLiveState()
+	CancelPendingUpdate(self)
 	self.lastUpdate = GetTime()
-	self.updateQueued = false
 	self.entriesCache = nil
 	self.entriesCacheVersion = nil
 	self.availableGroups = {}
@@ -1011,17 +1020,20 @@ function QuickJoin:CleanupCache()
 	local currentTime = GetTime()
 	self.lastCacheCleanup = currentTime
 	local maxAge = 300 -- 5 minutes
-	local cleaned = 0
-
 	for guid, cached in pairs(self.groupCache) do
 		if currentTime - cached.timestamp > maxAge then
 			self.groupCache[guid] = nil
-			cleaned = cleaned + 1
 		end
 	end
 
-	if cleaned > 0 then
-		-- BFL:DebugPrint("QuickJoin: Cleaned up", cleaned, "old cache entries")
+	for key, relationship in pairs(self.relationshipCache) do
+		if relationship.expires <= currentTime then self.relationshipCache[key] = nil end
+	end
+	for listingID, activity in pairs(self.activityInfoCache) do
+		local group = self.groupCache[activity.groupGUID]
+		if not group or GetLFGListIDFromGroupInfo(group.info) ~= listingID then
+			self.activityInfoCache[listingID] = nil
+		end
 	end
 end
 
@@ -1062,24 +1074,19 @@ function QuickJoin:Update(forceUpdate)
 		end
 	end
 
-	-- Event Coalescing (Micro-Throttling)
-	if not forceUpdate and updateTimer then
-		return
-	end
-
+	-- A forced refresh absorbs queued events. Clear the handle before scanning
+	-- so an event received during the scan can schedule a follow-up.
 	if not forceUpdate then
-		updateTimer = C_Timer.After(0, function()
-			updateTimer = nil
+		if self.updateTimer then return end
+		self.updateTimer = C_Timer.NewTimer(0, function()
+			self.updateTimer = nil
 			self:Update(true)
 		end)
 		return
 	end
+	CancelPendingUpdate(self)
 
 	self.lastUpdate = GetTime()
-	if not previewOnly and self.lastUpdate - (self.lastCacheCleanup or 0) >= 300 then
-		self:CleanupCache()
-	end
-	self.updateQueued = false
 	-- PERF: Do NOT wipe relationshipCache here. TTL-based invalidation (RELATIONSHIP_CACHE_TTL)
 	-- handles expiration. Wiping forces CacheAndReturnRelationship to re-allocate new tables
 	-- for every member on every update, even when data hasn't changed.
@@ -1155,6 +1162,16 @@ function QuickJoin:Update(forceUpdate)
 			priorityCache[groupGUID] = self:GetGroupPriority(groupGUID, groupInfo)
 			sortOrderCache[groupGUID] = sortIndex
 		end
+	end
+
+	-- Refresh current listings before pruning their fallback activity data.
+	if not previewOnly and self.lastUpdate - (self.lastCacheCleanup or 0) >= 300 then
+		self:CleanupCache()
+	end
+
+	-- Hidden updates can remove a group without firing the visible removal path.
+	if self.selectedGUID and not sortOrderCache[self.selectedGUID] then
+		self:SelectGroup(nil)
 	end
 
 	-- Sort groups by priority (BNet friends first, then WoW friends, then guild)
@@ -1305,7 +1322,6 @@ function QuickJoin:GetGroupInfo(groupGUID)
 		or not C_SocialQueue.GetGroupInfo
 		or not C_SocialQueue.GetGroupMembers
 		or not C_SocialQueue.GetGroupQueues
-		or not C_SocialQueue.GetGroupForPlayer
 	then
 		return nil
 	end
@@ -1339,7 +1355,6 @@ function QuickJoin:GetGroupInfo(groupGUID)
 		members = members,
 		queues = queues,
 		lfgListInfo = GetActiveLFGListInfo(queues),
-		requestedToJoin = C_SocialQueue.GetGroupForPlayer(groupGUID) ~= nil, -- Check if already requested
 		numMembers = 0, -- Will be calculated below
 		leaderName = "",
 		activityName = "",
@@ -1362,6 +1377,14 @@ function QuickJoin:GetGroupInfo(groupGUID)
 
 			-- Get group title/name based on queue type
 			if queueData.queueType == "lfglist" and queueData.lfgListID then
+				-- The same party can start a different listing during a restricted read.
+				if previousInfo and GetLFGListIDFromGroupInfo(previousInfo) ~= queueData.lfgListID then
+					previousInfo = nil
+				end
+				local savedActivity = self.activityInfoCache[queueData.lfgListID]
+				if savedActivity and savedActivity.groupGUID ~= groupGUID then
+					self.activityInfoCache[queueData.lfgListID] = nil
+				end
 				-- BFL:DebugPrint("QuickJoin Debug: Processing Group", groupGUID)
 				-- BFL:DebugPrint("  QueueType:", queueData.queueType)
 				-- BFL:DebugPrint("  LFGList ID:", queueData.lfgListID)
@@ -1456,7 +1479,7 @@ function QuickJoin:GetGroupInfo(groupGUID)
 							-- Persist activity resolution so it survives secret mode transitions
 							-- (the groupCache TTL causes previousInfo to be lost after repeated secret fetches)
 							self.activityInfoCache[queueData.lfgListID] = self.activityInfoCache[queueData.lfgListID]
-								or {}
+								or { groupGUID = groupGUID }
 							self.activityInfoCache[queueData.lfgListID].activityName = activityInfo.fullName
 							self.activityInfoCache[queueData.lfgListID].activityDisplayType = activityInfo.displayType
 
@@ -2571,6 +2594,12 @@ function QuickJoin:JoinQueue()
 		UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or "Cannot join groups in combat.", 1.0, 0.1, 0.1, 1.0)
 		return
 	end
+
+	-- Preview IDs must never open Blizzard dialogs for a real group.
+	if self.mockGroups[self.selectedGUID] then
+		return self:RequestToJoin(self.selectedGUID)
+	end
+	if groupInfo._isMock or self:IsCombinedPreviewActive() then return end
 
 	-- Check if LFG List group
 	local lfgListInfo = groupInfo.lfgListInfo

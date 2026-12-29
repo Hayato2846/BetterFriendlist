@@ -701,6 +701,35 @@ check(env.FriendsUI:IsRealIDInvite(normalized.friendLevel), "Legacy Real ID requ
 equal(env.FriendsUI:GetFriendLevelLabel(normalized.friendLevel), BFL.L.FRIENDS_UI_REQUEST_REAL_ID, "Legacy Real ID labels remain available")
 BFL.GetBNetFriendInviteInfo = getInvite
 
+do
+	local oldTime, oldFormat, oldUtil, oldAtlas = env.time, env.SecondsToTime, env.FriendsListUtil, env.ApplyAtlasTexture
+	local function noop() end
+	local card = { Name = { SetText = noop }, FriendType = { SetText = noop }, DeclineButton = {},
+		RequestTimestamp = { SetText = function(self, text) self.text = text end },
+		AcceptButton = { SetText = noop, SetScript = noop } }
+	local view = setmetatable({ SetupRequestDeclineButton = noop, StyleRequestCard = noop }, { __index = env.FriendsUI })
+	env.time, env.ApplyAtlasTexture = function() return 1000 end, noop
+	env.SecondsToTime = function(seconds) return seconds == 0 and "" or seconds .. "s" end
+	execute(between(read("BetterFriendlist_DeferredViews/FriendsUIWindow.lua"), "function FriendsUI:InitializeRequestCard(",
+		"function FriendsUI:InitializeRequestsScrollBox("), "Request timestamp display")
+	local function stamp(timestamp)
+		view:InitializeRequestCard(card, { inviteID = 42, creationTimestamp = timestamp })
+		return card.RequestTimestamp.text
+	end
+	env.FriendsListUtil = nil
+	equal(stamp(970), "Received 30s ago", "Legacy time formatter remains available")
+	equal(stamp(0), "", "A recycled card clears a missing creation time instead of counting from 1970")
+	equal(stamp(-1), "", "Negative request timestamps are unavailable")
+	equal(stamp(1000), "", "An empty legacy duration cannot leave a sentence with a gap")
+	env.FriendsListUtil = { GetRelativeTimeText = function(when)
+		assert(when == 1000)
+		return "seconds"
+	end }
+	equal(stamp(1000), "Received seconds ago", "Native request age handles the first second")
+	equal(stamp(nil), "", "A missing timestamp clears the reused card")
+	env.time, env.SecondsToTime, env.FriendsListUtil, env.ApplyAtlasTexture = oldTime, oldFormat, oldUtil, oldAtlas
+end
+
 -- Exercise the actual combat deferral before any frame calls are possible.
 env.FriendsUI = {}
 execute(between(read("Modules/FriendsUI.lua"), "function FriendsUI:OnGameRulesChanged()", "function FriendsUI:ShouldShowSection("), "Raid availability refresh")

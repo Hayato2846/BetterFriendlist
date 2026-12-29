@@ -17,9 +17,15 @@ function BFL.InstallGuildBrokerTooltip(GuildBroker, viewState, sources)
 
 		local playerFullName = samplePlayerFullName
 		if excludeSelf and not playerFullName then
-			local playerName = UnitName("player")
-			local playerRealm = GetNormalizedRealmName()
-			playerFullName = playerName and playerRealm and (playerName .. "-" .. playerRealm) or nil
+			if BFL.AreRegionalUniqueNamesEnabled and BFL.AreRegionalUniqueNamesEnabled() then
+				playerFullName = BFL.GetUnmodifiedUnitFullName("player")
+			else
+				local playerName = UnitName("player")
+				local playerRealm = GetNormalizedRealmName()
+				if not BFL:IsSecret(playerName) and not BFL:IsSecret(playerRealm) and playerName and playerRealm then
+					playerFullName = playerName .. "-" .. playerRealm
+				end
+			end
 		end
 
 		local filtered = {}

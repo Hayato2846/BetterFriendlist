@@ -1391,6 +1391,7 @@ BFL:RegisterLocale("zhTW", function()
 	L.ERROR_EXPORT_SERIALIZE = "序列化錯誤"
 	L.ERROR_IMPORT_VERSION = "不支援此備份版本。"
 	L.ERROR_IMPORT_APPLY = "無法套用備份。已還原先前的設定與資料。"
+	L.ERROR_IMPORT_NOTE_OPERATION = "請先完成或停止清理或還原備註，再匯入設定。"
 	L.ERROR_IMPORT_EMPTY = "字串為空"
 	L.ERROR_IMPORT_DECODE = "解碼錯誤"
 	L.ERROR_IMPORT_DESERIALIZE = "還原序列化錯誤"

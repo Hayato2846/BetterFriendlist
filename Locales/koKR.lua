@@ -1541,6 +1541,7 @@ BFL:RegisterLocale("koKR", function()
 	L.ERROR_EXPORT_SERIALIZE = "직렬화 오류"
 	L.ERROR_IMPORT_VERSION = "지원하지 않는 백업 버전입니다."
 	L.ERROR_IMPORT_APPLY = "백업을 적용하지 못했습니다. 이전 설정과 데이터를 복원했습니다."
+	L.ERROR_IMPORT_NOTE_OPERATION = "설정을 가져오기 전에 메모 정리 또는 복원을 완료하거나 중지하세요."
 	L.ERROR_IMPORT_EMPTY = "빈 문자열"
 	L.ERROR_IMPORT_DECODE = "디코딩 오류"
 	L.ERROR_IMPORT_DESERIALIZE = "역직렬화 오류"

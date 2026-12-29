@@ -1595,6 +1595,7 @@ BFL:RegisterLocale("frFR", function()
 	L.ERROR_EXPORT_SERIALIZE = "Échec sérialisation"
 	L.ERROR_IMPORT_VERSION = "Cette version de sauvegarde n’est pas prise en charge."
 	L.ERROR_IMPORT_APPLY = "La sauvegarde n’a pas pu être appliquée. Vos réglages et données précédents ont été rétablis."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Terminez ou interrompez le nettoyage ou la restauration des notes avant d’importer des paramètres."
 	L.ERROR_IMPORT_EMPTY = "Chaîne vide"
 	L.ERROR_IMPORT_DECODE = "Échec décodage"
 	L.ERROR_IMPORT_DESERIALIZE = "Échec désérialisation"

@@ -1599,6 +1599,7 @@ BFL:RegisterLocale("esES", function()
 	L.ERROR_EXPORT_SERIALIZE = "Fallo al serializar datos"
 	L.ERROR_IMPORT_VERSION = "Esta versión de la copia de seguridad no es compatible."
 	L.ERROR_IMPORT_APPLY = "No se pudo aplicar la copia de seguridad. Se han restaurado tus ajustes y datos anteriores."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Finaliza o detén la limpieza o la restauración de notas antes de importar los ajustes."
 	L.ERROR_IMPORT_EMPTY = "Cadena de importación vacía"
 	L.ERROR_IMPORT_DECODE = "Fallo al decodificar cadena (formato inválido)"
 	L.ERROR_IMPORT_DESERIALIZE = "Fallo al deserializar datos (cadena corrupta)"

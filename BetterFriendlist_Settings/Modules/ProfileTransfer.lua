@@ -566,7 +566,7 @@ function transfer.ExportSettings(self)
 	return encoded, nil
 end
 
-local function RefreshImportedProfile(reason)
+local function RefreshImportedProfile(reason, privacyChanged)
 	local recent = BFL:GetModule("RecentlyAdded")
 	if recent and recent.ResetTracking then recent:ResetTracking() end
 	BFL.NicknameCacheVersion = (BFL.NicknameCacheVersion or 0) + 1
@@ -596,8 +596,12 @@ local function RefreshImportedProfile(reason)
 	local FriendsUI = BFL.FriendsUI or BFL:GetModule("FriendsUI")
 	if FriendsUI and FriendsUI.RefreshModernConfigurationLayout then FriendsUI:RefreshModernConfigurationLayout(reason) end
 	local StreamerMode = BFL:GetModule("StreamerMode")
-	if StreamerMode then StreamerMode:UpdateState() end
-	BFL:ForceRefreshFriendsList()
+	if StreamerMode and privacyChanged then
+		StreamerMode:RefreshPrivacy()
+	else
+		if StreamerMode then StreamerMode:UpdateState() end
+		BFL:ForceRefreshFriendsList()
+	end
 	local broker = BFL:GetModule("Broker")
 	if broker and broker.ScheduleObservedTooltipRefresh then broker:ScheduleObservedTooltipRefresh() end
 	local PreviewMode = BFL:GetModule("PreviewMode")
@@ -672,6 +676,10 @@ function transfer.PreviewImport(self, importString)
 end
 
 function transfer.ImportSettings(self, importString, preview)
+	-- The wizard can start after preview. Its queued and unconfirmed writes
+	-- still need the exact backup entries that were checked before dispatch.
+	local wizard = BFL.NoteCleanupWizard
+	if wizard and wizard:IsBusy() then return false, L.ERROR_IMPORT_NOTE_OPERATION end
 	local staged, err, scope = PrepareImport(self, importString)
 	if not staged then return false, err end
 	local DB, Groups = GetDB(), GetGroups()
@@ -684,6 +692,7 @@ function transfer.ImportSettings(self, importString, preview)
 	-- Save original references, not another deep copy: modules retain references
 	-- to the DB and some nested settings tables. Failed imports restore both.
 	local live = BetterFriendlistDB
+	local previousStreamerMode = live.streamerModeActive
 	local previousDefaults = getmetatable(live)
 	local previous = SnapshotTableReferences(live)
 	local oldGroups = SnapshotTableReferences(Groups.groups or {})
@@ -693,24 +702,33 @@ function transfer.ImportSettings(self, importString, preview)
 	local previousVersion = BFL.SettingsVersion
 	wipe(live)
 	DB:StoreProfileOverrides(live, staged)
+	local privacyChanged = previousStreamerMode ~= live.streamerModeActive
 	BFL.SettingsVersion = (previousVersion or 0) + 1
+	local notifications
 	local applied = pcall(function()
-		RefreshImportedProfile("settings-import")
+		RefreshImportedProfile("settings-import", privacyChanged)
+		notifications = BFL:GetModule("Notifications")
+		if notifications then notifications:ApplySettings() end
 		local memory = BFL:GetModule("ContactMemory")
 		if memory and memory.OnProfileChanged then memory:OnProfileChanged() end
+		if scope.sync then
+			-- Cancel last. Queued actions belong to the replaced roster, even
+			-- when the imported profile has a character with the same name.
+			local sync = BFL:GetModule("GlobalSync")
+			if sync then sync:CancelSync() end
+		end
 	end)
 	if not applied then
 		ReplaceTableContents(live, previous)
 		setmetatable(live, previousDefaults)
 		-- Keep the version monotonic so every consumer discards imported caches.
 		BFL.SettingsVersion = BFL.SettingsVersion + 1
-		pcall(RefreshImportedProfile, "settings-import-rollback")
+		pcall(RefreshImportedProfile, "settings-import-rollback", privacyChanged)
+		if notifications then pcall(notifications.ApplySettings, notifications) end
 		if Groups.groups then ReplaceTableContents(Groups.groups, oldGroups) end
 		if NoteSync then NoteSync.isImporting = wasImporting end
 		return false, L.ERROR_IMPORT_APPLY
 	end
-	local notifications = BFL:GetModule("Notifications")
-	if notifications then notifications:ApplySettings() end
 	if self.InvalidatePendingNoteSyncConfirmation then
 		pcall(self.InvalidatePendingNoteSyncConfirmation, self)
 	end

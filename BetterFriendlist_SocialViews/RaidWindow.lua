@@ -301,7 +301,7 @@ function RaidFrame:PrepareMemberButtonUpdate()
 	self:CacheFontSettings()
 	-- Preview data is not a real roster and must not consult the native raid
 	-- assignment state while its synthetic rows are being built.
-	self.everyoneIsAssistant = self.mockEnabled and false or IsEveryoneAssistant()
+	self.everyoneIsAssistant = not self.mockEnabled and IsEveryoneAssistant() or false
 
 	-- GroupsContainer is inside GroupsInset
 	local groupsContainer = frame.GroupsInset and frame.GroupsInset.GroupsContainer

@@ -196,16 +196,19 @@ function HouseListProxy:SetupButtonInteraction(rowFrame)
 	end
 
 	if button.bflHooked then
+		-- The ScrollBox can rebind the same row while the cursor is stationary.
+		self:HideProxy(button)
 		return
 	end
 
 	button:HookScript("OnEnter", function(btn)
 		local parentRow = btn:GetParent()
-		local houseInfo = parentRow and parentRow.houseInfo
+		self:ShowProxy(btn, parentRow and parentRow.houseInfo)
+	end)
 
-		if houseInfo then
-			self:ShowProxy(btn, houseInfo)
-		end
+	-- The proxy is parented to UIParent and would otherwise outlive a collapsed row.
+	button:HookScript("OnHide", function(btn)
+		self:HideProxy(btn)
 	end)
 
 	-- Show combat overlay whenever the button becomes visible during combat
@@ -306,14 +309,17 @@ end
 -- Interaction Logic
 -- ========================================
 
-function HouseListProxy:HideProxy()
-	if self.secureProxy and self.secureProxy:IsShown() then
+function HouseListProxy:HideProxy(owner)
+	if self.secureProxy and self.secureProxy:IsShown() and (not owner or self.secureProxy.visualButton == owner) then
+		local button = self.secureProxy.visualButton
 		self.secureProxy:Hide()
 		self.secureProxy:ClearAllPoints()
 		self.secureProxy.visualButton = nil
+		if button and not BFL:IsActionRestricted() then button:UnlockHighlight() end
 	end
-	-- Clear any pending show
-	self.pendingShow = nil
+	if not owner or (self.pendingShow and self.pendingShow.button == owner) then
+		self.pendingShow = nil
+	end
 end
 
 function HouseListProxy:ProcessPendingShow()
@@ -324,25 +330,22 @@ function HouseListProxy:ProcessPendingShow()
 	local pending = self.pendingShow
 	self.pendingShow = nil
 
-	-- Only execute if button still exists, is visible, and mouse is still over it
-	if pending.button and pending.button:IsVisible() and pending.button:IsMouseOver() then
-		self:ShowProxy(pending.button, pending.houseInfo)
+	local button = pending.button
+	local row = button and button:GetParent()
+	if row and not BFL:IsSecret(row.houseInfo) and row.houseInfo == pending.houseInfo
+		and button:IsVisible() and button:IsMouseOver() then
+		self:ShowProxy(button, row.houseInfo)
 	end
 end
 
 function HouseListProxy:ShowProxy(button, houseInfo)
-	-- Validate required house data first
-	if not houseInfo then
-		return
-	end
-
-	-- Validate required house data fields exist and are valid
-	if not houseInfo.neighborhoodGUID or not houseInfo.houseGUID or not houseInfo.plotID then
-		return
-	end
-
-	-- Validate GUIDs are non-empty strings
-	if houseInfo.neighborhoodGUID == "" or houseInfo.houseGUID == "" then
+	if BFL:IsSecret(houseInfo) or type(houseInfo) ~= "table"
+		or (issecrettable and issecrettable(houseInfo)) or (canaccesstable and not canaccesstable(houseInfo))
+		or BFL:IsSecret(houseInfo.neighborhoodGUID) or BFL:IsSecret(houseInfo.houseGUID) or BFL:IsSecret(houseInfo.plotID)
+		or type(houseInfo.neighborhoodGUID) ~= "string" or houseInfo.neighborhoodGUID == ""
+		or type(houseInfo.houseGUID) ~= "string" or houseInfo.houseGUID == ""
+		or type(houseInfo.plotID) ~= "number" then
+		self:HideProxy(button)
 		return
 	end
 

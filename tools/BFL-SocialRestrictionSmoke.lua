@@ -103,6 +103,29 @@ test("guild protected native scalar fields", function()
 	lookup(9, nil, 3)
 end)
 test("guild recovered", function() detail = match; lookup(9, match.guid, 7) end)
+assert(loadfile(root .. "/Modules/GuildRosterData.lua", "t", env))("BetterFriendlist", BFL)
+local guildData = BFL.modules.GuildRosterData
+test("guild roster skips inaccessible directory", function()
+	members = blocked
+	assert(not guildData:GetClubMemberSnapshot())
+end)
+test("guild roster skips inaccessible profile and retries on recovery", function()
+	members, detail = { 9 }, blocked
+	local base = { { fullName = member.name } }
+	guildData:EnrichRosterWithClubInfo(base)
+	assert(not base[1].memberId)
+	detail = match
+	guildData:EnrichRosterWithClubInfo(base)
+	assert(base[1].memberId == 9, "unreadable record cached as absent")
+end)
+test("guild roster never borrows professions from another GUID", function()
+	guildData:InvalidateCache()
+	members, detail = { 9 }, { guid = "Player-Other", name = member.name, profession1ID = 164 }
+	local base = { { fullName = member.name, guid = "Player-1" } }
+	guildData:EnrichRosterWithClubInfo(base)
+	assert(not base[1].memberId and not base[1].profession1ID, "wrong member profile")
+	detail = match
+end)
 test("guild classic without table predicates", function()
 	local flag, access = env.issecrettable, env.canaccesstable
 	env.issecrettable, env.canaccesstable, BFL.HasSecretValues = nil, nil, false
@@ -168,8 +191,39 @@ test("Quick Join blocked nested activities", function()
 	local info = fetch({ searchResultID = 101, name = "Group", activityIDs = blocked }, roles)
 	assert(info.groupTitle == "Group" and info.activityName == "Dungeon")
 end)
+test("Quick Join replacement listing does not inherit the previous activity", function()
+	fetch(normal, roles)
+	local original = env.C_SocialQueue.GetGroupQueues
+	env.C_SocialQueue.GetGroupQueues = function() return { { queueData = { queueType = "lfglist", lfgListID = 102 } } } end
+	local replacement = fetch(blocked)
+	env.C_SocialQueue.GetGroupQueues = original
+	assert(replacement.activityName ~= "Dungeon", "replacement retained another listing's activity")
+end)
+test("Quick Join cache cleanup keeps active listings and retires unused records", function()
+	fetch(normal, roles)
+	quick.relationshipCache.old = { expires = now - 1 }
+	quick.relationshipCache.active = { expires = now + 1 }
+	quick:CleanupCache()
+	assert(quick.relationshipCache.active and quick.activityInfoCache[101])
+	now = now + 301
+	quick:CleanupCache()
+	assert(not next(quick.relationshipCache) and not next(quick.activityInfoCache),
+		"expired identities or activities retained after the last group expired")
+end)
 
 local entryType = select(11, BFL.DeferredViewsSources.QuickJoinPresentation())
+test("Quick Join copies only visible comments into display entries", function()
+	local data = { queueType = "lfglist", lfgListID = 101, comment = "Meet outside" }
+	local group = { _isMock = true, queues = { { queueData = data } } }
+	local function displayComment()
+		return entryType:New("Preview", group).displayedQueues[1].queueData.comment
+	end
+	assert(displayComment() == data.comment)
+	group.lfgListCensored = true
+	assert(displayComment() == nil, "A censored comment reached the tooltip entry")
+	group.lfgListCensored, data.comment = false, secret
+	assert(displayComment() == nil, "A secret comment reached the tooltip entry")
+end)
 assert(loadfile(root .. "/BetterFriendlist_SocialViews/QuickJoinRenderer.lua", "t", env))("BetterFriendlist", BFL)
 env.UnitFactionGroup = function() return "Alliance" end
 local function tooltipText(record, memberInfo)
@@ -222,6 +276,161 @@ test("Quick Join no link fallback if display name unavailable", function()
 	local label, _, _, link = env.BetterFriendlist_GetRelationshipInfo("Player-2")
 	assert(label == "Unknown" and link == nil)
 end)
+
+-- A queue refresh and a privacy change can share GetTime() in one frame.
+do
+	local timers, scans, groups = {}, 0, {}
+	local function schedule(_, callback)
+		local timer = { callback = callback, Cancel = function(self) self.cancelled = true end }
+		timers[#timers + 1] = timer
+		return timer
+	end
+	local function tick()
+		local pending = timers
+		timers = {}
+		for _, timer in ipairs(pending) do
+			if not timer.cancelled then timer.callback() end
+		end
+	end
+	env.C_Timer = { After = function(...) schedule(...) end, NewTimer = schedule }
+	env.C_SocialQueue.GetAllGroups = function() scans = scans + 1; return groups end
+	env.C_SocialQueue.GetGroupMembers = function() return {} end
+	env.C_SocialQueue.GetGroupForPlayer = function() denied() end
+	local function shown() return true end
+	local view = { IsShown = shown, ScrollBox = {
+		SetDataProvider = function(self, provider) self.entries = provider.entries end,
+	} }
+	env.BetterFriendsFrame = { IsShown = shown, QuickJoinFrame = view }
+	env.ScrollBoxConstants = {}
+	env.CreateDataProvider = function()
+		return { Flush = function(self) self.entries = nil end,
+			InsertTable = function(self, entries) self.entries = entries end }
+	end
+	assert(loadfile(root .. "/BetterFriendlist_SocialViews/QuickJoinCallbacks.lua", "t", env))("BetterFriendlist", BFL)
+	quick.UpdateJoinButtonState = function() end
+	test("Quick Join group lookup never passes a party GUID to a player API", function()
+		assert(fetch(normal, roles))
+	end)
+	env.C_SocialQueue.GetGroupForPlayer = function() end
+	test("Quick Join batches one burst and preserves subsequent updates", function()
+		for _ = 1, 25 do quick:Update() end
+		tick()
+		assert(scans == 1, "burst triggered " .. scans .. " group scans")
+		quick:Update()
+		tick()
+		assert(scans == 2, "subsequent update lost")
+	end)
+	test("Quick Join immediate refresh consumes a pending scan", function()
+		scans = 0
+		quick:Update()
+		quick:Update(true)
+		tick()
+		assert(scans == 1, "redundant scheduled refresh")
+	end)
+	test("Quick Join preserves an update raised inside a scan", function()
+		local scan = env.C_SocialQueue.GetAllGroups
+		scans = 0
+		env.C_SocialQueue.GetAllGroups = function()
+			env.C_SocialQueue.GetAllGroups = scan
+			quick:Update()
+			return scan()
+		end
+		quick:Update()
+		tick()
+		tick()
+		assert(scans == 2, "event during an active scan was lost")
+	end)
+	test("Quick Join shows a replacement within the same frame", function()
+		groups = { "Party-A" }
+		env.BetterQuickJoinFrame_OnShow(view)
+		assert(view.ScrollBox.entries[1].guid == "Party-A")
+		groups = { "Party-B" }
+		quick:Update(true)
+		assert(view.ScrollBox.entries[1].guid == "Party-B", "stale group still visible")
+	end)
+	test("Quick Join drops selections missing from a full refresh", function()
+		quick.selectedGUID = "Party-A"
+		quick:Update(true)
+		assert(quick.selectedGUID == nil, "old group remained selected")
+	end)
+	test("Quick Join mock queue never reaches native dialogs", function()
+		env.IsInGroup, env.InCombatLockdown = function() return false end, function() return false end
+		env.QuickJoinRoleSelectionFrame = { ShowForGroup = denied }
+		env.LFGListApplicationDialog, env.LFGListApplicationDialog_Show = {}, denied
+		env.UIErrorsFrame = { AddMessage = function() end }
+		quick.mockGroups.Preview, quick.selectedGUID = { _isMock = true, activityIcon = 1 }, "Preview"
+		quick:JoinQueue()
+		quick.mockGroups.Preview.lfgListInfo = { queueData = { lfgListID = 101 } }
+		quick:JoinQueue()
+	end)
+	env.BetterQuickJoinFrame_OnHide(view)
+	env.BetterFriendsFrame, env.C_Timer = nil, nil
+end
+
+-- The visit button is owned by a recycled row. The overlay lives on UIParent.
+do
+	assert(loadfile(root .. "/Modules/HouseListProxy.lua", "t", env))("BetterFriendlist", BFL)
+	local houses = BFL.modules.HouseListProxy
+	local locked = false
+	function BFL:IsActionRestricted() return locked end
+	local function house(id) return { houseGUID = id, neighborhoodGUID = "Area", plotID = 1 } end
+	local row = { houseInfo = house("A") }
+	local button = {
+		HookScript = function(self, key, fn) self[key] = fn end,
+		GetParent = function() return row end,
+		IsVisible = function() return true end, IsMouseOver = function() return true end,
+		UnlockHighlight = function() end,
+	}
+	row.VisitHouseButton = button
+	local proxy = {
+		IsShown = function(self) return self.shown end,
+		Show = function(self) self.shown = true end,
+		Hide = function(self) self.shown = false end,
+		SetAttribute = function(self, key, value) assert(not locked); self[key] = value end,
+		SetAllPoints = function() end, ClearAllPoints = function() end, GetScript = function() end,
+	}
+	houses.secureProxy = proxy
+	houses.CreateButtonCombatOverlay = function() end
+	houses:SetupButtonInteraction(row)
+	test("house visit hides when the owner collapses", function()
+		button:OnEnter()
+		assert(proxy.shown and proxy["house-guid"] == "A")
+		if button.OnHide then button:OnHide() end
+		assert(not proxy.shown and not proxy.visualButton, "visit overlay outlived its button")
+	end)
+	test("house visit unbinds a recycled row", function()
+		button:OnEnter()
+		row.houseInfo = house("B")
+		houses:SetupButtonInteraction(row)
+		assert(not proxy.shown, "previous destination still clickable")
+		button:OnEnter()
+		assert(proxy.shown and proxy["house-guid"] == "B")
+	end)
+	test("house visit rejects a stale deferred destination", function()
+		houses:HideProxy()
+		locked = true
+		button:OnEnter()
+		locked = false
+		row.houseInfo = house("C")
+		houses:ProcessPendingShow()
+		assert(not proxy.shown, "queued destination reused after combat")
+	end)
+	test("house visit rejects restricted data and recovers", function()
+		houses:HideProxy()
+		for _, data in ipairs({ blocked, hidden, house(secret) }) do
+			row.houseInfo = data
+			button:OnEnter()
+			assert(not proxy.shown)
+		end
+		row.houseInfo = house("D")
+		locked = true
+		button:OnEnter()
+		locked = false
+		houses:ProcessPendingShow()
+		assert(proxy.shown and proxy["house-guid"] == "D")
+	end)
+	BFL.IsActionRestricted = nil
+end
 
 local function noop() end
 local cls = "MAGE"

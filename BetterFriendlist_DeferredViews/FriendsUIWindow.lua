@@ -267,11 +267,16 @@ function FriendsUI:InitializeRequestCard(button, elementData)
 	if privacy and privacy.GetRequestDisplayName then label = privacy:GetRequestDisplayName(label, elementData.friendLevel) end
 	button.Name:SetText(label or UNKNOWN)
 	button.FriendType:SetText(self:GetFriendLevelLabel(elementData.friendLevel))
+	local timestamp = elementData.creationTimestamp
 	local age
-	if elementData.creationTimestamp and SecondsToTime then
-		age = SecondsToTime(math.max(0, time() - elementData.creationTimestamp))
+	if timestamp and timestamp > 0 then
+		if FriendsListUtil and FriendsListUtil.GetRelativeTimeText then
+			age = FriendsListUtil.GetRelativeTimeText(timestamp)
+		elseif SecondsToTime then
+			age = SecondsToTime(math.max(0, time() - timestamp))
+		end
 	end
-	button.RequestTimestamp:SetText(age and string.format(GetL().FRIENDS_UI_REQUEST_RECEIVED or "%s ago", age) or "")
+	button.RequestTimestamp:SetText(age and age ~= "" and string.format(GetL().FRIENDS_UI_REQUEST_RECEIVED or "%s ago", age) or "")
 	button.AcceptButton:SetText(ACCEPT or GetL().ACCEPT or "Accept")
 	button.AcceptButton:SetScript("OnClick", function()
 		if self:RemoveMockInvite(button.inviteID, true) then

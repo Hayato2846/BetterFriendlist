@@ -86,12 +86,12 @@ function BetterQuickJoinFrame_Update(self)
 		return
 	end
 
-	-- Avoid duplicate UI rebuilds for the same data tick
-	if self._bflQuickJoinLastUpdate and self._bflQuickJoinLastUpdate == QuickJoin.lastUpdate then
+	-- Each scan replaces the group list, even when two scans share GetTime().
+	if self._bflQuickJoinLastGroups == QuickJoin.availableGroups then
 		QuickJoin:UpdateJoinButtonState()
 		return
 	end
-	self._bflQuickJoinLastUpdate = QuickJoin.lastUpdate
+	self._bflQuickJoinLastGroups = QuickJoin.availableGroups
 
 	-- Get QuickJoin entries (these are QuickJoinEntry objects with ApplyToFrame and CalculateHeight methods)
 	local entries = QuickJoin:GetEntries()

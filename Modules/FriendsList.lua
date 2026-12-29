@@ -2219,6 +2219,13 @@ function FriendsList:GetReadableInviteField(record, key)
 	return value
 end
 
+-- An INFO result may be a known offline login or an unreadable potential
+-- target. Only the latter makes an account-only Retail invite ambiguous.
+function FriendsList:IsUnresolvedInviteTarget(game)
+	return self:GetReadableInviteField(game, "isOnline") ~= false
+		and self:GetReadableInviteField(game, "hasRealmInfo") ~= false
+end
+
 function FriendsList:GetGameAccountInviteRestriction(gameAccountInfo, playerFactionGroup, playerRealmID)
 	if not self:IsReadableInviteRecord(gameAccountInfo) then return INVITE_RESTRICTION_INFO end
 	for _, key in ipairs({ "clientProgram", "wowProjectID", "isInCurrentRegion", "factionName", "classID", "isOnline", "gameAccountID", "playerGuid" }) do
@@ -2247,6 +2254,8 @@ function FriendsList:GetGameAccountInviteRestriction(gameAccountInfo, playerFact
 	if BFL.IsSecret and BFL:IsSecret(playerFactionGroup) then return INVITE_RESTRICTION_INFO end
 	if (BFL.IsForever or (gameAccountInfo.wowProjectID and WOW_PROJECT_ID))
 		and gameAccountInfo.factionName ~= playerFactionGroup then
+		-- Classic checks faction directly and has no cross-faction party API.
+		if BFL.IsClassic then return INVITE_RESTRICTION_FACTION end
 		if BFL.IsForever and type(gameAccountInfo.factionName) == "string" and gameAccountInfo.factionName ~= ""
 			and type(playerFactionGroup) == "string" and playerFactionGroup ~= "" then return INVITE_RESTRICTION_FACTION end
 		if self:IsReadableInviteRecord(C_QuestSession) and C_QuestSession.Exists then
@@ -2511,9 +2520,12 @@ function FriendsList:ResolveBNetFriendIndex(bnetAccountID, battleTag)
 	if BFL.IsBattleNetFriendsListEnabled and not BFL.IsBattleNetFriendsListEnabled() then
 		return nil
 	end
+	if BFL:IsSecret(bnetAccountID) or BFL:IsSecret(battleTag) then return nil end
+	local hasTag = type(battleTag) == "string" and battleTag ~= ""
+	if not bnetAccountID and not hasTag then return nil end
 
 	local numBNet = BNGetNumFriends and select(1, BNGetNumFriends()) or 0
-	if numBNet == 0 then
+	if BFL:IsSecret(numBNet) or type(numBNet) ~= "number" or numBNet <= 0 or numBNet % 1 ~= 0 then
 		return nil
 	end
 
@@ -2525,13 +2537,10 @@ function FriendsList:ResolveBNetFriendIndex(bnetAccountID, battleTag)
 
 	for i = 1, numBNet do
 		local accountInfo = getInfo(i)
-		if accountInfo then
-			if bnetAccountID and accountInfo.bnetAccountID == bnetAccountID then
-				return i
-			end
-			if (not bnetAccountID) and battleTag and accountInfo.battleTag == battleTag then
-				return i
-			end
+		if self:IsReadableInviteRecord(accountInfo)
+			and (not bnetAccountID or AreSafeValuesEqual(accountInfo.bnetAccountID, bnetAccountID))
+			and (not hasTag or AreSafeValuesEqual(accountInfo.battleTag, battleTag)) then
+			return i
 		end
 	end
 
@@ -5348,7 +5357,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 					local gameAccounts = numGameAccounts > 1 and {} or nil
 					local observeIndexed = gameAccounts and KnownCharacters and KnownCharacters:BeginIndexedObservation(accountInfo, i)
 					local invitableAccounts
-					local restriction, missingAccount, hasCharacter
+					local restriction, missingAccount, hasCharacter, unresolvedAccount
 					local playerFactionGroup = UnitFactionGroup("player")
 					local playerRealmID = (GetNativeRealmID and GetNativeRealmID()) or (GetRealmID and GetRealmID())
 					for k = 1, numGameAccounts do
@@ -5362,7 +5371,12 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 							if friend.bflFriendAction == false and accountRestriction == INVITE_RESTRICTION_NONE then
 								accountRestriction = INVITE_RESTRICTION_INFO
 							end
-							if accountRestriction == INVITE_RESTRICTION_INFO then reopenRoster.readable = false end
+							if accountRestriction == INVITE_RESTRICTION_INFO then
+								reopenRoster.readable = false
+								if BFL.IsRetail and not BFL.IsForever and self:IsUnresolvedInviteTarget(gameAccountInfo) then
+									unresolvedAccount = true
+								end
+							end
 							gameAccountInfo.bflRestriction = accountRestriction
 							gameAccountInfo.bflIsInvitable = accountRestriction == INVITE_RESTRICTION_NONE
 							if accountRestriction == INVITE_RESTRICTION_NONE then
@@ -5387,7 +5401,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 					-- enable the button when the click would have to guess.
 					if missingAccount then needsInviteRefresh = true end
 					if BFL.IsRetail and not BFL.IsForever and not hasCharacter and friend.numInvitableAccounts > 0
-						and (missingAccount or friend.numInvitableAccounts > 1) then
+						and (missingAccount or unresolvedAccount or friend.numInvitableAccounts > 1) then
 						restriction = INVITE_RESTRICTION_INFO
 						needsInviteRefresh = true
 					end
@@ -5419,12 +5433,12 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 					if prefID then
 						local prefAccount
 						for _, ga in ipairs(friend.gameAccounts) do
-							if ga.gameAccountID == prefID then
+							if self:GetReadableInviteField(ga, "gameAccountID") == prefID then
 								prefAccount = ga
 								break
 							end
 						end
-						if prefAccount then
+						if prefAccount and BFL.CanShowGameAccount(prefAccount) then
 							-- Store original focused account for reference
 							friend.originalGameAccountInfo = friend.gameAccountInfo
 							friend.gameAccountInfo = prefAccount
@@ -5449,6 +5463,8 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 								friend.areaName = nil
 								friend.level = nil
 								friend.realmName = nil
+								friend.factionName = nil
+								friend.timerunningSeasonID = nil
 								friend.gameName = BFL.GetGameName(prefAccount.clientProgram) or L.UNKNOWN_GAME
 							end
 
@@ -5467,7 +5483,7 @@ function FriendsList:UpdateFriendsList(ignoreVisibility, isChunkedUpdate)
 									friend.inviteAtlas = "default"
 								end
 							end
-						else
+						elseif not prefAccount then
 							-- Preferred account no longer online/available, clear it silently
 							-- (Do NOT call ClearPreferredGameAccount here as it triggers ForceRefresh recursion)
 							local DB = BFL:GetModule("DB")

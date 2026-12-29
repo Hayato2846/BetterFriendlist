@@ -1590,6 +1590,7 @@ BFL:RegisterLocale("itIT", function()
 	L.ERROR_EXPORT_SERIALIZE = "Err. serializzazione"
 	L.ERROR_IMPORT_VERSION = "Questa versione del backup non è supportata."
 	L.ERROR_IMPORT_APPLY = "Impossibile applicare il backup. Le impostazioni e i dati precedenti sono stati ripristinati."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Completa o interrompi la pulizia o il ripristino delle note prima di importare le impostazioni."
 	L.ERROR_IMPORT_EMPTY = "Stringa vuota"
 	L.ERROR_IMPORT_DECODE = "Err. decodifica"
 	L.ERROR_IMPORT_DESERIALIZE = "Err. deserializzazione"

@@ -51,7 +51,12 @@ function ScriptManager:CallScriptHandler(frame, scriptType, ...)
 	local scriptMetadata = ScriptManager.FrameScriptMetadata[frame][scriptType]
 
 	if scriptMetadata then
-		scriptMetadata.Handler(frame, unpack(scriptMetadata.Parameters), ...)
+		-- An absent optional argument must not displace the native mouse button.
+		if scriptMetadata.Parameter ~= nil then
+			scriptMetadata.Handler(frame, scriptMetadata.Parameter, ...)
+		else
+			scriptMetadata.Handler(frame, ...)
+		end
 	end
 end
 
@@ -83,7 +88,7 @@ function ScriptManager:RawSetScript(frame, scriptType, handler)
 	QTip.FrameMetatable.__index.SetScript(frame, scriptType, handler)
 end
 
-function ScriptManager:SetScript(frame, scriptType, handler, ...)
+function ScriptManager:SetScript(frame, scriptType, handler, arg)
 	if not FrameScriptHandler[scriptType] then
 		return
 	end
@@ -99,7 +104,7 @@ function ScriptManager:SetScript(frame, scriptType, handler, ...)
 	if handler then
 		scriptTypeMetadata[scriptType] = {
 			Handler = handler,
-			Parameters = { ... },
+			Parameter = arg,
 		}
 	else
 		scriptTypeMetadata[scriptType] = nil

@@ -83,7 +83,6 @@ end
 env.BFL_Tooltip = Tooltip()
 BFL.OpenSimpleContextMenu = function(_, _, items) picker = items end
 local uiBlock = between(main, "local BFL_INVITE_RESTRICTION_NONE =", "-- Display state")
-	.. between(main, "local CLASS_ID_TO_GAME_MODE =", "-- Multi-Game-Account Invite Picker")
 	.. between(main, "local function GetInviteRestrictionText(", "-- TravelPass Button Handlers")
 	.. between(main, "function BetterFriendsList_TravelPassButton_OnClick(", "local inviteTypeToButtonText =")
 	.. between(main, "local inviteTypeToButtonText =", "-- Button OnClick Handler")
@@ -329,6 +328,13 @@ equal(#menu(), 0, "restricted account containers cannot create invite actions")
 noAction(rowClick, "restricted native account cannot be dispatched by forced row click")
 local hoverOK, hoverError = pcall(hover)
 check(hoverOK, "restricted native account hover must fail closed: " .. tostring(hoverError))
+do
+	local native, forever = BFL.GetBNetInviteTooltipInfo, BFL.IsForever
+	BFL.GetBNetInviteTooltipInfo, BFL.IsForever = function() return nil end, false
+	local ok, err = pcall(hover)
+	BFL.GetBNetInviteTooltipInfo, BFL.IsForever = native, forever
+	check(ok, "Fallback hover skips inaccessible game accounts outside Forever: " .. tostring(err))
+end
 
 for _, mutation in ipairs({ "guid", "ruleset", "offline", "faction", "missing", "forbidden", "secret", "region", "gameMode", "secretFaction" }) do
 	local captured = game(10, "PvE")

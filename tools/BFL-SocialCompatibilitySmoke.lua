@@ -199,6 +199,44 @@ do
 	V:Assert(not old.Selected.shown and not view.selectedButtons.A and not old.guid, "Empty cards lose stale bindings")
 end
 
+-- Forever's second name part is a surname. Traditional rosters still split a realm.
+do
+	execute(read("Modules/GuildRosterData.lua"), "GuildRosterData")
+	execute(read("Modules/GuildActions.lua"), "GuildActions")
+	local roster, actions = BFL.modules.GuildRosterData, BFL.modules.GuildActions
+	local filter = assert(load("local BFL = ...\n"
+		.. between(read("BetterFriendlist_Interactions/Modules/GuildBrokerTooltip.lua"),
+			"local function FilterMembers(", "local function GroupMembers(")
+		.. "return FilterMembers", "@GuildBrokerTooltip.lua", "t", env))(BFL)
+	local regional = false
+	env.RegionalUniqueNamesEnabled = function() return regional end
+	env.IsInGuild = function() return true end
+	env.GetNumGuildMembers = function() return 2, 2 end
+	env.GetNormalizedRealmName = function() return "Home" end
+	env.UnitName = function() return "Ada" end
+	env.UnitFullName = function() return "Ada", "Home" end
+	env.UnitNameUnmodified = function() return "Ada", regional and "Lovelace" or "Home" end
+	env.strsplit = function(_, name) return name:match("^(.-)%-(.+)$") end
+	BFL.GuildRoster = function() end
+	BFL.GetGuildRosterInfo = function(index)
+		if index == 1 then return regional and "Ada-Lovelace" or "Ada-Home" end
+		return "Ada-Other"
+	end
+	for _, mode in ipairs({ false, true }) do
+		regional = mode
+		local members = roster:CollectRoster()
+		V:AssertEqual(members[1].name, regional and "Ada-Lovelace" or "Ada", "Roster preserves regional names")
+		V:AssertEqual(members[1].realm, regional and "" or "Home", "Surname is never a realm")
+		V:Assert(actions:IsSelf(members[1]) and not actions:IsSelf(members[2]), "Guild actions identify only the current player")
+		local others = filter(members, "all", true)
+		V:Assert(#others == 1 and others[1] == members[2], "Exclude self retains other players with the same first name")
+	end
+	regional = false
+	env.IsInGuild, env.GetNumGuildMembers, env.GetNormalizedRealmName = nil, nil, nil
+	env.UnitName, env.UnitFullName, env.UnitNameUnmodified, env.strsplit = nil, nil, nil, nil
+	BFL.GuildRoster, BFL.GetGuildRosterInfo = nil, nil
+end
+
 -- Exercise the actual context menu through opening, clicking and confirming.
 execute(read("Utils/FriendNotes.lua"), "Utils/FriendNotes.lua")
 execute(read("Utils/FriendActions.lua"), "Utils/FriendActions.lua")

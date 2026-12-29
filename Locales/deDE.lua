@@ -1743,6 +1743,7 @@ BFL:RegisterLocale("deDE", function()
 	L.ERROR_EXPORT_SERIALIZE = "Serialisierung der Daten fehlgeschlagen"
 	L.ERROR_IMPORT_VERSION = "Diese Sicherungsversion wird nicht unterstützt."
 	L.ERROR_IMPORT_APPLY = "Die Sicherung konnte nicht übernommen werden. Deine bisherigen Einstellungen und Daten wurden wiederhergestellt."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Schließe die Bereinigung oder Wiederherstellung der Notizen ab oder brich sie ab, bevor du Einstellungen importierst."
 	L.ERROR_IMPORT_EMPTY = "Import-String ist leer"
 	L.ERROR_IMPORT_DECODE = "Dekodierung des Import-Strings fehlgeschlagen (ungültiges Format)"
 	L.ERROR_IMPORT_DESERIALIZE = "Deserialisierung der Daten fehlgeschlagen (beschädigter String)"

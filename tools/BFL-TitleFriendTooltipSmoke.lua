@@ -70,7 +70,7 @@ function BFL:IsSecret(value) return value == secret end
 function BFL:GetSafeAccountName(account, tag) return self:IsSecret(account) and tag or account or tag or "Unknown" end
 local env = setmetatable({ BFL = BFL, UIParent = widget(), CreateFrame = function() return widget() end,
 	SlashCmdList = {}, StaticPopupDialogs = {},
-	unpack = table.unpack, max = math.max, UNKNOWN = "Unknown", playerFactionGroup = "Alliance",
+	unpack = table.unpack, max = math.max, UNKNOWN = "Unknown", UnitFactionGroup = function() return "Alliance" end,
 	Enum = { BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 } },
 	BNET_CLIENT_WOW = "WoW", BNET_CLIENT_APP = "App", BNET_CLIENT_CLNT = "CLNT",
 	WOW_PROJECT_ID = 18, WOW_PROJECT_CLASSIC = 2, FRIENDS_BUTTON_TYPE_BNET = 1, FRIENDS_BUTTON_TYPE_WOW = 2,
@@ -133,6 +133,10 @@ env.FriendsListButtonMixin = { OnEnter = function(self)
 	env.FriendsTooltip.height, env.FriendsTooltip.maxWidth = 0, 0
 	env.FriendsFrameTooltip_SetLine(env.FriendsTooltipHeader, nil, self.friendData.name)
 	env.FriendsFrameTooltip_SetLine(env.FriendsTooltipGameAccount1Name, nil, "Level 7 Rogue")
+	if self.friendData.notes then
+		env.FriendsTooltipNoteIcon:Show()
+		env.FriendsFrameTooltip_SetLine(env.FriendsTooltipNoteText, nil, self.friendData.notes)
+	end
 end }
 execute(read(repo, "Modules/Interactions.lua"), "core Tooltip entry points")
 local showSafe, proxy = execute(read(repo, "BetterFriendlist_Interactions/Modules/FriendTooltip.lua")
@@ -172,6 +176,24 @@ equal(relative, env.FriendsTooltip, "The line no longer depends on a hidden head
 equal(x, 12, "Native left padding is retained")
 equal(y, -12, "Native top padding is retained")
 local titleHeight = env.FriendsTooltip.height
+do
+	local wasForever = BFL.IsForever
+	local function checkPrimaryMarker(expected, message)
+		show()
+		equal(name.text:find(env.CANNOT_COOPERATE_LABEL, 1, true) ~= nil, expected, message)
+	end
+	BFL.IsForever = false
+	checkPrimaryMarker(false, "A matching Retail faction and realm data need no marker")
+	game.factionName = "Horde"
+	checkPrimaryMarker(true, "A different faction still receives the primary marker")
+	game.factionName, game.realmID, game.hasRealmInfo = "Alliance", nil, true
+	BFL.IsForever = true
+	checkPrimaryMarker(false, "Forever uses its realm information flag without a numeric realm")
+	game.realmID, game.hasRealmInfo = 100, false
+	checkPrimaryMarker(true, "A negative Forever realm flag overrides a stale ID")
+	game.hasRealmInfo, BFL.IsForever = nil, wasForever
+	show()
+end
 do
 	local nativeIcon, nativeText = env.FriendsTooltipBroadcastIcon, env.FriendsTooltipBroadcastText
 	local function checkBroadcast(icon, text)
@@ -294,6 +316,14 @@ do
 	end
 
 	checkMarker(false, "Readable matching realm and faction need no marker without the new API")
+	game.hasFocus = true
+	friend.gameAccountInfo, friend.originalGameAccountInfo, friend.hasPreferredAccountOverride = other, game, true
+	show()
+	check(name.text:find(other.characterName, 1, true), "The preferred login remains the primary character")
+	check(otherLine:IsShown() and otherLine.text:find(game.characterName, 1, true),
+		"The active Battle.net focus stays visible under Other Game Accounts after switching")
+	game.hasFocus = nil
+	friend.gameAccountInfo, friend.originalGameAccountInfo, friend.hasPreferredAccountOverride = game, nil, nil
 	other.realmName = "Other realm"
 	checkMarker(true, "Older client adds the native label after the name for a different realm")
 	other.realmName, other.factionName = "Home", "Horde"
@@ -357,6 +387,18 @@ do
 	show()
 	equal(proxy.id, 2, "A character who moved retains the correct tooltip")
 	friends.ResolveWoWFriendIndex = resolve
+end
+do
+	button.friendData.notes = "Private character note"
+	BFL.StreamerMode = { IsActive = function() return true end }
+	show()
+	check(not env.FriendsTooltipNoteText:IsShown() and not env.FriendsTooltipNoteIcon:IsShown(),
+		"Streamer Mode removes character notes from the native tooltip")
+	proxy:OnEnter()
+	check(not env.FriendsTooltipNoteText:IsShown(), "A native refresh cannot restore a hidden note")
+	BFL.StreamerMode = nil
+	show()
+	equal(env.FriendsTooltipNoteText.text, button.friendData.notes, "Character notes return with privacy disabled")
 end
 button.friendData = friend
 show()
@@ -852,9 +894,16 @@ known:ClearContact(friend)
 BFL.IsClassic = true
 local classicHooks = 0
 env.FriendsFrameTooltip_Show = function(nativeButton)
+	env.FriendsTooltip.button = nativeButton
 	env.FriendsTooltip.height, env.FriendsTooltip.maxWidth = 0, 0
 	env.FriendsFrameTooltip_SetLine(header, nil, nativeButton.friendData and "Own friend" or "Foreign friend")
+	env.FriendsTooltipNoteIcon:Show()
+	env.FriendsFrameTooltip_SetLine(env.FriendsTooltipNoteText, header, "Private Classic note", -8)
+	env.FriendsTooltipBroadcastIcon:Show()
+	env.FriendsFrameTooltip_SetLine(env.FriendsTooltipBroadcastText, env.FriendsTooltipNoteText, "Private status", -8)
+	env.FriendsTooltip.hasBroadcast = true
 end
+env.FriendsTooltipBroadcastIcon, env.FriendsTooltipBroadcastText = widget(), widget()
 env.hooksecurefunc = function(functionName, callback)
 	classicHooks = classicHooks + 1
 	local original = env[functionName]
@@ -865,12 +914,36 @@ env.hooksecurefunc = function(functionName, callback)
 end
 execute(read(repo, "BetterFriendlist_Interactions/Modules/FriendTooltip.lua"), "Classic tooltip dispatch")
 known:AddManual(friend, "Classic-Home")
+do
+	local friends = BFL.modules.FriendsList
+	local resolve = friends.ResolveBNetFriendIndex
+	friends.ResolveBNetFriendIndex = function() return nil end
+	env.FriendsTooltip:Hide()
+	show()
+	check(not env.FriendsTooltip:IsShown(), "A removed Classic Battle.net friend cannot expose another contact at the old index")
+	friends.ResolveBNetFriendIndex = function() return 2 end
+	show()
+	equal(button.id, 2, "A moved Battle.net friend still opens at the current index")
+	friends.ResolveBNetFriendIndex = resolve
+end
 show()
 check(knownLines[1]:IsShown() and knownLines[2].text:find("Classic-Home", 1, true), "Classic native tooltip post-hook includes actual known-character data")
 local classicHeight = env.FriendsTooltip.height
 show()
 equal(env.FriendsTooltip.height, classicHeight, "Classic refresh adds the section only once")
 equal(classicHooks, 1, "Classic retains one secure post-hook, without replacing native scripts")
+BFL.StreamerMode = { IsActive = function() return true end }
+BFL:HideMaskedFriendTooltip()
+check(not env.FriendsTooltip:IsShown(), "Activating privacy dismisses a Classic hover on an addon row")
+show()
+check(not env.FriendsTooltipNoteText:IsShown() and not env.FriendsTooltipNoteIcon:IsShown(),
+	"Streamer Mode hides Classic notes")
+check(not env.FriendsTooltipBroadcastText:IsShown() and not env.FriendsTooltipBroadcastIcon:IsShown()
+	and not env.FriendsTooltip.hasBroadcast, "Streamer Mode hides Classic broadcasts and stops refresh")
 env.FriendsFrameTooltip_Show({})
+check(env.FriendsTooltipNoteText:IsShown() and env.FriendsTooltipBroadcastText:IsShown(),
+	"Privacy handling leaves unrelated Blizzard rows untouched")
+BFL:HideMaskedFriendTooltip()
+check(env.FriendsTooltip:IsShown(), "A privacy change keeps unrelated Blizzard hovers")
 for _, line in ipairs(knownLines) do check(not line:IsShown(), "Foreign Classic tooltips cannot retain known-character text") end
 io.write("[OK] Title friend tooltip smoke: " .. count .. " assertions passed (" .. nativePath .. "; mocked widgets, no live QA)\n")

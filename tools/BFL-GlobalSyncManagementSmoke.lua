@@ -377,7 +377,8 @@ for _, propagate in ipairs({ true, false }) do
 	friends.Horde = {}
 	friends.Alliance["Retail-Realm"] = nil
 	friends.Alliance["retail-realm"] = active
-	active.guid = "Player-1-00000002"
+	-- Older records have only the name. Preserve their case-insensitive lookup.
+	active.guid = nil
 	Settings.showDeletedFriends = false
 	Settings:RefreshGlobalSyncTab()
 	local deleteButton = assert(rowButtons()[1], "Delete Friend button missing")
@@ -419,11 +420,83 @@ active.guid = liveFriend.guid
 sync:SetStoredFriendNote("Alliance", "Retail-Realm", "updated note")
 check(active.notes == "updated note" and noteName == liveFriend.name and savedNote == active.notes,
 	"Global Sync did not update the renamed friend's live note by GUID")
+env.UnitName = env.UnitNameUnmodified
+sync:ImportFriends("Alliance", "Realm")
+check(not sync.addQueueTicker, "automatic synchronization re-added a renamed friend's old character name")
 noteName = nil
+liveFriend.guid = secret
+sync:ImportFriends("Alliance", "Realm")
+check(not sync.addQueueTicker, "an unreadable GUID was treated as proof the old contact was missing")
+liveFriend.guid = "Player-1-00000002"
+sync:ImportFriends("Alliance", "Realm")
+check(sync.addQueueTicker ~= nil, "a different readable GUID prevented syncing a missing friend")
+do
+	local add, additions = BFL.AddFriend, {}
+	BFL.AddFriend = function(name) additions[#additions + 1] = name; return true end
+	local function tick()
+		local ticker = assert(sync.addQueueTicker)
+		ticker.callback(ticker)
+		check(not sync.processingQueue and not sync.addQueueTicker, "one-entry queue did not release its ticker")
+	end
+	liveFriend.guid = active.guid
+	tick()
+	check(#additions == 0, "the queued request used the old name after the renamed friend became visible")
+	local function queue()
+		liveFriend.name, liveFriend.guid = "Renamed", "Player-1-00000002"
+		sync:ImportFriends("Alliance", "Realm")
+	end
+	queue()
+	liveFriend.guid = secret
+	tick()
+	queue()
+	liveFriend.name = "Retail"
+	tick()
+	queue()
+	local roster = env.BetterFriendlistDB.GlobalFriends.Alliance
+	roster["Retail-Realm"] = { guid = active.guid }
+	tick()
+	check(#additions == 0 and not sync.attemptedAdds["Retail-Realm"],
+		"an unreadable GUID, a present name, or a replaced record dispatched a stale request")
+	roster["Retail-Realm"] = active
+	queue()
+	tick()
+	check(#additions == 1 and additions[1] == "Retail", "a fresh queue failed to dispatch a missing contact")
+	BFL.AddFriend = add
+end
+sync:CancelSync()
 liveFriend.guid = secret
 sync:SetStoredFriendNote("Alliance", "Retail-Realm", "stored only")
 check(active.notes == "stored only" and not noteName,
 	"Global Sync sent a note update without a readable matching friend")
+
+-- A character name can be reused. A pending removal or an old saved note
+-- must never be applied automatically to another character with that name.
+do
+	local oldGUID, newGUID = "Player-1-00000001", "Player-1-00000002"
+	local record = reset()
+	record.guid = oldGUID
+	local roster = env.BetterFriendlistDB.GlobalFriends.Alliance
+	liveFriend.name, liveFriend.notes, liveFriend.guid = "Retail", "new note", newGUID
+	noteName, removeName = nil, nil
+	local wrongTarget = sync:PlanRemoval("Alliance", "Retail-Realm")
+	check(not wrongTarget or not wrongTarget.name, "manual removal targeted the wrong GUID by name")
+	sync:SetStoredFriendNote("Alliance", "Retail-Realm", "old contact")
+	check(not noteName, "manual edit wrote an old contact's note to a reused name")
+	sync:ExportFriends("Alliance", "Realm")
+	check(not noteName and roster["Retail-Realm"].notes == "new note" and roster["Retail-Realm"].guid == newGUID,
+		"automatic sync transferred the previous character's note to a reused name")
+	local _, removed = reset()
+	removed.guid = oldGUID
+	liveFriend.name = "Old"
+	sync:SyncDeletions("Alliance", "Realm")
+	check(not removeName, "a tombstone removed an unrelated character with the same name")
+	liveFriend.guid = secret
+	sync:SyncDeletions("Alliance", "Realm")
+	check(not removeName, "a tombstone was propagated before the character identity became readable")
+	liveFriend.guid = oldGUID
+	sync:SyncDeletions("Alliance", "Realm")
+	check(removeName == "Old", "deletion did not resume for the matching character")
+end
 
 -- Master switch must cancel both pending timers and all newly dispatched events.
 local function syncControl(label)
@@ -468,6 +541,30 @@ sync:CancelSync()
 -- The success event may fire synchronously, before AddFriend returns.
 active, deleted = reset()
 env.UnitName = env.UnitNameUnmodified
+do
+	Settings.showDeletedFriends = true
+	Settings:RefreshGlobalSyncTab()
+	local restoreButton, editButton
+	for _, action in ipairs(rowButtons()) do
+		if action.Icon.texture:match("\\rotate%-ccw%.blp$") then
+			restoreButton = action
+			for _, item in ipairs(widgets) do
+				if item.parent == action.parent and item.kind == "Button" and item ~= action then editButton = item end
+			end
+		end
+	end
+	assert(editButton).scripts.OnClick(editButton)
+	local popup = assert(env.StaticPopupDialogs.BFL_EDIT_GLOBAL_NOTE)
+	local replacement = { notes = "newly imported", deleted = true }
+	env.BetterFriendlistDB.GlobalFriends.Alliance["Old-Realm"] = replacement
+	popup.OnAccept({ EditBox = { GetText = function() return "stale note" end } })
+	check(replacement.notes == "newly imported" and not sync.updateTimer, "an older note editor overwrote imported data")
+	local before = mutations
+	restoreButton.scripts.OnClick(restoreButton)
+	check(mutations == before, "a stale restore button dispatched a new native friend request")
+end
+active, deleted = reset()
+liveFriend.name = "Other"
 local ignoredName, ignoredKey, calls
 modules.RecentlyAdded = { IgnoreSyncedFriend = function(_, name, key, cooldown)
 	check(cooldown == 30, "Restoration should use the sync cooldown")
@@ -484,5 +581,29 @@ sync:CancelSync()
 sync:ProcessAddQueue({ { key = "Retail-Realm", name = "Retail", faction = "Alliance" } })
 sync.addQueueTicker.callback(sync.addQueueTicker)
 check(calls == 2, "Both restore paths should call AddFriend")
+
+-- A queue can span multiple timer ticks. Each batch needs one complete
+-- roster read even if the previous batch appeared safe.
+do
+	sync:CancelSync()
+	reset()
+	modules.RecentlyAdded = nil
+	local queue, reads, sent = {}, 0, 0
+	for i = 1, 6 do
+		local name = "Missing" .. i
+		local key = name .. "-Realm"
+		env.BetterFriendlistDB.GlobalFriends.Alliance[key] = { guid = "Player-1-" .. i }
+		queue[i] = { name = name, key = key, faction = "Alliance" }
+	end
+	BFL.GetWoWFriendInfoByIndex = function() reads = reads + 1; return liveFriend end
+	BFL.AddFriend = function() sent = sent + 1; return true end
+	sync:ProcessAddQueue(queue)
+	local ticker = assert(sync.addQueueTicker)
+	ticker.callback(ticker)
+	check(reads == 1 and sent == 5, "the first batch did not share one roster snapshot")
+	liveFriend.guid = "Player-1-6"
+	ticker.callback(ticker)
+	check(reads == 2 and sent == 5 and not sync.processingQueue, "a later batch reused an outdated snapshot")
+end
 
 io.write("[OK] Global Sync management smoke: " .. checks .. " checks (production callbacks, mocked engine)\n")

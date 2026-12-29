@@ -1598,6 +1598,7 @@ BFL:RegisterLocale("esMX", function()
 	L.ERROR_EXPORT_SERIALIZE = "Fallo al serializar datos"
 	L.ERROR_IMPORT_VERSION = "Esta versión del respaldo no es compatible."
 	L.ERROR_IMPORT_APPLY = "No se pudo aplicar el respaldo. Se restauraron tus ajustes y datos anteriores."
+	L.ERROR_IMPORT_NOTE_OPERATION = "Finaliza o detén la limpieza o la restauración de notas antes de importar la configuración."
 	L.ERROR_IMPORT_EMPTY = "Cadena de importación vacía"
 	L.ERROR_IMPORT_DECODE = "Fallo al decodificar cadena (formato inválido)"
 	L.ERROR_IMPORT_DESERIALIZE = "Fallo al deserializar datos (cadena corrupta)"

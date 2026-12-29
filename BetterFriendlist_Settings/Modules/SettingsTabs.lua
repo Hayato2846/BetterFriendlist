@@ -3211,7 +3211,7 @@ function Settings:RefreshGlobalSyncTab()
 							end
 							BindBuildScript(actionBtn, "OnClick", function()
 								if restore then
-									GlobalSync:RestoreStoredFriend(faction, friendUID)
+									GlobalSync:RestoreStoredFriend(faction, friendUID, data)
 								else
 									local plan = GlobalSync:PlanRemoval(faction, friendUID)
 									if not plan or plan.entry ~= data then return end
@@ -3260,8 +3260,9 @@ function Settings:RefreshGlobalSyncTab()
 									end,
 									OnAccept = function(self)
 										local text = self.EditBox:GetText()
-										GlobalSync:SetStoredFriendNote(faction, friendUID, text)
-										GlobalSync:OnFriendListUpdate()
+										if GlobalSync:SetStoredFriendNote(faction, friendUID, text, data) then
+											GlobalSync:OnFriendListUpdate()
+										end
 									end,
 									timeout = 0,
 									whileDead = true,

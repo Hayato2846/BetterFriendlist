@@ -8,6 +8,7 @@ local ShowSafeRetailBNetTooltip
 local AddContactMemoryTooltipLines
 local ResizeFriendsTooltipForMeasuredLines
 local SetPrimaryGameAccountNameAsHeader
+local ApplyStreamerModeOverride
 
 local function RaiseNativeFriendsTooltipLayer()
 	if BFL.RaiseFriendTooltipLayer and FriendsTooltip then
@@ -26,7 +27,7 @@ end
 -- Proxy button for Retail: a real Frame object avoids taint on FriendsTooltip.button
 -- Blizzard's FriendsTooltip OnUpdate calls: if self.hasBroadcast then self.button:OnEnter() end
 -- so the proxy needs a real :OnEnter() method that re-triggers tooltip population
-local proxyButton
+local proxyButton, classicTooltipButton
 if not BFL.IsClassic then
 	proxyButton = CreateFrame("Button", nil, UIParent)
 	proxyButton:Hide()
@@ -47,16 +48,7 @@ if not BFL.IsClassic then
 				AnchorNativeFriendsTooltip(self.anchorButton)
 			end
 
-			-- [STREAMER MODE] Override Real ID in header after Blizzard re-populates
-			if BFL.StreamerMode and BFL.StreamerMode:IsActive() and self.friendData then
-				local FriendsList = BFL:GetModule("FriendsList")
-				if FriendsList and FriendsTooltipHeader then
-					local safeName = FriendsList:GetDisplayName(self.friendData)
-					if safeName then
-						FriendsTooltipHeader:SetText(safeName)
-					end
-				end
-			end
+			ApplyStreamerModeOverride(self.friendData)
 
 			if AddContactMemoryTooltipLines
 				and AddContactMemoryTooltipLines(FriendsTooltip, self.friendData)
@@ -220,6 +212,7 @@ end
 
 if FriendsTooltip and FriendsTooltip.HookScript then
 	FriendsTooltip:HookScript("OnHide", function(tooltip)
+		classicTooltipButton = nil
 		StopFriendClock(tooltip)
 		HideTooltipLine(tooltip.BFLFriendLocalTimeLine)
 		HideTooltipLine(tooltip.BFLFriendTypeLine)
@@ -476,21 +469,19 @@ local function ClassColorTextForGameAccount(gameAccountInfo, text)
 end
 
 local function CanSafelyCooperateWithGameAccount(gameAccountInfo)
-	local realmID = SafeNumber(GetGameAccountField(gameAccountInfo, "realmID", nil), nil)
 	local factionName = SafeString(GetGameAccountField(gameAccountInfo, "factionName", nil), nil)
-	return realmID and realmID > 0 and factionName == playerFactionGroup
+	local playerFaction = SafeString(UnitFactionGroup and UnitFactionGroup("player"), nil)
+	if not factionName or factionName ~= playerFaction then return false end
+	if BFL.IsForever then return BFL.HasBNetInviteRealmInfo(gameAccountInfo) end
+	local realmID = SafeNumber(GetGameAccountField(gameAccountInfo, "realmID", nil), nil)
+	return realmID and realmID > 0
 end
 
 local function ShouldSafeGameAccountShowRichPresence(gameAccountInfo)
 	local clientProgram = SafeString(GetGameAccountField(gameAccountInfo, "clientProgram", nil), nil)
 	local wowProjectID = SafeNumber(GetGameAccountField(gameAccountInfo, "wowProjectID", nil), nil)
-	local factionName = SafeString(GetGameAccountField(gameAccountInfo, "factionName", nil), nil)
-	local realmID = SafeNumber(GetGameAccountField(gameAccountInfo, "realmID", nil), nil)
 	local areaName = SafeString(GetGameAccountField(gameAccountInfo, "areaName", nil), nil)
 	if clientProgram ~= BNET_CLIENT_WOW or wowProjectID ~= WOW_PROJECT_ID then
-		return true
-	end
-	if WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and (factionName ~= playerFactionGroup or realmID ~= playerRealmID) then
 		return true
 	end
 	return not areaName
@@ -781,22 +772,21 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 		local headerSet = false
 		local playerFaction = SafeString(UnitFactionGroup and UnitFactionGroup("player"), nil)
 		local playerRealm = GetRealmName and GetRealmName()
-		local focusedSnapshot = BFL.IsReadableGameAccountInfo(friendData.originalGameAccountInfo)
-			and friendData.originalGameAccountInfo or primarySnapshot
-		local focusedID = SafeNumber(GetGameAccountField(focusedSnapshot, "gameAccountID"), nil)
 		local primaryID = SafeNumber(GetGameAccountField(primarySnapshot, "gameAccountID"), nil)
 		for _, snapshot in ipairs(gameAccounts) do
 			local readable = BFL.IsReadableGameAccountInfo(snapshot)
 			local id = readable and SafeNumber(GetGameAccountField(snapshot, "gameAccountID"), nil)
 			local client = readable and SafeString(GetGameAccountField(snapshot, "clientProgram"), nil)
-			local skip = not client or snapshot == primarySnapshot or (id ~= nil and (id == primaryID or id == focusedID))
+			local skip = not client or snapshot == primarySnapshot or (id ~= nil and id == primaryID)
 				or not BFL.CanShowGameAccount(snapshot)
 			local otherGameAccountInfo
 			if not skip and client ~= BNET_CLIENT_APP and client ~= BNET_CLIENT_CLNT then
 				otherGameAccountInfo = list and list.GetGameAccountDetails and list:GetGameAccountDetails(friendData, snapshot) or snapshot
 			end
 			local hasFocus = SafeBool(GetGameAccountField(otherGameAccountInfo, "hasFocus"), false)
-			if BFL.CanShowGameAccount(otherGameAccountInfo) and not hasFocus then
+			-- A preferred login can replace the Battle.net focus in the primary slot.
+			if BFL.CanShowGameAccount(otherGameAccountInfo)
+				and (not hasFocus or (friendData.hasPreferredAccountOverride and id and primaryID and id ~= primaryID)) then
 				local clientProgram = client
 				local areaName = SafeString(GetGameAccountField(otherGameAccountInfo, "areaName", nil), UNKNOWN or "")
 				local gameText
@@ -879,9 +869,15 @@ ShowSafeRetailBNetTooltip = function(button, anchorButton, friendData)
 	RaiseNativeFriendsTooltipLayer()
 end
 
--- Helper: Apply StreamerMode header override
-local function ApplyStreamerModeOverride(friendData)
+-- Blizzard populates notes for character friends on every client, and both
+-- notes and broadcasts for Classic Battle.net friends, even on refresh.
+ApplyStreamerModeOverride = function(friendData)
 	if BFL.StreamerMode and BFL.StreamerMode:IsActive() and friendData then
+		HideTooltipLine(FriendsTooltipNoteText)
+		if FriendsTooltipNoteIcon then FriendsTooltipNoteIcon:Hide() end
+		HideTooltipLine(FriendsTooltipBroadcastText)
+		if FriendsTooltipBroadcastIcon then FriendsTooltipBroadcastIcon:Hide() end
+		FriendsTooltip.hasBroadcast = nil
 		local FriendsList = BFL:GetModule("FriendsList")
 		if FriendsList and FriendsTooltipHeader then
 			local safeName = FriendsList:GetDisplayName(friendData)
@@ -919,9 +915,10 @@ local function EnsureClassicFriendsTooltipHook()
 		if not FriendsTooltip then
 			return
 		end
-		if button and button.friendData then
+		if button and button == classicTooltipButton and button.friendData then
 			RefreshFriendsTooltipAdditions(FriendsTooltip, button.friendData)
 		else
+			classicTooltipButton = nil
 			StopFriendClock(FriendsTooltip)
 			HideTooltipLine(FriendsTooltip.BFLFriendLocalTimeLine)
 			HideContactMemoryTooltipLines(FriendsTooltip)
@@ -1500,9 +1497,8 @@ function BFL.ShowFriendRowTooltip(self)
 			resolvedIndex = friendData.index
 		else
 			resolvedIndex = FriendsList
-					and FriendsList.ResolveBNetFriendIndex
-					and FriendsList:ResolveBNetFriendIndex(friendData.bnetAccountID, friendData.battleTag)
-				or friendData.index
+				and FriendsList.ResolveBNetFriendIndex
+				and FriendsList:ResolveBNetFriendIndex(friendData.bnetAccountID, friendData.battleTag)
 		end
 	else
 		buttonType = FRIENDS_BUTTON_TYPE_WOW
@@ -1586,6 +1582,7 @@ function BFL.ShowFriendRowTooltip(self)
 		self.buttonType = buttonType
 		self.id = resolvedIndex
 
+		classicTooltipButton = self
 		tooltip.button = self
 		tooltip:SetParent(UIParent)
 
@@ -1645,7 +1642,8 @@ function BFL:HideMaskedFriendTooltip()
 	if BFL_Tooltip and BFL_Tooltip.bflFriendTooltipPreviousWidth ~= nil then
 		BFL_Tooltip:Hide()
 	end
-	if proxyButton and FriendsTooltip and FriendsTooltip.button == proxyButton then
+	local owner = proxyButton or classicTooltipButton
+	if owner and FriendsTooltip and FriendsTooltip.button == owner then
 		FriendsTooltip.button = nil
 		FriendsTooltip:Hide()
 	end

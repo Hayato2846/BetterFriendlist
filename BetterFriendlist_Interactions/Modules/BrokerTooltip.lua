@@ -367,7 +367,7 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 		local checkStatus = ruleFields or filter == "hideafk" or filter == "bnet"
 		local needInvite = inviteState or context.smartUsesInviteState
 		local showOffline = filter == "offline"
-		local tagFilter = (inviteState or ruleFields) and GetBrokerTagFilter()
+		local tagFilter = GetBrokerTagFilter()
 		gameTooltip:AddLine(L("BROKER_TITLE"), GetAccentColor(1, 0.82, 0, 1))
 		gameTooltip:AddLine(" ")
 
@@ -384,9 +384,14 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 			and BetterFriendlistDB.showTitleFriendAccountName == true
 
 		if BNConnected() and (not BFL.IsBattleNetFriendsListEnabled or BFL.IsBattleNetFriendsListEnabled()) then
-			local numBNetTotal, numBNetOnline = BNGetNumFriends()
+			local numBNetTotal, numBNetOnline, favorites, onlineFavorites = BNGetNumFriends()
+			-- Mainline lists all favorites first, including offline ones.
+			local limit = numBNetTotal
+			if numBNetOnline and not (inviteState or ruleFields or showOffline) then
+				limit = math.min(limit, numBNetOnline + (favorites or 0) - (onlineFavorites or 0))
+			end
 			local friendTagsEnabled = BFL.AreBattleNetFriendTagsEnabled and BFL.AreBattleNetFriendTagsEnabled()
-			for i = 1, (inviteState or ruleFields or showOffline) and numBNetTotal or numBNetOnline do
+			for i = 1, limit do
 				local accountInfo, identity = GetBrokerBNetFriend(i, needInvite)
 				if accountInfo and (custom or showOffline or (accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline)) then
 					local friendUID = GetBrokerBNetUID(accountInfo)
@@ -1380,7 +1385,8 @@ function BFL.InstallBrokerTooltip(Broker, viewState, sources)
 							local prefID = roster:GetPreferredGameAccountID(friendUID)
 							if prefID then
 								for _, account in ipairs(friend.gameAccounts) do
-									if account.gameAccountID == prefID then
+									if BFL.CanShowGameAccount(account) and not BFL:IsSecret(account.gameAccountID)
+										and account.gameAccountID == prefID then
 										ApplyGameAccountToFriend(friend, account)
 										friend.hasPreferredAccountOverride = true
 										break

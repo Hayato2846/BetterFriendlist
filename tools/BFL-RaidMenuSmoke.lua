@@ -599,6 +599,75 @@ assert(raidReads == 3 and rowUpdates == 1 and layoutUpdates == 1 and buttonUpdat
 	"Visible Raid updates its list, layout, lockout and convert controls")
 io.write("[OK] Native raid menu, roster names, protected combat, and control panel visibility\n")
 
+-- A ready check can restart while the previous result is still displayed.
+do
+	local function visible() return true end
+	local first = { name = "Ada", unit = "party1" }
+	local second = { name = "Ada", unit = "party2" }
+	local group = { Slot1 = { memberData = first }, Slot2 = { memberData = second } }
+	local model = { raidMembers = { first, second } }
+	local pending, answers = {}, {}
+	local function later(seconds, callback)
+		assert(seconds == 5)
+		local timer = { callback = callback, Cancel = function(self) self.cancelled = true end }
+		pending[#pending + 1] = timer
+		return timer
+	end
+	local function tick()
+		for _, timer in ipairs(pending) do
+			if not timer.cancelled then timer.callback() end
+		end
+		pending = {}
+	end
+	local fixture = setmetatable({
+		BFL = BFL, RaidFrame = model, wipe = env.wipe,
+		BetterFriendsFrame = { IsShown = visible, RaidFrame = { IsShown = visible,
+			GroupsInset = { GroupsContainer = { Group1 = group } } } },
+		C_Timer = { After = function(...) later(...) end, NewTimer = later },
+		GetReadyCheckStatus = function(unit) return answers[unit] end,
+	}, { __index = _G })
+	assert(load(between(raidCode, "local function IsRaidFrameVisible()", "function RaidFrame:ShouldDisplayMainTankAndAssist()")
+		.. between(raidCode, "function RaidFrame:OnGroupJoined(", "-- PHASE 8.2: MULTI-SELECT EVENT HANDLERS"),
+		"@Modules/RaidFrame.lua", "t", fixture))()
+	model.UpdateMemberButton = function(_, button, member) button.unit = member.unit end
+	model:OnReadyCheck()
+	local distinct = group.Slot2.unit == "party2"
+	answers.party1 = "ready"
+	model:OnReadyCheckConfirm("party1", true)
+	model:OnReadyCheckFinished()
+	answers.party1 = "waiting"
+	model:OnReadyCheck()
+	local reset = first.readyStatus == "waiting"
+	answers.party1 = "notready"
+	model:OnReadyCheckConfirm("party1", false)
+	tick()
+	assert(distinct and reset and first.readyStatus == "notready",
+		("same-name slot=%s, new check reset=%s, retained=%s"):format(
+			tostring(group.Slot2.unit), tostring(reset), tostring(first.readyStatus)))
+	model:OnReadyCheckFinished()
+	tick()
+	assert(not first.readyStatus and not second.readyStatus, "Final check still clears normally")
+
+	local mock = { _isMock = true, unit = "raid1", name = "Preview" }
+	model.mockEnabled, model.raidMembers = true, { mock }
+	fixture.IsEveryoneAssistant = function() error("read assignment status for the preview") end
+	model.CacheFontSettings = noOp
+	assert(load(between(raidWindow, "function RaidFrame:PrepareMemberButtonUpdate(", "function RaidFrame:PrepareMemberButtonGroup("),
+		"@RaidWindow.lua", "t", fixture))()
+	assert(model:PrepareMemberButtonUpdate() and model.everyoneIsAssistant == false)
+	fixture.UpdateRaidClassIcon, fixture.UpdateRaidAssignmentIcons = noOp, noOp
+	fixture.RAID_CLASS_COLORS = {}
+	model.UpdatePvPIndicator = function(_, _, unit) assert(not unit, "mock row used live PvP data") end
+	model.UpdateSecureAttributesForButton = noOp
+	assert(load(between(read(repo .. "/BetterFriendlist_SocialViews/RaidFrameRenderer.lua"),
+		"function RaidFrame:UpdateMemberButton(", "local ApplyModernRaidGroupTitleFont"), "@RaidFrameRenderer.lua", "t", fixture))()
+	local button = { Show = noOp, RoleIcon = { Hide = noOp }, ReadyCheckIcon = { Hide = noOp } }
+	model:UpdateMemberButton(button, mock)
+	assert(not button.unit and mock.unit == "raid1", "mock tokens stay in the model, away from live callbacks")
+	model:OnReadyCheck()
+	assert(not mock.readyStatus, "live ready checks must not modify preview members")
+end
+
 -- Run the real callbacks and template scripts, including combat between mouse down and release.
 do
 	local function noop() end

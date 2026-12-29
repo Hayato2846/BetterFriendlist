@@ -91,8 +91,6 @@ local function updateStatus(friend, accountInfo, index) return updateStatusMetho
 local mainSource = read(repoRoot, "BetterFriendlist.lua")
 local menuSource = read(repoRoot, "BetterFriendlist_Interactions/Modules/NativeMenuActions.lua")
 local mainConstants = between(mainSource, "-- BFL-owned invite restriction values", "local function GetBFLInviteRestrictionText(")
-local modeCheck = between(mainSource, "local CLASS_ID_TO_GAME_MODE =", "-- Multi-Game-Account Invite Picker")
-execute(mainConstants .. modeCheck .. between(mainSource, "function BetterFriendsList_TravelPassButton_OnClick(", "function BetterFriendsList_TravelPassButton_OnEnter("), "TravelPassButton_OnClick")
 env.BNGetNumFriends = function() return 1 end
 BFL.IsBattleNetFriendsListEnabled = function() return true end
 local liveTag = "Friend#1234"
@@ -107,7 +105,7 @@ function FriendsList:BuildAccountDisplay(ga)
 	return { gameAccountID = ga.gameAccountID, playerGuid = ga.playerGuid, text = ga.characterName, isInvitable = ga.bflIsInvitable, raw = ga }
 end
 -- Load the existing picker with the click handler so both share its local.
-execute(mainConstants .. modeCheck .. between(mainSource, "local function GetInviteRestrictionText(", "BFL.ShowMultiAccountInvitePicker =")
+execute(mainConstants .. between(mainSource, "local function GetInviteRestrictionText(", "BFL.ShowMultiAccountInvitePicker =")
 	.. between(mainSource, "function BetterFriendsList_TravelPassButton_OnClick(", "local inviteTypeToButtonText ="), "TravelPass picker and click")
 BFL.OpenSimpleContextMenu = function(_, _, items) calls[#calls + 1] = { picker = true, items = items } end
 env.BFL_FindBNetFriendData = function() return friend, FriendsList end
@@ -255,6 +253,14 @@ do
 	click({ retailWithoutGUID() })
 	V:AssertEqual(#calls, 1, "An unambiguous Retail account with no GUID sends exactly one invite")
 	V:Assert(calls[1].direct and calls[1].id == 99, "Retail sends the live game-account ID directly")
+	for _, other in ipairs({ { isOnline = false }, { hasRealmInfo = false } }) do
+		other.gameAccountID = 100
+		accounts = { retailWithoutGUID(), retailWithoutGUID(other) }
+		updateStatus(friend, { gameAccountInfo = accounts[1] }, 1)
+		V:Assert(friend.canInvite, "A clearly ineligible second login keeps the account-only button enabled")
+		click(accounts)
+		V:Assert(#calls == 1 and calls[1].direct and calls[1].id == 99, "Only the eligible login gets the invite")
+	end
 	click({ retailWithoutGUID({ hasRealmInfo = true, realmID = 0 }) })
 	V:Assert(calls[1] and calls[1].direct, "PTR can invite the single GUID-less account using hasRealmInfo")
 	click({ retailWithoutGUID({ hasRealmInfo = false }) })
@@ -278,6 +284,11 @@ do
 	end
 	local secret = {}
 	function BFL:IsSecret(value) return value == secret end
+	accounts = { retailWithoutGUID(), retailWithoutGUID({ gameAccountID = 100, hasRealmInfo = secret }) }
+	updateStatus(friend, { gameAccountInfo = accounts[1] }, 1)
+	V:Assert(not friend.canInvite, "An unreadable second login disables the account-only button")
+	click(accounts)
+	V:AssertEqual(#calls, 0, "A restricted realm flag is not an explicitly ineligible login")
 	click({ retailWithoutGUID({ playerGuid = secret }) })
 	V:AssertEqual(#calls, 0, "A restricted GUID is not a missing GUID")
 	click({ retailWithoutGUID({ gameAccountID = secret }) })
@@ -290,6 +301,9 @@ do
 	env.FriendsListUtil = { InviteOrRequestToJoin = legacyDispatcher }
 	click({ retailWithoutGUID() })
 	V:Assert(calls[1] and calls[1].direct, "The fallback also works with the modern Retail dispatcher")
+	click({ account({ wowProjectID = 1 }), account({ wowProjectID = 1, gameAccountID = 100, playerGuid = "Player-200-2" }) })
+	calls[1].items[2].func()
+	V:Assert(calls[2] and calls[2].guid and not calls[2].direct, "Retail picker preserves the modern invite or request dispatcher")
 	env.FriendsFrame_InviteOrRequestToJoin, env.FriendsListUtil = legacyDispatcher, nil
 	env.WOW_PROJECT_ID, BFL.IsForever = 18, true
 	click({ retailWithoutGUID({ wowProjectID = 18 }) })
@@ -299,6 +313,14 @@ end
 for _, classic in ipairs({ { "Era", 2 }, { "TBC", 5 }, { "Wrath", 11 }, { "Cata", 14 }, { "Mists", 19 } }) do
 	check(classic[1] .. " cross realm", classic[2], { account({ wowProjectID = classic[2] }) }, false, 0)
 	check(classic[1] .. " same realm", classic[2], { account({ wowProjectID = classic[2], realmID = 100 }) }, true, 1)
+	local savedCapability = env.C_PartyInfo.CanFormCrossFactionParties
+	env.C_PartyInfo.CanFormCrossFactionParties = nil
+	check(classic[1] .. " other faction without Retail API", classic[2],
+		{ account({ wowProjectID = classic[2], realmID = 100, factionName = "Horde" }) }, false, 0)
+	calls = {}
+	env.BetterFriendsList_TravelPassButton_OnClick({ friendData = friend, bflFriendAction = identity })
+	V:AssertEqual(#calls, 0, "A forced click cannot invite across factions on Classic")
+	env.C_PartyInfo.CanFormCrossFactionParties = savedCapability
 end
 check("Different WoW project", 18, { account({ wowProjectID = 1 }) }, false, 0)
 check("Different region", 18, { account({ isInCurrentRegion = false }) }, false, 0)
@@ -368,4 +390,35 @@ root.buttons[1].callback()
 V:Assert(calls[3].invite, "Legacy direct invite uses BFL.BNInviteFriend")
 env.BetterFriendsList_TravelPassButton_OnClick({ friendData = friend, bflFriendAction = identity })
 V:Assert(calls[4].invite, "Legacy row direct invite uses BFL.BNInviteFriend")
+do
+	inviteType = "REQUEST_INVITE"
+	accounts = { account(), account({ gameAccountID = 100, playerGuid = "Player-200-2" }) }
+	updateStatus(friend, { gameAccountInfo = accounts[1] }, 1)
+	local button = { friendData = friend, bflFriendAction = identity }
+	calls = {}
+	env.BetterFriendsList_TravelPassButton_OnClick(button)
+	calls[1].items[2].func()
+	V:Assert(calls[2] and calls[2].request, "A fallback picker cannot turn a join request into a direct invitation")
+	env.BNRequestInviteFriend = nil
+	calls[1].items[2].func()
+	V:AssertEqual(#calls, 2, "A missing request API does not fall through to a direct invite")
+	inviteType = "SUGGEST_INVITE"
+	env.C_PartyInfo.IsPartyFull = function() return true end
+	calls[1].items[2].func()
+	V:AssertEqual(#calls, 2, "A full party cannot accept a suggestion from the fallback picker")
+	inviteType = "INVITE"
+	accounts = { account({ wowProjectID = 1 }) }
+	env.WOW_PROJECT_ID, BFL.IsForever = 1, false
+	updateStatus(friend, { gameAccountInfo = accounts[1] }, 1)
+	accounts[1] = account({ wowProjectID = 1, playerGuid = "Player-200-Replacement" })
+	env.BetterFriendsList_TravelPassButton_OnClick(button)
+	V:AssertEqual(#calls, 2, "A fallback click cannot silently replace the displayed character on the same account")
+	accounts[1] = account({ wowProjectID = 1 })
+	accounts[1].isInCurrentRegion = false
+	env.BetterFriendsList_TravelPassButton_OnClick(button)
+	V:AssertEqual(#calls, 2, "A stale cached account cannot bypass the current region check")
+	friend.invitableAccounts = nil
+	env.BetterFriendsList_TravelPassButton_OnClick(button)
+	V:AssertEqual(#calls, 2, "No cached accounts cannot bypass the current region check")
+end
 io.write("[OK] Invite compatibility smoke: " .. assertions .. " assertions" .. (nativeRestriction and ", including Blizzard Camelot parity" or "") .. (nativeClassicRestriction and " and Classic parity" or "") .. "\n")

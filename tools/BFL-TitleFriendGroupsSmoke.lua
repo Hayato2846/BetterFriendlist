@@ -160,6 +160,11 @@ local editor = { editBox = {
 	GetText = function() return "Updated note" end,
 } }
 popup.OnShow(editor)
+local replacementStore = { enabled = true, notes = { [longToken] = fullNote }, backups = {}, originals = {}, active = {} }
+env.BetterFriendlistDB.titleFriendNotes = replacementStore
+popup.OnAccept(editor)
+check(replacementStore.notes[longToken] == fullNote, "a pre-import editor changed the replacement profile's Title Friend note")
+env.BetterFriendlistDB.titleFriendNotes = store
 popup.OnAccept(editor)
 check(store.notes[longToken] == "Updated note" and notes.GetBNetDisplayNote(long) == "Updated note", "local note saves to the same link")
 check(writes == 3 and long.note == "[BFL:" .. longToken .. "]", "editing the local note leaves the native ID alone")

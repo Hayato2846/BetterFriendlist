@@ -1385,6 +1385,7 @@ BFL:RegisterLocale("zhCN", function()
 	L.ERROR_EXPORT_SERIALIZE = "序列化错误"
 	L.ERROR_IMPORT_VERSION = "不支持此备份版本。"
 	L.ERROR_IMPORT_APPLY = "无法应用备份。已恢复此前的设置和数据。"
+	L.ERROR_IMPORT_NOTE_OPERATION = "请先完成或停止备注清理或恢复操作，再导入设置。"
 	L.ERROR_IMPORT_EMPTY = "字串为空"
 	L.ERROR_IMPORT_DECODE = "解码错误"
 	L.ERROR_IMPORT_DESERIALIZE = "还原序列化错误"

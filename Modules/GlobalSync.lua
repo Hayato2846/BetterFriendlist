@@ -124,9 +124,9 @@ local function AddStoredFriend(name, key)
 	return BFL.AddFriend(name)
 end
 
-function GlobalSync:RestoreStoredFriend(faction, key)
+function GlobalSync:RestoreStoredFriend(faction, key, expected)
 	local entry = GetStoredFriend(faction, key)
-	if not self:IsEnabled() or not entry or not self:ShouldAddFriend(key) then
+	if not self:IsEnabled() or not entry or (expected and entry ~= expected) or not self:ShouldAddFriend(key) then
 		return false
 	end
 	if TryFriendAction(AddStoredFriend, key, key) then
@@ -141,10 +141,11 @@ end
 local function FindLocalFriend(sync, key, entry)
 	local count = GetFriendCount()
 	local realm = GetNormalizedRealmName()
+	local hasGUID = IsName(entry.guid)
 	for index = 1, count or 0 do
 		local info = GetReadableFriend(index)
-		if info and (MatchesName(sync:GetFriendKey(info.name, realm), key)
-			or (IsName(entry.guid) and not IsSecret(info.guid) and info.guid == entry.guid))
+		if info and ((hasGUID and IsName(info.guid) and info.guid == entry.guid)
+			or (not hasGUID and MatchesName(sync:GetFriendKey(info.name, realm), key)))
 		then
 			return info.name, IsName(info.guid) and info.guid or nil
 		end
@@ -225,9 +226,9 @@ function GlobalSync:ClearStoredEntries()
 	return count
 end
 
-function GlobalSync:SetStoredFriendNote(faction, key, note)
+function GlobalSync:SetStoredFriendNote(faction, key, note, expected)
 	local entry = GetStoredFriend(faction, key)
-	if not self:IsAvailable() or not entry or IsSecret(note) or type(note) ~= "string" then
+	if not self:IsAvailable() or not entry or (expected and entry ~= expected) or IsSecret(note) or type(note) ~= "string" then
 		return
 	end
 	entry.notes = note
@@ -236,6 +237,7 @@ function GlobalSync:SetStoredFriendNote(faction, key, note)
 	if name then
 		TryFriendAction(BFL.SetFriendNotes, name, note)
 	end
+	return true
 end
 
 -- Helper: Get Normalized Realm Name (for DB keys and internal matching)
@@ -666,7 +668,20 @@ function GlobalSync:ExportFriends(faction, realm)
 		local info = GetReadableFriend(i)
 		local friendUID = info and self:GetFriendKey(info.name, realm)
 		local dbEntry = friendUID and BetterFriendlistDB.GlobalFriends[faction][friendUID]
-		if friendUID and (not dbEntry or self:IsLegacyRecord(dbEntry)) then
+		local guid = info and IsName(info.guid) and info.guid or nil
+		-- Never carry an old note, restore or deletion across a reused name.
+		-- If the stored GUID cannot be checked yet, wait for a readable row.
+		if dbEntry and not self:IsLegacyRecord(dbEntry) then
+			friendUID = nil
+		elseif dbEntry and IsName(dbEntry.guid) then
+			if not guid then
+				friendUID = nil
+			elseif dbEntry.guid ~= guid then
+				if self.pendingRestores then self.pendingRestores[dbEntry] = nil end
+				dbEntry = nil
+			end
+		end
+		if friendUID then
 			local restored = dbEntry and self.pendingRestores and self.pendingRestores[dbEntry]
 			if restored then
 				self.pendingRestores[dbEntry] = nil
@@ -707,7 +722,6 @@ function GlobalSync:ExportFriends(faction, realm)
 			if not isDeleted then
 				-- Open rows and confirmation plans refer to this table. Keep it only
 				-- for the same identity, replacing it if the character changed.
-				local guid = IsName(info.guid) and info.guid or (dbEntry and dbEntry.guid)
 				local entry = dbEntry and dbEntry.guid == guid and dbEntry or {}
 				entry.notes, entry.guid, entry.lastSeen = noteToSave, guid, time()
 				BetterFriendlistDB.GlobalFriends[faction][friendUID] = entry
@@ -719,85 +733,61 @@ function GlobalSync:ExportFriends(faction, realm)
 	-- BFL:DebugPrint("GlobalSync: Exported " .. count .. " friends to flat DB.")
 end
 
-function GlobalSync:ImportFriends(faction, currentRealm)
-	-- Check if sync is enabled in settings (default false)
-	if not self:IsEnabled() or not CanChangeFriends() then
-		return
-	end
-
-	-- Ensure faction table exists
-	if not BetterFriendlistDB.GlobalFriends[faction] then
-		return
-	end
-
-	-- Check friend list cap (max 100 WoW friends)
+-- The roster can change between planning and each delayed batch. Read it
+-- once per batch, using the same identity checks as the initial plan.
+local function ReadAddRoster(sync, currentRealm)
+	if not IsName(currentRealm) then return end
 	local numFriends = GetFriendCount()
-	if not numFriends then
-		return
-	end
-	if numFriends >= 100 then
-		return
-	end
-
-	local friendsToAdd = {}
-	local currentFriendList = {}
-	local currentFriendNames = {} -- Name-only lookup for connected realm matching
+	if not numFriends or numFriends >= 100 then return end
+	local roster = { keys = {}, names = {}, guids = {}, guidsComplete = true, remaining = 100 - numFriends }
 
 	-- Build connected realm set for current realm (normalized names)
-	local connectedRealms = {}
+	local connectedRealms = { [currentRealm] = true }
+	roster.connectedRealms = connectedRealms
 	local connectedList = BFL.GetConnectedRealms and BFL:GetConnectedRealms(currentRealm)
 	if connectedList then
 		for _, connRealm in ipairs(connectedList) do
 			connectedRealms[connRealm] = true
 		end
 	end
-	connectedRealms[currentRealm] = true -- Include self
-
-	-- Cache current friends for quick lookup
 	for i = 1, numFriends do
 		local info = GetReadableFriend(i)
-		if not info then
-			return
-		end
-		local uid = self:GetFriendKey(info.name, currentRealm)
-		currentFriendList[uid:lower()] = true
-		local name = self:GetFriendNameAndRealm(uid)
-		if name then
-			currentFriendNames[name] = true
-		end
+		if not info then return end
+		local uid = sync:GetFriendKey(info.name, currentRealm)
+		roster.keys[uid:lower()] = true
+		if IsName(info.guid) then roster.guids[info.guid] = true else roster.guidsComplete = false end
+		local name = sync:GetFriendNameAndRealm(uid)
+		if name then roster.names[name:lower()] = true end
 	end
+	return roster
+end
 
+local function MissingFriend(sync, roster, key, data)
+	if roster.keys[key:lower()] then return end
+	if IsName(data.guid) and (not roster.guidsComplete or roster.guids[data.guid]) then return end
+	local name, realm = sync:GetFriendNameAndRealm(key)
+	if not name or (roster.connectedRealms[realm] and roster.names[name:lower()]) then return end
+	return name, realm
+end
+
+function GlobalSync:ImportFriends(faction, currentRealm)
+	if not self:IsEnabled() or not CanChangeFriends() or not BetterFriendlistDB.GlobalFriends[faction] then return end
+	local roster = ReadAddRoster(self, currentRealm)
+	if not roster then return end
+	local friendsToAdd = {}
 	-- Iterate FLAT structure: [Faction][FriendUID]
 	local now = time()
 	for friendUID, data in pairs(BetterFriendlistDB.GlobalFriends[faction]) do
 		local attempt = self.attemptedAdds[friendUID]
 		if self:IsLegacyRecord(data) and not data.deleted and (not attempt or (attempt.count < MAX_ADD_DISPATCHES and now >= attempt.retryAt)) then
-			-- Check if we already have this friend (exact UID match)
-			if not currentFriendList[friendUID:lower()] then
-				-- Parse UID to get Name and Realm
-				local name, realm = self:GetFriendNameAndRealm(friendUID)
-
-				if name then
-					-- Check connected realm: friend may already exist under different realm suffix
-					if connectedRealms[realm] and currentFriendNames[name] then
-						-- Already have this friend on a connected realm, skip
-					elseif self:ShouldAddFriend(friendUID, currentRealm) then
-						local nameToAdd
-						if not realm or realm == currentRealm or connectedRealms[realm] then
-							-- Same realm or connected realm: just the name (no suffix needed)
-							nameToAdd = name
-						else
-							-- Cross realm: resolve display realm name for AddFriend
-							local displayRealm = BFL.RealmDisplayNames and BFL.RealmDisplayNames[realm] or realm
-							nameToAdd = name .. "-" .. displayRealm
-						end
-
-						table.insert(friendsToAdd, { key = friendUID, name = nameToAdd, faction = faction })
-						if #friendsToAdd >= 100 - numFriends then
-							break
-						end
-					end
+			local name, realm = MissingFriend(self, roster, friendUID, data)
+			if name and self:ShouldAddFriend(friendUID, currentRealm) then
+				if realm and not roster.connectedRealms[realm] then
+					local displayRealm = BFL.RealmDisplayNames and BFL.RealmDisplayNames[realm] or realm
+					name = name .. "-" .. displayRealm
 				end
+				table.insert(friendsToAdd, { key = friendUID, name = name, faction = faction })
+				if #friendsToAdd >= roster.remaining then break end
 			end
 		end
 	end
@@ -832,7 +822,8 @@ function GlobalSync:SyncDeletions(faction, currentRealm)
 
 			-- Check if marked as deleted in DB
 			local dbEntry = GetStoredFriend(faction, friendUID)
-			if dbEntry and dbEntry.deleted and not dbEntry.storedOnly then
+			if dbEntry and dbEntry.deleted and not dbEntry.storedOnly
+				and (not IsName(dbEntry.guid) or (IsName(info.guid) and info.guid == dbEntry.guid)) then
 				table.insert(friendsToRemove, info.name)
 			end
 		end
@@ -856,6 +847,9 @@ function GlobalSync:ProcessAddQueue(queue)
 
 	local index = 1
 	local max = #queue
+	for _, entry in ipairs(queue) do
+		entry.record = GetStoredFriend(entry.faction, entry.key)
+	end
 
 	if self.addQueueTicker then
 		self.addQueueTicker:Cancel()
@@ -874,8 +868,9 @@ function GlobalSync:ProcessAddQueue(queue)
 			return
 		end
 
+		local roster = index <= max and ReadAddRoster(self, GetNormalizedRealm())
 		for i = 1, BATCH_SIZE do
-			if index > max then
+			if index > max or not roster or roster.remaining <= 0 then
 				timer:Cancel()
 				self.addQueueTicker = nil
 				self.processingQueue = false
@@ -884,9 +879,10 @@ function GlobalSync:ProcessAddQueue(queue)
 			end
 
 			local entry = queue[index]
-			local friends = BetterFriendlistDB.GlobalFriends[entry.faction]
-			local stored = friends and friends[entry.key]
-			if self:IsLegacyRecord(stored) and not stored.deleted and TryFriendAction(AddStoredFriend, entry.name, entry.key) then
+			local stored = GetStoredFriend(entry.faction, entry.key)
+			if stored and stored == entry.record and not stored.deleted and MissingFriend(self, roster, entry.key, stored)
+				and TryFriendAction(AddStoredFriend, entry.name, entry.key) then
+				roster.remaining = roster.remaining - 1
 				-- AddFriend has no server acknowledgement. A later update may retry
 				-- a still-missing friend after the cooldown, with a per-session cap.
 				local attempt = self.attemptedAdds[entry.key]
