@@ -75,7 +75,7 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 
 #### Added
 
-- **Quick Join notifications** - Give Quick Join alerts their own look and sound. Click an alert to view the group without applying. Blizzard handles alerts in combat or when BetterFriendlist can't show them.
+- **Quick Join notifications** - Give Quick Join alerts their own look and sound. Click an alert to view the group without applying.
 - **Table** - The three new columns for your friends list are Character specs, Account specs and Account roles.
 
 #### Fixed
