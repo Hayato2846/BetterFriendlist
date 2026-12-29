@@ -66,7 +66,7 @@ end
 
 -- Generated from CHANGELOG.md by the explicit changelog sync.
 local RELEASE_VERSIONS = {
-	"DRAFT",
+	"3.3.0-beta2",
 	"3.3.0-beta1",
 	"3.2.9",
 	"3.2.8",

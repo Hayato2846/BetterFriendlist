@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [DRAFT]
+## [3.3.0-beta2]        - 2026-12-29
 
 Customize your Battle.net alerts and keep track of which friends can tank, heal or deal damage. This beta also includes plenty of bug fixes. Give it a try and let me know what you think!
 
