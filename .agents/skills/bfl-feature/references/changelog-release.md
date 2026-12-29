@@ -25,7 +25,10 @@
 - Start each bullet with **the name players see** and a hyphen. Aim for one or two short sentences. Use familiar terms like Who, right-click menu and BattleTag. Keep names and settings paths consistent with the English UI.
 - Lead with what players can do or what changed on screen. Include a setup step when it helps them find or use a feature. Leave detailed walkthroughs to the help text.
 - Under `#### Fixed`, describe the symptom and its trigger or show what now works. Keep the original problem clear. Use "could" for intermittent problems and preserve conditions such as combat, client or settings.
-- Choose a natural opening for each fix. "Fixed a bug that..." works well for some cases. For others, start with the action or result and use "now" or "no longer". Avoid repeating the same opening down a list.
+- Choose a natural opening for each fix. "Fixed a bug that..." works well for some cases. For others, start with the action or result and use "now" or "no longer".
+- Vary sentence structure across the entire changelog. Avoid repetitive use of "could", "now", "no longer" and "Fixed a bug", even when individual sentences are grammatically correct.
+- Prefer describing the corrected behavior when it makes the change easier to understand.
+- Avoid vague descriptions such as "could affect your friends". Explain what actually went wrong.
 - Read the whole entry in order. Check that the lead still covers the main changes, nearby bullets are easy to tell apart and shorter wording keeps important exceptions.
 
 ### Examples

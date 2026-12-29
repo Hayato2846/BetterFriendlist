@@ -24,8 +24,8 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 
 - **Known characters** - Unlinking a character no longer stops automatic tracking for that friend's other characters.
 - **Private Notes** - BetterFriendlist now archives older notes it can't safely match to a Battle.net friend. Full backups include these notes, and the import preview tells you how many are archived.
-- **Profile import** - Finish any note updates before importing a profile. BetterFriendlist now warns you if updates are still in progress.
-- **Settings** - BetterFriendlist can recover from more types of damaged group, filter and tag settings at login.
+- **Import Settings** - You can no longer import a profile while cleaning up or restoring notes.
+- **Settings** - BetterFriendlist can now recover from more damaged group, filter and tag settings at login.
 
 #### Fixed
 
@@ -47,11 +47,11 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 - **Private Notes and Friend Tags** - Long note previews and tag names no longer cut off part of a character.
 - **Friend Tags** - The editor now correctly explains that the Basic broker tooltip only shows a tag count.
 - **Global Sync** - The remove button could stop working after your friends list refreshed.
-- **Global Sync** - A character who took over an old friend's name could inherit their note or be removed by mistake.
-- **Profile import** - Pending Global Sync changes and open note editors could still affect your friends after you switched profiles.
-- **Streamer Mode** - Turning it on could leave real names on screen while the friends list refreshed. Friend tooltips could also show notes or broadcasts.
-- **Switch Game Account** - An offline character could appear in place of an online one. Switching could also hide other online characters from the tooltip.
-- **Group invitations** - Picking a character could send an invitation when you meant to request to join their group.
+- **Global Sync** - Characters sharing a former friend's name no longer inherit their notes or get removed by mistake.
+- **Import Settings** - Importing new Global Sync data now cancels pending sync changes. Previously opened note editors can no longer overwrite imported notes.
+- **Streamer Mode** - Real ID names are now hidden immediately, even while your friends list refreshes. Friend tooltips no longer reveal notes or broadcasts.
+- **Switch Game Account** - Switching accounts no longer hides other online characters from the tooltip or replaces an online character with an offline one.
+- **Group invitations** - Choosing a character no longer turns a request to join their group into an invitation.
 - **Groups** - Collapsing one group no longer clears your selection in another.
 - **Accordion Groups** - Opening a tag group now closes the group you had open.
 - **Groups** - A new group could inherit the colors, position or collapsed state of a group you'd deleted.
@@ -67,12 +67,13 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 - **Sort Raid** - Combat could leave players stuck in a temporary group. Sorting can now resume if the raid lineup hasn't changed.
 - **Sort Raid** - A delayed raid update no longer causes an error during sorting.
 - **Raid Tools** - Fixed a bug that could leave someone out when you split a raid. If there isn't room for both halves, nobody moves.
-- **Ready Check** - Starting a second check right away could clear the new results. Players with the same name could also show each other's responses.
+- **Ready Check** - Starting another ready check no longer clears the new results.
+- **Ready Check** - Players with the same name no longer show each other's responses.
 - **Friends Broker** - Filters now tell Retail and Forever apart and count friends playing WoW even if they're also on mobile.
-- **Friends Broker** - The tooltip could ignore tag filters or skip online friends listed after offline favorites.
+- **Friends Broker** - The tooltip now respects tag filters and includes online friends listed after offline favorites.
 - **Broker Tooltips** - Large text no longer overlaps the hints in the Friends and Guild tooltips.
 - **Broker Tooltips** - The left-click hint now shows the action you chose.
-- **Broker Tooltips** - Clicking a group heading could fail to expand or collapse it.
+- **Broker Tooltips** - Clicking a group header now expands or collapses the group correctly.
 - **Guild Broker** - You can now whisper a guildmate even if they're not on your friends list.
 - **Guild Broker** - Collapsing all groups no longer makes the tooltip say nobody is online.
 - **Guild Broker** - Hiding all columns now shows guildmates' names instead of blank rows.
@@ -94,16 +95,17 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 - **Interface Style** - The NEW badge could cover the dropdown arrow after you toggled Simple Mode.
 - **Interface Style** - Hovering over Modern could cause an error on unsupported clients.
 - **Recent Allies** - Group headings now use your theme's accent color.
-- **Friend requests** - A request with no date could appear decades old. Brand-new requests could show an incomplete timestamp.
+- **Friend Requests** - Requests without a date no longer appear decades old. New requests now show how recently they arrived.
 - **Quick Join** - Raid Finder groups no longer appear with a dungeon icon.
-- **Quick Join** - A new listing from the same group could show the previous activity. A group that disappeared while the tab was closed could stay selected.
-- **Friend tooltips** - Friends on your faction could show a warning that you couldn't play together.
+- **Quick Join** - A new listing from the same group could show the previous activity.
+- **Quick Join** - Groups that disappear while the tab is closed no longer stay selected.
+- **Friend Tooltip** - Friends on your faction no longer trigger an incorrect warning that you can't play together.
 
 ### WoW Retail
 
 #### Fixed
 
-- **House visits** - After scrolling or collapsing a group, the visit button could still point to the previous house.
+- **House visits** - Scrolling or collapsing a group no longer leaves the visit button pointing to the wrong house.
 
 ### WoW Forever
 
@@ -121,7 +123,7 @@ Customize your Battle.net alerts and keep track of which friends can tank, heal 
 #### Fixed
 
 - **Compact Mode** - You can now scroll to the end of long friends lists.
-- **Group invitations** - The invite button could be active for a Battle.net friend playing on the opposite faction.
+- **Group invitations** - The invite button is now disabled for Battle.net friends playing on the opposite faction.
 - **Who** - In Burning Crusade and Wrath, the race filter no longer lists races from later expansions.
 
 ## [3.3.0-beta1]        - 2026-12-25
